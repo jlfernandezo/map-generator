@@ -18,6 +18,7 @@ from shapely.geometry import LineString, box
 from shapely.ops import unary_union
 
 from . import footprints as ml_footprints
+from . import catalog as material_catalog
 from . import ground, landmarks, layers, photos, props, textures
 from .fetch import Fetcher
 from .geo import Projection, meters_per_pixel
@@ -41,7 +42,12 @@ class Options:
     terrain_smooth: float = 15.0  # suavizado del relieve, en metros
     flat: bool = False  # terreno plano (sin descargar elevación)
     resolution: float = 0.3  # metros por píxel de la textura del suelo
-    ground: str = "catalog"  # "catalog": suelo y techos con texturas de catálogo; "satellite": la foto satelital encima
+    # Suelo: "tiled" = cada material con su textura repetida a tamaño real (nítido de cerca);
+    # "catalog" = una imagen pintada por baldosa, con bordes suaves; "satellite" = la foto satelital encima.
+    ground: str = "tiled"
+    textures_dir: str | None = None  # carpeta con texturas propias (grass.jpg, grass_normal.jpg, grass_orm.jpg…)
+    texture_size: int = 1024  # lado en píxeles de cada textura de material
+    download_textures: bool = True  # bajar las texturas CC0 del catálogo (si no, las generadas por código)
     chunk_size: float = 512.0  # lado de cada baldosa de terreno, en metros
     max_texture: int = 4096
     imagery_url: str = PROVIDERS["esri"]["url"]
@@ -227,6 +233,35 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
     col = "-col" if opts.collision else ""
     chunk_len = side / n_chunks
     catalog = opts.ground != "satellite"
+    tiled = opts.ground == "tiled"
+    named: dict[str, int] = {}
+    library = material_catalog.Catalog(fetcher, opts.textures_dir, opts.texture_size, opts.download_textures)
+
+    def material(name: str, **kwargs) -> int:
+        if name not in named:
+            materials.append(Material(name, **kwargs))
+            named[name] = len(materials) - 1
+        return named[name]
+
+    def pbr(name: str, slot: str, fallback: Callable[[], dict]):
+        """Material del catálogo (color, relieve y rugosidad). Devuelve (material, metros por repetición, color medio).
+
+        Si no hay textura de catálogo, usa la generada por código que describe ``fallback``.
+        """
+        tex = library.get(slot)
+        if tex is None:
+            spec = fallback()
+            return material(name, **{k: v for k, v in spec.items() if k not in ("size_m", "mean")}), spec.get("size_m"), spec.get("mean")
+        return material(name, image=tex.color, normal_image=tex.normal, orm_image=tex.orm, repeat=True, roughness=0.9), tex.size_m, tex.mean
+
+    def ground_material(name: str):
+        def generated() -> dict:
+            tile = textures.ground_tile(name)
+            return dict(image=textures._encode(tile), normal_image=material_catalog.normal_from_height(tile.mean(axis=-1)), repeat=True,
+                        roughness=0.95, size_m=40.0, mean=tile.reshape(-1, 3).mean(axis=0))  # fmt: skip
+
+        return pbr("Ground_" + name.capitalize(), name, generated)
+
     seen_trees: list[np.ndarray] = []  # árboles vistos en la imagen
     sat_refs: dict[int, tuple] = {}  # imagen de referencia por baldosa, para leer el color de los techos
     # ¿Ciudad o campo? Cuenta lo construido y las calles sobre la tierra firme del área.
@@ -280,14 +315,14 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
         samples: dict[int, list] = {}
         for cx, cy, rect, sat in refs:
             near = box(*rect)
-            classes, opined, hidden, canopy = ground.class_map(
+            classes, opined, hidden, canopy, forced = ground.class_map(
                 sat, *rect,
                 [(g, n) for g, n in osm_ground if g.intersects(near)],
                 [p for p in building_polys if p.intersects(near)],
                 [(g, w) for g, w in road_lines if g.intersects(near)],
                 urban, default,
             )  # fmt: skip
-            maps.append((classes, hidden))
+            maps.append((classes, hidden, forced))
             if canopy.any():
                 # Árboles que se ven en la imagen y OSM no trae: se plantan después, solo dentro de la baldosa.
                 spots = ground.trees_from_canopy(canopy, *rect, 9.0 if urban else 7.0, np.random.default_rng(opts.seed + cy * n_chunks + cx))
@@ -302,18 +337,74 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                         samples.setdefault(int(index), []).append(picked[:: max(1, len(picked) // 4000)].astype(np.float32))
         tones = ground.local_tones(samples)
         ground_stats = np.zeros(len(ground.CLASSES))
+        for classes, hidden, _ in maps:
+            inner = int(round(pad / (chunk_len + 2 * pad) * classes.shape[1]))
+            view = (slice(inner, classes.shape[0] - inner), slice(inner, classes.shape[1] - inner))
+            ground_stats += np.bincount(classes[view][~hidden[view]], minlength=len(ground.CLASSES))  # solo el suelo a la vista
+        # El suelo más común es la base del terreno; los demás van encima, como parches.
+        base_class = int(ground_stats.argmax()) if ground_stats.sum() else default
+        seen_colour = {index: np.median(np.concatenate(parts), axis=0) for index, parts in samples.items() if parts}
+
+        def ground_tint(index: int, mean) -> np.ndarray | None:
+            """Tinte que lleva la textura hacia el tono que se ve en el lugar (solo suelos naturales)."""
+            if ground.CLASSES[index] not in ground.NATURAL or index not in seen_colour or mean is None:
+                return None
+            return material_catalog.tint_towards(seen_colour[index], mean, 0.7)
+
+        overlay_cell = max(step * 2, 6.0)
     for cy in range(n_chunks):
         for cx in range(n_chunks):
             done = len(chunks) / n_chunks**2
             x0, y0 = -r + cx * chunk_len, -r + cy * chunk_len
             if catalog:
                 say(0.38 + 0.14 * done, f"Pintando el suelo {len(chunks) + 1}/{n_chunks**2}")
-                classes, hidden = maps[len(chunks)]
+                classes, hidden, forced = maps[len(chunks)]
+            if tiled:
+                base_mat, base_size, base_mean = ground_material(ground.CLASSES[base_class])
+                chunk = layers.Chunk(cx, cy, x0, y0, x0 + chunk_len, y0 + chunk_len, base_mat)
+                chunk.uv_size = base_size
+                chunks.append(chunk)
+                mesh = layers.build_terrain(hf, chunk, cx * cells, (cx + 1) * cells, cy * cells, (cy + 1) * cells, ground_tint(base_class, base_mean))
+                nodes.append(Node(f"Terrain_{chunk.name}{col}", [(mesh, chunk.material)]))
+                # Parches de los otros suelos: primero las áreas de OSM (borde exacto), después lo leído en la imagen.
+                cell_box = box(x0, y0, x0 + chunk_len, y0 + chunk_len)
+                rect = (x0 - pad, y0 - pad, x0 + chunk_len + pad, y0 + chunk_len + pad)
+                patches: dict[int, list] = {}
+                claimed = []
+                for geom, name in reversed(osm_ground):  # de la más chica a la más grande: la chica queda encima
+                    if not geom.intersects(cell_box):
+                        continue
+                    part = geom.intersection(cell_box)
+                    if claimed:
+                        part = part.difference(unary_union(claimed))
+                    claimed.append(geom.intersection(cell_box))
+                    if not part.is_empty and ground.INDEX[name] != base_class and geom is not sea:
+                        patches.setdefault(ground.INDEX[name], []).append(part)
+                taken = unary_union(claimed) if claimed else None
+                for index in np.unique(classes):
+                    if int(index) == base_class:
+                        continue
+                    found = ground.regions((classes == index) & ~forced, *rect)
+                    if found is None:
+                        continue
+                    found = found.intersection(cell_box)
+                    if taken is not None:
+                        found = found.difference(taken)
+                    if not found.is_empty:
+                        patches.setdefault(int(index), []).append(found)
+                prims = []
+                for index, parts in sorted(patches.items()):
+                    mat, size_m, mean = ground_material(ground.CLASSES[index])
+                    patch_mesh = MeshBuilder()
+                    layers.drape(patch_mesh, unary_union(parts), hf, bounds, overlay_cell, 0.025, size_m, ground_tint(index, mean))
+                    if not patch_mesh.empty:
+                        prims.append((patch_mesh, mat))
+                if prims:
+                    nodes.append(Node(f"Ground_{chunk.name}", prims))
+                continue
+            if catalog:
                 origin = (int(round((x0 + r) / px_m)) - pad_px, int(round((r - y0 - chunk_len) / px_m)) - pad_px)
                 img = ground.paint(classes, out_px + 2 * pad_px, origin, tones).crop((pad_px, pad_px, pad_px + out_px, pad_px + out_px))
-                inner = int(round(pad / (chunk_len + 2 * pad) * classes.shape[1]))
-                view = (slice(inner, classes.shape[0] - inner), slice(inner, classes.shape[1] - inner))
-                ground_stats += np.bincount(classes[view][~hidden[view]], minlength=len(ground.CLASSES))  # solo el suelo a la vista
                 materials.append(Material(f"Ground_{cx}_{cy}", image=_jpeg(img, 88), roughness=0.95))
             else:
                 say(0.12 + 0.4 * done, f"Imagen satelital {len(chunks) + 1}/{n_chunks**2} (zoom {zoom})")
@@ -371,14 +462,6 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
         cx = min(n_chunks - 1, max(0, int((x + r) / chunk_len)))
         cy = min(n_chunks - 1, max(0, int((y + r) / chunk_len)))
         return cy * n_chunks + cx
-
-    named: dict[str, int] = {}
-
-    def material(name: str, **kwargs) -> int:
-        if name not in named:
-            materials.append(Material(name, **kwargs))
-            named[name] = len(materials) - 1
-        return named[name]
 
     stats = {"buildings": 0, "landmarks": 0, "landmarks_with_reference_colour": 0, "buildings_with_photo_colour": 0,
              "buildings_from_ml": 0, "photos": 0, "roads": 0, "trees": 0, "trees_from_imagery": 0, "furniture": 0}  # fmt: skip
@@ -476,13 +559,21 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                 seen = roof_seen(poly) if height <= opts.roof_satellite_max_height else None
                 kind = ground.roof_kind(feat.tags, seen, rise > 0)
                 rec["roof_material"] = kind
-                tint = roof_tint if roof_tint is not None else ground.roof_tint(seen, kind)
-                centre, long_axis, short_axis, _, _ = layers._rectangle_axes(poly)
-                aligned = lambda v, c=centre, a=long_axis, b=short_axis: np.stack([(v[:, :2] - c) @ a, (v[:, :2] - c) @ b], axis=1) / 4.0
-                roof_material = material(
-                    "Roof_" + kind.capitalize(), image=textures.roof_texture(kind), repeat=True,
-                    roughness=0.45 if kind == "metal" else 0.9, metallic=0.35 if kind == "metal" else 0.0,
+                roof_material, roof_size, roof_mean = pbr(
+                    "Roof_" + kind.capitalize(), "roof_" + kind,
+                    lambda: dict(image=textures.roof_texture(kind), repeat=True, roughness=0.45 if kind == "metal" else 0.9, metallic=0.35 if kind == "metal" else 0.0, size_m=4.0),
                 )  # fmt: skip
+                if roof_tint is not None:
+                    tint = roof_tint
+                elif roof_mean is None:
+                    tint = ground.roof_tint(seen, kind)
+                elif seen is not None:
+                    # La textura ya trae su color: solo se la lleva hacia el que se ve desde arriba.
+                    tint = material_catalog.tint_towards(np.maximum(seen, 70.0), roof_mean, 0.75)
+                else:
+                    tint = np.ones(3, dtype=np.float32)
+                centre, long_axis, short_axis, _, _ = layers._rectangle_axes(poly)
+                aligned = lambda v, c=centre, a=long_axis, b=short_axis, k=roof_size: np.stack([(v[:, :2] - c) @ a, (v[:, :2] - c) @ b], axis=1) / k
             for index, chunk in enumerate(chunks):
                 if satellite_roof:
                     part = shapely.clip_by_rect(poly, chunk.x0, chunk.y0, chunk.x1, chunk.y1)
@@ -545,10 +636,9 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
         layers.drape(rail_mesh, rails, hf, bounds, drape_cell, 0.12, 4.0)
         streets.meshes["Rails"] = rail_mesh
         mat_args = {
-            "Roads": dict(image=textures.asphalt(), repeat=True, roughness=0.9),
-            "RoadsUnpaved": dict(image=textures._encode(textures.ground_tile("gravel")), repeat=True, roughness=1.0),
-            "Sidewalks": dict(image=textures.pavement(), repeat=True, roughness=0.9),
-            "Paths": dict(image=textures.pavement(), repeat=True, roughness=0.9),
+            "Roads": ("asphalt", lambda: dict(image=textures.asphalt(), repeat=True, roughness=0.9)),
+            "RoadsUnpaved": ("gravel", lambda: dict(image=textures._encode(textures.ground_tile("gravel")), repeat=True, roughness=1.0)),
+            "Sidewalks": ("sidewalk", lambda: dict(image=textures.pavement(), repeat=True, roughness=0.9)),
             "Markings": dict(color=(0.92, 0.92, 0.88, 1.0), roughness=0.6),
             "Rails": dict(color=(0.16, 0.14, 0.13, 1.0), roughness=0.95),
         }
@@ -556,7 +646,9 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             if not mesh.empty:
                 mat_name = "Sidewalks" if name == "Paths" else name
                 suffix = col if name in ("Roads", "RoadsUnpaved", "Sidewalks") else ""
-                nodes.append(Node(name + suffix, [(mesh, material(mat_name, **mat_args[mat_name]))]))
+                spec = mat_args[mat_name]
+                index = pbr(mat_name, *spec)[0] if isinstance(spec, tuple) else material(mat_name, **spec)
+                nodes.append(Node(name + suffix, [(mesh, index)]))
 
     # ---- aeropuertos y muelles
     airfield = [(f.geom, layers.parse_length(f.tags.get("width")) or (45.0 if f.kind == "runway" else 20.0)) for f in features if f.kind in ("runway", "taxiway")]
@@ -571,7 +663,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                 for line in getattr(f.geom.intersection(area), "geoms", [f.geom.intersection(area)]):
                     if isinstance(line, LineString):
                         _add_flat(paint, stripe_pieces(line, 30.0, 20.0, 0.9), hf, 0.07)
-        concrete = material("Concrete", image=textures.concrete(), repeat=True, roughness=0.9)
+        concrete = pbr("Concrete", "concrete", lambda: dict(image=textures.concrete(), repeat=True, roughness=0.9))[0]
         if not mesh.empty:
             nodes.append(Node(f"Airfield{col}", [(mesh, concrete)]))
         if not paint.empty:
@@ -584,7 +676,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
         layers.drape(mesh, piers_geom, hf, bounds, drape_cell, 1.6, 6.0)
         _add_curb(mesh, piers_geom, hf, 1.6, -1.5, drape_cell)
         if not mesh.empty:
-            nodes.append(Node(f"Piers{col}", [(mesh, material("Concrete", image=textures.concrete(), repeat=True, roughness=0.9))]))
+            nodes.append(Node(f"Piers{col}", [(mesh, pbr("Concrete", "concrete", lambda: dict(image=textures.concrete(), repeat=True, roughness=0.9))[0])]))
 
     def ground_z(xy: np.ndarray) -> np.ndarray:
         z = hf.sample(xy[:, 0], xy[:, 1])
@@ -692,6 +784,8 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
         opts.imagery_attribution if not catalog else "Imagen satelital usada solo como referencia de materiales y colores (no va dentro del modelo): " + opts.imagery_attribution,
         "Elevación: Mapzen Terrain Tiles (AWS Open Data)",
     ]
+    if library.used_online:
+        sources.append(material_catalog.ATTRIBUTION)
     if added_buildings:
         sources.append(ml_footprints.ATTRIBUTION)
     stats["buildings_from_ml"] = added_buildings
@@ -755,7 +849,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
         "driving_side": rules["driving_side"],
         "context": "urban" if urban else "rural",
         "ground": {
-            "mode": "catalog" if catalog else "satellite",
+            "mode": opts.ground if catalog else "satellite",
             "m_per_px": round(px_m, 3) if catalog else round(meters_per_pixel(opts.lat, zoom), 3),
             "surfaces": {ground.CLASSES[i]: round(float(v / max(1.0, ground_stats.sum())), 3) for i, v in enumerate(ground_stats) if v > 0} if catalog else {},
         },

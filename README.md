@@ -60,7 +60,10 @@ El mapa es un cuadrado de `2 × radio` de lado, centrado en el punto. Opciones m
 |---|---|---|
 | `--radius` | Radio en metros (20 a 5000) | 300 |
 | `--resolution` | Metros por píxel de la textura del suelo | 0.3 |
-| `--ground satellite` | Volver a pegar la foto satelital sobre el suelo y los techos | texturas de catálogo |
+| `--ground` | `tiled`: materiales que se repiten, nítidos de cerca. `catalog`: una imagen pintada por baldosa. `satellite`: la foto satelital pegada | `tiled` |
+| `--textures` | Carpeta con tus propias texturas (`grass.jpg`, `grass_normal.jpg`, `grass_orm.jpg`…) | — |
+| `--texture-size` | Lado en píxeles de cada textura de material | 1024 |
+| `--no-download-textures` | No bajar texturas: usar solo las tuyas y las que trae la herramienta | no |
 | `--terrain-step` | Tamaño de celda del terreno, en metros | 4 |
 | `--chunk-size` | Lado de cada baldosa de terreno, en metros | 512 |
 | `--flat` | Terreno plano | no |
@@ -123,6 +126,27 @@ Cada suelo natural toma además el **tono del lugar** (pasto amarillento en zona
 donde lo es), sacado del color medio de la imagen, no de sus píxeles. Con los techos pasa lo mismo: el
 tipo (tejas, metal, pizarra, plano) sale de `roof:material` o del color visto desde arriba, y la textura
 es de catálogo.
+
+### Materiales con relieve
+
+Por omisión (`--ground tiled`) el suelo no es una imagen estirada sobre el terreno: cada tipo de suelo es
+un **material que se repite** cada 2 m aproximadamente, con color, relieve (mapa de normales) y
+rugosidad. Así se ve nítido aunque la cámara esté a la altura de una persona, y el archivo no crece con
+el tamaño del mapa. El suelo más común de cada baldosa cubre todo el terreno y los demás van encima
+como parches (`Ground_x_y`). Techos, calzadas, veredas y hormigón usan materiales del mismo tipo.
+
+Las texturas son de [Poly Haven](https://polyhaven.com) y [ambientCG](https://ambientcg.com), ambas con
+licencia CC0 (se pueden redistribuir sin condiciones). Se bajan la primera vez y quedan en la caché.
+Sin conexión, o con `--no-download-textures`, se usan las texturas generadas por la propia herramienta.
+
+Para usar las tuyas, pasa una carpeta con `--textures`. Cada material busca `nombre.jpg` (o `.png`),
+y opcionalmente `nombre_normal.jpg` y `nombre_orm.jpg` (oclusión en rojo, rugosidad en verde, metal en
+azul). Los nombres son: `grass`, `forest`, `scrub`, `farmland`, `dirt`, `sand`, `rock`, `gravel`,
+`paved`, `concrete`, `snow`, `asphalt`, `sidewalk`, `roof_tiles`, `roof_slate`, `roof_metal` y
+`roof_flat`. Un archivo `sizes.json` (`{"grass": 3.0}`) indica cuántos metros cubre cada una.
+
+`--ground catalog` vuelve a la versión anterior: una imagen pintada por baldosa, con transiciones más
+suaves entre suelos pero borrosa de cerca.
 
 El `.json` informa qué proporción del suelo a la vista quedó con cada material (`ground.surfaces`). Como
 la imagen ya no va dentro del modelo, el archivo no redistribuye fotos satelitales. Si prefieres el
@@ -223,11 +247,11 @@ Detalles de cómo viene el modelo:
   queda en el origen, con el suelo en Y = 0.
 - **Colisiones:** `Terrain_*`, `Buildings_*`, `Roads` y `Sidewalks` llevan el sufijo `-col`, con el que
   Godot crea un `StaticBody3D` con colisión exacta al importar.
-- **Nodos:** `Terrain_x_y` y `Buildings_x_y` (uno por baldosa), `Roads`, `Sidewalks`, `Markings`, `Paths`,
+- **Nodos:** `Terrain_x_y`, `Ground_x_y` (parches de otros suelos) y `Buildings_x_y` (uno por baldosa), `Roads`, `Sidewalks`, `Markings`, `Paths`,
   `Rails`, `Water`, `Trees_<especie>_<variante>`, `Lamps`, `TrafficLights`, `Benches`, `BusShelters` y `Bollards`.
 - **Instanciado:** árboles y mobiliario usan la extensión `EXT_mesh_gpu_instancing`, que Godot importa
   como `MultiMeshInstance3D`. Si tu versión no los muestra, genera con `--no-instancing`.
-- **Materiales:** `Ground_x_y`, `Facade_*`, `Roof_Tiles`, `Roof_Metal`, `Roof_Slate`, `Roof_Flat`, `Roads`, `Sidewalks`, `Markings`, `Water`,
+- **Materiales:** `Ground_<suelo>` (`Ground_Grass`, `Ground_Paved`…), `RoadsUnpaved`, `Concrete`, `Facade_*`, `Roof_Tiles`, `Roof_Metal`, `Roof_Slate`, `Roof_Flat`, `Roads`, `Sidewalks`, `Markings`, `Water`,
   `Leaves`, `Bark` y `Props`. El color de cada edificio, árbol y mueble va en el color por vértice.
 - **Texturas grandes:** para mapas extensos, en la pestaña *Import* del `.glb` conviene dejar las texturas
   en *VRAM Compressed*.
@@ -242,8 +266,8 @@ Detalles de cómo viene el modelo:
 - **El color real depende de que haya fotos.** Sin token de Mapillary, en la mayoría de los países habrá pocas o ninguna.
 - **Las veredas siguen la regla, no la realidad.** Su ancho es el de la regla o la etiqueta de OSM, no una medición.
 - **La altura depende de OSM.** Donde no hay altura ni número de pisos, se estima por el tipo y el tamaño del edificio.
-- **El suelo es tan fino como su textura.** A 0,3 m por píxel se ve bien desde arriba o a la altura de un auto;
-  muy de cerca se nota borroso. Bajar `--resolution` mejora eso a costa de un archivo más grande.
+- **Los bordes entre suelos son netos.** Con materiales que se repiten, el paso de pasto a tierra es una línea
+  y no un degradado. `--ground catalog` da transiciones suaves, a cambio de verse borroso de cerca.
 - **La lectura de la imagen se equivoca a veces.** Un techo no dibujado en OSM o un pavimento rojizo pueden
   quedar como tierra. Dibujar el área en OpenStreetMap lo corrige.
 - **El color del techo de los edificios altos no se lee.** La imagen no es perfectamente vertical y sobre
@@ -265,6 +289,7 @@ El modelo generado contiene datos de terceros; si lo publicas, incluye estas atr
   referencia y no queda dentro del modelo. Si usas `--ground satellite`, las texturas sí son la imagen: revisa las
   [condiciones de uso de Esri](https://www.esri.com/en-us/legal/terms/full-master-agreement) antes de
   distribuir un juego con ellas, o usa otro proveedor con `--imagery-url`.
+- Texturas de materiales: Poly Haven y ambientCG, licencia CC0 (no exigen atribución).
 - Edificios que faltan en OSM: Microsoft Global ML Building Footprints, licencia ODbL.
 - Elevación: Mapzen Terrain Tiles (AWS Open Data).
 - Fotos de calle: Panoramax y Mapillary, licencia CC BY-SA. Solo se usa su color; las fotos no se incluyen en el modelo.

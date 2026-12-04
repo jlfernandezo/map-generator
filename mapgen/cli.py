@@ -16,7 +16,11 @@ def _add_generate(sub) -> None:
     p.add_argument("-r", "--radius", type=float, default=300.0, help="Radio en metros; el mapa es un cuadrado de 2 x radio (300)")
     p.add_argument("-o", "--output", default="output/map.glb", help="Archivo .glb de salida")
     p.add_argument("--resolution", type=float, default=0.3, help="Metros por píxel de la textura del suelo (0.3)")
-    p.add_argument("--ground", choices=("catalog", "satellite"), default="catalog", help="Suelo y techos con texturas de catálogo (por omisión) o con la foto satelital encima")
+    p.add_argument("--ground", choices=("tiled", "catalog", "satellite"), default="tiled",
+                   help="Suelo: tiled = materiales repetidos a tamaño real (por omisión); catalog = una imagen pintada por baldosa; satellite = la foto satelital")
+    p.add_argument("--textures", help="Carpeta con texturas propias (grass.jpg, grass_normal.jpg, grass_orm.jpg…)")
+    p.add_argument("--texture-size", type=int, default=1024, help="Lado en píxeles de cada textura de material (1024)")
+    p.add_argument("--no-download-textures", action="store_true", help="No bajar las texturas CC0 del catálogo; usar las generadas por código")
     p.add_argument("--terrain-step", type=float, default=4.0, help="Tamaño de celda del terreno en metros (4)")
     p.add_argument("--terrain-smooth", type=float, default=15.0, help="Suavizado del relieve en metros (15)")
     p.add_argument("--chunk-size", type=float, default=512.0, help="Lado de cada baldosa de terreno en metros (512)")
@@ -66,6 +70,9 @@ def options_from_args(args) -> Options:
         output=args.output,
         resolution=args.resolution,
         ground=args.ground,
+        textures_dir=args.textures,
+        texture_size=args.texture_size,
+        download_textures=not args.no_download_textures,
         terrain_step=args.terrain_step,
         terrain_smooth=args.terrain_smooth,
         chunk_size=args.chunk_size,

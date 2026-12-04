@@ -4,6 +4,7 @@ import gzip
 import io
 import json
 import struct
+import zipfile
 
 import numpy as np
 import pytest
@@ -12,7 +13,7 @@ from shapely.geometry import LineString, Point, Polygon, box
 
 import shapely
 
-from mapgen import footprints, ground, landmarks, layers, photos, props, scene, streets, textures
+from mapgen import catalog, footprints, ground, landmarks, layers, photos, props, scene, streets, textures
 from mapgen.geo import Projection, lonlat_to_tile_frac, meters_per_pixel, zoom_for_resolution
 from mapgen.gltf import Material, MeshBuilder, Node, load_glb, write_glb
 from mapgen.osm import Feature, country_of, ground_class, parse_length, parse_osm, sea_polygons
@@ -527,7 +528,7 @@ def test_satellite_is_read_not_pasted():
     desert = np.full((32, 32, 3), (205, 165, 115), np.uint8)
     assert ground.classify_satellite(desert, urban=False)[16, 16] == ground.INDEX["sand"]
     assert ground.classify_satellite(desert, urban=True)[16, 16] != ground.INDEX["sand"]
-    classes, opined, hidden, trees = ground.class_map(photo, 0, 0, 64, 64, [(shapely.box(40, 40, 60, 60), "sand")], [shapely.box(0, 0, 8, 8)], [], True, ground.INDEX["paved"])
+    classes, opined, hidden, trees, forced = ground.class_map(photo, 0, 0, 64, 64, [(shapely.box(40, 40, 60, 60), "sand")], [shapely.box(0, 0, 8, 8)], [], True, ground.INDEX["paved"])
     assert classes[12, 12] == ground.INDEX["grass"]  # la sombra se rellena con lo que la rodea
     assert classes[10, 50] == ground.INDEX["sand"]  # el área de OSM manda (y = 54, arriba es el norte)
     assert hidden[60, 4] and not hidden[10, 50]
@@ -571,7 +572,7 @@ def test_country_sets_driving_side(tmp_path, monkeypatch):
     assert meta["country"] == "GB" and meta["driving_side"] == "left"
     monkeypatch.setattr(scene, "Fetcher", FakeFetcher)
     meta = scene.generate(scene.Options(lat=LAT, lon=LON, radius=250, output=str(tmp_path / "x.glb"), cache_dir=str(tmp_path), photos=False))
-    assert meta["driving_side"] == "right" and meta["ground"]["mode"] == "catalog" and meta["ground"]["surfaces"]
+    assert meta["driving_side"] == "right" and meta["ground"]["mode"] == "tiled" and meta["ground"]["surfaces"]
 
 
 def test_satellite_mode_still_available(tmp_path, monkeypatch):
@@ -688,3 +689,114 @@ def test_rural_scene_end_to_end(tmp_path, monkeypatch):
     raw = out.read_bytes()
     names = {n["name"] for n in json.loads(raw[20 : 20 + struct.unpack("<I", raw[12:16])[0]])["nodes"]}
     assert "Sidewalks-col" not in names and "Lamps" not in names
+
+
+def _image_bytes(colour, size=64):
+    out = io.BytesIO()
+    Image.new("RGB", (size, size), colour).save(out, format="JPEG")
+    return out.getvalue()
+
+
+def test_catalog_prefers_user_folder_then_download_then_nothing(tmp_path):
+    folder = tmp_path / "mine"
+    folder.mkdir()
+    Image.new("RGB", (32, 32), (10, 200, 10)).save(folder / "grass.png")
+    Image.new("RGB", (32, 32), (128, 128, 255)).save(folder / "grass_normal.png")
+    (folder / "sizes.json").write_text(json.dumps({"grass": 5.0}))
+
+    class Online:
+        asked = []
+
+        def get(self, url, **kwargs):
+            self.asked.append(url)
+            if "api.polyhaven.com" in url:
+                return json.dumps({k: {"1k": {"jpg": {"url": f"https://dl/{k}.jpg"}}} for k in ("Diffuse", "nor_gl", "arm")}).encode()
+            return _image_bytes((90, 90, 90))
+
+    library = catalog.Catalog(Online(), folder=str(folder), size=16)
+    mine = library.get("grass")
+    assert mine.source == "user" and mine.size_m == 5.0 and mine.normal and mine.orm is None
+    assert mine.mean[1] > 150 and not Online.asked and not library.used_online
+    dirt = library.get("dirt")
+    assert dirt.source == "polyhaven" and dirt.normal and dirt.orm and library.used_online
+    assert Image.open(io.BytesIO(dirt.color)).size == (16, 16)
+    assert library.get("dirt") is dirt and len(Online.asked) == 4  # una sola descarga por material
+    asphalt = library.get("asphalt")  # las texturas oscuras o claras de más se llevan al brillo esperado
+    assert abs(asphalt.mean.mean() - catalog.BRIGHTNESS["asphalt"]) < 6
+
+    class Broken:
+        calls = 0
+
+        def get(self, url, **kwargs):
+            Broken.calls += 1
+            raise OSError("sin red")
+
+    offline = catalog.Catalog(Broken())
+    assert offline.get("dirt") is None and offline.get("sand") is None and Broken.calls == 1
+    assert catalog.Catalog(Online(), online=False).get("dirt") is None
+    assert library.get("no_existe") is None
+
+
+def test_tint_only_darkens_and_normals_come_from_height():
+    tint = catalog.tint_towards((60, 120, 60), np.array([120.0, 120.0, 120.0]))
+    assert tint.max() <= 1.0 and tint[1] == pytest.approx(1.0) and tint[0] < 0.5
+    assert np.allclose(catalog.tint_towards((250, 250, 250), np.array([100.0, 100.0, 100.0])), 1.0)
+    bump = np.zeros((32, 32), np.float32)
+    bump[12:20, 12:20] = 255
+    normal = np.asarray(Image.open(io.BytesIO(catalog.normal_from_height(bump))), dtype=np.float32)
+    assert normal[2, 2, 2] > 240 and abs(normal[2, 2, 0] - 128) < 6  # plano: apunta hacia arriba
+    assert normal[:, :, 0].max() - normal[:, :, 0].min() > 60  # los bordes del relieve se inclinan
+
+
+def test_regions_turn_a_mask_into_smooth_polygons():
+    mask = np.zeros((100, 100), bool)
+    mask[10:40, 20:70] = True  # arriba es el norte
+    mask[90, 90] = True  # una mancha mínima se descarta
+    shape = ground.regions(mask, 0.0, 0.0, 200.0, 200.0)
+    assert shape.area == pytest.approx(60 * 100, rel=0.12)
+    x0, y0, x1, y1 = shape.bounds
+    assert (x0, x1) == (pytest.approx(40, abs=3), pytest.approx(140, abs=3))
+    assert (y0, y1) == (pytest.approx(120, abs=3), pytest.approx(180, abs=3))
+    assert ground.regions(np.zeros((10, 10), bool), 0, 0, 20, 20) is None
+
+
+def test_gltf_writes_normal_and_orm_textures(tmp_path):
+    mesh = MeshBuilder()
+    mesh.add(np.array([[0, 0, 0], [1, 0, 0], [0, 1, 0]], np.float32), np.array([[0, 0, 1]] * 3, np.float32), np.array([0, 1, 2], np.uint32), uvs=np.zeros((3, 2), np.float32))
+    material = Material("Grass", image=_image_bytes((0, 200, 0), 8), normal_image=_image_bytes((128, 128, 255), 8), orm_image=_image_bytes((255, 200, 0), 8))
+    out = tmp_path / "m.glb"
+    write_glb(str(out), [Node("Ground", [(mesh, 0)])], [material])
+    doc = read_glb(out)
+    mat = doc["materials"][0]
+    pbr = mat["pbrMetallicRoughness"]
+    assert {"baseColorTexture", "metallicRoughnessTexture"} <= set(pbr) and pbr["roughnessFactor"] == 1.0 and pbr["metallicFactor"] == 1.0
+    assert mat["occlusionTexture"]["index"] == pbr["metallicRoughnessTexture"]["index"]
+    assert "normalTexture" in mat and len(doc["images"]) == 3
+
+
+def test_tiled_ground_uses_shared_materials_and_overlays(tmp_path, monkeypatch):
+    class WithTextures(FakeFetcher):
+        def get(self, url, **kwargs):
+            if "api.polyhaven.com" in url:
+                return json.dumps({k: {"1k": {"jpg": {"url": f"https://dl.polyhaven.org/{k}.jpg"}}} for k in ("Diffuse", "nor_gl", "arm")}).encode()
+            if "ambientcg" in url:
+                packed = io.BytesIO()
+                with zipfile.ZipFile(packed, "w") as archive:
+                    for kind in ("Color", "NormalGL", "Roughness", "AmbientOcclusion"):
+                        archive.writestr(f"Grass004_1K-JPG_{kind}.jpg", _image_bytes((120, 150, 90)))
+                return packed.getvalue()
+            return super().get(url, **kwargs)
+
+    monkeypatch.setattr(scene, "Fetcher", WithTextures)
+    out = tmp_path / "t.glb"
+    meta = scene.generate(scene.Options(lat=LAT, lon=LON, radius=250, output=str(out), cache_dir=str(tmp_path), photos=False, texture_size=64))
+    doc = read_glb(out)
+    assert meta["ground"]["mode"] == "tiled"
+    textured = [m for m in doc["materials"] if "normalTexture" in m]
+    assert textured and all("metallicRoughnessTexture" in m["pbrMetallicRoughness"] for m in textured)
+    assert len(doc["images"]) < 60  # materiales compartidos, no una imagen por trozo de terreno
+    assert any("Poly Haven" in line for line in meta["attribution"])
+    # Sin descargas el modelo sale igual, con las texturas que trae la herramienta.
+    monkeypatch.setattr(scene, "Fetcher", FakeFetcher)
+    meta = scene.generate(scene.Options(lat=LAT, lon=LON, radius=250, output=str(out), cache_dir=str(tmp_path), photos=False, download_textures=False))
+    assert not any("Poly Haven" in line for line in meta["attribution"])

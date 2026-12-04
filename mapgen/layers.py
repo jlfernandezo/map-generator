@@ -86,12 +86,15 @@ class Chunk:
         self.cx, self.cy = cx, cy
         self.x0, self.y0, self.x1, self.y1 = x0, y0, x1, y1
         self.material = material
+        self.uv_size: float | None = None  # si se define, la textura se repite cada tantos metros en vez de cubrir la baldosa
 
     @property
     def name(self) -> str:
         return f"{self.cx}_{self.cy}"
 
     def uv(self, x, y) -> np.ndarray:
+        if self.uv_size:
+            return np.stack([np.asarray(x) / self.uv_size, np.asarray(y) / self.uv_size], axis=-1)
         u = (np.asarray(x) - self.x0) / (self.x1 - self.x0)
         v = (self.y1 - np.asarray(y)) / (self.y1 - self.y0)
         return np.stack([u, v], axis=-1)
@@ -100,7 +103,7 @@ class Chunk:
 # -------------------------------------------------------------------- terreno
 
 
-def build_terrain(hf: HeightField, chunk: Chunk, i0: int, i1: int, j0: int, j1: int) -> MeshBuilder:
+def build_terrain(hf: HeightField, chunk: Chunk, i0: int, i1: int, j0: int, j1: int, colour=None) -> MeshBuilder:
     """Malla del terreno para las celdas [i0, i1] x [j0, j1] de la grilla."""
     xs = hf.x0 + np.arange(i0, i1 + 1) * hf.dx
     ys = hf.y0 + np.arange(j0, j1 + 1) * hf.dy
@@ -120,6 +123,7 @@ def build_terrain(hf: HeightField, chunk: Chunk, i0: int, i1: int, j0: int, j1: 
         nrm.reshape(-1, 3),
         idx,
         chunk.uv(gx.ravel(), gy.ravel()),
+        colour,
     )
     return mesh
 

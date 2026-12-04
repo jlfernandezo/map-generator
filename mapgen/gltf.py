@@ -24,6 +24,8 @@ class Material:
     repeat: bool = False
     double_sided: bool = False
     alpha_cutoff: float | None = None  # recorte por transparencia (hojas con textura calada)
+    normal_image: bytes | None = None  # mapa de normales (convención OpenGL, +Y arriba), JPEG o PNG
+    orm_image: bytes | None = None  # oclusión (R), rugosidad (G) y metal (B) en una sola imagen
 
 
 class MeshBuilder:
@@ -142,7 +144,19 @@ def write_glb(
             images.append({"bufferView": add_view(mat.image), "mimeType": mat.image_mime, "name": mat.name})
             textures.append({"source": len(images) - 1, "sampler": 1 if mat.repeat else 0})
             pbr["baseColorTexture"] = {"index": len(textures) - 1}
+        if mat.orm_image is not None:
+            # La textura manda: los factores quedan en 1 para no atenuarla.
+            images.append({"bufferView": add_view(mat.orm_image), "mimeType": "image/jpeg", "name": mat.name + "_orm"})
+            textures.append({"source": len(images) - 1, "sampler": 1 if mat.repeat else 0})
+            pbr["metallicRoughnessTexture"] = {"index": len(textures) - 1}
+            pbr["roughnessFactor"], pbr["metallicFactor"] = 1.0, 1.0
         entry = {"name": mat.name, "pbrMetallicRoughness": pbr, "doubleSided": bool(mat.double_sided)}
+        if mat.orm_image is not None:
+            entry["occlusionTexture"] = {"index": len(textures) - 1}
+        if mat.normal_image is not None:
+            images.append({"bufferView": add_view(mat.normal_image), "mimeType": "image/jpeg", "name": mat.name + "_normal"})
+            textures.append({"source": len(images) - 1, "sampler": 1 if mat.repeat else 0})
+            entry["normalTexture"] = {"index": len(textures) - 1}
         if mat.alpha_cutoff is not None:
             entry["alphaMode"], entry["alphaCutoff"] = "MASK", float(mat.alpha_cutoff)
         elif mat.color[3] < 1.0:

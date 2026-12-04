@@ -135,7 +135,8 @@ def class_map(sat_rgb, x0, y0, x1, y1, osm_areas, blocked_polys, blocked_lines, 
     ``sat_rgb``: imagen de referencia del rectángulo (o ``None``). ``osm_areas``: lista de
     (geometría, material) ya ordenada de mayor a menor. ``blocked_*``: edificios y calles,
     que tapan el suelo en la imagen y no deben opinar.
-    Devuelve (mapa de materiales, puntos donde la imagen opinó de verdad, puntos tapados, copas de árboles vistas).
+    Devuelve (mapa de materiales, puntos donde la imagen opinó de verdad, puntos tapados, copas de árboles vistas,
+    puntos decididos por un área de OSM).
     """
     size = sat_rgb.shape[1] if sat_rgb is not None else 256
     px_per_m = size / (x1 - x0)
@@ -158,7 +159,7 @@ def class_map(sat_rgb, x0, y0, x1, y1, osm_areas, blocked_polys, blocked_lines, 
         forced.polygon(geom, INDEX[name], restore=UNKNOWN)
     forced_arr = forced.array()
     final = np.where(forced_arr != UNKNOWN, forced_arr, resolved)
-    return final, seen != UNKNOWN, hidden, trees
+    return final, seen != UNKNOWN, hidden, trees, forced_arr != UNKNOWN
 
 
 def local_tones(samples: dict[int, list[np.ndarray]], strength: float = 0.6, limit: float = 45.0) -> dict[int, np.ndarray]:
@@ -251,3 +252,32 @@ def trees_from_canopy(trees: np.ndarray, x0: float, y0: float, x1: float, y1: fl
     py = np.clip(((y1 - gy) / (y1 - y0) * h).astype(int), 0, h - 1)
     keep = trees[py, px]
     return np.column_stack([gx[keep], gy[keep]])
+
+
+def regions(mask: np.ndarray, x0: float, y0: float, x1: float, y1: float, min_area: float = 20.0):
+    """Convierte una máscara (arriba es el norte) en polígonos de bordes redondeados, en metros."""
+    from shapely.geometry import box
+    from shapely.ops import unary_union
+
+    h, w = mask.shape
+    step = max(1, int(round(2.0 * w / (x1 - x0))))  # celdas de ~2 m: suficiente para una mancha de suelo
+    if step > 1:
+        hh, ww = h // step * step, w // step * step
+        mask = mask[:hh, :ww].reshape(hh // step, step, ww // step, step).mean(axis=(1, 3)) >= 0.5
+        h, w = mask.shape
+    sx, sy = (x1 - x0) / w, (y1 - y0) / h
+    cells = []
+    for row in range(h):
+        line = np.concatenate([[False], mask[row], [False]])
+        edges = np.flatnonzero(line[1:] != line[:-1])
+        top = y1 - row * sy
+        for start, end in zip(edges[::2], edges[1::2]):
+            cells.append(box(x0 + start * sx, top - sy, x0 + end * sx, top))
+    if not cells:
+        return None
+    merged = unary_union(cells)
+    soft = max(sx, sy) * 1.2
+    # Cerrar y abrir: borra los dientes de sierra de la grilla y las manchas mínimas.
+    merged = merged.buffer(soft, quad_segs=3).buffer(-2 * soft, quad_segs=3).buffer(soft, quad_segs=3).simplify(soft * 0.35)
+    parts = [p for p in polygons_of(merged) if p.area >= min_area]
+    return unary_union(parts) if parts else None
