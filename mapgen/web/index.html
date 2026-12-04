@@ -71,6 +71,7 @@
     <label><input type="checkbox" id="relief" checked> Relieve</label>
     <label><input type="checkbox" id="collision" checked> Colisiones</label>
     <label><input type="checkbox" id="furniture" checked> Mobiliario</label>
+    <label><input type="checkbox" id="barriers" checked> Rejas y muros</label>
     <label><input type="checkbox" id="photos" checked> Color por fotos</label>
   </div>
   <label for="ground">Suelo</label>
@@ -221,6 +222,7 @@ async function showResult(s) {
   $('facts').innerHTML = [
     ['Tamaño', fmt(s.size_m) + ' m'], ['Edificios', fmt(s.stats.buildings)], ['Calles', fmt(s.stats.roads)],
     ['Árboles', fmt(s.stats.trees)], ['Mobiliario', fmt(s.stats.furniture)],
+    ['Puentes', fmt(s.stats.bridges ?? 0)], ['Rejas, muros y setos', fmt(s.stats.barriers ?? 0)],
     ['Fachadas con color real', fmt(s.stats.buildings_with_photo_colour) + ' (' + fmt(s.stats.photos) + ' fotos)'],
     ['Edificios emblemáticos', fmt(s.stats.landmarks ?? 0) + ' (' + fmt(s.stats.landmarks_with_reference_colour ?? 0) + ' con foto)'], ['Triángulos', fmt(s.stats.triangles)],
     ['Archivo', s.stats.file_mb + ' MB'], ['Tiempo', s.stats.seconds + ' s'],
@@ -238,7 +240,7 @@ $('go').onclick = async () => {
   try {
     const body = { lat: +$('lat').value, lon: +$('lon').value, radius: +$('radius').value,
       resolution: +$('resolution').value, flat: !$('relief').checked };
-    ['buildings', 'roads', 'water', 'trees', 'collision', 'furniture', 'photos'].forEach(k => body[k] = $(k).checked);
+    ['buildings', 'roads', 'water', 'trees', 'collision', 'furniture', 'barriers', 'photos'].forEach(k => body[k] = $(k).checked);
     body.ground = $('ground').value;
     const token = $('token').value.trim();
     if (token) body.mapillary_token = token;

@@ -20,6 +20,8 @@ lugar del mundo: los datos son abiertos y de cobertura global.
 | Mobiliario | OpenStreetMap + reglas | Faroles, semáforos, bancas, paraderos y bolardos |
 | Agua y mar | OpenStreetMap | Mallas planas; el mar se aplana a nivel 0 |
 | Edificios que faltan | Microsoft Global ML Building Footprints | Donde OSM no tiene un edificio, se usa su planta detectada en imágenes aéreas |
+| Puentes | OpenStreetMap + relieve | Tablero elevado con rampas, barandas y pilares; pasos sobre nivel de varios pisos; los túneles no se dibujan |
+| Rejas, muros y setos | OpenStreetMap (`barrier=*`) | Siguen el terreno, con el alto etiquetado; dejan libre el paso de las calles |
 | Árboles | OpenStreetMap + imagen satelital como referencia | Hoja ancha, coníferas y palmeras según la especie etiquetada; relleno de bosques y parques |
 
 ![Avenida con pistas, veredas, pasos de cebra y faroles](docs/calles.jpg)
@@ -68,7 +70,7 @@ El mapa es un cuadrado de `2 × radio` de lado, centrado en el punto. Opciones m
 | `--chunk-size` | Lado de cada baldosa de terreno, en metros | 512 |
 | `--flat` | Terreno plano | no |
 | `--flatten-window`, `--flatten-slope` | Qué subidas y bajadas se consideran falsas y se aplanan | 200 m y 5° |
-| `--no-buildings`, `--no-roads`, `--no-water`, `--no-trees`, `--no-furniture` | Quitar una capa | — |
+| `--no-buildings`, `--no-roads`, `--no-water`, `--no-trees`, `--no-furniture`, `--no-barriers` | Quitar una capa | — |
 | `--rules` | Archivo JSON con tus reglas de calles | reglas incluidas |
 | `--models` | Carpeta con tus propios modelos `.glb` | modelos incluidos |
 | `--no-photos` | No usar fotos de calle para el color de fachadas | — |
@@ -250,7 +252,7 @@ Detalles de cómo viene el modelo:
 - **Colisiones:** `Terrain_*`, `Buildings_*`, `Roads` y `Sidewalks` llevan el sufijo `-col`, con el que
   Godot crea un `StaticBody3D` con colisión exacta al importar.
 - **Nodos:** `Terrain_x_y`, `Ground_x_y` (parches de otros suelos) y `Buildings_x_y` (uno por baldosa), `Roads`, `Sidewalks`, `Markings`, `Paths`,
-  `Rails`, `Water`, `Trees_<especie>_<variante>`, `Lamps`, `TrafficLights`, `Benches`, `BusShelters` y `Bollards`.
+  `Rails`, `Bridges`, `Barriers`, `Water`, `Trees_<especie>_<variante>`, `Lamps`, `TrafficLights`, `Benches`, `BusShelters` y `Bollards`.
 - **Instanciado:** árboles y mobiliario usan la extensión `EXT_mesh_gpu_instancing`, que Godot importa
   como `MultiMeshInstance3D`. Si tu versión no los muestra, genera con `--no-instancing`.
 - **Materiales:** `Ground_<suelo>` (`Ground_Grass`, `Ground_Paved`…), `RoadsUnpaved`, `Concrete`, `Facade_*`, `Roof_Tiles`, `Roof_Metal`, `Roof_Slate`, `Roof_Flat`, `Roads`, `Sidewalks`, `Markings`, `Water`,
@@ -258,7 +260,25 @@ Detalles de cómo viene el modelo:
 - **Texturas grandes:** para mapas extensos, en la pestaña *Import* del `.glb` conviene dejar las texturas
   en *VRAM Compressed*.
 
+## Puentes y cierres
+
+![Enlace de autopista de varios niveles](docs/puentes.jpg)
+
+Una vía con `bridge=*` no se apoya en el terreno. Sus extremos quedan a nivel del suelo y entre ellos
+el tablero va recto, de modo que cruza quebradas y ríos encajonados sin bajar. Si por debajo pasa otra
+calle o una vía férrea, sube 5,5 m por cada nivel (`layer`); sobre agua, al menos 2 m. La subida se
+hace con rampas de 7 %: cuando la calle que llega al puente no tiene cruces cerca, la rampa empieza en
+ella, como terraplén con muros; lo que falte se resuelve dentro del puente. Cada puente lleva
+barandas, pilares donde queda alto y su demarcación. En el `.json`, las vías sobre puente vienen con
+`"bridge": true` y la altura real de cada punto. Las vías en túnel (`tunnel=yes`) no se dibujan.
+
+Las rejas, muros, muros de contención, setos y defensas camineras (`barrier=*`) se levantan siguiendo
+el terreno, con el alto de la etiqueta `height` o uno típico. Las rejas usan una textura calada.
+
 ## Límites conocidos
+
+- **Los puentes ferroviarios no se elevan** y los túneles no tienen boca: la vía simplemente desaparece.
+- **Un puente corto sobre otra calle queda empinado** si sus accesos tienen cruces pegados al puente y no hay dónde hacer la rampa.
 
 - **Las fachadas no son fotos.** Son texturas genéricas por tipo de edificio; de las fotos solo se toma el color.
 - **Un edificio emblemático no queda idéntico al real.** Mejora su tipo de fachada, color, altura y techo,

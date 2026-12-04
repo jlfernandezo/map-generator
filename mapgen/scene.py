@@ -19,7 +19,7 @@ from shapely.ops import unary_union
 
 from . import footprints as ml_footprints
 from . import catalog as material_catalog
-from . import ground, landmarks, layers, photos, props, textures
+from . import barriers, ground, landmarks, layers, photos, props, textures
 from .fetch import Fetcher
 from .geo import Projection, meters_per_pixel
 from .gltf import Material, MeshBuilder, Node, load_glb, write_glb
@@ -58,6 +58,7 @@ class Options:
     water: bool = True
     trees: bool = True
     furniture: bool = True  # faroles, semáforos, bancas, paraderos, bolardos
+    barriers: bool = True  # rejas, muros, setos y defensas camineras
     max_trees: int = 6000
     roof_satellite_max_height: float = 30.0  # sobre esta altura el techo usa textura genérica
     collision: bool = True  # sufijo -col: Godot genera la colisión al importar
@@ -464,7 +465,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
         return cy * n_chunks + cx
 
     stats = {"buildings": 0, "landmarks": 0, "landmarks_with_reference_colour": 0, "buildings_with_photo_colour": 0,
-             "buildings_from_ml": 0, "photos": 0, "roads": 0, "trees": 0, "trees_from_imagery": 0, "furniture": 0}  # fmt: skip
+             "buildings_from_ml": 0, "photos": 0, "roads": 0, "trees": 0, "trees_from_imagery": 0, "furniture": 0, "bridges": 0, "barriers": 0}  # fmt: skip
 
     # ---- edificios: el color desde fotos y luego las mallas
     if not opts.buildings:
@@ -641,12 +642,14 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             "Sidewalks": ("sidewalk", lambda: dict(image=textures.pavement(), repeat=True, roughness=0.9)),
             "Markings": dict(color=(0.92, 0.92, 0.88, 1.0), roughness=0.6),
             "Rails": dict(color=(0.16, 0.14, 0.13, 1.0), roughness=0.95),
+            "Bridges": ("concrete", lambda: dict(image=textures.concrete(), repeat=True, roughness=0.9)),
         }
+        stats["bridges"] = len(streets.spans)
         for name, mesh in streets.meshes.items():
             if not mesh.empty:
-                mat_name = "Sidewalks" if name == "Paths" else name
-                suffix = col if name in ("Roads", "RoadsUnpaved", "Sidewalks") else ""
-                spec = mat_args[mat_name]
+                mat_name = "Sidewalks" if name == "Paths" else "Concrete" if name == "Bridges" else name
+                suffix = col if name in ("Roads", "RoadsUnpaved", "Sidewalks", "Bridges") else ""
+                spec = mat_args[name if name == "Bridges" else mat_name]
                 index = pbr(mat_name, *spec)[0] if isinstance(spec, tuple) else material(mat_name, **spec)
                 nodes.append(Node(name + suffix, [(mesh, index)]))
 
@@ -677,6 +680,24 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
         _add_curb(mesh, piers_geom, hf, 1.6, -1.5, drape_cell)
         if not mesh.empty:
             nodes.append(Node(f"Piers{col}", [(mesh, pbr("Concrete", "concrete", lambda: dict(image=textures.concrete(), repeat=True, roughness=0.9))[0])]))
+
+    # ---- cierres: rejas, muros y setos
+    if opts.barriers:
+        blocked_lines = unary_union([*footprints, *([streets.carriage, streets.decks] if streets else [])])
+        barrier_meshes, stats["barriers"] = barriers.build(features, hf, area, blocked_lines)
+        prims = []
+        for name, mesh in barrier_meshes.items():
+            if mesh.empty:
+                continue
+            if name == "Walls":
+                index = pbr("Concrete", "concrete", lambda: dict(image=textures.concrete(), repeat=True, roughness=0.9))[0]
+            elif name == "Hedges":
+                index = material("Leaves", image=textures.leaves(), repeat=True, roughness=0.9, double_sided=True)
+            else:
+                index = material("Fences", image=textures.fence(), image_mime="image/png", repeat=True, roughness=0.6, metallic=0.3, double_sided=True, alpha_cutoff=0.5)
+            prims.append((mesh, index))
+        if prims:
+            nodes.append(Node(f"Barriers{col}", prims))
 
     def ground_z(xy: np.ndarray) -> np.ndarray:
         z = hf.sample(xy[:, 0], xy[:, 1])
@@ -714,7 +735,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                     planted += [(p.x, p.y, f.tags) for p in (line.interpolate(d) for d in np.arange(2.0, line.length, 8.0))]
         if streets:
             planted += [(x, y, {}) for x, y, _ in streets.props.get("street_trees", [])]
-        blocked = unary_union([*footprints, water_geom, airfield_geom, *([streets.carriage] if streets else [])])
+        blocked = unary_union([*footprints, water_geom, airfield_geom, *([streets.carriage, streets.decks] if streets else [])])
         budget = max(0, opts.max_trees - len(planted))
         for kind, spacing in (("wood", 8.0), ("park", 22.0)):
             for f in features:

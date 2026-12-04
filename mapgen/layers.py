@@ -56,7 +56,14 @@ def split_by_grid(geom, bounds: tuple[float, float, float, float], cell: float) 
     pieces: list[Polygon] = []
 
     def recurse(g, x0, y0, x1, y1):
-        g = shapely.clip_by_rect(g, x0, y0, x1, y1)
+        try:
+            g = shapely.clip_by_rect(g, x0, y0, x1, y1)
+        except shapely.errors.GEOSException:
+            # Una astilla degenerada hace fallar el recorte rápido: se repara y se corta con el método general.
+            try:
+                g = shapely.make_valid(g).intersection(shapely.box(x0, y0, x1, y1))
+            except shapely.errors.GEOSException:
+                return
         if g.is_empty:
             return
         w, h = x1 - x0, y1 - y0

@@ -10,7 +10,7 @@ import shapely
 from shapely.geometry import LineString, Point, Polygon
 from shapely.ops import substring, unary_union
 
-from . import layers
+from . import bridges, layers
 from .gltf import MeshBuilder
 from .osm import Feature, parse_length
 from .rules import road_rule
@@ -43,6 +43,8 @@ class Streets:
     sidewalks: object = None
     lines: list = field(default_factory=list)
     count: int = 0
+    spans: list = field(default_factory=list)  # puentes y pasos sobre nivel
+    decks: object = None  # planta de los puentes: nada crece ni se planta ahí
 
     def ground_offset(self, x, y) -> np.ndarray:
         """Cuánto sobre el terreno queda el piso en cada punto (vereda o calzada)."""
@@ -163,13 +165,13 @@ def _direction(line: LineString, at: float) -> tuple[float, float]:
     return dx / norm, dy / norm
 
 
-def _add_flat(mesh: MeshBuilder, polys, hf: HeightField, offset: float, colour=None):
-    """Polígonos pequeños (trazos de pintura): se apoyan vértice a vértice."""
+def _add_flat(mesh: MeshBuilder, polys, hf: HeightField, offset: float, colour=None, height=None):
+    """Polígonos pequeños (trazos de pintura): se apoyan vértice a vértice, en el terreno o en ``height(x, y)``."""
     for poly in polys:
         for piece in layers.polygons_of(poly):
             verts, idx = layers.triangulate(piece)
             if len(idx):
-                z = hf.sample(verts[:, 0], verts[:, 1]) + offset
+                z = (height(verts[:, 0], verts[:, 1]) if height else hf.sample(verts[:, 0], verts[:, 1])) + offset
                 mesh.add(np.column_stack([verts, z]), layers.UP, idx, verts / 2.0, colour)
 
 
@@ -255,6 +257,24 @@ def apply_context(way: Way, urban: bool, looks_unpaved=None) -> None:
     way.lit = lit not in ("no", "disused") and (urban or lit in ("yes", "24/7", "automatic")) and not way.unpaved
 
 
+def paint_offsets(w: Way, marks: dict, lane: float) -> list[tuple[float, bool]]:
+    """Líneas pintadas de una vía: (distancia al eje, continua)."""
+    offsets: list[tuple[float, bool]] = []
+    lanes = max(1, w.lanes)
+    if w.oneway:
+        offsets += [((k - lanes / 2) * min(lane, w.width / lanes), False) for k in range(1, lanes)]
+    else:
+        per_side = lanes // 2
+        if w.rule.get("centre_line") and lanes >= 2:
+            offsets.append((0.0, lanes >= int(marks["solid_centre_from_lanes"])))
+        lane_w = min(lane, w.width / max(2, lanes))
+        for k in range(1, per_side):
+            offsets += [(k * lane_w, False), (-k * lane_w, False)]
+    if w.rule.get("edge_lines"):
+        offsets += [(w.width / 2 - 0.3, True), (-(w.width / 2 - 0.3), True)]
+    return offsets
+
+
 def build_streets(
     features: list[Feature], hf: HeightField, area, rules: dict, footprints: list, water, cell: float, urban: bool = True, looks_unpaved=None
 ) -> Streets:
@@ -267,11 +287,22 @@ def build_streets(
     paths = [w for w in ways if w.kind == "path"]
     result.count = len(ways)
     curb = float(rules["sidewalk"]["curb_height"])
+    # ---- puentes: salen de la lista de vías a nivel, junto con el tramo de calle que les sirve de rampa
+    rails = [f.geom for f in features if f.kind == "rail" and not bridges.is_bridge(f.tags)]
+    spans = bridges.plan(roads, paths, hf, area, rails, water, ROAD_OFFSET)
+    on_span = {id(w) for span in spans for w in span.ways}
+    roads = [w for w in roads if id(w) not in on_span and w.line is not None]
+    paths = [w for w in paths if id(w) not in on_span and w.line is not None]
+    result.spans = spans
+    result.decks = unary_union([span.footprint() for span in spans]) if spans else Polygon()
     sidewalk_top = ROAD_OFFSET + curb
     result._sidewalk_top = sidewalk_top
     marks = rules["markings"]
 
     carriage = layers.buffer_lines([(w.line, w.width) for w in roads], area)
+    ramps = [span.footprint(approaches_only=True) for span in spans if span.kind == "road"]
+    if any(not r.is_empty for r in ramps):
+        carriage = unary_union([carriage, *ramps]).intersection(area)
     result.carriage = carriage
 
     # ---- veredas: franja a cada lado, menos la calzada, los edificios y el agua
@@ -347,19 +378,7 @@ def build_streets(
     for w in roads:
         if w.unpaved:
             continue
-        offsets: list[tuple[float, bool]] = []  # (distancia al eje, continua)
-        lanes = max(1, w.lanes)
-        if w.oneway:
-            offsets += [((k - lanes / 2) * min(lane, w.width / lanes), False) for k in range(1, lanes)]
-        else:
-            per_side = lanes // 2
-            if w.rule.get("centre_line") and lanes >= 2:
-                offsets.append((0.0, lanes >= int(marks["solid_centre_from_lanes"])))
-            lane_w = min(lane, w.width / max(2, lanes))
-            for k in range(1, per_side):
-                offsets += [(k * lane_w, False), (-k * lane_w, False)]
-        if w.rule.get("edge_lines"):
-            offsets += [(w.width / 2 - 0.3, True), (-(w.width / 2 - 0.3), True)]
+        offsets = paint_offsets(w, marks, lane)
         if not offsets:
             continue
         base = w.line.intersection(area)
@@ -371,7 +390,22 @@ def build_streets(
     inside = [p for p in painted + zebra if area.contains(p)]
     _add_flat(mark_mesh, inside, hf, ROAD_OFFSET + 0.02)
 
-    result.meshes = {"Roads": road_mesh, "RoadsUnpaved": gravel_mesh, "Sidewalks": walk_mesh, "Paths": path_mesh, "Markings": mark_mesh}
+    # ---- puentes: tablero, veredas, barandas, pilares y su pintura
+    bridge_mesh = MeshBuilder()
+    under = unary_union([w.line for w in roads] + rails) if roads or rails else None
+    bridges.build(spans, hf, curb, road_mesh, walk_mesh, bridge_mesh, under)
+    for span in spans:
+        widest = max(span.ways, key=lambda w: w.width)
+        if span.kind != "road" or widest.unpaved:
+            continue
+        strokes = []
+        for distance, solid in paint_offsets(widest, marks, lane):
+            for part in _lines(span.line.intersection(area)):
+                for shifted in _offset(part, distance):
+                    strokes += stripe_pieces(shifted, float(marks["dash"]), 0.0 if solid else float(marks["gap"]), line_width, phase=1.0)
+        _add_flat(mark_mesh, [p for p in strokes if area.contains(p)], hf, 0.02, height=span.height)
+
+    result.meshes = {"Roads": road_mesh, "RoadsUnpaved": gravel_mesh, "Sidewalks": walk_mesh, "Paths": path_mesh, "Markings": mark_mesh, "Bridges": bridge_mesh}
 
     # ---- mobiliario
     built_geom = unary_union(footprints) if footprints else Polygon()
@@ -456,13 +490,16 @@ def build_streets(
 
     # ---- ejes de las vías, para usarlos en Godot
     step = max(cell, 5.0)
-    for w in ways:
-        clipped = w.line.intersection(area)
+    pieces = [(w, w.line, None) for w in ways if id(w) not in on_span and w.line is not None]
+    pieces += [(max(span.ways, key=lambda w: w.width), span.line, span) for span in spans]
+    for w, axis, span in pieces:
+        clipped = axis.intersection(area)
         for line in _lines(clipped):
             xy = np.asarray(line.segmentize(step).coords)
-            z = hf.sample(xy[:, 0], xy[:, 1]) + (ROAD_OFFSET if w.kind == "road" else 0.09)
+            z = span.height(xy[:, 0], xy[:, 1]) if span else hf.sample(xy[:, 0], xy[:, 1]) + (ROAD_OFFSET if w.kind == "road" else 0.09)
             result.lines.append(
                 {
+                    "bridge": span is not None,
                     "id": w.feature.osm_id,
                     "name": w.feature.tags.get("name", ""),
                     "highway": w.highway,

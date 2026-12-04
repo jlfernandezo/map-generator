@@ -51,6 +51,7 @@ out tags;
   way["aeroway"~"^(aerodrome|runway|taxiway|apron)$"];
   relation["aeroway"="aerodrome"]["type"="multipolygon"];
   way["man_made"="pier"];
+  way["barrier"~"^(fence|handrail|wall|retaining_wall|city_wall|jersey_barrier|guard_rail|hedge)$"];
   node["natural"="tree"];
   node["highway"~"^(crossing|traffic_signals|street_lamp|bus_stop)$"];
   node["amenity"="bench"];
@@ -61,7 +62,7 @@ out geom;"""
 
 @dataclass
 class Feature:
-    kind: str  # building | building_part | road | rail | water | waterway | coastline | wood | park | tree | tree_row
+    kind: str  # building | building_part | road | rail | water | waterway | coastline | wood | park | tree | tree_row | barrier…
     geom: object  # geometría shapely en coordenadas locales (metros)
     tags: dict = field(default_factory=dict)
     osm_id: int = 0
@@ -124,6 +125,8 @@ def _classify(tags: dict, is_node: bool) -> str | None:
         or aeroway == "aerodrome"
     ):
         return "precinct"  # recinto: los edificios que contiene heredan su tipo
+    if tags.get("barrier"):
+        return "barrier"  # un área con otro uso (un parque enrejado) conserva su tipo y su etiqueta ``barrier``
     return None
 
 

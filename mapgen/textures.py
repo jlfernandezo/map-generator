@@ -402,3 +402,19 @@ ROOF_BRIGHTNESS = 0.76  # brillo medio (lineal) de estas texturas: el color del 
 
 def roof_texture(kind: str) -> bytes:
     return _roof(kind)
+
+
+def fence(size: int = 256) -> bytes:
+    """Reja de barrotes (PNG con transparencia): cubre 2 m de largo y todo el alto del cierre."""
+    alpha = np.zeros((size, size), np.uint8)
+    bar = max(2, size // 48)
+    for x in range(0, size, size // 16):
+        alpha[:, x : x + bar] = 255
+    for y in (size // 14, size - size // 5):
+        alpha[y : y + bar + 1, :] = 255
+    post = max(4, size // 22)
+    alpha[:, :post] = 255
+    rgba = np.dstack([np.full((size, size, 3), 235, np.uint8), alpha])
+    out = io.BytesIO()
+    Image.fromarray(rgba, mode="RGBA").save(out, format="PNG", optimize=True)
+    return out.getvalue()

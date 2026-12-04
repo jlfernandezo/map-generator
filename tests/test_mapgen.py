@@ -13,7 +13,7 @@ from shapely.geometry import LineString, Point, Polygon, box
 
 import shapely
 
-from mapgen import catalog, footprints, ground, landmarks, layers, photos, props, scene, streets, textures
+from mapgen import barriers, bridges, catalog, footprints, ground, landmarks, layers, photos, props, scene, streets, textures
 from mapgen.geo import Projection, lonlat_to_tile_frac, meters_per_pixel, zoom_for_resolution
 from mapgen.gltf import Material, MeshBuilder, Node, load_glb, write_glb
 from mapgen.osm import Feature, country_of, ground_class, parse_length, parse_osm, sea_polygons
@@ -241,7 +241,7 @@ def test_streets_build_sidewalks_markings_and_furniture():
     assert 900 < out.sidewalks.area < 1700
     assert out.ground_offset([50.0], [5.5])[0] == pytest.approx(0.2)  # sobre la vereda
     assert out.ground_offset([50.0], [0.0])[0] == 0.0  # sobre la calzada
-    assert all(not mesh.empty for name, mesh in out.meshes.items() if name not in ("Paths", "RoadsUnpaved"))
+    assert all(not mesh.empty for name, mesh in out.meshes.items() if name not in ("Paths", "RoadsUnpaved", "Bridges"))
     assert len(out.props["traffic_lights"]) == 2 and len(out.props["benches"]) == 1
     assert len(out.props["lamps"]) >= 6
     for x, y, _ in out.props["lamps"] + out.props["traffic_lights"]:
@@ -839,3 +839,126 @@ def test_rejected_mapillary_token_is_explained():
     proj = Projection(LAT, LON)
     found, used, notes = photos.colours_from_photos(Rejecting(), proj, (LAT - 0.001, LON - 0.001, LAT + 0.001, LON + 0.001), [box(0, 0, 10, 10)], [6.0], "malo")
     assert not found and any("rechazó el token" in n for n in notes) and not any("malo" in n for n in notes)
+
+
+def _flat(size=300.0):
+    return HeightField(-size, -size, 4.0, 4.0, np.zeros((int(size / 2) + 1, int(size / 2) + 1)))
+
+
+def test_overpass_rises_over_the_road_below_with_ramps_on_the_approaches():
+    feats = [
+        Feature("road", LineString([(-250, 0), (-20, 0)]), {"highway": "secondary"}, 1),
+        Feature("road", LineString([(-20, 0), (20, 0)]), {"highway": "secondary", "bridge": "yes", "layer": "1"}, 2),
+        Feature("road", LineString([(20, 0), (250, 0)]), {"highway": "secondary"}, 3),
+        Feature("road", LineString([(0, -200), (0, 200)]), {"highway": "primary"}, 4),  # pasa por debajo
+    ]
+    area = box(-280, -280, 280, 280)
+    out = streets.build_streets(feats, _flat(), area, load_rules(), [], Polygon(), 8.0)
+    assert len(out.spans) == 1
+    span = out.spans[0]
+    assert span.rise == pytest.approx(bridges.CLEARANCE)
+    assert span.height([0.0], [0.0])[0] == pytest.approx(bridges.CLEARANCE, abs=0.3)  # libre sobre la calle de abajo
+    assert span.height([span.xy[0, 0]], [0.0])[0] < 0.2 and span.height([span.xy[-1, 0]], [0.0])[0] < 0.2  # llega a nivel
+    # La rampa usa la calle de acceso: unos 79 m a cada lado (5,5 m al 7 %).
+    assert span.line.length == pytest.approx(40 + 2 * bridges.CLEARANCE / bridges.GRADE, abs=2.0)
+    grade = np.abs(np.diff(span.z) / np.diff(span.s)).max()
+    assert grade < 0.16
+    # La calle de acceso quedó más corta y la de abajo intacta, a nivel.
+    lines = {row["id"]: row for row in out.lines}
+    assert lines[4]["bridge"] is False and max(p[1] for p in lines[4]["points"]) < 0.2
+    assert lines[2]["bridge"] is True and max(p[1] for p in lines[2]["points"]) > 5.0
+    assert max(abs(p[0]) for p in lines[1]["points"]) > 240 and min(abs(p[0]) for p in lines[1]["points"]) > 90
+    assert not out.meshes["Bridges"].empty
+    structure = out.meshes["Bridges"].arrays()[0]
+    assert structure[:, 2].max() == pytest.approx(bridges.CLEARANCE + bridges.PARAPET + 0.2, abs=0.4)
+    top = out.meshes["Roads"].arrays()[0][:, 2].max()
+    assert top == pytest.approx(bridges.CLEARANCE, abs=0.3)
+    assert out.decks.contains(Point(0, 0)) and out.carriage.contains(Point(-60, 0))
+
+
+def test_bridge_spans_a_valley_and_a_river_but_stays_low_without_a_crossing():
+    # Quebrada de 12 m de profundidad en x = 0: el tablero va recto de borde a borde.
+    xs = np.arange(-300, 304, 4.0)
+    heights = np.tile(-12.0 * np.exp(-((xs / 25.0) ** 2)), (len(xs), 1))
+    hf = HeightField(-300, -300, 4.0, 4.0, heights)
+    feats = [
+        Feature("road", LineString([(-200, 0), (-80, 0)]), {"highway": "tertiary"}, 1),
+        Feature("road", LineString([(-80, 0), (80, 0)]), {"highway": "tertiary", "bridge": "viaduct"}, 2),
+        Feature("road", LineString([(80, 0), (200, 0)]), {"highway": "tertiary"}, 3),
+    ]
+    area = box(-280, -280, 280, 280)
+    out = streets.build_streets(feats, hf, area, load_rules(), [], Polygon(), 8.0)
+    span = out.spans[0]
+    assert span.rise == 0.0 and span.line.length == pytest.approx(160, abs=1)
+    assert span.height([0.0], [0.0])[0] == pytest.approx(0.0, abs=0.3)  # 12 m sobre el fondo
+    low = out.meshes["Bridges"].arrays()[0][:, 2].min()
+    assert low < -11.0  # pilares hasta el fondo de la quebrada
+    # Sobre agua en terreno plano sube lo justo; un puente de un mapa cortado no baja en el borde.
+    river = box(-10, -300, 10, 300)
+    out = streets.build_streets(feats, _flat(), area, load_rules(), [], river, 8.0)
+    assert out.spans[0].rise == bridges.WATER_CLEARANCE
+    assert out.spans[0].height([0.0], [0.0])[0] == pytest.approx(bridges.WATER_CLEARANCE, abs=0.2)
+    cut = box(-280, -280, 0, 280)
+    out = streets.build_streets(feats, _flat(), cut, load_rules(), [], river, 8.0)
+    assert out.spans[0].height([-1.0], [0.0])[0] == pytest.approx(bridges.WATER_CLEARANCE, abs=0.2)
+    assert out.meshes["Roads"].arrays()[0][:, 0].max() <= 0.01
+
+
+def test_footbridge_and_tunnel():
+    feats = [
+        Feature("road", LineString([(0, -200), (0, 200)]), {"highway": "trunk"}, 1),
+        Feature("road", LineString([(-40, 0), (40, 0)]), {"highway": "footway", "bridge": "yes"}, 2),
+        Feature("road", LineString([(-200, 50), (200, 50)]), {"highway": "primary", "tunnel": "yes"}, 3),
+    ]
+    out = streets.build_streets(feats, _flat(), box(-280, -280, 280, 280), load_rules(), [], Polygon(), 8.0)
+    assert out.count == 2 and len(out.spans) == 1 and out.spans[0].kind == "path"
+    assert out.spans[0].height([0.0], [0.0])[0] > 4.5
+    assert not any(row["id"] == 3 for row in out.lines)
+
+
+def test_barriers_follow_the_ground_and_leave_gates_on_roads():
+    hf = HeightField(-100, -100, 4.0, 4.0, np.tile(np.arange(51) * 0.4, (51, 1)))  # sube hacia el este
+    feats = [
+        Feature("barrier", LineString([(-50, 10), (50, 10)]), {"barrier": "wall", "height": "3"}, 1),
+        Feature("barrier", LineString([(-50, 20), (50, 20)]), {"barrier": "fence"}, 2),
+        Feature("park", box(-40, -60, 40, -20), {"leisure": "park", "barrier": "hedge"}, 3),
+        Feature("barrier", LineString([(-50, 30), (50, 30)]), {"barrier": "kerb"}, 4),
+        Feature("barrier", Point(0, 0), {"barrier": "wall"}, 5),
+    ]
+    road = LineString([(0, -90), (0, 90)]).buffer(4)
+    meshes, count = barriers.build(feats, hf, box(-100, -100, 100, 100), road)
+    assert count == 3
+    walls, fences, hedges = (meshes[k].arrays()[0] for k in ("Walls", "Fences", "Hedges"))
+    assert not ((np.abs(walls[:, 0]) < 4.0).any() or (np.abs(fences[:, 0]) < 4.0).any())  # la calle queda libre
+    west, east = walls[walls[:, 0] < -40], walls[walls[:, 0] > 40]
+    assert east[:, 2].max() - west[:, 2].max() == pytest.approx(9.0, abs=1.0)  # sigue la pendiente
+    end = walls[walls[:, 0] < -49.5]
+    assert np.ptp(end[:, 2]) == pytest.approx(3.15, abs=0.3)
+    assert np.ptp(fences[fences[:, 0] < -45][:, 2]) == pytest.approx(1.75, abs=0.4)
+    assert hedges[:, 1].min() < -59 and hedges[:, 1].max() > -21  # el borde del parque
+    png = Image.open(io.BytesIO(textures.fence()))
+    assert png.mode == "RGBA" and 0 < np.asarray(png)[..., 3].mean() < 128
+
+
+def test_scene_reports_bridges_and_barriers(tmp_path, monkeypatch):
+    class WithExtras(FakeFetcher):
+        def post_form(self, urls, data, **kwargs):
+            osm = fake_osm()
+            assert "barrier" in data["data"]
+            osm["elements"] += [
+                {"type": "way", "id": 50, "tags": {"barrier": "fence"}, "geometry": [_node(LAT + 0.0015, LON + 0.0005), _node(LAT + 0.0015, LON + 0.0015)]},
+                {"type": "way", "id": 51, "tags": {"highway": "tertiary", "bridge": "yes"}, "geometry": [_node(LAT + 0.0008, LON - 0.0008), _node(LAT + 0.0008, LON + 0.0002)]},
+            ]
+            return json.dumps(osm).encode()
+
+    monkeypatch.setattr(scene, "Fetcher", WithExtras)
+    out = tmp_path / "b.glb"
+    meta = scene.generate(scene.Options(lat=LAT, lon=LON, radius=250, output=str(out), cache_dir=str(tmp_path), photos=False, download_textures=False))
+    assert meta["stats"]["bridges"] == 1 and meta["stats"]["barriers"] == 1
+    doc = read_glb(out)
+    names = {n["name"] for n in doc["nodes"]}
+    assert {"Bridges-col", "Barriers-col"} <= names
+    fences = next(m for m in doc["materials"] if m["name"] == "Fences")
+    assert fences["alphaMode"] == "MASK" and fences["doubleSided"]
+    meta = scene.generate(scene.Options(lat=LAT, lon=LON, radius=250, output=str(out), cache_dir=str(tmp_path), photos=False, download_textures=False, barriers=False))
+    assert "Barriers-col" not in {n["name"] for n in read_glb(out)["nodes"]}

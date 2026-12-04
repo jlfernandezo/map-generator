@@ -35,6 +35,7 @@ def _add_generate(sub) -> None:
     p.add_argument("--no-trees", action="store_true", help="Sin árboles")
     p.add_argument("--max-trees", type=int, default=6000, help="Máximo de árboles (6000)")
     p.add_argument("--no-furniture", action="store_true", help="Sin faroles, semáforos, bancas ni paraderos")
+    p.add_argument("--no-barriers", action="store_true", help="Sin rejas, muros ni setos")
     p.add_argument("--no-photos", action="store_true", help="No usar fotos de calle para el color de las fachadas")
     p.add_argument("--no-ml-buildings", action="store_true", help="No completar con huellas detectadas en imágenes los edificios que OSM no tiene")
     p.add_argument("--no-landmarks", action="store_true", help="No tratar distinto a los edificios emblemáticos ni consultar Wikidata")
@@ -85,6 +86,7 @@ def options_from_args(args) -> Options:
         max_trees=args.max_trees,
         collision=not args.no_collision,
         furniture=not args.no_furniture,
+        barriers=not args.no_barriers,
         photos=not args.no_photos,
         landmarks=not args.no_landmarks,
         ml_buildings=not args.no_ml_buildings,
