@@ -106,6 +106,20 @@ Efecto medido sobre las calles (cambios de sentido de la pendiente por kilómetr
 Si en tu zona se pierde un desnivel real y pequeño (una quebrada baja, un terraplén), baja `window_m`
 o `max_slope_deg`. Si quedan lomos falsos, súbelos.
 
+## Techos (`buildings.default_roofs`)
+
+La etiqueta `roof:shape` de OSM siempre manda (`gabled`, `hipped`, `pyramidal`, `dome`, `round`,
+`skillion`; cualquier otra queda plana) y `roof:height` o `roof:levels` fijan su alto. Donde no hay
+etiqueta, `default_roofs` asigna una forma según el valor de `building`:
+
+```json
+{ "buildings": { "default_roofs": { "church": "gabled", "house": "hipped", "warehouse": "gabled" } } }
+```
+
+La regla no se aplica si el edificio mide más de 30 m, ocupa más de 2.500 m² o su planta llena menos
+del 60 % del rectángulo que la envuelve: en esos casos adivinar el techo sale peor que dejarlo plano.
+Para volver a techos planos en todo, deja `default_roofs` vacío.
+
 ## Lo que todavía no cubren las reglas
 
 - Bandejones centrales, ciclovías pintadas en la calzada y estacionamientos.

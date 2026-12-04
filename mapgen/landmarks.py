@@ -1,0 +1,303 @@
+"""Edificios reconocibles: qué son, cómo se ven y sus fotos de referencia.
+
+De OpenStreetMap sale el tipo (iglesia, hospital, universidad, centro comercial,
+terminal, puerto...). De Wikidata, cuando el edificio está enlazado, salen su foto
+principal, altura, pisos y material. De la foto se toma el color de la fachada.
+"""
+
+from __future__ import annotations
+
+import io
+import json
+import math
+import urllib.parse
+from dataclasses import dataclass, field
+
+import numpy as np
+import shapely
+from PIL import Image
+
+from .fetch import FetchError, Fetcher
+from .photos import _useful, facade_colours
+
+SPARQL_URL = "https://query.wikidata.org/sparql?format=json&query="
+FILE_URL = "https://commons.wikimedia.org/wiki/Special:FilePath/{name}?width={width}"
+
+WORSHIP_BUILDINGS = {"church", "cathedral", "chapel", "basilica", "mosque", "synagogue", "temple", "shrine", "monastery"}
+CIVIC_AMENITIES = {"townhall", "courthouse", "library", "theatre", "post_office", "fire_station", "police", "embassy",
+                   "arts_centre", "community_centre", "public_building", "bank", "cinema"}  # fmt: skip
+# Categoría -> estilo de fachada que se usa si nada más lo decide.
+CATEGORY_STYLE = {
+    "worship": "monumental",
+    "heritage": "monumental",
+    "civic": "monumental",
+    "museum": "monumental",
+    "hospital": "institutional",
+    "education": "institutional",
+    "stadium": "institutional",
+    "mall": "retail",
+    "airport": "office",
+    "station": "office",
+    "port": "industrial",
+    "hotel": "office",
+}
+CATEGORY_NAMES = {
+    "worship": "Templo", "heritage": "Patrimonio", "civic": "Edificio cívico", "museum": "Museo",
+    "hospital": "Hospital", "education": "Educación", "stadium": "Estadio", "mall": "Centro comercial",
+    "airport": "Aeropuerto", "station": "Estación", "port": "Puerto", "hotel": "Hotel",
+}  # fmt: skip
+MATERIAL_STYLE = {
+    "brick": "brick", "ladrillo": "brick", "stone": "monumental", "sandstone": "monumental", "limestone": "monumental",
+    "marble": "monumental", "granite": "monumental", "masonry": "monumental", "piedra": "monumental",
+    "glass": "office", "vidrio": "office", "metal": "industrial", "steel": "industrial",
+}  # fmt: skip
+
+
+def category(tags: dict) -> str | None:
+    """Tipo de edificio emblemático según sus etiquetas de OSM, o ``None``."""
+    building = tags.get("building") or tags.get("building:part") or ""
+    amenity = tags.get("amenity", "")
+    if amenity == "place_of_worship" or building in WORSHIP_BUILDINGS:
+        return "worship"
+    if amenity in ("hospital", "clinic") or building == "hospital" or tags.get("healthcare") == "hospital":
+        return "hospital"
+    if amenity in ("university", "college", "school", "kindergarten") or building in ("university", "college", "school"):
+        return "education"
+    if tags.get("shop") in ("mall", "department_store", "supermarket") or building in ("retail", "supermarket", "mall"):
+        return "mall"
+    if tags.get("aeroway") in ("terminal", "hangar", "aerodrome") or building in ("hangar", "terminal"):
+        return "airport"
+    if tags.get("landuse") in ("harbour", "port") or tags.get("industrial") == "port" or tags.get("harbour") == "yes":
+        return "port"
+    if tags.get("railway") == "station" or tags.get("public_transport") == "station" or building in ("train_station", "transportation"):
+        return "station"
+    if tags.get("leisure") == "stadium" or building in ("stadium", "grandstand"):
+        return "stadium"
+    if tags.get("tourism") in ("museum", "gallery"):
+        return "museum"
+    if amenity in CIVIC_AMENITIES or building in ("civic", "government", "public") or tags.get("office") == "government":
+        return "civic"
+    if tags.get("historic") or tags.get("heritage") or tags.get("tourism") == "attraction":
+        return "heritage"
+    if tags.get("tourism") == "hotel" or building == "hotel":
+        return "hotel"
+    return None
+
+
+@dataclass
+class Landmark:
+    index: int  # posición en la lista de edificios
+    category: str
+    name: str = ""
+    wikidata: str = ""
+    inherited: bool = False  # el tipo viene del recinto que lo contiene (campus, hospital, puerto)
+    image: str = ""  # nombre del archivo en Wikimedia Commons
+    commons_category: str = ""
+    height: float | None = None
+    floors: float | None = None
+    materials: list[str] = field(default_factory=list)
+    styles: list[str] = field(default_factory=list)
+    colour: np.ndarray | None = None
+    matched_by_name: bool = False  # el enlace con Wikidata se dedujo por nombre y cercanía
+
+    @property
+    def image_url(self) -> str:
+        return FILE_URL.format(name=urllib.parse.quote(self.image.replace(" ", "_")), width=800) if self.image else ""
+
+    @property
+    def page_url(self) -> str:
+        return "https://commons.wikimedia.org/wiki/File:" + urllib.parse.quote(self.image.replace(" ", "_")) if self.image else ""
+
+
+def find_landmarks(records: list[dict], areas: list) -> list[Landmark]:
+    """Marca los edificios emblemáticos. ``areas`` son recintos (campus, hospitales, puertos)."""
+    tree = shapely.STRtree([a.geom for a in areas]) if areas else None
+    found = []
+    for index, rec in enumerate(records):
+        tags = rec["feat"].tags
+        cat = category(tags)
+        qid = tags.get("wikidata", "")
+        inherited = False
+        name = tags.get("name", "")
+        if cat is None and (qid or tags.get("wikipedia")):
+            cat = "heritage"
+        if cat is None and tree is not None:
+            for hit in tree.query(rec["poly"].representative_point(), predicate="within"):
+                area = areas[int(hit)]
+                cat = category(area.tags) or ("heritage" if area.tags.get("wikidata") else None)
+                if cat:
+                    name = name or area.tags.get("name", "")
+                    if area.kind == "building":
+                        # Parte de un edificio dibujado por piezas: es el mismo edificio.
+                        qid = qid or area.tags.get("wikidata", "")
+                        tags = {**area.tags, **tags}
+                    else:
+                        inherited = True
+                    break
+        if cat is None:
+            continue
+        image = ""
+        commons = tags.get("wikimedia_commons", "")
+        if commons.startswith("File:"):
+            image = commons[5:]
+        found.append(Landmark(index, cat, name, qid if qid.startswith("Q") else "", inherited, image))
+    return found
+
+
+_FIELDS = (
+    "OPTIONAL { ?i wdt:P18 ?img } OPTIONAL { ?i wdt:P373 ?cat } OPTIONAL { ?i wdt:P2048 ?h } "
+    "OPTIONAL { ?i wdt:P1101 ?floors } OPTIONAL { ?i wdt:P186 ?mat } OPTIONAL { ?i wdt:P149 ?style } "
+    'OPTIONAL { ?i rdfs:label ?les FILTER(lang(?les) = "es") } OPTIONAL { ?i rdfs:label ?len FILTER(lang(?len) = "en") } '
+    'SERVICE wikibase:label { bd:serviceParam wikibase:language "en,es". } }'
+)
+_SELECT = "SELECT ?i ?loc ?img ?cat ?h ?floors ?matLabel ?styleLabel ?les ?len WHERE { "
+_STOPWORDS = {"de", "del", "la", "las", "el", "los", "y", "the", "of", "and", "en", "a"}
+
+
+def _sparql(fetcher: Fetcher, query: str) -> dict[str, dict]:
+    raw = fetcher.get(SPARQL_URL + urllib.parse.quote(query))
+    data: dict[str, dict] = {}
+    for row in json.loads(raw)["results"]["bindings"]:
+        entry = data.setdefault(row["i"]["value"].rsplit("/", 1)[1], {"mat": set(), "style": set(), "names": set()})
+        if "img" in row:
+            entry.setdefault("img", urllib.parse.unquote(row["img"]["value"].rsplit("/", 1)[1]))
+        if "cat" in row:
+            entry["cat"] = row["cat"]["value"]
+        if "loc" in row and row["loc"]["value"].startswith("Point("):
+            lon, lat = row["loc"]["value"][6:-1].split()
+            entry["lonlat"] = (float(lon), float(lat))
+        for key in ("h", "floors"):
+            try:
+                if key in row:
+                    entry.setdefault(key, float(row[key]["value"]))
+            except ValueError:
+                pass
+        for key in ("les", "len"):
+            if key in row:
+                entry["names"].add(row[key]["value"])
+        if "matLabel" in row:
+            entry["mat"].add(row["matLabel"]["value"].lower())
+        if "styleLabel" in row:
+            entry["style"].add(row["styleLabel"]["value"])
+    return data
+
+
+def _tokens(name: str) -> set[str]:
+    import unicodedata
+
+    plain = unicodedata.normalize("NFKD", name.lower()).encode("ascii", "ignore").decode()
+    words = "".join(ch if ch.isalnum() else " " for ch in plain).split()
+    return {w for w in words if w not in _STOPWORDS}
+
+
+def same_name(a: str, b: str) -> bool:
+    """¿Dos nombres hablan del mismo lugar? Exige que el más corto esté casi entero en el otro."""
+    ta, tb = _tokens(a), _tokens(b)
+    if not ta or not tb:
+        return False
+    shared = ta & tb
+    return len(shared) / min(len(ta), len(tb)) >= 0.75 and any(len(w) > 3 for w in shared) and len(shared) >= min(2, len(ta), len(tb))
+
+
+def fetch_wikidata(fetcher: Fetcher, landmarks: list[Landmark], bbox=None, positions: dict | None = None) -> None:
+    """Completa foto, altura, pisos, material y estilo desde Wikidata.
+
+    Los edificios enlazados en OSM (``wikidata=Q…``) se consultan directo. Los que solo
+    tienen nombre se emparejan con los lugares de Wikidata que caen dentro del área
+    (``bbox`` = sur, oeste, norte, este), por nombre y a menos de 250 m
+    (``positions`` = índice de edificio -> (lat, lon)).
+    """
+    data: dict[str, dict] = {}
+    ids = sorted({lm.wikidata for lm in landmarks if lm.wikidata})
+    for start in range(0, len(ids), 150):
+        values = " ".join("wd:" + q for q in ids[start : start + 150])
+        data.update(_sparql(fetcher, _SELECT + "VALUES ?i { " + values + " } OPTIONAL { ?i wdt:P625 ?loc } " + _FIELDS))
+    unlinked = [lm for lm in landmarks if not lm.wikidata and lm.name and not lm.inherited]
+    if bbox and positions and unlinked:
+        south, west, north, east = bbox
+        area = (
+            "SERVICE wikibase:box { ?i wdt:P625 ?loc . "
+            f'bd:serviceParam wikibase:cornerSouthWest "Point({west:.5f} {south:.5f})"^^geo:wktLiteral ; '
+            f'wikibase:cornerNorthEast "Point({east:.5f} {north:.5f})"^^geo:wktLiteral ' + "} "
+        )
+        nearby = _sparql(fetcher, _SELECT + area + _FIELDS)
+        for lm in unlinked:
+            lat, lon = positions[lm.index]
+            best = None
+            for qid, entry in nearby.items():
+                if "lonlat" not in entry or not any(same_name(lm.name, name) for name in entry["names"]):
+                    continue
+                dx = (entry["lonlat"][0] - lon) * 111320 * math.cos(math.radians(lat))
+                dy = (entry["lonlat"][1] - lat) * 111320
+                dist = math.hypot(dx, dy)
+                if dist <= 250 and (best is None or dist < best[0]):
+                    best = (dist, qid)
+            if best:
+                lm.wikidata, lm.matched_by_name = best[1], True
+                data[best[1]] = nearby[best[1]]
+    for lm in landmarks:
+        entry = data.get(lm.wikidata)
+        if not entry:
+            continue
+        lm.image = lm.image or entry.get("img", "")
+        lm.commons_category = entry.get("cat", "")
+        lm.height, lm.floors = entry.get("h"), entry.get("floors")
+        lm.materials, lm.styles = sorted(entry["mat"]), sorted(entry["style"])
+
+
+def colour_from_reference(image: np.ndarray) -> np.ndarray | None:
+    """Color de fachada desde una foto del edificio, o ``None`` si la foto no sirve.
+
+    Solo se confía en fotos de exterior y de día: deben mostrar cielo arriba.
+    El edificio se busca en la franja central, bajo el cielo y sobre la calle.
+    """
+    h, w = image.shape[:2]
+    top = image[: h // 3].reshape(-1, 3).astype(int)
+    sky = ((top[:, 2] > top[:, 0] + 10) & (top[:, 2] >= top[:, 1]) & (top.max(axis=1) > 150)) | (top.min(axis=1) > 215)
+    if sky.mean() < 0.06:
+        return None
+    centre = image[int(h * 0.3) : int(h * 0.78), int(w * 0.22) : int(w * 0.78)].reshape(-1, 3)
+    if _useful(centre).mean() < 0.35:
+        return None
+    result = facade_colours({0: [centre[:: max(1, len(centre) // 6000)]]})
+    return result[0]["colour"] if 0 in result else None
+
+
+def colours_from_references(fetcher: Fetcher, landmarks: list[Landmark]) -> list[str]:
+    """Baja la foto de referencia de cada edificio emblemático y le saca el color."""
+    notes = []
+    todo = [lm for lm in landmarks if lm.image and not lm.inherited]
+    blobs = fetcher.get_many([lm.image_url for lm in todo], workers=4, allow_404=True, skip_errors=True)
+    failed = 0
+    for lm, blob in zip(todo, blobs):
+        if not blob:
+            failed += 1
+            continue
+        try:
+            image = np.asarray(Image.open(io.BytesIO(blob)).convert("RGB"))
+        except OSError:
+            continue
+        lm.colour = colour_from_reference(image)
+    if failed:
+        notes.append(f"No se pudieron bajar {failed} fotos de referencia")
+    return notes
+
+
+def facade_style(lm: Landmark, tags: dict, fallback: str) -> str:
+    """Estilo de fachada: primero el material, después el tipo de edificio."""
+    materials = [tags.get("building:material", "").lower(), *lm.materials]
+    for material in materials:
+        for word, style in MATERIAL_STYLE.items():
+            if word in material:
+                return style
+    if lm.inherited and fallback in ("industrial", "office"):
+        return fallback
+    return CATEGORY_STYLE.get(lm.category, fallback)
+
+
+def try_wikidata(fetcher: Fetcher, landmarks: list[Landmark], bbox=None, positions=None) -> list[str]:
+    try:
+        fetch_wikidata(fetcher, landmarks, bbox, positions)
+    except (FetchError, ValueError, KeyError) as exc:
+        return [f"Wikidata no respondió: {exc}"]
+    return []

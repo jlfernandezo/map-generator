@@ -169,3 +169,139 @@ def bark(size: int = 256) -> bytes:
     arr += (stretched.T * 46)[..., None]
     arr += rng.normal(0, 5, (size, size))[..., None]
     return _encode(arr)
+
+
+def _arch(draw, box, fill):
+    """Ventana alta rematada en arco de medio punto."""
+    left, top, right, bottom = box
+    radius = (right - left) / 2
+    draw.rectangle([left, top + radius, right, bottom], fill=fill)
+    draw.pieslice([left, top, right, top + 2 * radius], 180, 360, fill=fill)
+
+
+def facade_monumental(size: int = 1024) -> bytes:
+    """Piedra en sillares con ventanas altas en arco: iglesias, palacios, edificios cívicos."""
+    rng = np.random.default_rng(131)
+    cell = size // FACADE_BAYS
+    img = Image.new("RGB", (size, size), (226, 220, 206))
+    draw = ImageDraw.Draw(img)
+    course = cell // 6
+    for row in range(size // course + 1):
+        y = row * course
+        draw.line([(0, y), (size, y)], fill=(196, 189, 174), width=max(1, cell // 90))
+        shift = (row % 2) * cell // 4
+        for x in range(-cell, size + cell, cell // 2):
+            draw.line([(x + shift, y), (x + shift, y + course)], fill=(200, 193, 178), width=max(1, cell // 110))
+    for floor in range(FACADE_FLOORS):
+        for bay in range(FACADE_BAYS):
+            x, y = bay * cell, floor * cell
+            left, right = x + int(cell * (FACADE_MARGIN + 0.14)), x + cell - int(cell * 0.22)
+            top, bottom = y + int(cell * 0.16), y + int(cell * 0.8)
+            frame = max(3, cell // 28)
+            _arch(draw, [left - frame, top - frame, right + frame, bottom + frame], (238, 233, 222))
+            dark = int(rng.integers(30, 62))
+            _arch(draw, [left, top, right, bottom], (dark, dark + 8, dark + 18))
+            draw.line([((left + right) // 2, top), ((left + right) // 2, bottom)], fill=(238, 233, 222), width=max(2, frame // 2))
+            draw.line([(left, (top + bottom) // 2), (right, (top + bottom) // 2)], fill=(238, 233, 222), width=max(2, frame // 2))
+            draw.rectangle([left - frame * 2, bottom + frame, right + frame * 2, bottom + frame * 3], fill=(206, 199, 184))
+        band = max(4, cell // 18)
+        draw.rectangle([0, floor * cell, size, floor * cell + band], fill=(240, 235, 224))
+        draw.line([(0, floor * cell + band), (size, floor * cell + band)], fill=(176, 168, 152), width=max(1, cell // 80))
+    arr = np.asarray(img.filter(ImageFilter.GaussianBlur(0.6)), dtype=np.float64)
+    arr += _noise(rng, size, 11.0)[..., None]
+    return _encode(arr)
+
+
+def facade_institutional(size: int = 1024) -> bytes:
+    """Franjas continuas de ventanas entre antepechos lisos: hospitales, colegios, universidades."""
+    rng = np.random.default_rng(149)
+    cell = size // FACADE_BAYS
+    img = Image.new("RGB", (size, size), (232, 230, 224))
+    draw = ImageDraw.Draw(img)
+    for floor in range(FACADE_FLOORS):
+        y = floor * cell
+        top, bottom = y + int(cell * 0.24), y + int(cell * 0.66)
+        for bay in range(FACADE_BAYS):
+            x = bay * cell
+            left, right = x + int(cell * FACADE_MARGIN * 0.6), x + cell - int(cell * 0.03)
+            tone = int(rng.integers(38, 80))
+            draw.rectangle([left, top, right, bottom], fill=(tone, tone + 12, tone + 24))
+            if rng.random() < 0.4:
+                drop = top + int((bottom - top) * rng.uniform(0.3, 0.8))
+                light = int(rng.integers(170, 215))
+                draw.rectangle([left, top, right, drop], fill=(light, light, light - 8))
+            for k in (1, 2):
+                mx = left + (right - left) * k // 3
+                draw.line([(mx, top), (mx, bottom)], fill=(150, 152, 154), width=max(2, cell // 60))
+        draw.rectangle([0, top - max(2, cell // 50), size, top], fill=(190, 188, 182))
+        draw.rectangle([0, bottom, size, bottom + max(2, cell // 40)], fill=(190, 188, 182))
+    arr = np.asarray(img.filter(ImageFilter.GaussianBlur(0.6)), dtype=np.float64)
+    arr += _noise(rng, size, 8.0)[..., None]
+    return _encode(arr)
+
+
+def facade_retail(size: int = 1024) -> bytes:
+    """Grandes paneles ciegos con juntas: centros comerciales y supermercados."""
+    rng = np.random.default_rng(163)
+    cell = size // FACADE_BAYS
+    arr = np.full((size, size, 3), 228.0)
+    arr += _noise(rng, size, 7.0)[..., None]
+    for k in range(0, size, cell):
+        arr[:, k : k + max(2, cell // 70)] -= 34
+    for k in range(0, size, cell * 2):
+        arr[k : k + max(2, cell // 70), :] -= 34
+        arr[k + cell - cell // 10 : k + cell, :] -= 12  # franja de remate
+    return _encode(arr)
+
+
+def facade_brick(size: int = 1024) -> bytes:
+    """Ladrillo a la vista con ventanas."""
+    rng = np.random.default_rng(179)
+    cell = size // FACADE_BAYS
+    img = Image.new("RGB", (size, size), (214, 206, 198))
+    draw = ImageDraw.Draw(img)
+    course, length = cell // 14, cell // 5
+    for row in range(size // course + 1):
+        y = row * course
+        for col in range(-1, size // length + 2):
+            x = col * length + (row % 2) * length // 2
+            tone = rng.uniform(0.86, 1.08)
+            draw.rectangle([x + 1, y + 1, x + length - 2, y + course - 2], fill=(int(236 * tone), int(214 * tone), int(200 * tone)))
+    for floor in range(FACADE_FLOORS):
+        for bay in range(FACADE_BAYS):
+            x, y = bay * cell, floor * cell
+            left, right = x + int(cell * (FACADE_MARGIN + 0.08)), x + cell - int(cell * 0.16)
+            top, bottom = y + int(cell * 0.22), y + int(cell * 0.72)
+            frame = max(2, cell // 40)
+            draw.rectangle([left - frame, top - frame * 3, right + frame, top - frame], fill=(244, 240, 232))
+            dark = int(rng.integers(34, 70))
+            draw.rectangle([left, top, right, bottom], fill=(dark, dark + 10, dark + 20))
+            draw.rectangle([left, top, right, bottom], outline=(244, 240, 232), width=frame)
+            draw.line([((left + right) // 2, top), ((left + right) // 2, bottom)], fill=(244, 240, 232), width=frame)
+            draw.rectangle([left - frame * 2, bottom + frame, right + frame * 2, bottom + frame * 3], fill=(244, 240, 232))
+    arr = np.asarray(img.filter(ImageFilter.GaussianBlur(0.5)), dtype=np.float64)
+    arr += _noise(rng, size, 8.0)[..., None]
+    return _encode(arr)
+
+
+def concrete(size: int = 512) -> bytes:
+    """Hormigón claro con juntas: muelles y losas de aeropuerto."""
+    rng = np.random.default_rng(191)
+    arr = np.full((size, size, 3), 176.0)
+    arr += _noise(rng, size, 12.0)[..., None]
+    arr += rng.normal(0, 4, (size, size))[..., None]
+    arr[:3] -= 30
+    arr[:, :3] -= 30
+    return _encode(arr)
+
+
+# Estilo de fachada -> (textura, ancho de módulo en metros, alto de piso en metros, rugosidad, metalicidad)
+FACADE_STYLES = {
+    "residential": (facade_residential, 3.4, 3.2, 0.85, 0.0),
+    "office": (facade_office, 3.0, 3.6, 0.3, 0.1),
+    "industrial": (facade_industrial, 6.0, 4.0, 0.6, 0.2),
+    "monumental": (facade_monumental, 4.6, 5.2, 0.9, 0.0),
+    "institutional": (facade_institutional, 4.2, 3.6, 0.8, 0.0),
+    "retail": (facade_retail, 6.0, 6.0, 0.75, 0.0),
+    "brick": (facade_brick, 3.4, 3.2, 0.9, 0.0),
+}

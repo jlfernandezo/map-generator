@@ -9,7 +9,9 @@ import pytest
 from PIL import Image
 from shapely.geometry import LineString, Point, Polygon, box
 
-from mapgen import layers, photos, props, scene, streets
+import shapely
+
+from mapgen import landmarks, layers, photos, props, scene, streets
 from mapgen.geo import Projection, lonlat_to_tile_frac, meters_per_pixel, zoom_for_resolution
 from mapgen.gltf import Material, MeshBuilder, Node, load_glb, write_glb
 from mapgen.osm import Feature, parse_length, parse_osm, sea_polygons
@@ -406,3 +408,96 @@ def test_generate_rejects_bad_input(tmp_path):
         scene.generate(scene.Options(lat=95.0, lon=0.0, output=str(tmp_path / "x.glb")))
     with pytest.raises(ValueError):
         scene.generate(scene.Options(lat=0.0, lon=0.0, radius=50000, output=str(tmp_path / "x.glb")))
+
+
+# ---- edificios emblemáticos y techos
+
+
+def test_landmark_category_from_tags():
+    assert landmarks.category({"building": "yes", "amenity": "place_of_worship"}) == "worship"
+    assert landmarks.category({"building": "hospital"}) == "hospital"
+    assert landmarks.category({"building": "yes", "shop": "mall"}) == "mall"
+    assert landmarks.category({"aeroway": "terminal", "building": "yes"}) == "airport"
+    assert landmarks.category({"landuse": "harbour"}) == "port"
+    assert landmarks.category({"building": "apartments"}) is None
+
+
+def test_same_name_needs_most_of_the_shorter_name():
+    assert landmarks.same_name("Catedral Metropolitana de Santiago", "Catedral Metropolitana")
+    assert landmarks.same_name("Parroquia El Sagrario", "parroquia del sagrario")
+    assert not landmarks.same_name("Hotel Plaza", "Hotel Central")
+    assert not landmarks.same_name("", "Catedral")
+
+
+def test_reference_photo_needs_sky():
+    image = np.zeros((300, 300, 3), np.uint8)
+    image[:100] = (120, 170, 235)
+    image[100:] = (200, 180, 150)
+    colour = landmarks.colour_from_reference(image)
+    assert colour is not None and colour[0] > colour[1] > colour[2]
+    image[:100] = (40, 40, 40)  # interior o foto nocturna: no se usa
+    assert landmarks.colour_from_reference(image) is None
+
+
+def test_roof_shape_rule_and_profile():
+    defaults = load_rules()["buildings"]["default_roofs"]
+    plan = shapely.box(0, 0, 20, 10)
+    assert layers.roof_shape({"building": "church"}, defaults, plan, 12) == "gabled"
+    assert layers.roof_shape({"building": "church", "roof:shape": "flat"}, defaults, plan, 12) == "flat"
+    assert layers.roof_shape({"building": "church"}, defaults, plan, 80) == "flat"
+    assert layers.roof_shape({"building": "office"}, defaults, plan, 12) == "flat"
+    rise, profile = layers.roof_profile(plan, "gabled", {}, 12)
+    ridge, eave = profile(np.array([[10.0, 5.0], [10.0, 0.0]]))
+    assert rise > 1 and ridge == pytest.approx(rise) and eave == pytest.approx(0, abs=1e-6)
+    rise, _ = layers.roof_profile(plan, "gabled", {"roof:height": "4"}, 12)
+    assert rise == 4
+
+
+class LandmarkFetcher(FakeFetcher):
+    """Agrega una iglesia con ficha en Wikidata y su foto de referencia."""
+
+    def get(self, url, **kwargs):
+        if "wikidata.org" in url:
+            row = {"i": {"value": "http://www.wikidata.org/entity/Q42"}, "img": {"value": "http://commons.wikimedia.org/wiki/Special:FilePath/Iglesia.jpg"},
+                   "h": {"value": "21"}, "matLabel": {"value": "brick"}}  # fmt: skip
+            return json.dumps({"results": {"bindings": [row]}}).encode()
+        return super().get(url, **kwargs)
+
+    def get_many(self, urls, **kwargs):
+        out = []
+        for url in urls:
+            if "Special:FilePath" in url:
+                photo = np.zeros((300, 300, 3), np.uint8)
+                photo[:100] = (120, 170, 235)
+                photo[100:] = (200, 120, 90)
+                blob = io.BytesIO()
+                Image.fromarray(photo).save(blob, format="JPEG")
+                out.append(blob.getvalue())
+            else:
+                out.append(self._tile(url))
+        return out
+
+    def post_form(self, urls, data, **kwargs):
+        osm = fake_osm()
+        osm["elements"].append({"type": "way", "id": 50, "geometry": _square(LAT + 0.0012, LON + 0.0012, 0.0002),
+                                "tags": {"building": "church", "name": "Iglesia de Prueba", "wikidata": "Q42"}})  # fmt: skip
+        return json.dumps(osm).encode()
+
+
+def test_generate_recognises_landmarks(tmp_path, monkeypatch):
+    monkeypatch.setattr(scene, "Fetcher", LandmarkFetcher)
+    out = tmp_path / "map.glb"
+    meta = scene.generate(scene.Options(lat=LAT, lon=LON, radius=250, output=str(out), cache_dir=str(tmp_path), photos=False, save_references=True))
+    assert meta["stats"]["landmarks"] == 1 and meta["stats"]["landmarks_with_reference_colour"] == 1
+    mark = json.loads(out.with_suffix(".json").read_text())["landmarks"][0]
+    assert mark["name"] == "Iglesia de Prueba" and mark["wikidata"] == "Q42"
+    assert mark["height"] == pytest.approx(21) and mark["style"] == "brick" and mark["colour_source"] == "foto de referencia"
+    assert (tmp_path / "map_referencias" / "Iglesia de Prueba.jpg").exists()
+
+
+def test_generate_without_landmarks_or_wikidata(tmp_path, monkeypatch):
+    monkeypatch.setattr(scene, "Fetcher", FakeFetcher)  # Wikidata devuelve basura: no debe romper nada
+    meta = scene.generate(scene.Options(lat=LAT, lon=LON, radius=250, output=str(tmp_path / "a.glb"), cache_dir=str(tmp_path), photos=False))
+    assert meta["stats"]["landmarks"] == 0
+    meta = scene.generate(scene.Options(lat=LAT, lon=LON, radius=250, output=str(tmp_path / "b.glb"), cache_dir=str(tmp_path), photos=False, landmarks=False))
+    assert meta["stats"]["landmarks"] == 0 and json.loads((tmp_path / "b.json").read_text())["landmarks"] == []

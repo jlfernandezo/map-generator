@@ -245,9 +245,19 @@ def _wall_runs(ring: np.ndarray) -> list[list[int]]:
     return runs
 
 
-def add_walls(mesh: MeshBuilder, poly: Polygon, base: float, top: float, ref: float, colour, osm_id: int, style: str):
-    bay_width = 3.4 if style != "office" else 3.0
-    floors = max(1, round((top - ref) / LEVEL_HEIGHT))
+def add_walls(
+    mesh: MeshBuilder,
+    poly: Polygon,
+    base: float,
+    top: float,
+    ref: float,
+    colour,
+    osm_id: int,
+    style: str,
+    bay_width: float = 3.4,
+    level_height: float = LEVEL_HEIGHT,
+):
+    floors = max(1, round((top - ref) / level_height))
     u_shift = int(_hash01(osm_id, 1) * FACADE_BAYS)
     v_shift = int(_hash01(osm_id, 2) * FACADE_FLOORS)
     v_top = v_shift / FACADE_FLOORS
@@ -264,8 +274,8 @@ def add_walls(mesh: MeshBuilder, poly: Polygon, base: float, top: float, ref: fl
             total = float(lengths[run].sum())
             if total < 0.05:
                 continue
-            if style == "industrial":
-                u0, u_per_m = 0.0, 1.0 / 6.0
+            if style in ("industrial", "retail"):
+                u0, u_per_m = 0.0, 1.0 / bay_width / FACADE_BAYS
             elif total >= 2.4:
                 bays = max(1, round(total / bay_width))
                 u0, u_per_m = u_shift / FACADE_BAYS, bays / total / FACADE_BAYS
@@ -297,6 +307,120 @@ def building_colour(tags: dict, osm_id: int, style: str) -> np.ndarray:
         tint = 0.82 + 0.18 * _hash01(osm_id, 3)
         return np.array([tint, tint, min(1.0, tint + 0.04)], dtype=np.float32)
     return WALL_PALETTE[int(_hash01(osm_id, 3) * len(WALL_PALETTE)) % len(WALL_PALETTE)]
+
+
+# --------------------------------------------------------------------- techos
+
+ROOF_ALIASES = {
+    "half-hipped": "hipped", "mansard": "hipped", "gambrel": "gabled", "saltbox": "gabled", "onion": "dome",
+    "cone": "pyramidal", "round": "round", "skillion": "skillion", "gabled": "gabled", "hipped": "hipped",
+    "pyramidal": "pyramidal", "dome": "dome",
+}  # fmt: skip
+
+
+def roof_shape(tags: dict, defaults: dict, poly: Polygon, height: float) -> str:
+    """Forma del techo: la etiqueta ``roof:shape`` manda; si falta, la regla por tipo de edificio."""
+    tagged = tags.get("roof:shape")
+    if tagged:
+        return ROOF_ALIASES.get(tagged, "flat")
+    kind = tags.get("building") or tags.get("building:part") or ""
+    shape = defaults.get(kind)
+    if tags.get("amenity") == "place_of_worship" and not shape:
+        shape = defaults.get("church")
+    if not shape or height > 30 or poly.area > 2500:
+        return "flat"
+    # Una planta muy irregular no se adivina: queda plana.
+    if poly.area / max(1.0, poly.minimum_rotated_rectangle.area) < 0.6:
+        return "flat"
+    return shape
+
+
+def _rectangle_axes(poly: Polygon):
+    """(centro, eje largo, eje corto, medio largo, medio ancho) del rectángulo que envuelve la planta."""
+    corners = np.asarray(poly.minimum_rotated_rectangle.exterior.coords)[:4]
+    a, b = corners[1] - corners[0], corners[2] - corners[1]
+    la, lb = np.linalg.norm(a), np.linalg.norm(b)
+    if la < lb:
+        a, b, la, lb = b, a, lb, la
+    return corners.mean(axis=0), a / max(la, 1e-9), b / max(lb, 1e-9), la / 2, lb / 2
+
+
+def roof_profile(poly: Polygon, shape: str, tags: dict, height: float):
+    """(alto del techo, función xy -> alto sobre el alero). El alero queda en ``tope - alto``."""
+    centre, long_axis, short_axis, half_long, half_short = _rectangle_axes(poly)
+    rise = parse_length(tags.get("roof:height"))
+    if rise is None and tags.get("roof:levels"):
+        rise = (parse_length(tags["roof:levels"]) or 0) * LEVEL_HEIGHT
+    if rise is None:
+        if shape == "dome":
+            rise = half_short
+        elif shape == "pyramidal":
+            rise = half_short * 0.9
+        elif shape == "skillion":
+            rise = half_short * 0.35
+        else:
+            rise = half_short * math.tan(math.radians(30))
+        rise = min(rise, 0.45 * height, 9.0 if shape != "dome" else 30.0)
+    rise = float(min(max(rise, 0.3), height - 1.5)) if height > 2.0 else 0.0
+    boundary = poly.boundary
+    inradius = max(0.5, float(shapely.distance(poly.representative_point(), boundary)), half_short * 0.5)
+
+    def across(xy: np.ndarray) -> np.ndarray:
+        return (np.asarray(xy) - centre) @ short_axis / max(half_short, 1e-6)  # -1..1 de un lado al otro
+
+    def inward(xy: np.ndarray) -> np.ndarray:
+        d = shapely.distance(shapely.points(np.asarray(xy)), boundary)
+        return np.clip(d / inradius, 0.0, 1.0)
+
+    if shape == "gabled":
+        fn = lambda xy: rise * np.clip(1.0 - np.abs(across(xy)), 0.0, 1.0)
+    elif shape == "round":
+        fn = lambda xy: rise * np.sqrt(np.clip(1.0 - across(xy) ** 2, 0.0, 1.0))
+    elif shape == "skillion":
+        fn = lambda xy: rise * np.clip((across(xy) + 1.0) / 2.0, 0.0, 1.0)
+    elif shape == "dome":
+        fn = lambda xy: rise * np.sqrt(np.clip(1.0 - (1.0 - inward(xy)) ** 2, 0.0, 1.0))
+    elif shape in ("hipped", "pyramidal"):
+        fn = lambda xy: rise * inward(xy)
+    else:
+        return 0.0, lambda xy: np.zeros(len(xy))
+    return rise, fn
+
+
+def add_shaped_roof(mesh: MeshBuilder, piece: Polygon, profile, eave: float, uv_fn, colour, cell: float):
+    """Techo con pendiente sobre ``piece``: se corta en celdas y cada cara lleva su propia normal."""
+    for part in split_by_grid(piece, piece.bounds, cell):
+        verts, idx = triangulate(part)
+        if not len(idx):
+            continue
+        pos = np.column_stack([verts, eave + profile(verts)])[idx]
+        tri = pos.reshape(-1, 3, 3)
+        normal = np.cross(tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0])
+        normal /= np.maximum(1e-9, np.linalg.norm(normal, axis=1, keepdims=True))
+        mesh.add(pos, np.repeat(normal, 3, axis=0), np.arange(len(pos)), uv_fn(verts[idx]), colour)
+
+
+def add_roof_gables(mesh: MeshBuilder, poly: Polygon, profile, eave: float, colour, cell: float):
+    """Cierra el muro entre el alero y el techo donde este sube sobre el borde (hastiales)."""
+    poly = orient(poly, 1.0)
+    for ring in [poly.exterior, *poly.interiors]:
+        xy = np.asarray(ring.segmentize(cell).coords)
+        rise = profile(xy)
+        for k in range(len(xy) - 1):
+            if rise[k] < 0.03 and rise[k + 1] < 0.03:
+                continue
+            p0, p1 = xy[k], xy[k + 1]
+            length = float(np.linalg.norm(p1 - p0))
+            if length < 1e-4:
+                continue
+            normal = np.array([(p1[1] - p0[1]) / length, -(p1[0] - p0[0]) / length, 0.0], dtype=np.float32)
+            mesh.add(
+                [[p0[0], p0[1], eave], [p1[0], p1[1], eave], [p1[0], p1[1], eave + rise[k + 1]], [p0[0], p0[1], eave + rise[k]]],
+                normal,
+                [0, 1, 2, 0, 2, 3],
+                np.full((4, 2), 0.004),  # zona de muro liso de la textura
+                colour,
+            )
 
 
 # --------------------------------------------------------------------- calles

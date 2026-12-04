@@ -31,6 +31,8 @@ def _add_generate(sub) -> None:
     p.add_argument("--max-trees", type=int, default=6000, help="Máximo de árboles (6000)")
     p.add_argument("--no-furniture", action="store_true", help="Sin faroles, semáforos, bancas ni paraderos")
     p.add_argument("--no-photos", action="store_true", help="No usar fotos de calle para el color de las fachadas")
+    p.add_argument("--no-landmarks", action="store_true", help="No tratar distinto a los edificios emblemáticos ni consultar Wikidata")
+    p.add_argument("--save-references", action="store_true", help="Guardar las fotos de referencia de los edificios emblemáticos junto al modelo")
     p.add_argument("--mapillary-token", help="Token de Mapillary (o variable MAPILLARY_TOKEN) para sumar sus fotos")
     p.add_argument("--max-photos", type=int, default=400, help="Máximo de fotos de calle a analizar (400)")
     p.add_argument("--rules", help="Archivo JSON con reglas de calles (ver «mapgen rules»)")
@@ -74,6 +76,8 @@ def options_from_args(args) -> Options:
         collision=not args.no_collision,
         furniture=not args.no_furniture,
         photos=not args.no_photos,
+        landmarks=not args.no_landmarks,
+        save_references=args.save_references,
         mapillary_token=args.mapillary_token,
         max_photos=args.max_photos,
         rules_path=args.rules,

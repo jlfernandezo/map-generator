@@ -17,14 +17,14 @@ import shapely
 from shapely.geometry import LineString, box
 from shapely.ops import unary_union
 
-from . import layers, photos, props, textures
+from . import landmarks, layers, photos, props, textures
 from .fetch import Fetcher
 from .geo import Projection, meters_per_pixel
 from .gltf import Material, MeshBuilder, Node, load_glb, write_glb
 from .imagery import PROVIDERS, Imagery
 from .osm import fetch_osm, parse_osm, sea_polygons
 from .rules import load_rules
-from .streets import build_streets
+from .streets import _add_curb, _add_flat, build_streets, stripe_pieces
 from .terrain import fetch_heightfield, flat_heightfield
 
 MAX_RADIUS = 5000.0
@@ -54,6 +54,8 @@ class Options:
     roof_satellite_max_height: float = 30.0  # sobre esta altura el techo usa textura genérica
     collision: bool = True  # sufijo -col: Godot genera la colisión al importar
     photos: bool = True  # color de fachadas desde fotos a nivel de calle
+    landmarks: bool = True  # edificios emblemáticos: tipo, foto de referencia y datos de Wikidata
+    save_references: bool = False  # guardar las fotos de referencia junto al modelo
     mapillary_token: str | None = None  # si falta, se usa la variable MAPILLARY_TOKEN
     max_photos: int = 400
     rules_path: str | None = None  # archivo JSON con reglas de calles
@@ -132,6 +134,31 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                 continue
             height, min_height = layers.building_heights(feat.tags, feat.osm_id, poly.area)
             records.append({"feat": feat, "poly": poly, "height": height, "min_height": min_height})
+    marks: list = []
+    if opts.buildings and opts.landmarks and records:
+        say(0.05, "Identificando edificios emblemáticos")
+        # Recintos (campus, hospitales, puertos) y contornos de edificios dibujados por partes.
+        owners = [f for f in features if f.kind == "precinct" or (f.kind == "building" and (landmarks.category(f.tags) or f.tags.get("wikidata")))]
+        marks = landmarks.find_landmarks(records, sorted(owners, key=lambda f: f.kind != "building"))
+        where = {}
+        for lm in marks:
+            point = records[lm.index]["poly"].representative_point()
+            lat, lon = proj.to_geo(point.x, point.y)
+            where[lm.index] = (float(lat), float(lon))
+        notes += landmarks.try_wikidata(fetcher, marks, geo_box, where)
+        for lm in marks:
+            rec = records[lm.index]
+            rec["landmark"] = lm
+            tags = rec["feat"].tags
+            if not (tags.get("height") or tags.get("building:height") or tags.get("building:levels")):
+                # OSM no dice la altura: vale la de Wikidata si es razonable.
+                if lm.height and 3.0 <= lm.height <= 600.0:
+                    rec["height"] = float(lm.height)
+                elif lm.floors and 1 <= lm.floors <= 150:
+                    rec["height"] = float(lm.floors) * layers.LEVEL_HEIGHT + 0.6
+                elif not lm.inherited and "building:part" not in tags:
+                    # Sin ningún dato: un templo o un palacio rara vez tiene un solo piso.
+                    rec["height"] = max(rec["height"], 12.0 if lm.category == "worship" else 9.0)
     built_heights = np.zeros((n_cells + 1, n_cells + 1))
     for rec in records:
         x0, y0, x1, y1 = rec["poly"].bounds
@@ -184,7 +211,8 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             named[name] = len(materials) - 1
         return named[name]
 
-    stats = {"buildings": 0, "buildings_with_photo_colour": 0, "photos": 0, "roads": 0, "trees": 0, "furniture": 0}
+    stats = {"buildings": 0, "landmarks": 0, "landmarks_with_reference_colour": 0, "buildings_with_photo_colour": 0,
+             "photos": 0, "roads": 0, "trees": 0, "furniture": 0}  # fmt: skip
 
     # ---- edificios: el color desde fotos y luego las mallas
     if not opts.buildings:
@@ -206,14 +234,19 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             notes.append(f"No se pudo usar fotos de calle: {exc}")
         stats["photos"] = len(used_photos)
 
+    if marks:
+        say(0.65, "Leyendo fotos de referencia")
+        notes += landmarks.colours_from_references(fetcher, marks)
+
     if records:
         say(0.66, "Construyendo edificios")
-        mats = {
-            "residential": material("Facade_Residential", image=textures.facade_residential(), repeat=True, roughness=0.85),
-            "office": material("Facade_Office", image=textures.facade_office(), repeat=True, roughness=0.3, metallic=0.1),
-            "industrial": material("Facade_Industrial", image=textures.facade_industrial(), repeat=True, roughness=0.6, metallic=0.2),
-            "roof": material("Roof_Generic", image=textures.roof_generic(), repeat=True, roughness=0.95),
-        }
+        roof_mat = lambda: material("Roof_Generic", image=textures.roof_generic(), repeat=True, roughness=0.95)
+
+        def facade_material(style: str) -> int:
+            make, _, _, roughness, metallic = textures.FACADE_STYLES[style]
+            name = "Facade_" + style.capitalize()
+            return named[name] if name in named else material(name, image=make(), repeat=True, roughness=roughness, metallic=metallic)
+
         builders: dict[tuple[int, int], MeshBuilder] = {}
 
         def builder(chunk_index: int, mat: int) -> MeshBuilder:
@@ -224,8 +257,11 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             cy = min(n_chunks - 1, max(0, int((y + r) / chunk_len)))
             return cy * n_chunks + cx
 
+        default_roofs = rules["buildings"]["default_roofs"]
         for rec in records:
             feat, poly, height, min_height = rec["feat"], rec["poly"], rec["height"], rec["min_height"]
+            height = max(height, min_height + 2.0)
+            lm = rec.get("landmark")
             ring = np.asarray(poly.exterior.coords)
             ground = hf.sample(ring[:, 0], ring[:, 1])
             ref = float((ground.min() + ground.max()) / 2)
@@ -235,33 +271,63 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             photo = rec.get("photo")
             if photo and photo["glass"] and height >= 15 and style == "residential":
                 style = "office"
+            if lm:
+                style = landmarks.facade_style(lm, feat.tags, style)
+            elif "brick" in feat.tags.get("building:material", "").lower():
+                style = "brick"
+            rec["style"] = style
             colour = layers.building_colour(feat.tags, feat.osm_id, style)
+            if style == "brick":
+                colour = np.array([0.50, 0.22, 0.15], dtype=np.float32) * (0.85 + 0.3 * _hash(feat.osm_id, 4))
             tagged = feat.tags.get("building:colour") or feat.tags.get("building:color")
-            if photo and not tagged and style != "office":
-                colour = photo["colour"].astype(np.float32)
-                stats["buildings_with_photo_colour"] += 1
+            rec["colour_source"] = "osm" if tagged else "paleta"
+            if tagged:
+                colour = layers.building_colour(feat.tags, feat.osm_id, style)
+            elif style != "office":
+                if lm and lm.colour is not None:
+                    colour, rec["colour_source"] = lm.colour.astype(np.float32), "foto de referencia"
+                elif photo:
+                    colour, rec["colour_source"] = photo["colour"].astype(np.float32), "fotos de calle"
+                    stats["buildings_with_photo_colour"] += 1
             home = chunk_at(poly.centroid.x, poly.centroid.y)
-            layers.add_walls(builder(home, mats[style]), poly, base, top, ref, colour, feat.osm_id, style)
-            satellite_roof = height <= opts.roof_satellite_max_height
+            shape = layers.roof_shape(feat.tags, default_roofs, poly, height)
+            rise, profile = layers.roof_profile(poly, shape, feat.tags, top - ref) if shape != "flat" else (0.0, None)
+            eave = top - rise
+            _, bay_width, level_height, _, _ = textures.FACADE_STYLES[style]
+            walls = builder(home, facade_material(style))
+            layers.add_walls(walls, poly, base, eave, ref, colour, feat.osm_id, style, bay_width, level_height)
+            roof_cell = float(np.clip(math.sqrt(poly.area) / 10.0, 0.8, 3.0))
+            if rise > 0:
+                layers.add_roof_gables(walls, poly, profile, eave, colour, roof_cell)
+                rec["roof"] = shape
+            roof_tint = layers.parse_colour(feat.tags.get("roof:colour") or feat.tags.get("roof:color"))
+            satellite_roof = height <= opts.roof_satellite_max_height and roof_tint is None
             for index, chunk in enumerate(chunks):
                 if satellite_roof:
                     part = shapely.clip_by_rect(poly, chunk.x0, chunk.y0, chunk.x1, chunk.y1)
                 else:
                     part = poly if index == home else None
                 for piece in layers.polygons_of(part):
-                    verts, idx = layers.triangulate(piece)
-                    if not len(idx):
-                        continue
-                    pos = np.column_stack([verts, np.full(len(verts), top)])
                     if satellite_roof:
-                        builder(index, chunk.material).add(pos, layers.UP, idx, chunk.uv(verts[:, 0], verts[:, 1]))
+                        target, uv_fn, tint = builder(index, chunk.material), (lambda v, c=chunk: c.uv(v[:, 0], v[:, 1])), None
                     else:
-                        builder(index, mats["roof"]).add(pos, layers.UP, idx, verts / 6.0, colour * 0.9)
+                        target, uv_fn = builder(index, roof_mat()), (lambda v: v / 6.0)
+                        tint = roof_tint if roof_tint is not None else colour * 0.9
+                    if rise > 0:
+                        layers.add_shaped_roof(target, piece, profile, eave, uv_fn, tint, roof_cell)
+                        continue
+                    verts, idx = layers.triangulate(piece)
+                    if len(idx):
+                        target.add(np.column_stack([verts, np.full(len(verts), top)]), layers.UP, idx, uv_fn(verts), tint)
             stats["buildings"] += 1
         for index, chunk in enumerate(chunks):
             prims = [(mesh, mat) for (ci, mat), mesh in sorted(builders.items(), key=lambda kv: kv[0]) if ci == index]
             if prims:
                 nodes.append(Node(f"Buildings_{chunk.name}{col}", prims))
+        key = lambda lm: (lm.name, lm.wikidata) if (lm.name or lm.wikidata) else id(lm)
+        own = [lm for lm in marks if not lm.inherited]
+        stats["landmarks"] = len({key(lm) for lm in own})
+        stats["landmarks_with_reference_colour"] = len({key(lm) for lm in own if records[lm.index].get("colour_source") == "foto de referencia"})
 
     drape_cell = max(step * 2, 6.0)
 
@@ -281,7 +347,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
         if shapes:
             water_geom = unary_union(shapes).intersection(area)
             mesh = MeshBuilder()
-            layers.drape(mesh, water_geom, hf, bounds, drape_cell, 0.03, 8.0)
+            layers.drape(mesh, water_geom, hf, bounds, drape_cell, 0.12, 8.0)
             if not mesh.empty:
                 nodes.append(Node("Water", [(mesh, material("Water", color=(0.10, 0.22, 0.30, 1.0), roughness=0.08))]))
 
@@ -307,6 +373,34 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                 mat_name = "Sidewalks" if name == "Paths" else name
                 suffix = col if name in ("Roads", "Sidewalks") else ""
                 nodes.append(Node(name + suffix, [(mesh, material(mat_name, **mat_args[mat_name]))]))
+
+    # ---- aeropuertos y muelles
+    airfield = [(f.geom, layers.parse_length(f.tags.get("width")) or (45.0 if f.kind == "runway" else 20.0)) for f in features if f.kind in ("runway", "taxiway")]
+    # las plataformas (apron) se dejan a la imagen satelital: ahí están las marcas y los aviones
+    airfield_geom = shapely.Polygon()
+    if opts.roads and airfield:
+        airfield_geom = layers.buffer_lines(airfield, area).intersection(area)
+        mesh, paint = MeshBuilder(), MeshBuilder()
+        layers.drape(mesh, airfield_geom, hf, bounds, drape_cell, 0.04, 6.0)
+        for f in features:
+            if f.kind == "runway":
+                for line in getattr(f.geom.intersection(area), "geoms", [f.geom.intersection(area)]):
+                    if isinstance(line, LineString):
+                        _add_flat(paint, stripe_pieces(line, 30.0, 20.0, 0.9), hf, 0.07)
+        concrete = material("Concrete", image=textures.concrete(), repeat=True, roughness=0.9)
+        if not mesh.empty:
+            nodes.append(Node(f"Airfield{col}", [(mesh, concrete)]))
+        if not paint.empty:
+            nodes.append(Node("AirfieldMarkings", [(paint, material("Markings", color=(0.92, 0.92, 0.88, 1.0), roughness=0.6))]))
+    piers = [f for f in features if f.kind == "pier"]
+    if opts.water and piers:
+        shapes = [f.geom if f.geom.geom_type == "Polygon" else f.geom.buffer((layers.parse_length(f.tags.get("width")) or 5.0) / 2, cap_style="flat") for f in piers]
+        piers_geom = unary_union(shapes).intersection(area)
+        mesh = MeshBuilder()
+        layers.drape(mesh, piers_geom, hf, bounds, drape_cell, 1.6, 6.0)
+        _add_curb(mesh, piers_geom, hf, 1.6, -1.5, drape_cell)
+        if not mesh.empty:
+            nodes.append(Node(f"Piers{col}", [(mesh, material("Concrete", image=textures.concrete(), repeat=True, roughness=0.9))]))
 
     def ground(xy: np.ndarray) -> np.ndarray:
         z = hf.sample(xy[:, 0], xy[:, 1])
@@ -344,7 +438,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                     planted += [(p.x, p.y, f.tags) for p in (line.interpolate(d) for d in np.arange(2.0, line.length, 8.0))]
         if streets:
             planted += [(x, y, {}) for x, y, _ in streets.props.get("street_trees", [])]
-        blocked = unary_union([*footprints, water_geom, *([streets.carriage] if streets else [])])
+        blocked = unary_union([*footprints, water_geom, airfield_geom, *([streets.carriage] if streets else [])])
         budget = max(0, opts.max_trees - len(planted))
         for kind, spacing in (("wood", 8.0), ("park", 22.0)):
             for f in features:
@@ -411,6 +505,45 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
     for node in nodes:
         copies = len(node.instances) if node.instances is not None else 1
         triangles += copies * sum(mesh.triangle_count for mesh, _ in node.primitives)
+    landmark_rows = []
+    seen_refs: set[str] = set()
+    refs_dir = out.with_name(out.stem + "_referencias")
+    for lm in marks:
+        rec = records[lm.index]
+        if lm.inherited and not rec["feat"].tags.get("name"):
+            continue
+        centre = rec["poly"].representative_point()
+        landmark_rows.append(
+            {
+                "name": lm.name,
+                "category": lm.category,
+                "category_name": landmarks.CATEGORY_NAMES.get(lm.category, lm.category),
+                "osm_id": rec["feat"].osm_id,
+                "wikidata": lm.wikidata,
+                "wikidata_matched_by_name": lm.matched_by_name,
+                "position": _godot(centre.x, centre.y, float(hf.sample(centre.x, centre.y))),
+                "height": round(float(rec["height"]), 1),
+                "style": rec.get("style", ""),
+                "roof": rec.get("roof", "flat"),
+                "colour_source": rec.get("colour_source", ""),
+                "materials": lm.materials,
+                "architectural_styles": lm.styles,
+                "reference_photo": lm.page_url,
+                "more_photos": "https://commons.wikimedia.org/wiki/Category:" + lm.commons_category.replace(" ", "_") if lm.commons_category else "",
+            }
+        )
+        if opts.save_references and lm.image and lm.image not in seen_refs:
+            seen_refs.add(lm.image)
+            try:
+                blob = fetcher.get(lm.image_url, allow_404=True)
+            except Exception:
+                blob = None
+            if blob:
+                refs_dir.mkdir(parents=True, exist_ok=True)
+                safe = "".join(ch if ch.isalnum() or ch in " -_" else "_" for ch in (lm.name or lm.wikidata or lm.image))[:80].strip()
+                (refs_dir / f"{safe}.jpg").write_bytes(blob)
+    if any(row["reference_photo"] for row in landmark_rows):
+        sources.append("Fotos de referencia de Wikimedia Commons (licencia de cada foto en su página)")
     hidden = ("cache_dir", "output", "mapillary_token")
     summary = {
         "glb": str(out),
@@ -429,6 +562,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
         "roads": streets.lines if streets else [],
         "trees": tree_points,
         "furniture": furniture,
+        "landmarks": landmark_rows,
         "photos": [{"source": p.source, "id": p.id, "url": p.page_url, "position": _godot(p.x, p.y, 0.0), "heading": p.heading} for p in used_photos],
     }
     meta_path = out.with_suffix(".json")

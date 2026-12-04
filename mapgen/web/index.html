@@ -193,7 +193,8 @@ async function showResult(s) {
   $('facts').innerHTML = [
     ['Tamaño', fmt(s.size_m) + ' m'], ['Edificios', fmt(s.stats.buildings)], ['Calles', fmt(s.stats.roads)],
     ['Árboles', fmt(s.stats.trees)], ['Mobiliario', fmt(s.stats.furniture)],
-    ['Fachadas con color real', fmt(s.stats.buildings_with_photo_colour) + ' (' + fmt(s.stats.photos) + ' fotos)'], ['Triángulos', fmt(s.stats.triangles)], ['Imagen', s.imagery.m_per_px + ' m/px'],
+    ['Fachadas con color real', fmt(s.stats.buildings_with_photo_colour) + ' (' + fmt(s.stats.photos) + ' fotos)'],
+    ['Edificios emblemáticos', fmt(s.stats.landmarks ?? 0) + ' (' + fmt(s.stats.landmarks_with_reference_colour ?? 0) + ' con foto)'], ['Triángulos', fmt(s.stats.triangles)], ['Imagen', s.imagery.m_per_px + ' m/px'],
     ['Archivo', s.stats.file_mb + ' MB'], ['Tiempo', s.stats.seconds + ' s'],
   ].map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('');
   $('glb').href = s.glb_url; $('meta').href = s.metadata_url;

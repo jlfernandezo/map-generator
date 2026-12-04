@@ -35,6 +35,13 @@ QUERY = """[out:json][timeout:120][bbox:{s},{w},{n},{e}];
   relation["landuse"="forest"]["type"="multipolygon"];
   way["leisure"~"^(park|garden)$"];
   relation["leisure"="park"]["type"="multipolygon"];
+  way["amenity"~"^(hospital|university|college|school)$"];
+  relation["amenity"~"^(hospital|university|college|school)$"]["type"="multipolygon"];
+  way["landuse"~"^(harbour|port)$"];
+  way["industrial"="port"];
+  way["aeroway"~"^(aerodrome|runway|taxiway|apron)$"];
+  relation["aeroway"="aerodrome"]["type"="multipolygon"];
+  way["man_made"="pier"];
   node["natural"="tree"];
   node["highway"~"^(crossing|traffic_signals|street_lamp|bus_stop)$"];
   node["amenity"="bench"];
@@ -75,6 +82,11 @@ def _classify(tags: dict, is_node: bool) -> str | None:
         return "building_part"
     if "building" in tags and tags["building"] != "no":
         return "building"
+    aeroway = tags.get("aeroway")
+    if aeroway in ("runway", "taxiway", "apron"):
+        return aeroway
+    if tags.get("man_made") == "pier":
+        return "pier"
     if "highway" in tags:
         return "road"
     if "railway" in tags:
@@ -92,10 +104,17 @@ def _classify(tags: dict, is_node: bool) -> str | None:
         return "wood"
     if tags.get("leisure") in ("park", "garden"):
         return "park"
+    if (
+        tags.get("amenity") in ("hospital", "university", "college", "school")
+        or tags.get("landuse") in ("harbour", "port")
+        or tags.get("industrial") == "port"
+        or aeroway == "aerodrome"
+    ):
+        return "precinct"  # recinto: los edificios que contiene heredan su tipo
     return None
 
 
-AREA_KINDS = {"building", "building_part", "water", "wood", "park"}
+AREA_KINDS = {"building", "building_part", "water", "wood", "park", "precinct", "apron"}
 
 
 def _coords(geometry: list, proj: Projection) -> list[tuple[float, float]]:
@@ -153,7 +172,10 @@ def parse_osm(data: dict, proj: Projection) -> list[Feature]:
             features.append(Feature(kind, Point(float(x), float(y)), tags, osm_id))
         elif etype == "way":
             pts = _coords(el.get("geometry", []), proj)
-            if kind in AREA_KINDS:
+            if kind == "pier" and len(pts) >= 4 and pts[0] == pts[-1]:
+                for poly in _valid_polygons(Polygon(pts)):
+                    features.append(Feature(kind, poly, tags, osm_id))
+            elif kind in AREA_KINDS:
                 if len(pts) >= 4 and pts[0] == pts[-1]:
                     for poly in _valid_polygons(Polygon(pts)):
                         features.append(Feature(kind, poly, tags, osm_id))

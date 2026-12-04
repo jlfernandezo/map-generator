@@ -64,6 +64,16 @@ DEFAULT_RULES: dict = {
         "max": 1500,
     },
     "street_trees": {"offset": 1.0, "max": 3000},
+    "buildings": {
+        # Forma de techo que se asume por tipo de edificio cuando OSM no trae roof:shape.
+        # Formas: flat, gabled (dos aguas), hipped (cuatro aguas), pyramidal, dome, round, skillion.
+        # Solo se aplica a plantas simples, de hasta 2.500 m² y 30 m de alto.
+        "default_roofs": {
+            "church": "gabled", "cathedral": "gabled", "chapel": "gabled", "basilica": "gabled",
+            "house": "hipped", "detached": "hipped", "semidetached_house": "hipped", "bungalow": "hipped",
+            "terrace": "gabled", "hut": "gabled", "cabin": "gabled", "barn": "gabled", "farm": "hipped",
+        },
+    },
     # Relieve falso: un lomo o un hoyo que sube y vuelve a bajar dentro de window_m metros,
     # con pendiente de hasta max_slope_deg grados, se aplana. Lo demás se respeta.
     "terrain": {
@@ -82,7 +92,7 @@ def _merge(base: dict, extra: dict, where: str = "") -> dict:
     for key, value in extra.items():
         if isinstance(value, dict) and isinstance(base.get(key), dict):
             _merge(base[key], value, f"{where}{key}.")
-        elif key in base or where == "roads." or where.startswith("roads."):
+        elif key in base or where.startswith("roads.") or where == "buildings.default_roofs.":
             base[key] = value
         else:
             raise ValueError(f"Regla desconocida: {where}{key}")

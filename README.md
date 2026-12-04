@@ -12,6 +12,8 @@ terreno con relieve e imagen satelital real, edificios, calles, agua y árboles,
 | Terreno | Elevación abierta (Mapzen Terrain Tiles) | Malla con relieve, cortada en baldosas, con la imagen satelital encima |
 | Imagen satelital | Esri World Imagery (hasta ~0,25 m por píxel) | Textura del terreno y de los techos |
 | Edificios | OpenStreetMap + fotos de calle | Plantas extruidas a su altura; techo con la foto satelital; fachadas con ventanas y, donde hay fotos, su color real |
+| Edificios emblemáticos | OpenStreetMap + Wikidata + Wikimedia Commons | Iglesias, hospitales, universidades, centros comerciales, terminales y otros con fachada propia de su tipo, altura y color tomados de su ficha y su foto de referencia, y techos con forma |
+| Aeropuertos y puertos | OpenStreetMap | Pistas y calles de rodaje con demarcación; muelles elevados sobre el agua |
 | Calles | OpenStreetMap + [reglas](docs/reglas.md) | Calzada, veredas con solera, pistas demarcadas y pasos de cebra |
 | Mobiliario | OpenStreetMap + reglas | Faroles, semáforos, bancas, paraderos y bolardos |
 | Agua y mar | OpenStreetMap | Mallas planas; el mar se aplana a nivel 0 |
@@ -21,7 +23,8 @@ terreno con relieve e imagen satelital real, edificios, calles, agua y árboles,
 
 Junto al `.glb` se escribe un `.json` con el origen geográfico, el eje de cada calle (con pistas, sentido
 y veredas, para `Path3D`, navegación o tráfico), la posición de cada árbol y de cada mueble urbano
-(por ejemplo, para poner una luz en cada farol) y las fotos de calle usadas como referencia.
+(por ejemplo, para poner una luz en cada farol), las fotos de calle usadas como referencia y la lista de
+edificios emblemáticos con su nombre, tipo, posición y enlaces a sus fotos.
 
 ## Instalación
 
@@ -62,6 +65,8 @@ El mapa es un cuadrado de `2 × radio` de lado, centrado en el punto. Opciones m
 | `--rules` | Archivo JSON con tus reglas de calles | reglas incluidas |
 | `--models` | Carpeta con tus propios modelos `.glb` | modelos incluidos |
 | `--no-photos` | No usar fotos de calle para el color de fachadas | — |
+| `--no-landmarks` | No tratar distinto a los edificios emblemáticos ni consultar Wikidata | — |
+| `--save-references` | Guardar la foto de referencia de cada edificio emblemático en `<nombre>_referencias/` | — |
 | `--mapillary-token` | Sumar las fotos de Mapillary | solo Panoramax |
 | `--no-instancing` | Árboles y mobiliario como mallas fundidas | instanciado |
 | `--no-collision` | No generar colisiones en Godot | — |
@@ -96,6 +101,36 @@ Donde no hay fotos, el edificio queda con un color de una paleta neutra.
 - **Mapillary** tiene mucha más cobertura. Crea un token gratuito en
   [mapillary.com/dashboard/developers](https://www.mapillary.com/dashboard/developers) y pásalo con
   `--mapillary-token` o en la variable `MAPILLARY_TOKEN`.
+
+## Edificios emblemáticos
+
+Los edificios que la gente reconoce se tratan aparte. La herramienta los detecta por sus etiquetas de
+OpenStreetMap (y por el recinto que los contiene: todo lo que está dentro de un hospital, un campus,
+un aeropuerto o un puerto hereda el tipo) y les da:
+
+| Tipo | Fachada |
+|---|---|
+| Templos, edificios cívicos, museos y patrimonio | Piedra con ventanas en arco y cornisas |
+| Hospitales y educación | Institucional, con franjas de ventanas |
+| Centros comerciales y supermercados | Muros ciegos con vitrinas en la planta baja |
+| Terminales, estaciones y hoteles | Vidrio y paneles |
+| Puertos y hangares | Industrial |
+
+Además busca cada edificio en **Wikidata**, por su etiqueta `wikidata` o, si no la tiene, por nombre y
+cercanía (hasta 250 m). De la ficha salen la altura y los pisos cuando OSM no los trae, el material
+(ladrillo, piedra, vidrio…), el estilo arquitectónico y una **foto de referencia** de Wikimedia Commons.
+De esa foto se toma el color de la fachada, siempre que sea una foto exterior de día. El orden de
+confianza para el color es: etiqueta de OSM, foto de referencia, fotos de calle, paleta.
+
+![Centro histórico: fachadas de piedra en los edificios patrimoniales y vidrio en las torres](docs/emblematicos.jpg)
+
+Los **techos** dejan de ser siempre planos: se respeta `roof:shape` de OSM (dos aguas, cuatro aguas,
+pirámide, cúpula, bóveda, un agua) y, donde falta, una regla por tipo (`buildings.default_roofs`):
+iglesias a dos aguas, casas a cuatro aguas. Plantas muy grandes, muy altas o muy irregulares quedan planas.
+
+El `.json` lista cada edificio emblemático con su enlace a la foto y a la categoría de Commons con más
+fotos, pensado para quien quiera reemplazarlo después por un modelo hecho a mano. Con `--save-references`
+las fotos quedan además en una carpeta junto al modelo; cada una tiene su propia licencia y autor.
 
 ## Árboles, mobiliario y modelos propios
 
@@ -140,7 +175,11 @@ Detalles de cómo viene el modelo:
 
 ## Límites conocidos
 
-- **Las fachadas no son fotos.** Son texturas genéricas con ventanas; de las fotos de calle solo se toma el color.
+- **Las fachadas no son fotos.** Son texturas genéricas por tipo de edificio; de las fotos solo se toma el color.
+- **Un edificio emblemático no queda idéntico al real.** Mejora su tipo de fachada, color, altura y techo,
+  pero no se reconstruyen torres, columnas ni ornamentos que no estén dibujados en OSM.
+- **No todos tienen ficha.** Sin ficha en Wikidata o sin foto exterior de día, el edificio queda con el color de la paleta.
+- **Las plataformas de aeropuerto** quedan con la imagen satelital; solo pistas y calles de rodaje tienen malla propia.
 - **El color real depende de que haya fotos.** Sin token de Mapillary, en muchas zonas de Chile habrá pocas o ninguna.
 - **Las veredas siguen la regla, no la realidad.** Su ancho es el de la regla o la etiqueta de OSM, no una medición.
 - **La altura depende de OSM.** Donde no hay altura ni número de pisos, se estima por el tipo y el tamaño del edificio.
