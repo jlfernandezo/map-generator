@@ -1,0 +1,100 @@
+"""Línea de comandos: ``mapgen generate`` y ``mapgen serve``."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+
+from .scene import Options, generate
+
+
+def _add_generate(sub) -> None:
+    p = sub.add_parser("generate", help="Genera un modelo 3D alrededor de un punto")
+    p.add_argument("lat", type=float, help="Latitud en grados decimales (ej. -33.4372)")
+    p.add_argument("lon", type=float, help="Longitud en grados decimales (ej. -70.6506)")
+    p.add_argument("-r", "--radius", type=float, default=300.0, help="Radio en metros; el mapa es un cuadrado de 2 x radio (300)")
+    p.add_argument("-o", "--output", default="output/map.glb", help="Archivo .glb de salida")
+    p.add_argument("--resolution", type=float, default=0.3, help="Metros por píxel de la imagen satelital (0.3)")
+    p.add_argument("--terrain-step", type=float, default=4.0, help="Tamaño de celda del terreno en metros (4)")
+    p.add_argument("--terrain-smooth", type=float, default=12.0, help="Suavizado del relieve en metros (12)")
+    p.add_argument("--chunk-size", type=float, default=512.0, help="Lado de cada baldosa de terreno en metros (512)")
+    p.add_argument("--max-texture", type=int, default=4096, help="Tamaño máximo de cada textura satelital (4096)")
+    p.add_argument("--flat", action="store_true", help="Terreno plano, sin elevación")
+    p.add_argument("--no-buildings", action="store_true", help="Sin edificios")
+    p.add_argument("--no-roads", action="store_true", help="Sin mallas de calles (quedan en la imagen satelital)")
+    p.add_argument("--no-water", action="store_true", help="Sin mallas de agua")
+    p.add_argument("--no-trees", action="store_true", help="Sin árboles")
+    p.add_argument("--max-trees", type=int, default=6000, help="Máximo de árboles (6000)")
+    p.add_argument("--no-collision", action="store_true", help="No marcar terreno y edificios para colisión en Godot")
+    p.add_argument("--imagery-url", help="Plantilla XYZ de otro proveedor de imagen, con {z} {x} {y}")
+    p.add_argument("--imagery-max-zoom", type=int, help="Zoom máximo de ese proveedor")
+    p.add_argument("--imagery-attribution", help="Atribución de ese proveedor")
+    p.add_argument("--cache-dir", default=".mapgen-cache", help="Carpeta de caché de descargas")
+    p.add_argument("--quiet", action="store_true", help="No mostrar el avance")
+
+
+def _add_serve(sub) -> None:
+    p = sub.add_parser("serve", help="Abre la interfaz web con mapa")
+    p.add_argument("--host", default="127.0.0.1")
+    p.add_argument("--port", type=int, default=8765)
+    p.add_argument("--output-dir", default="output", help="Carpeta donde se guardan los modelos")
+    p.add_argument("--cache-dir", default=".mapgen-cache")
+
+
+def options_from_args(args) -> Options:
+    opts = Options(
+        lat=args.lat,
+        lon=args.lon,
+        radius=args.radius,
+        output=args.output,
+        resolution=args.resolution,
+        terrain_step=args.terrain_step,
+        terrain_smooth=args.terrain_smooth,
+        chunk_size=args.chunk_size,
+        max_texture=args.max_texture,
+        flat=args.flat,
+        buildings=not args.no_buildings,
+        roads=not args.no_roads,
+        water=not args.no_water,
+        trees=not args.no_trees,
+        max_trees=args.max_trees,
+        collision=not args.no_collision,
+        cache_dir=args.cache_dir,
+    )
+    if args.imagery_url:
+        opts.imagery_url = args.imagery_url
+        opts.imagery_attribution = args.imagery_attribution or "Imagen: proveedor indicado por el usuario"
+    if args.imagery_max_zoom:
+        opts.imagery_max_zoom = args.imagery_max_zoom
+    return opts
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="mapgen", description="Modelos 3D de cualquier punto del mundo, listos para Godot")
+    sub = parser.add_subparsers(dest="command", required=True)
+    _add_generate(sub)
+    _add_serve(sub)
+    args = parser.parse_args(argv)
+
+    if args.command == "serve":
+        from .server import serve
+
+        serve(args.host, args.port, args.output_dir, args.cache_dir)
+        return 0
+
+    def progress(fraction: float, message: str) -> None:
+        if not args.quiet:
+            print(f"[{fraction * 100:3.0f}%] {message}", file=sys.stderr, flush=True)
+
+    try:
+        summary = generate(options_from_args(args), progress)
+    except (ValueError, RuntimeError) as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 1
+    print(json.dumps(summary, ensure_ascii=False, indent=2))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

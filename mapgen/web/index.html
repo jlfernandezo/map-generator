@@ -1,0 +1,224 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>mapgen · mapas 3D para Godot</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<style>
+  :root { --bg:#14171c; --panel:#1c2128; --line:#2d343e; --text:#e6e9ee; --dim:#98a2b0; --accent:#4c9fff; --ok:#49c08a; --err:#ff6b6b; }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body { display: grid; grid-template-columns: 340px 1fr; background: var(--bg); color: var(--text);
+         font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  aside { background: var(--panel); border-right: 1px solid var(--line); padding: 18px; overflow-y: auto; }
+  h1 { font-size: 17px; margin: 0 0 2px; }
+  .sub { color: var(--dim); margin: 0 0 16px; font-size: 13px; }
+  label { display: block; color: var(--dim); font-size: 12px; margin: 12px 0 4px; }
+  input[type=number], input[type=text] { width: 100%; padding: 8px 10px; border-radius: 6px; border: 1px solid var(--line);
+         background: var(--bg); color: var(--text); font: inherit; }
+  input:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .checks { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 8px; margin-top: 12px; }
+  .checks label { display: flex; align-items: center; gap: 6px; margin: 0; color: var(--text); font-size: 13px; }
+  input[type=range] { width: 100%; accent-color: var(--accent); }
+  button { width: 100%; margin-top: 16px; padding: 10px; border: 0; border-radius: 6px; background: var(--accent);
+         color: #06121f; font: inherit; font-weight: 600; cursor: pointer; }
+  button:disabled { opacity: .5; cursor: default; }
+  .bar { height: 6px; background: var(--bg); border-radius: 3px; margin-top: 14px; overflow: hidden; }
+  .bar > div { height: 100%; width: 0; background: var(--accent); transition: width .3s; }
+  #status { color: var(--dim); font-size: 13px; margin-top: 6px; min-height: 19px; }
+  #status.err { color: var(--err); }
+  #result { margin-top: 12px; border-top: 1px solid var(--line); padding-top: 12px; display: none; }
+  #result dl { display: grid; grid-template-columns: auto 1fr; gap: 2px 12px; margin: 0 0 10px; font-size: 13px; }
+  #result dt { color: var(--dim); } #result dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
+  a.dl { display: block; text-align: center; padding: 8px; border-radius: 6px; border: 1px solid var(--line);
+         color: var(--text); text-decoration: none; margin-top: 6px; }
+  a.dl.main { border-color: var(--ok); color: var(--ok); font-weight: 600; }
+  main { position: relative; min-width: 0; }
+  #map, #view { position: absolute; inset: 0; }
+  #view { display: none; background: #9fc3e6; }
+  .tabs { position: absolute; top: 12px; right: 12px; z-index: 1000; display: flex; background: var(--panel);
+          border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+  .tabs button { width: auto; margin: 0; border-radius: 0; background: transparent; color: var(--dim); padding: 7px 14px; font-weight: 500; }
+  .tabs button.on { background: var(--accent); color: #06121f; }
+  .credit { color: var(--dim); font-size: 11px; margin-top: 16px; }
+  @media (max-width: 760px) { body { grid-template-columns: 1fr; grid-template-rows: auto 60vh; } }
+</style>
+</head>
+<body>
+<aside>
+  <h1>mapgen</h1>
+  <p class="sub">Haz clic en el mapa, elige el radio y genera un modelo 3D listo para Godot.</p>
+  <div class="row">
+    <div><label for="lat">Latitud</label><input id="lat" type="number" step="0.00001" value="-33.43720"></div>
+    <div><label for="lon">Longitud</label><input id="lon" type="number" step="0.00001" value="-70.65060"></div>
+  </div>
+  <label for="radius">Radio: <span id="radiusText">300 m</span> (cuadrado de <span id="sideText">600</span> m)</label>
+  <input id="radius" type="range" min="50" max="2000" step="50" value="300">
+  <div class="checks">
+    <label><input type="checkbox" id="buildings" checked> Edificios</label>
+    <label><input type="checkbox" id="roads" checked> Calles</label>
+    <label><input type="checkbox" id="water" checked> Agua</label>
+    <label><input type="checkbox" id="trees" checked> Árboles</label>
+    <label><input type="checkbox" id="relief" checked> Relieve</label>
+    <label><input type="checkbox" id="collision" checked> Colisiones</label>
+  </div>
+  <label for="resolution">Detalle de la imagen satelital (m por píxel)</label>
+  <input id="resolution" type="number" min="0.15" max="10" step="0.05" value="0.3">
+  <button id="go">Generar modelo</button>
+  <div class="bar"><div id="fill"></div></div>
+  <div id="status" role="status"></div>
+  <div id="result">
+    <dl id="facts"></dl>
+    <a class="dl main" id="glb" download>Descargar .glb</a>
+    <a class="dl" id="meta" download>Descargar metadatos .json</a>
+  </div>
+  <p class="credit">Datos: © colaboradores de OpenStreetMap · Imagery © Esri, Maxar, Earthstar Geographics · Mapzen Terrain Tiles</p>
+</aside>
+<main>
+  <div class="tabs"><button id="tabMap" class="on">Mapa</button><button id="tabView" disabled>Vista 3D</button></div>
+  <div id="map"></div>
+  <div id="view"></div>
+</main>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script type="importmap">
+{ "imports": { "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+               "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/" } }
+</script>
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+const $ = id => document.getElementById(id);
+const params = new URLSearchParams(location.search);
+
+// ---- mapa (admite ?lat=..&lon=..&radius=.. en la dirección)
+for (const id of ['lat', 'lon', 'radius']) if (params.has(id)) $(id).value = params.get(id);
+const map = L.map('map').setView([+$('lat').value, +$('lon').value], 16);
+const sat = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+  { maxZoom: 19, attribution: 'Imagery © Esri, Maxar, Earthstar Geographics' });
+const streets = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+  { maxZoom: 19, attribution: '© colaboradores de OpenStreetMap' }).addTo(map);
+L.control.layers({ 'Calles': streets, 'Satélite': sat }, null, { position: 'bottomright' }).addTo(map);
+const marker = L.marker(map.getCenter(), { draggable: true }).addTo(map);
+const square = L.rectangle(map.getBounds(), { color: '#4c9fff', weight: 2, fillOpacity: 0.12 }).addTo(map);
+
+function refresh() {
+  const lat = +$('lat').value, lon = +$('lon').value, r = +$('radius').value;
+  const dLat = r / 111320, dLon = r / (111320 * Math.cos(lat * Math.PI / 180));
+  marker.setLatLng([lat, lon]);
+  square.setBounds([[lat - dLat, lon - dLon], [lat + dLat, lon + dLon]]);
+  $('radiusText').textContent = r + ' m';
+  $('sideText').textContent = r * 2;
+}
+function setPoint(ll) { $('lat').value = ll.lat.toFixed(5); $('lon').value = ll.lng.toFixed(5); refresh(); }
+map.on('click', e => setPoint(e.latlng));
+marker.on('dragend', () => setPoint(marker.getLatLng()));
+['lat', 'lon', 'radius'].forEach(id => $(id).addEventListener('input', refresh));
+$('lat').addEventListener('change', () => map.panTo([+$('lat').value, +$('lon').value]));
+$('lon').addEventListener('change', () => map.panTo([+$('lat').value, +$('lon').value]));
+refresh();
+
+// ---- vista 3D
+let renderer, scene, camera, controls, current;
+function initView() {
+  if (renderer) return;
+  const el = $('view');
+  renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  el.appendChild(renderer.domElement);
+  scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x9fc3e6);
+  camera = new THREE.PerspectiveCamera(45, 1, 1, 50000);
+  controls = new OrbitControls(camera, renderer.domElement);
+  controls.maxPolarAngle = Math.PI * 0.495;
+  scene.add(new THREE.HemisphereLight(0xdfeaff, 0x55504a, 1.5));
+  const resize = () => {
+    renderer.setSize(el.clientWidth, el.clientHeight);
+    camera.aspect = el.clientWidth / Math.max(1, el.clientHeight);
+    camera.updateProjectionMatrix();
+  };
+  new ResizeObserver(resize).observe(el);
+  resize();
+  renderer.setAnimationLoop(() => { controls.update(); renderer.render(scene, camera); });
+}
+function showModel(url, size) {
+  initView();
+  return new Promise((resolve, reject) => new GLTFLoader().load(url, gltf => {
+    if (current) scene.remove(current);
+    current = gltf.scene;
+    current.traverse(o => { if (o.isMesh) { o.castShadow = !o.name.startsWith('Terrain'); o.receiveShadow = true;
+      o.material.vertexColors = true; o.material.needsUpdate = true; } });
+    scene.add(current);
+    scene.children.filter(o => o.isDirectionalLight).forEach(o => scene.remove(o));
+    const sun = new THREE.DirectionalLight(0xfff2dc, 2.6);
+    sun.position.set(size * 0.5, size * 0.9, size * 0.35);
+    sun.castShadow = true;
+    sun.shadow.mapSize.set(4096, 4096);
+    const s = size * 0.75;
+    Object.assign(sun.shadow.camera, { left: -s, right: s, top: s, bottom: -s, near: 1, far: size * 4 });
+    sun.shadow.bias = -0.0005; sun.shadow.normalBias = 0.6;
+    scene.add(sun);
+    const az = +(params.get('az') ?? 35) * Math.PI / 180, el = +(params.get('el') ?? 32) * Math.PI / 180;
+    const dist = size * +(params.get('dist') ?? 0.95);
+    controls.target.set(0, 0, 0);
+    camera.position.set(Math.sin(az) * Math.cos(el) * dist, Math.sin(el) * dist, Math.cos(az) * Math.cos(el) * dist);
+    window.__modelReady = true;
+    resolve();
+  }, undefined, reject));
+}
+function tab(view) {
+  $('map').style.display = view ? 'none' : 'block';
+  $('view').style.display = view ? 'block' : 'none';
+  $('tabView').classList.toggle('on', view);
+  $('tabMap').classList.toggle('on', !view);
+  if (!view) map.invalidateSize();
+}
+$('tabMap').onclick = () => tab(false);
+$('tabView').onclick = () => tab(true);
+
+// ---- generación
+const fmt = n => n.toLocaleString('es-CL');
+function setStatus(text, error) { $('status').textContent = text; $('status').classList.toggle('err', !!error); }
+async function showResult(s) {
+  $('facts').innerHTML = [
+    ['Tamaño', fmt(s.size_m) + ' m'], ['Edificios', fmt(s.stats.buildings)], ['Calles', fmt(s.stats.roads)],
+    ['Árboles', fmt(s.stats.trees)], ['Triángulos', fmt(s.stats.triangles)], ['Imagen', s.imagery.m_per_px + ' m/px'],
+    ['Archivo', s.stats.file_mb + ' MB'], ['Tiempo', s.stats.seconds + ' s'],
+  ].map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('');
+  $('glb').href = s.glb_url; $('meta').href = s.metadata_url;
+  $('result').style.display = 'block';
+  $('tabView').disabled = false;
+  tab(true);
+  await showModel(s.glb_url, s.size_m);
+}
+$('go').onclick = async () => {
+  $('go').disabled = true; $('result').style.display = 'none'; $('fill').style.width = '0';
+  setStatus('Enviando…');
+  try {
+    const body = { lat: +$('lat').value, lon: +$('lon').value, radius: +$('radius').value,
+      resolution: +$('resolution').value, flat: !$('relief').checked };
+    ['buildings', 'roads', 'water', 'trees', 'collision'].forEach(k => body[k] = $(k).checked);
+    const res = await fetch('/api/generate', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error);
+    for (;;) {
+      await new Promise(r => setTimeout(r, 700));
+      const job = await (await fetch('/api/jobs/' + data.job)).json();
+      $('fill').style.width = Math.round((job.progress || 0) * 100) + '%';
+      setStatus(job.message || '', job.status === 'error');
+      if (job.status === 'error') break;
+      if (job.status === 'done') { await showResult(job.summary); break; }
+    }
+  } catch (err) { setStatus('Error: ' + err.message, true); }
+  $('go').disabled = false;
+};
+</script>
+</body>
+</html>

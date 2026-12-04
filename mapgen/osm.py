@@ -1,0 +1,206 @@
+"""Descarga y lectura de OpenStreetMap (API Overpass)."""
+
+from __future__ import annotations
+
+import json
+import re
+from dataclasses import dataclass, field
+
+import shapely
+from shapely.geometry import LineString, Point, Polygon
+from shapely.ops import polygonize, unary_union
+
+from .fetch import Fetcher
+from .geo import Projection
+
+OVERPASS_URLS = [
+    "https://overpass-api.de/api/interpreter",
+    "https://overpass.private.coffee/api/interpreter",
+    "https://overpass.kumi.systems/api/interpreter",
+    "https://maps.mail.ru/osm/tools/overpass/api/interpreter",
+]
+
+QUERY = """[out:json][timeout:120][bbox:{s},{w},{n},{e}];
+(
+  way["building"];
+  relation["building"]["type"="multipolygon"];
+  way["building:part"];
+  relation["building:part"]["type"="multipolygon"];
+  way["highway"];
+  way["railway"~"^(rail|tram|light_rail|subway)$"]["tunnel"!="yes"];
+  way["natural"~"^(water|wood|tree_row|coastline)$"];
+  relation["natural"~"^(water|wood)$"]["type"="multipolygon"];
+  way["waterway"~"^(river|stream|canal|riverbank)$"];
+  way["landuse"~"^(forest|reservoir|basin)$"];
+  relation["landuse"="forest"]["type"="multipolygon"];
+  way["leisure"~"^(park|garden)$"];
+  relation["leisure"="park"]["type"="multipolygon"];
+  node["natural"="tree"];
+);
+out geom;"""
+
+
+@dataclass
+class Feature:
+    kind: str  # building | building_part | road | rail | water | waterway | coastline | wood | park | tree | tree_row
+    geom: object  # geometría shapely en coordenadas locales (metros)
+    tags: dict = field(default_factory=dict)
+    osm_id: int = 0
+
+
+def fetch_osm(fetcher: Fetcher, south: float, west: float, north: float, east: float) -> dict:
+    query = QUERY.format(s=f"{south:.6f}", w=f"{west:.6f}", n=f"{north:.6f}", e=f"{east:.6f}")
+    raw = fetcher.post_form(OVERPASS_URLS, {"data": query}, cache_key="overpass:" + query)
+    data = json.loads(raw)
+    if "elements" not in data:
+        raise RuntimeError("Respuesta de Overpass sin elementos")
+    return data
+
+
+def _classify(tags: dict, is_node: bool) -> str | None:
+    if is_node:
+        return "tree" if tags.get("natural") == "tree" else None
+    if "building:part" in tags and tags["building:part"] != "no":
+        return "building_part"
+    if "building" in tags and tags["building"] != "no":
+        return "building"
+    if "highway" in tags:
+        return "road"
+    if "railway" in tags:
+        return "rail"
+    natural = tags.get("natural")
+    if natural == "coastline":
+        return "coastline"
+    if natural == "water" or tags.get("landuse") in ("reservoir", "basin") or tags.get("waterway") == "riverbank":
+        return "water"
+    if "waterway" in tags:
+        return "waterway"
+    if natural == "tree_row":
+        return "tree_row"
+    if natural == "wood" or tags.get("landuse") == "forest":
+        return "wood"
+    if tags.get("leisure") in ("park", "garden"):
+        return "park"
+    return None
+
+
+AREA_KINDS = {"building", "building_part", "water", "wood", "park"}
+
+
+def _coords(geometry: list, proj: Projection) -> list[tuple[float, float]]:
+    pts = [p for p in geometry if p is not None]
+    if not pts:
+        return []
+    x, y = proj.to_local([p["lat"] for p in pts], [p["lon"] for p in pts])
+    return list(zip(x.tolist(), y.tolist()))
+
+
+def _valid_polygons(geom) -> list[Polygon]:
+    if geom is None or geom.is_empty:
+        return []
+    if not geom.is_valid:
+        geom = shapely.make_valid(geom)
+    out = []
+    for g in getattr(geom, "geoms", [geom]):
+        if isinstance(g, Polygon) and g.area > 0.5:
+            out.append(g)
+        elif hasattr(g, "geoms"):
+            out.extend(_valid_polygons(g))
+    return out
+
+
+def _relation_polygons(element: dict, proj: Projection) -> list[Polygon]:
+    outers, inners = [], []
+    for member in element.get("members", []):
+        if member.get("type") != "way" or "geometry" not in member:
+            continue
+        pts = _coords(member["geometry"], proj)
+        if len(pts) < 2:
+            continue
+        (inners if member.get("role") == "inner" else outers).append(LineString(pts))
+    if not outers:
+        return []
+    outer = unary_union(list(polygonize(unary_union(outers))))
+    if inners:
+        holes = list(polygonize(unary_union(inners)))
+        if holes:
+            outer = outer.difference(unary_union(holes))
+    return _valid_polygons(outer)
+
+
+def parse_osm(data: dict, proj: Projection) -> list[Feature]:
+    features: list[Feature] = []
+    for el in data.get("elements", []):
+        tags = el.get("tags") or {}
+        etype = el.get("type")
+        kind = _classify(tags, etype == "node")
+        if kind is None:
+            continue
+        osm_id = int(el.get("id", 0))
+        if etype == "node":
+            x, y = proj.to_local(el["lat"], el["lon"])
+            features.append(Feature(kind, Point(float(x), float(y)), tags, osm_id))
+        elif etype == "way":
+            pts = _coords(el.get("geometry", []), proj)
+            if kind in AREA_KINDS:
+                if len(pts) >= 4 and pts[0] == pts[-1]:
+                    for poly in _valid_polygons(Polygon(pts)):
+                        features.append(Feature(kind, poly, tags, osm_id))
+            elif len(pts) >= 2:
+                if tags.get("area") == "yes" and kind == "road":
+                    continue  # plazas peatonales: las muestra la imagen satelital
+                features.append(Feature(kind, LineString(pts), tags, osm_id))
+        elif etype == "relation" and kind in AREA_KINDS:
+            for poly in _relation_polygons(el, proj):
+                features.append(Feature(kind, poly, tags, osm_id))
+    return features
+
+
+_NUM = re.compile(r"-?\d+(?:[.,]\d+)?")
+
+
+def parse_length(value: str | None) -> float | None:
+    """Lee una longitud de OSM en metros: '12', '12.5 m', "40'" (pies)."""
+    if not value:
+        return None
+    match = _NUM.search(value)
+    if not match:
+        return None
+    number = float(match.group(0).replace(",", "."))
+    lowered = value.lower()
+    if "'" in value or "ft" in lowered:
+        number *= 0.3048
+    return number
+
+
+def sea_polygons(features: list[Feature], area: Polygon) -> list[Polygon]:
+    """Mar dentro del área, a partir de ``natural=coastline``.
+
+    En OSM la costa se dibuja con la tierra a la izquierda y el mar a la derecha.
+    Se parte el área con las líneas de costa y se elige cada pedazo según el lado.
+    """
+    coast = [f.geom for f in features if f.kind == "coastline"]
+    if not coast:
+        return []
+    lines = unary_union(coast).intersection(area)
+    if lines.is_empty:
+        return []
+    faces = list(polygonize(unary_union([lines, area.boundary])))
+    sea = []
+    for face in faces:
+        votes = 0.0
+        for line in coast:
+            xy = line.coords
+            for (x0, y0), (x1, y1) in zip(xy[:-1], xy[1:]):
+                length = ((x1 - x0) ** 2 + (y1 - y0) ** 2) ** 0.5
+                if length < 1.0:
+                    continue
+                mx, my = (x0 + x1) / 2, (y0 + y1) / 2
+                rx, ry = (y1 - y0) / length, -(x1 - x0) / length  # hacia la derecha: el mar
+                if face.contains(Point(mx + rx * 0.5, my + ry * 0.5)):
+                    votes += length
+                elif face.contains(Point(mx - rx * 0.5, my - ry * 0.5)):
+                    votes -= length
+        if votes > 0:
+            sea.append(face)
+    return sea
