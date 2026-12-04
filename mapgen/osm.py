@@ -36,6 +36,9 @@ QUERY = """[out:json][timeout:120][bbox:{s},{w},{n},{e}];
   way["leisure"~"^(park|garden)$"];
   relation["leisure"="park"]["type"="multipolygon"];
   node["natural"="tree"];
+  node["highway"~"^(crossing|traffic_signals|street_lamp|bus_stop)$"];
+  node["amenity"="bench"];
+  node["barrier"="bollard"];
 );
 out geom;"""
 
@@ -59,7 +62,15 @@ def fetch_osm(fetcher: Fetcher, south: float, west: float, north: float, east: f
 
 def _classify(tags: dict, is_node: bool) -> str | None:
     if is_node:
-        return "tree" if tags.get("natural") == "tree" else None
+        if tags.get("natural") == "tree":
+            return "tree"
+        if tags.get("highway") in ("crossing", "traffic_signals", "street_lamp", "bus_stop"):
+            return tags["highway"]
+        if tags.get("amenity") == "bench":
+            return "bench"
+        if tags.get("barrier") == "bollard":
+            return "bollard"
+        return None
     if "building:part" in tags and tags["building:part"] != "no":
         return "building_part"
     if "building" in tags and tags["building"] != "no":

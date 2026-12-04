@@ -5,7 +5,9 @@ from __future__ import annotations
 import io
 import json
 import math
+import os
 import time
+import zlib
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Callable
@@ -15,12 +17,14 @@ import shapely
 from shapely.geometry import LineString, box
 from shapely.ops import unary_union
 
-from . import layers, textures
+from . import layers, photos, props, textures
 from .fetch import Fetcher
 from .geo import Projection, meters_per_pixel
-from .gltf import Material, MeshBuilder, Node, write_glb
+from .gltf import Material, MeshBuilder, Node, load_glb, write_glb
 from .imagery import PROVIDERS, Imagery
 from .osm import fetch_osm, parse_osm, sea_polygons
+from .rules import load_rules
+from .streets import build_streets
 from .terrain import fetch_heightfield, flat_heightfield
 
 MAX_RADIUS = 5000.0
@@ -33,7 +37,7 @@ class Options:
     radius: float = 300.0  # mitad del lado del cuadrado, en metros
     output: str = "output/map.glb"
     terrain_step: float = 4.0  # tamaño de celda del terreno, en metros
-    terrain_smooth: float = 12.0  # suavizado del relieve, en metros
+    terrain_smooth: float = 30.0  # suavizado del relieve, en metros
     flat: bool = False  # terreno plano (sin descargar elevación)
     resolution: float = 0.3  # metros por píxel de la imagen satelital
     chunk_size: float = 512.0  # lado de cada baldosa de terreno, en metros
@@ -45,14 +49,32 @@ class Options:
     roads: bool = True
     water: bool = True
     trees: bool = True
+    furniture: bool = True  # faroles, semáforos, bancas, paraderos, bolardos
     max_trees: int = 6000
     roof_satellite_max_height: float = 30.0  # sobre esta altura el techo usa textura genérica
     collision: bool = True  # sufijo -col: Godot genera la colisión al importar
+    photos: bool = True  # color de fachadas desde fotos a nivel de calle
+    mapillary_token: str | None = None  # si falta, se usa la variable MAPILLARY_TOKEN
+    max_photos: int = 400
+    rules_path: str | None = None  # archivo JSON con reglas de calles
+    models_dir: str | None = None  # carpeta con modelos .glb propios
+    instancing: bool = True  # árboles y mobiliario como copias (MultiMesh en Godot)
     cache_dir: str = ".mapgen-cache"
     seed: int = 1
 
 
 Progress = Callable[[float, str], None]
+# Archivos que se buscan en ``models_dir``; los árboles admiten variantes (tree_palm_2.glb, ...).
+MODEL_FILES = {"lamps": "lamp", "traffic_lights": "traffic_light", "benches": "bench", "bus_shelters": "bus_shelter", "bollards": "bollard"}
+BUILTIN_PROPS = {
+    "lamps": props.street_lamp,
+    "traffic_lights": props.traffic_light,
+    "benches": props.bench,
+    "bus_shelters": props.bus_shelter,
+    "bollards": props.bollard,
+}
+NODE_NAMES = {"lamps": "Lamps", "traffic_lights": "TrafficLights", "benches": "Benches", "bus_shelters": "BusShelters", "bollards": "Bollards"}
+TREE_HEIGHTS = {"broadleaf": (6.0, 12.0), "conifer": (9.0, 16.0), "palm": (8.0, 14.0)}
 
 
 def _jpeg(img, quality: int = 90) -> bytes:
@@ -65,12 +87,17 @@ def _godot(x: float, y: float, z: float) -> list[float]:
     return [round(float(x), 2), round(float(z), 2), round(float(-y), 2)]
 
 
+def _hash(value: int, salt: int) -> float:
+    return (zlib.crc32(f"{value}:{salt}".encode()) & 0xFFFFFF) / 0xFFFFFF
+
+
 def generate(opts: Options, progress: Progress | None = None) -> dict:
     """Genera el modelo y devuelve un resumen. Escribe ``output`` y un ``.json`` al lado."""
     if not -85.0 <= opts.lat <= 85.0 or not -180.0 <= opts.lon <= 180.0:
         raise ValueError("Coordenadas fuera de rango")
     if not 20.0 <= opts.radius <= MAX_RADIUS:
         raise ValueError(f"El radio debe estar entre 20 y {MAX_RADIUS:.0f} metros")
+    rules = load_rules(opts.rules_path)
     started = time.time()
     say = progress or (lambda fraction, message: None)
     fetcher = Fetcher(opts.cache_dir or None)
@@ -79,6 +106,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
     side = 2 * r
     bounds = (-r, -r, r, r)
     area = box(*bounds)
+    notes: list[str] = []
 
     # ---- grilla: baldosas cuadradas, cada una con un número entero de celdas
     n_chunks = max(1, math.ceil(side / opts.chunk_size - 1e-6))
@@ -89,7 +117,8 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
     say(0.02, "Descargando OpenStreetMap")
     lat_s, lon_w = proj.to_geo(-r, -r)
     lat_n, lon_e = proj.to_geo(r, r)
-    osm = fetch_osm(fetcher, float(lat_s), float(lon_w), float(lat_n), float(lon_e))
+    geo_box = (float(lat_s), float(lon_w), float(lat_n), float(lon_e))
+    osm = fetch_osm(fetcher, *geo_box)
     features = parse_osm(osm, proj)
     sea = unary_union(sea_polygons(features, area))
 
@@ -118,7 +147,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
     for cy in range(n_chunks):
         for cx in range(n_chunks):
             done = len(chunks) / n_chunks**2
-            say(0.12 + 0.5 * done, f"Imagen satelital {len(chunks) + 1}/{n_chunks**2} (zoom {zoom})")
+            say(0.12 + 0.4 * done, f"Imagen satelital {len(chunks) + 1}/{n_chunks**2} (zoom {zoom})")
             x0, y0 = -r + cx * chunk_len, -r + cy * chunk_len
             img = imagery.crop(x0, y0, x0 + chunk_len, y0 + chunk_len, zoom, opts.max_texture)
             materials.append(Material(f"Satellite_{cx}_{cy}", image=_jpeg(img), roughness=0.95))
@@ -127,16 +156,45 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             mesh = layers.build_terrain(hf, chunk, cx * cells, (cx + 1) * cells, cy * cells, (cy + 1) * cells)
             nodes.append(Node(f"Terrain_{chunk.name}{col}", [(mesh, chunk.material)]))
 
+    named: dict[str, int] = {}
+
     def material(name: str, **kwargs) -> int:
-        materials.append(Material(name, **kwargs))
-        return len(materials) - 1
+        if name not in named:
+            materials.append(Material(name, **kwargs))
+            named[name] = len(materials) - 1
+        return named[name]
 
-    stats = {"buildings": 0, "roads": 0, "trees": 0}
-    footprints = []
+    stats = {"buildings": 0, "buildings_with_photo_colour": 0, "photos": 0, "roads": 0, "trees": 0, "furniture": 0}
 
-    # ---- edificios
+    # ---- edificios: primero la lista, luego el color desde fotos, al final las mallas
+    records = []
     if opts.buildings:
-        say(0.64, "Construyendo edificios")
+        for feat in layers.filter_building_parts(features):
+            for poly in layers.polygons_of(feat.geom.intersection(area)):
+                poly = poly.simplify(0.15)
+                if poly.is_empty or poly.area < 4.0:
+                    continue
+                height, min_height = layers.building_heights(feat.tags, feat.osm_id, poly.area)
+                records.append({"feat": feat, "poly": poly, "height": height, "min_height": min_height})
+    footprints = [rec["poly"] for rec in records]
+    used_photos: list = []
+    if opts.photos and records:
+        say(0.54, "Buscando fotos de calle")
+        token = opts.mapillary_token or os.environ.get("MAPILLARY_TOKEN") or None
+        try:
+            found, used_photos, photo_notes = photos.colours_from_photos(
+                fetcher, proj, geo_box, footprints, [rec["height"] for rec in records], token, opts.max_photos,
+                lambda f, m: say(0.54 + 0.1 * f, m),
+            )  # fmt: skip
+            notes += photo_notes
+            for index, info in found.items():
+                records[index]["photo"] = info
+        except Exception as exc:  # las fotos son un extra: sin ellas el modelo sale igual
+            notes.append(f"No se pudo usar fotos de calle: {exc}")
+        stats["photos"] = len(used_photos)
+
+    if records:
+        say(0.66, "Construyendo edificios")
         mats = {
             "residential": material("Facade_Residential", image=textures.facade_residential(), repeat=True, roughness=0.85),
             "office": material("Facade_Office", image=textures.facade_office(), repeat=True, roughness=0.3, metallic=0.1),
@@ -153,46 +211,46 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             cy = min(n_chunks - 1, max(0, int((y + r) / chunk_len)))
             return cy * n_chunks + cx
 
-        for feat in layers.filter_building_parts(features):
-            for poly in layers.polygons_of(feat.geom.intersection(area)):
-                poly = poly.simplify(0.15)
-                if poly.is_empty or poly.area < 4.0:
-                    continue
-                ring = np.asarray(poly.exterior.coords)
-                ground = hf.sample(ring[:, 0], ring[:, 1])
-                ref = float((ground.min() + ground.max()) / 2)
-                height, min_height = layers.building_heights(feat.tags, feat.osm_id, poly.area)
-                top = max(ref + height, float(ground.max()) + 2.0)
-                base = ref + min_height if min_height > 0 else float(ground.min()) - 0.5
-                style = layers.facade_style(feat.tags, height)
-                colour = layers.building_colour(feat.tags, feat.osm_id, style)
-                home = chunk_at(poly.centroid.x, poly.centroid.y)
-                layers.add_walls(builder(home, mats[style]), poly, base, top, ref, colour, feat.osm_id, style)
-                satellite_roof = height <= opts.roof_satellite_max_height
-                for index, chunk in enumerate(chunks):
+        for rec in records:
+            feat, poly, height, min_height = rec["feat"], rec["poly"], rec["height"], rec["min_height"]
+            ring = np.asarray(poly.exterior.coords)
+            ground = hf.sample(ring[:, 0], ring[:, 1])
+            ref = float((ground.min() + ground.max()) / 2)
+            top = max(ref + height, float(ground.max()) + 2.0)
+            base = ref + min_height if min_height > 0 else float(ground.min()) - 0.5
+            style = layers.facade_style(feat.tags, height)
+            photo = rec.get("photo")
+            if photo and photo["glass"] and height >= 15 and style == "residential":
+                style = "office"
+            colour = layers.building_colour(feat.tags, feat.osm_id, style)
+            tagged = feat.tags.get("building:colour") or feat.tags.get("building:color")
+            if photo and not tagged and style != "office":
+                colour = photo["colour"].astype(np.float32)
+                stats["buildings_with_photo_colour"] += 1
+            home = chunk_at(poly.centroid.x, poly.centroid.y)
+            layers.add_walls(builder(home, mats[style]), poly, base, top, ref, colour, feat.osm_id, style)
+            satellite_roof = height <= opts.roof_satellite_max_height
+            for index, chunk in enumerate(chunks):
+                if satellite_roof:
+                    part = shapely.clip_by_rect(poly, chunk.x0, chunk.y0, chunk.x1, chunk.y1)
+                else:
+                    part = poly if index == home else None
+                for piece in layers.polygons_of(part):
+                    verts, idx = layers.triangulate(piece)
+                    if not len(idx):
+                        continue
+                    pos = np.column_stack([verts, np.full(len(verts), top)])
                     if satellite_roof:
-                        part = shapely.clip_by_rect(poly, chunk.x0, chunk.y0, chunk.x1, chunk.y1)
+                        builder(index, chunk.material).add(pos, layers.UP, idx, chunk.uv(verts[:, 0], verts[:, 1]))
                     else:
-                        part = poly if index == home else None
-                    for piece in layers.polygons_of(part):
-                        verts, idx = layers.triangulate(piece)
-                        if not len(idx):
-                            continue
-                        pos = np.column_stack([verts, np.full(len(verts), top)])
-                        if satellite_roof:
-                            builder(index, chunk.material).add(pos, layers.UP, idx, chunk.uv(verts[:, 0], verts[:, 1]))
-                        else:
-                            builder(index, mats["roof"]).add(pos, layers.UP, idx, verts / 6.0, colour * 0.9)
-                footprints.append(poly)
-                stats["buildings"] += 1
+                        builder(index, mats["roof"]).add(pos, layers.UP, idx, verts / 6.0, colour * 0.9)
+            stats["buildings"] += 1
         for index, chunk in enumerate(chunks):
             prims = [(mesh, mat) for (ci, mat), mesh in sorted(builders.items(), key=lambda kv: kv[0]) if ci == index]
             if prims:
                 nodes.append(Node(f"Buildings_{chunk.name}{col}", prims))
 
     drape_cell = max(step * 2, 6.0)
-    road_lines = []
-    roads_geom = shapely.Polygon()
 
     # ---- agua
     water_geom = shapely.Polygon()
@@ -210,100 +268,137 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
         if shapes:
             water_geom = unary_union(shapes).intersection(area)
             mesh = MeshBuilder()
-            layers.drape(mesh, water_geom, hf, bounds, drape_cell, 0.06, 8.0)
+            layers.drape(mesh, water_geom, hf, bounds, drape_cell, 0.03, 8.0)
             if not mesh.empty:
                 nodes.append(Node("Water", [(mesh, material("Water", color=(0.10, 0.22, 0.30, 1.0), roughness=0.08))]))
 
-    # ---- calles, senderos y vías de tren
+    # ---- calles según reglas
+    streets = None
     if opts.roads:
-        say(0.76, "Trazando calles")
-        road_items, path_items, rail_items = [], [], []
-        for f in features:
-            if f.kind == "rail":
-                rail_items.append((f.geom, 3.0))
-                continue
-            if f.kind != "road":
-                continue
-            spec = layers.road_width(f.tags)
-            if spec is None:
-                continue
-            (road_items if spec[0] == "road" else path_items).append((f.geom, spec[1]))
-            clipped = f.geom.intersection(area)
-            for line in getattr(clipped, "geoms", [clipped]):
-                if isinstance(line, LineString) and line.length > 1.0:
-                    line = line.segmentize(max(step * 2, 5.0))
-                    xy = np.asarray(line.coords)
-                    z = hf.sample(xy[:, 0], xy[:, 1])
-                    road_lines.append(
-                        {
-                            "id": f.osm_id,
-                            "name": f.tags.get("name", ""),
-                            "highway": f.tags.get("highway", ""),
-                            "kind": spec[0],
-                            "width": round(spec[1], 2),
-                            "oneway": f.tags.get("oneway") == "yes",
-                            "points": [_godot(px, py, pz) for (px, py), pz in zip(xy, z)],
-                        }
-                    )
-        roads_geom = layers.buffer_lines(road_items, area)
-        paths_geom = layers.buffer_lines(path_items, area).difference(roads_geom)
-        rails_geom = layers.buffer_lines(rail_items, area).difference(roads_geom)
-        stats["roads"] = len(road_items) + len(path_items)
-        for name, geom, offset, mat_args in (
-            ("Roads", roads_geom, 0.12, dict(image=textures.asphalt(), repeat=True, roughness=0.9)),
-            ("Paths", paths_geom, 0.09, dict(image=textures.pavement(), repeat=True, roughness=0.9)),
-            ("Rails", rails_geom, 0.15, dict(color=(0.16, 0.14, 0.13, 1.0), roughness=0.95)),
-        ):
-            mesh = MeshBuilder()
-            layers.drape(mesh, geom, hf, bounds, drape_cell, offset, 4.0)
+        say(0.74, "Trazando calles y veredas")
+        streets = build_streets(features, hf, area, rules, footprints, water_geom, drape_cell)
+        stats["roads"] = streets.count
+        rails = layers.buffer_lines([(f.geom, 3.0) for f in features if f.kind == "rail"], area).difference(streets.carriage)
+        rail_mesh = MeshBuilder()
+        layers.drape(rail_mesh, rails, hf, bounds, drape_cell, 0.12, 4.0)
+        streets.meshes["Rails"] = rail_mesh
+        mat_args = {
+            "Roads": dict(image=textures.asphalt(), repeat=True, roughness=0.9),
+            "Sidewalks": dict(image=textures.pavement(), repeat=True, roughness=0.9),
+            "Paths": dict(image=textures.pavement(), repeat=True, roughness=0.9),
+            "Markings": dict(color=(0.92, 0.92, 0.88, 1.0), roughness=0.6),
+            "Rails": dict(color=(0.16, 0.14, 0.13, 1.0), roughness=0.95),
+        }
+        for name, mesh in streets.meshes.items():
             if not mesh.empty:
-                nodes.append(Node(name, [(mesh, material(name, **mat_args))]))
+                mat_name = "Sidewalks" if name == "Paths" else name
+                suffix = col if name in ("Roads", "Sidewalks") else ""
+                nodes.append(Node(name + suffix, [(mesh, material(mat_name, **mat_args[mat_name]))]))
+
+    def ground(xy: np.ndarray) -> np.ndarray:
+        z = hf.sample(xy[:, 0], xy[:, 1])
+        return z + streets.ground_offset(xy[:, 0], xy[:, 1]) if streets else z
+
+    def model_prims(key: str, builtin) -> tuple[list, float]:
+        """Primitivas de un modelo (propio si existe en ``models_dir``) y su altura."""
+        path = Path(opts.models_dir) / f"{key}.glb" if opts.models_dir else None
+        if path and path.is_file():
+            prims = []
+            for mesh, mat in load_glb(str(path)):
+                mat.name = f"{key}_{mat.name}"
+                materials.append(mat)
+                prims.append((mesh, len(materials) - 1))
+        else:
+            mat_index = {
+                "leaves": lambda: material("Leaves", image=textures.leaves(), repeat=True, roughness=0.9, double_sided=True),
+                "bark": lambda: material("Bark", image=textures.bark(), repeat=True, roughness=0.95),
+                "props": lambda: material("Props", roughness=0.55, metallic=0.3),
+            }
+            prims = [(mesh, mat_index[name]()) for name, mesh in builtin().items() if not mesh.empty]
+        top = max(float(mesh.arrays()[0][:, 2].max()) for mesh, _ in prims)
+        return prims, top
 
     # ---- árboles
     tree_points = []
     if opts.trees:
-        say(0.86, "Plantando árboles")
+        say(0.84, "Plantando árboles")
         rng = np.random.default_rng(opts.seed)
-        pts = [np.array([[f.geom.x, f.geom.y]]) for f in features if f.kind == "tree" and area.contains(f.geom)]
+        planted: list[tuple[float, float, dict]] = [(f.geom.x, f.geom.y, f.tags) for f in features if f.kind == "tree" and area.contains(f.geom)]
         for f in features:
             if f.kind == "tree_row":
                 line = f.geom.intersection(area)
                 if isinstance(line, LineString) and line.length > 4:
-                    dists = np.arange(2.0, line.length, 8.0)
-                    pts.append(np.array([[p.x, p.y] for p in (line.interpolate(d) for d in dists)]).reshape(-1, 2))
-        blocked = unary_union([*footprints, roads_geom, water_geom]) if (footprints or not roads_geom.is_empty) else shapely.Polygon()
-        budget = max(0, opts.max_trees - sum(len(p) for p in pts))
+                    planted += [(p.x, p.y, f.tags) for p in (line.interpolate(d) for d in np.arange(2.0, line.length, 8.0))]
+        if streets:
+            planted += [(x, y, {}) for x, y, _ in streets.props.get("street_trees", [])]
+        blocked = unary_union([*footprints, water_geom, *([streets.carriage] if streets else [])])
+        budget = max(0, opts.max_trees - len(planted))
         for kind, spacing in (("wood", 8.0), ("park", 22.0)):
-            zones = [f.geom for f in features if f.kind == kind]
-            if zones and budget > 0:
-                zone = unary_union(zones).intersection(area).difference(blocked.buffer(1.5))
+            for f in features:
+                if f.kind != kind or budget <= 0:
+                    continue
+                zone = f.geom.intersection(area).difference(blocked.buffer(1.5))
                 found = layers.scatter_points(zone, spacing, rng, budget)
                 budget -= len(found)
-                pts.append(found)
-        if pts:
-            xy = np.concatenate(pts)[: opts.max_trees]
-            z = hf.sample(xy[:, 0], xy[:, 1])
-            mesh = MeshBuilder()
-            for (px, py), pz in zip(xy, z):
-                height = float(rng.uniform(5.0, 11.0))
-                layers.add_tree(mesh, px, py, pz, height, rng)
-                tree_points.append(_godot(px, py, pz) + [round(height, 1)])
-            if not mesh.empty:
-                nodes.append(Node("Trees", [(mesh, material("Vegetation", roughness=0.95))]))
-            stats["trees"] = len(xy)
+                planted += [(px, py, f.tags) for px, py in found]
+        planted = planted[: opts.max_trees]
+        if planted:
+            xy = np.array([[p[0], p[1]] for p in planted])
+            z = ground(xy)
+            groups: dict[tuple[str, int], list] = {}
+            for index, ((px, py, tags), pz) in enumerate(zip(planted, z)):
+                species = props.species_for(tags, _hash(index, 7))
+                low, high = TREE_HEIGHTS[species]
+                height = layers.parse_length(tags.get("height")) or float(rng.uniform(low, high))
+                height = min(max(height, 2.5), 45.0)
+                variant = int(_hash(index, 9) * props.TREE_SPECIES[species][2])
+                groups.setdefault((species, variant), []).append((px, py, pz, rng.uniform(0, 2 * np.pi), rng.uniform(0.85, 1.15), height))
+                tree_points.append(_godot(px, py, pz) + [round(height, 1), species])
+            for (species, variant), rows in sorted(groups.items()):
+                build, _, _ = props.TREE_SPECIES[species]
+                prims, model_height = model_prims(f"tree_{species}_{variant + 1}" if variant else f"tree_{species}", lambda: build(variant + 1))
+                inst = np.array(rows)
+                scale = inst[:, 5] / model_height
+                inst[:, 4], inst[:, 5] = scale * inst[:, 4], scale
+                nodes.append(Node(f"Trees_{species}_{variant + 1}", prims, inst))
+            stats["trees"] = len(planted)
+
+    # ---- mobiliario urbano
+    furniture = {}
+    if opts.furniture and streets:
+        say(0.9, "Colocando mobiliario")
+        for kind, rows in streets.props.items():
+            if kind == "street_trees" or not rows:
+                continue
+            xy = np.array([[row[0], row[1]] for row in rows])
+            z = ground(xy)
+            if kind == "lamps":
+                prims, _ = model_prims("lamp", lambda: props.street_lamp(float(rules["lamps"]["height"])))
+            else:
+                prims, _ = model_prims(MODEL_FILES[kind], BUILTIN_PROPS[kind])
+            inst = np.column_stack([xy, z, [row[2] for row in rows], np.ones(len(rows)), np.ones(len(rows))])
+            nodes.append(Node(NODE_NAMES[kind], prims, inst))
+            furniture[kind] = [_godot(px, py, pz) + [round(float(row[2]), 3)] for (px, py), pz, row in zip(xy, z, rows)]
+            stats["furniture"] += len(rows)
 
     # ---- exportación
-    say(0.93, "Escribiendo el modelo")
+    say(0.95, "Escribiendo el modelo")
     sources = [
         "Geometría © colaboradores de OpenStreetMap (ODbL)",
         opts.imagery_attribution,
         "Elevación: Mapzen Terrain Tiles (AWS Open Data)",
     ]
+    if used_photos:
+        sources.append("Colores de fachada a partir de fotos de " + " y ".join(sorted({p.source.capitalize() for p in used_photos})) + " (CC BY-SA)")
     out = Path(opts.output)
     out.parent.mkdir(parents=True, exist_ok=True)
     extras = {"origin_lat": opts.lat, "origin_lon": opts.lon, "origin_elevation": round(elevation, 2), "attribution": sources}
-    write_glb(str(out), nodes, materials, extras)
-    triangles = sum(mesh.triangle_count for node in nodes for mesh, _ in node.primitives)
+    write_glb(str(out), nodes, materials, extras, instancing=opts.instancing)
+    triangles = 0
+    for node in nodes:
+        copies = len(node.instances) if node.instances is not None else 1
+        triangles += copies * sum(mesh.triangle_count for mesh, _ in node.primitives)
+    hidden = ("cache_dir", "output", "mapillary_token")
     summary = {
         "glb": str(out),
         "origin": {"lat": opts.lat, "lon": opts.lon, "elevation_m": round(elevation, 2)},
@@ -312,10 +407,17 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
         "terrain": {"cell_m": round(step, 3), "chunks": n_chunks**2, "min_y": round(float(hf.heights.min()), 2), "max_y": round(float(hf.heights.max()), 2)},
         "imagery": {"zoom": zoom, "m_per_px": round(meters_per_pixel(opts.lat, zoom), 3)},
         "stats": {**stats, "triangles": triangles, "nodes": len(nodes), "file_mb": round(out.stat().st_size / 1e6, 2), "seconds": round(time.time() - started, 1)},
+        "notes": notes,
         "attribution": sources,
-        "options": {k: v for k, v in asdict(opts).items() if k not in ("cache_dir", "output")},
+        "options": {k: v for k, v in asdict(opts).items() if k not in hidden},
     }
-    meta = {**summary, "roads": road_lines, "trees": tree_points}
+    meta = {
+        **summary,
+        "roads": streets.lines if streets else [],
+        "trees": tree_points,
+        "furniture": furniture,
+        "photos": [{"source": p.source, "id": p.id, "url": p.page_url, "position": _godot(p.x, p.y, 0.0), "heading": p.heading} for p in used_photos],
+    }
     meta_path = out.with_suffix(".json")
     meta_path.write_text(json.dumps(meta, ensure_ascii=False), encoding="utf-8")
     summary["metadata"] = str(meta_path)

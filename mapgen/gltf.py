@@ -23,6 +23,7 @@ class Material:
     metallic: float = 0.0
     repeat: bool = False
     double_sided: bool = False
+    alpha_cutoff: float | None = None  # recorte por transparencia (hojas con textura calada)
 
 
 class MeshBuilder:
@@ -76,13 +77,30 @@ class MeshBuilder:
 class Node:
     name: str
     primitives: list[tuple[MeshBuilder, int]] = field(default_factory=list)  # (malla, índice de material)
+    # Copias del mismo modelo: filas (x, y, z, giro en radianes, escala horizontal, escala vertical).
+    instances: np.ndarray | None = None
+
+
+def bake_instances(mesh: MeshBuilder, instances: np.ndarray) -> MeshBuilder:
+    """Una sola malla con todas las copias, para motores sin instanciado."""
+    pos, nrm, uv, col, idx = mesh.arrays()
+    out = MeshBuilder()
+    for x, y, z, yaw, sxy, sz in np.asarray(instances, dtype=np.float64):
+        c, s = np.cos(yaw), np.sin(yaw)
+        rot = np.array([[c, -s, 0], [s, c, 0], [0, 0, 1]])
+        out.add((pos * [sxy, sxy, sz]) @ rot.T + [x, y, z], nrm @ rot.T, idx, uv, col)
+    return out
 
 
 def _to_gltf_axes(v: np.ndarray) -> np.ndarray:
     return np.stack([v[:, 0], v[:, 2], -v[:, 1]], axis=1).astype(np.float32)
 
 
-def write_glb(path: str, nodes: list[Node], materials: list[Material], extras: dict | None = None) -> None:
+def write_glb(
+    path: str, nodes: list[Node], materials: list[Material], extras: dict | None = None, instancing: bool = True
+) -> None:
+    """Escribe el .glb. Con ``instancing`` los nodos con copias usan EXT_mesh_gpu_instancing
+    (Godot los importa como MultiMesh); sin él, las copias se funden en una sola malla."""
     buffer = bytearray()
     views, accessors = [], []
 
@@ -96,7 +114,7 @@ def write_glb(path: str, nodes: list[Node], materials: list[Material], extras: d
         views.append(view)
         return len(views) - 1
 
-    def add_accessor(arr: np.ndarray, ctype: int, kind: str, target: int, minmax: bool = False) -> int:
+    def add_accessor(arr: np.ndarray, ctype: int, kind: str, target: int | None, minmax: bool = False) -> int:
         acc = {
             "bufferView": add_view(arr.tobytes(), target),
             "componentType": ctype,
@@ -125,16 +143,24 @@ def write_glb(path: str, nodes: list[Node], materials: list[Material], extras: d
             textures.append({"source": len(images) - 1, "sampler": 1 if mat.repeat else 0})
             pbr["baseColorTexture"] = {"index": len(textures) - 1}
         entry = {"name": mat.name, "pbrMetallicRoughness": pbr, "doubleSided": bool(mat.double_sided)}
-        if mat.color[3] < 1.0:
+        if mat.alpha_cutoff is not None:
+            entry["alphaMode"], entry["alphaCutoff"] = "MASK", float(mat.alpha_cutoff)
+        elif mat.color[3] < 1.0:
             entry["alphaMode"] = "BLEND"
         gl_materials.append(entry)
 
     gl_meshes, gl_nodes = [], []
+    used_instancing = False
     for node in nodes:
         prims = []
+        instances = node.instances
+        if instances is not None and len(instances) == 0:
+            continue
         for mesh, mat_index in node.primitives:
             if mesh.empty:
                 continue
+            if instances is not None and not instancing:
+                mesh = bake_instances(mesh, instances)
             pos, nrm, uv, col, idx = mesh.arrays()
             prims.append(
                 {
@@ -142,7 +168,7 @@ def write_glb(path: str, nodes: list[Node], materials: list[Material], extras: d
                         "POSITION": add_accessor(_to_gltf_axes(pos), 5126, "VEC3", 34962, minmax=True),
                         "NORMAL": add_accessor(_to_gltf_axes(nrm), 5126, "VEC3", 34962),
                         "TEXCOORD_0": add_accessor(uv.astype(np.float32), 5126, "VEC2", 34962),
-                        "COLOR_0": add_accessor(col.astype(np.float32), 5126, "VEC3", 34962),
+                        "COLOR_0": add_accessor(np.clip(col, 0.0, 1.0).astype(np.float32), 5126, "VEC3", 34962),
                     },
                     "indices": add_accessor(idx.astype(np.uint32), 5125, "SCALAR", 34963),
                     "material": mat_index,
@@ -152,7 +178,24 @@ def write_glb(path: str, nodes: list[Node], materials: list[Material], extras: d
         if not prims:
             continue
         gl_meshes.append({"name": node.name, "primitives": prims})
-        gl_nodes.append({"name": node.name, "mesh": len(gl_meshes) - 1})
+        entry = {"name": node.name, "mesh": len(gl_meshes) - 1}
+        if instances is not None and instancing:
+            inst = np.asarray(instances, dtype=np.float64)
+            half = inst[:, 3] / 2
+            zeros = np.zeros(len(inst))
+            entry["extensions"] = {
+                "EXT_mesh_gpu_instancing": {
+                    "attributes": {
+                        "TRANSLATION": add_accessor(_to_gltf_axes(inst[:, :3]), 5126, "VEC3", None),
+                        "ROTATION": add_accessor(
+                            np.stack([zeros, np.sin(half), zeros, np.cos(half)], axis=1).astype(np.float32), 5126, "VEC4", None
+                        ),
+                        "SCALE": add_accessor(np.stack([inst[:, 4], inst[:, 5], inst[:, 4]], axis=1).astype(np.float32), 5126, "VEC3", None),
+                    }
+                }
+            }
+            used_instancing = True
+        gl_nodes.append(entry)
 
     doc = {
         "asset": {"version": "2.0", "generator": "mapgen"},
@@ -170,6 +213,8 @@ def write_glb(path: str, nodes: list[Node], materials: list[Material], extras: d
         doc["textures"], doc["images"] = textures, images
     if extras:
         doc["scenes"][0]["extras"] = extras
+    if used_instancing:
+        doc["extensionsUsed"] = ["EXT_mesh_gpu_instancing"]
 
     while len(buffer) % 4:
         buffer.append(0)
@@ -183,3 +228,111 @@ def write_glb(path: str, nodes: list[Node], materials: list[Material], extras: d
         fh.write(json_bytes)
         fh.write(struct.pack("<I4s", len(buffer), b"BIN\x00"))
         fh.write(buffer)
+
+
+# ------------------------------------------------------------------- lectura
+
+_COMPONENTS = {5120: np.int8, 5121: np.uint8, 5122: np.int16, 5123: np.uint16, 5125: np.uint32, 5126: np.float32}
+_WIDTHS = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4, "MAT4": 16}
+
+
+def _node_matrix(node: dict) -> np.ndarray:
+    if "matrix" in node:
+        return np.array(node["matrix"], dtype=np.float64).reshape(4, 4).T
+    m = np.eye(4)
+    x, y, z, w = node.get("rotation", [0, 0, 0, 1])
+    m[:3, :3] = [
+        [1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)],
+        [2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)],
+        [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)],
+    ]
+    m[:3, :3] *= np.array(node.get("scale", [1, 1, 1]), dtype=np.float64)
+    m[:3, 3] = node.get("translation", [0, 0, 0])
+    return m
+
+
+def load_glb(path: str) -> list[tuple[MeshBuilder, Material]]:
+    """Lee un modelo .glb propio (Y arriba, metros) como lista de (malla, material).
+
+    Solo geometría estática con color o textura base; sin animación ni huesos.
+    """
+    data = open(path, "rb").read()
+    if data[:4] != b"glTF":
+        raise ValueError(f"{path} no es un archivo .glb")
+    json_len = struct.unpack("<I", data[12:16])[0]
+    doc = json.loads(data[20 : 20 + json_len])
+    binary = data[20 + json_len + 8 :]
+
+    def view_bytes(index: int) -> bytes:
+        view = doc["bufferViews"][index]
+        start = view.get("byteOffset", 0)
+        return binary[start : start + view["byteLength"]]
+
+    def accessor(index: int) -> np.ndarray:
+        acc = doc["accessors"][index]
+        view = doc["bufferViews"][acc["bufferView"]]
+        dtype, width = np.dtype(_COMPONENTS[acc["componentType"]]), _WIDTHS[acc["type"]]
+        start = view.get("byteOffset", 0) + acc.get("byteOffset", 0)
+        stride = view.get("byteStride") or dtype.itemsize * width
+        rows = np.lib.stride_tricks.as_strided(
+            np.frombuffer(binary, dtype=np.uint8, count=stride * (acc["count"] - 1) + dtype.itemsize * width, offset=start),
+            shape=(acc["count"], dtype.itemsize * width),
+            strides=(stride, 1),
+        )
+        arr = np.ascontiguousarray(rows).view(dtype).reshape(acc["count"], width).astype(np.float64)
+        if acc.get("normalized") and dtype.kind in "ui":
+            arr /= np.iinfo(dtype).max
+        return arr
+
+    def material(index: int | None) -> Material:
+        if index is None:
+            return Material("Model")
+        src = doc["materials"][index]
+        pbr = src.get("pbrMetallicRoughness", {})
+        mat = Material(
+            src.get("name", f"Model_{index}"),
+            color=tuple(pbr.get("baseColorFactor", [1, 1, 1, 1])),
+            roughness=pbr.get("roughnessFactor", 1.0),
+            metallic=pbr.get("metallicFactor", 0.0) if "metallicRoughnessTexture" not in pbr else 0.0,
+            repeat=True,
+            double_sided=src.get("doubleSided", False),
+        )
+        if src.get("alphaMode") == "MASK":
+            mat.alpha_cutoff = src.get("alphaCutoff", 0.5)
+        tex = pbr.get("baseColorTexture")
+        if tex is not None:
+            image = doc["images"][doc["textures"][tex["index"]]["source"]]
+            if "bufferView" in image:
+                mat.image, mat.image_mime = view_bytes(image["bufferView"]), image.get("mimeType", "image/png")
+        return mat
+
+    out: dict[int | None, MeshBuilder] = {}
+
+    def visit(node_index: int, parent: np.ndarray) -> None:
+        node = doc["nodes"][node_index]
+        world = parent @ _node_matrix(node)
+        if "mesh" in node:
+            for prim in doc["meshes"][node["mesh"]]["primitives"]:
+                if prim.get("mode", 4) != 4 or "POSITION" not in prim["attributes"]:
+                    continue
+                pos = accessor(prim["attributes"]["POSITION"])
+                pos = pos @ world[:3, :3].T + world[:3, 3]
+                count = len(pos)
+                if "NORMAL" in prim["attributes"]:
+                    nrm = accessor(prim["attributes"]["NORMAL"]) @ np.linalg.inv(world[:3, :3])
+                    nrm /= np.maximum(1e-9, np.linalg.norm(nrm, axis=1, keepdims=True))
+                else:
+                    nrm = np.tile([0.0, 1.0, 0.0], (count, 1))
+                uv = accessor(prim["attributes"]["TEXCOORD_0"])[:, :2] if "TEXCOORD_0" in prim["attributes"] else None
+                col = accessor(prim["attributes"]["COLOR_0"])[:, :3] if "COLOR_0" in prim["attributes"] else None
+                idx = accessor(prim["indices"]).astype(np.uint32).ravel() if "indices" in prim else np.arange(count, dtype=np.uint32)
+                # glTF (X, Y arriba, Z) -> local (x este, y norte = -Z, z arriba = Y)
+                to_local = lambda v: np.stack([v[:, 0], -v[:, 2], v[:, 1]], axis=1)
+                out.setdefault(prim.get("material"), MeshBuilder()).add(to_local(pos), to_local(nrm), idx, uv, col)
+        for child in node.get("children", []):
+            visit(child, world)
+
+    scene = doc["scenes"][doc.get("scene", 0)]
+    for root in scene.get("nodes", []):
+        visit(root, np.eye(4))
+    return [(mesh, material(index)) for index, mesh in out.items() if not mesh.empty]

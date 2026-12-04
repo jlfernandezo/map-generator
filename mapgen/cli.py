@@ -17,7 +17,7 @@ def _add_generate(sub) -> None:
     p.add_argument("-o", "--output", default="output/map.glb", help="Archivo .glb de salida")
     p.add_argument("--resolution", type=float, default=0.3, help="Metros por píxel de la imagen satelital (0.3)")
     p.add_argument("--terrain-step", type=float, default=4.0, help="Tamaño de celda del terreno en metros (4)")
-    p.add_argument("--terrain-smooth", type=float, default=12.0, help="Suavizado del relieve en metros (12)")
+    p.add_argument("--terrain-smooth", type=float, default=30.0, help="Suavizado del relieve en metros (30)")
     p.add_argument("--chunk-size", type=float, default=512.0, help="Lado de cada baldosa de terreno en metros (512)")
     p.add_argument("--max-texture", type=int, default=4096, help="Tamaño máximo de cada textura satelital (4096)")
     p.add_argument("--flat", action="store_true", help="Terreno plano, sin elevación")
@@ -26,6 +26,13 @@ def _add_generate(sub) -> None:
     p.add_argument("--no-water", action="store_true", help="Sin mallas de agua")
     p.add_argument("--no-trees", action="store_true", help="Sin árboles")
     p.add_argument("--max-trees", type=int, default=6000, help="Máximo de árboles (6000)")
+    p.add_argument("--no-furniture", action="store_true", help="Sin faroles, semáforos, bancas ni paraderos")
+    p.add_argument("--no-photos", action="store_true", help="No usar fotos de calle para el color de las fachadas")
+    p.add_argument("--mapillary-token", help="Token de Mapillary (o variable MAPILLARY_TOKEN) para sumar sus fotos")
+    p.add_argument("--max-photos", type=int, default=400, help="Máximo de fotos de calle a analizar (400)")
+    p.add_argument("--rules", help="Archivo JSON con reglas de calles (ver «mapgen rules»)")
+    p.add_argument("--models", help="Carpeta con modelos .glb propios (tree_broadleaf.glb, lamp.glb, ...)")
+    p.add_argument("--no-instancing", action="store_true", help="Fundir árboles y mobiliario en mallas, sin MultiMesh")
     p.add_argument("--no-collision", action="store_true", help="No marcar terreno y edificios para colisión en Godot")
     p.add_argument("--imagery-url", help="Plantilla XYZ de otro proveedor de imagen, con {z} {x} {y}")
     p.add_argument("--imagery-max-zoom", type=int, help="Zoom máximo de ese proveedor")
@@ -40,6 +47,8 @@ def _add_serve(sub) -> None:
     p.add_argument("--port", type=int, default=8765)
     p.add_argument("--output-dir", default="output", help="Carpeta donde se guardan los modelos")
     p.add_argument("--cache-dir", default=".mapgen-cache")
+    p.add_argument("--rules", help="Archivo JSON con reglas de calles")
+    p.add_argument("--models", help="Carpeta con modelos .glb propios")
 
 
 def options_from_args(args) -> Options:
@@ -60,6 +69,13 @@ def options_from_args(args) -> Options:
         trees=not args.no_trees,
         max_trees=args.max_trees,
         collision=not args.no_collision,
+        furniture=not args.no_furniture,
+        photos=not args.no_photos,
+        mapillary_token=args.mapillary_token,
+        max_photos=args.max_photos,
+        rules_path=args.rules,
+        models_dir=args.models,
+        instancing=not args.no_instancing,
         cache_dir=args.cache_dir,
     )
     if args.imagery_url:
@@ -75,12 +91,19 @@ def main(argv: list[str] | None = None) -> int:
     sub = parser.add_subparsers(dest="command", required=True)
     _add_generate(sub)
     _add_serve(sub)
+    sub.add_parser("rules", help="Muestra las reglas de calles por omisión, para copiarlas y editarlas")
     args = parser.parse_args(argv)
+
+    if args.command == "rules":
+        from .rules import DEFAULT_RULES
+
+        print(json.dumps(DEFAULT_RULES, ensure_ascii=False, indent=2))
+        return 0
 
     if args.command == "serve":
         from .server import serve
 
-        serve(args.host, args.port, args.output_dir, args.cache_dir)
+        serve(args.host, args.port, args.output_dir, args.cache_dir, args.rules, args.models)
         return 0
 
     def progress(fraction: float, message: str) -> None:
@@ -89,7 +112,7 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         summary = generate(options_from_args(args), progress)
-    except (ValueError, RuntimeError) as exc:
+    except (ValueError, RuntimeError, OSError) as exc:
         print(f"Error: {exc}", file=sys.stderr)
         return 1
     print(json.dumps(summary, ensure_ascii=False, indent=2))

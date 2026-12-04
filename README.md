@@ -11,13 +11,17 @@ terreno con relieve e imagen satelital real, edificios, calles, agua y árboles,
 |---|---|---|
 | Terreno | Elevación abierta (Mapzen Terrain Tiles) | Malla con relieve, cortada en baldosas, con la imagen satelital encima |
 | Imagen satelital | Esri World Imagery (hasta ~0,25 m por píxel) | Textura del terreno y de los techos |
-| Edificios | OpenStreetMap | Plantas extruidas a su altura real si OSM la trae; techo con la foto satelital; fachadas con ventanas repartidas por muro |
-| Calles y senderos | OpenStreetMap | Mallas apoyadas sobre el terreno, con el ancho según el tipo de vía |
+| Edificios | OpenStreetMap + fotos de calle | Plantas extruidas a su altura; techo con la foto satelital; fachadas con ventanas y, donde hay fotos, su color real |
+| Calles | OpenStreetMap + [reglas](docs/reglas.md) | Calzada, veredas con solera, pistas demarcadas y pasos de cebra |
+| Mobiliario | OpenStreetMap + reglas | Faroles, semáforos, bancas, paraderos y bolardos |
 | Agua y mar | OpenStreetMap | Mallas planas; el mar se aplana a nivel 0 |
-| Árboles | OpenStreetMap | Árboles individuales, hileras, y relleno de bosques y parques |
+| Árboles | OpenStreetMap | Hoja ancha, coníferas y palmeras según la especie etiquetada; relleno de bosques y parques |
 
-Junto al `.glb` se escribe un `.json` con el origen geográfico, el eje de cada calle (para `Path3D`,
-navegación o tráfico) y la posición de cada árbol (para reemplazarlos por los tuyos con `MultiMesh`).
+![Avenida con pistas, veredas, pasos de cebra y faroles](docs/calles.jpg)
+
+Junto al `.glb` se escribe un `.json` con el origen geográfico, el eje de cada calle (con pistas, sentido
+y veredas, para `Path3D`, navegación o tráfico), la posición de cada árbol y de cada mueble urbano
+(por ejemplo, para poner una luz en cada farol) y las fotos de calle usadas como referencia.
 
 ## Instalación
 
@@ -53,12 +57,65 @@ El mapa es un cuadrado de `2 × radio` de lado, centrado en el punto. Opciones m
 | `--terrain-step` | Tamaño de celda del terreno, en metros | 4 |
 | `--chunk-size` | Lado de cada baldosa de terreno, en metros | 512 |
 | `--flat` | Terreno plano | no |
-| `--no-buildings`, `--no-roads`, `--no-water`, `--no-trees` | Quitar una capa | — |
+| `--no-buildings`, `--no-roads`, `--no-water`, `--no-trees`, `--no-furniture` | Quitar una capa | — |
+| `--rules` | Archivo JSON con tus reglas de calles | reglas incluidas |
+| `--models` | Carpeta con tus propios modelos `.glb` | modelos incluidos |
+| `--no-photos` | No usar fotos de calle para el color de fachadas | — |
+| `--mapillary-token` | Sumar las fotos de Mapillary | solo Panoramax |
+| `--no-instancing` | Árboles y mobiliario como mallas fundidas | instanciado |
 | `--no-collision` | No generar colisiones en Godot | — |
 | `--imagery-url` | Otro proveedor de imagen, como plantilla `{z}/{x}/{y}` | Esri |
 
 `mapgen generate --help` muestra todas. Las descargas se guardan en `.mapgen-cache/`, así que repetir
 un lugar es casi instantáneo.
+
+## Reglas de calles
+
+Cada vía de OpenStreetMap se convierte en calzada, veredas, demarcación y mobiliario según reglas por
+tipo de vía. Las etiquetas de OSM mandan cuando existen (`lanes`, `width`, `sidewalk`, `oneway`); las
+reglas son lo que se asume cuando faltan. Para cambiarlas:
+
+```bash
+mapgen rules > mis-reglas.json
+```
+
+```bash
+mapgen generate -33.4485 -70.5720 --rules mis-reglas.json
+```
+
+El archivo solo necesita lo que quieras cambiar. El detalle de cada regla está en [docs/reglas.md](docs/reglas.md).
+
+## Color de fachadas desde fotos
+
+La herramienta busca fotos a nivel de calle alrededor del punto, calcula qué edificio aparece en cada
+parte de cada foto y toma de ahí el color del muro, descartando cielo, vegetación, ventanas y sombras.
+Donde no hay fotos, el edificio queda con un color de una paleta neutra.
+
+- **Panoramax** se usa siempre; es abierto y no pide clave. Su cobertura en Chile es parcial.
+- **Mapillary** tiene mucha más cobertura. Crea un token gratuito en
+  [mapillary.com/dashboard/developers](https://www.mapillary.com/dashboard/developers) y pásalo con
+  `--mapillary-token` o en la variable `MAPILLARY_TOKEN`.
+
+## Árboles, mobiliario y modelos propios
+
+![Palmeras, árboles de hoja ancha y coníferas](docs/arboles.jpg)
+
+Los modelos incluidos se generan por código, así que no tienen licencias de terceros. Si prefieres los
+tuyos, deja archivos `.glb` en una carpeta y pásala con `--models`:
+
+| Archivo | Reemplaza | Orientación esperada |
+|---|---|---|
+| `tree_broadleaf.glb`, `tree_broadleaf_2.glb`, `tree_broadleaf_3.glb` | Árboles de hoja ancha | — |
+| `tree_conifer.glb`, `tree_conifer_2.glb` | Coníferas | — |
+| `tree_palm.glb`, `tree_palm_2.glb` | Palmeras | — |
+| `lamp.glb` | Faroles | Brazo hacia +X |
+| `traffic_light.glb` | Semáforos | Luces hacia −X |
+| `bench.glb` | Bancas | Respaldo hacia −Z |
+| `bus_shelter.glb` | Paraderos | Abierto hacia +Z |
+| `bollard.glb` | Bolardos | — |
+
+Los modelos van con Y hacia arriba, en metros y con la base en el origen. Los árboles se escalan a la
+altura de cada ejemplar. Se lee la geometría con su color o textura base; no animaciones.
 
 ## En Godot 4
 
@@ -69,19 +126,22 @@ Detalles de cómo viene el modelo:
 
 - **Ejes y escala:** X es el este, Y es arriba, −Z es el norte. 1 unidad es 1 metro. El punto que elegiste
   queda en el origen, con el suelo en Y = 0.
-- **Colisiones:** los nodos `Terrain_*` y `Buildings_*` llevan el sufijo `-col`, con el que Godot crea un
-  `StaticBody3D` con colisión exacta al importar.
-- **Nodos:** `Terrain_x_y` y `Buildings_x_y` (uno por baldosa, para que Godot descarte lo que no se ve),
-  `Roads`, `Paths`, `Rails`, `Water` y `Trees`. Puedes ocultar o reemplazar el material de cualquiera.
-- **Materiales:** `Satellite_x_y`, `Facade_Residential`, `Facade_Office`, `Facade_Industrial`,
-  `Roof_Generic`, `Roads`, `Paths`, `Water` y `Vegetation`. El color de cada edificio y de cada árbol va
-  en el color por vértice.
+- **Colisiones:** `Terrain_*`, `Buildings_*`, `Roads` y `Sidewalks` llevan el sufijo `-col`, con el que
+  Godot crea un `StaticBody3D` con colisión exacta al importar.
+- **Nodos:** `Terrain_x_y` y `Buildings_x_y` (uno por baldosa), `Roads`, `Sidewalks`, `Markings`, `Paths`,
+  `Rails`, `Water`, `Trees_<especie>_<variante>`, `Lamps`, `TrafficLights`, `Benches`, `BusShelters` y `Bollards`.
+- **Instanciado:** árboles y mobiliario usan la extensión `EXT_mesh_gpu_instancing`, que Godot importa
+  como `MultiMeshInstance3D`. Si tu versión no los muestra, genera con `--no-instancing`.
+- **Materiales:** `Satellite_x_y`, `Facade_*`, `Roof_Generic`, `Roads`, `Sidewalks`, `Markings`, `Water`,
+  `Leaves`, `Bark` y `Props`. El color de cada edificio, árbol y mueble va en el color por vértice.
 - **Texturas grandes:** para mapas extensos, en la pestaña *Import* del `.glb` conviene dejar las texturas
   en *VRAM Compressed*.
 
 ## Límites conocidos
 
-- **Las fachadas no son fotos.** Son texturas genéricas con ventanas; solo el techo y el suelo usan imagen real.
+- **Las fachadas no son fotos.** Son texturas genéricas con ventanas; de las fotos de calle solo se toma el color.
+- **El color real depende de que haya fotos.** Sin token de Mapillary, en muchas zonas de Chile habrá pocas o ninguna.
+- **Las veredas siguen la regla, no la realidad.** Su ancho es el de la regla o la etiqueta de OSM, no una medición.
 - **La altura depende de OSM.** Donde no hay altura ni número de pisos, se estima por el tipo y el tamaño del edificio.
 - **Los edificios altos se ven «acostados» en la foto.** La imagen satelital no es perfectamente vertical,
   así que sobre 30 m de altura el techo usa una textura genérica en vez de la foto.
@@ -99,6 +159,7 @@ El modelo generado contiene datos de terceros; si lo publicas, incluye estas atr
   [condiciones de uso de Esri](https://www.esri.com/en-us/legal/terms/full-master-agreement) antes de
   distribuir un juego con estas texturas, o usa otro proveedor con `--imagery-url`.
 - Elevación: Mapzen Terrain Tiles (AWS Open Data).
+- Fotos de calle: Panoramax y Mapillary, licencia CC BY-SA. Solo se usa su color; las fotos no se incluyen en el modelo.
 
 ## Desarrollo
 

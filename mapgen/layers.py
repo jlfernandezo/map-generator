@@ -301,40 +301,6 @@ def building_colour(tags: dict, osm_id: int, style: str) -> np.ndarray:
 
 # --------------------------------------------------------------------- calles
 
-ROAD_WIDTHS = {
-    "motorway": 14.0, "trunk": 12.0, "primary": 11.0, "secondary": 9.0, "tertiary": 8.0,
-    "motorway_link": 7.0, "trunk_link": 7.0, "primary_link": 6.5, "secondary_link": 6.0, "tertiary_link": 6.0,
-    "residential": 6.5, "unclassified": 6.5, "living_street": 5.5, "service": 3.8, "road": 6.0,
-    "busway": 6.5, "track": 3.0,
-}  # fmt: skip
-PATH_WIDTHS = {"pedestrian": 5.0, "footway": 2.0, "path": 1.6, "cycleway": 2.2, "steps": 2.2, "bridleway": 2.0}
-
-
-def road_width(tags: dict) -> tuple[str, float] | None:
-    """('road' | 'path', ancho en metros), o ``None`` si la vía no se dibuja."""
-    kind = tags.get("highway", "")
-    if tags.get("tunnel") in ("yes", "building_passage") or tags.get("covered") == "yes":
-        return None
-    try:
-        if float(tags.get("layer", "0")) < 0:
-            return None
-    except ValueError:
-        pass
-    explicit = parse_length(tags.get("width"))
-    if kind in ROAD_WIDTHS:
-        width = ROAD_WIDTHS[kind]
-        lanes = parse_length(tags.get("lanes"))
-        if lanes:
-            width = max(3.0, lanes * 3.3 + 0.6)
-        if explicit and 2.0 <= explicit <= 40.0:
-            width = explicit
-        return "road", width
-    if kind in PATH_WIDTHS:
-        width = explicit if explicit and 0.8 <= explicit <= 20.0 else PATH_WIDTHS[kind]
-        return "path", width
-    return None
-
-
 def buffer_lines(items: list[tuple[object, float]], clip) -> object:
     """Une líneas ensanchadas a su ancho y las recorta al área del mapa."""
     if not items:
@@ -348,44 +314,6 @@ def buffer_lines(items: list[tuple[object, float]], clip) -> object:
 
 
 # -------------------------------------------------------------------- árboles
-
-_PHI = (1 + 5**0.5) / 2
-_ICO_V = np.array(
-    [[-1, _PHI, 0], [1, _PHI, 0], [-1, -_PHI, 0], [1, -_PHI, 0], [0, -1, _PHI], [0, 1, _PHI],
-     [0, -1, -_PHI], [0, 1, -_PHI], [_PHI, 0, -1], [_PHI, 0, 1], [-_PHI, 0, -1], [-_PHI, 0, 1]],
-    dtype=np.float64,
-)  # fmt: skip
-_ICO_V /= np.linalg.norm(_ICO_V, axis=1, keepdims=True)
-_ICO_F = np.array(
-    [[0, 11, 5], [0, 5, 1], [0, 1, 7], [0, 7, 10], [0, 10, 11], [1, 5, 9], [5, 11, 4], [11, 10, 2], [10, 7, 6],
-     [7, 1, 8], [3, 9, 4], [3, 4, 2], [3, 2, 6], [3, 6, 8], [3, 8, 9], [4, 9, 5], [2, 4, 11], [6, 2, 10],
-     [8, 6, 7], [9, 8, 1]]
-)  # fmt: skip
-
-
-def add_tree(mesh: MeshBuilder, x: float, y: float, z: float, height: float, rng: np.random.Generator):
-    trunk_h, trunk_r = height * 0.38, max(0.12, height * 0.022)
-    crown_r, crown_h = height * rng.uniform(0.24, 0.34), height * 0.66
-    # Tronco: prisma de 5 caras.
-    ang = np.arange(5) * 2 * np.pi / 5
-    ring = np.column_stack([np.cos(ang), np.sin(ang)])
-    bottom = np.column_stack([x + ring[:, 0] * trunk_r, y + ring[:, 1] * trunk_r, np.full(5, z - 0.3)])
-    top = bottom + [0, 0, trunk_h + 0.3]
-    idx = []
-    for k in range(5):
-        n = (k + 1) % 5
-        idx += [k, n, 5 + n, k, 5 + n, 5 + k]
-    normals = np.column_stack([ring, np.zeros(5)])
-    mesh.add(np.vstack([bottom, top]), np.vstack([normals, normals]), idx, None, [0.13, 0.085, 0.055])
-    # Copa: icosaedro deformado, más oscuro por abajo.
-    jitter = 1.0 + rng.uniform(-0.16, 0.16, (12, 1))
-    rot = rng.uniform(0, 2 * np.pi)
-    cr, sr = math.cos(rot), math.sin(rot)
-    unit = _ICO_V @ np.array([[cr, -sr, 0], [sr, cr, 0], [0, 0, 1]]).T
-    pts = unit * jitter * [crown_r, crown_r, crown_h / 2] + [x, y, z + trunk_h + crown_h / 2 - 0.2]
-    green = np.array([0.07, 0.17, 0.04]) * rng.uniform(0.75, 1.35) + [rng.uniform(0, 0.03), 0, 0]
-    shade = 0.62 + 0.38 * (unit[:, 2:3] + 1) / 2
-    mesh.add(pts, unit, _ICO_F.ravel(), None, green[None, :] * shade)
 
 
 def scatter_points(geom, spacing: float, rng: np.random.Generator, limit: int) -> np.ndarray:

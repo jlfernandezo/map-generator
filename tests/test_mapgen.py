@@ -7,12 +7,13 @@ import struct
 import numpy as np
 import pytest
 from PIL import Image
-from shapely.geometry import LineString, Polygon, box
+from shapely.geometry import LineString, Point, Polygon, box
 
-from mapgen import layers, scene
+from mapgen import layers, photos, props, scene, streets
 from mapgen.geo import Projection, lonlat_to_tile_frac, meters_per_pixel, zoom_for_resolution
-from mapgen.gltf import Material, MeshBuilder, Node, write_glb
+from mapgen.gltf import Material, MeshBuilder, Node, load_glb, write_glb
 from mapgen.osm import Feature, parse_length, parse_osm, sea_polygons
+from mapgen.rules import load_rules
 from mapgen.terrain import HeightField
 
 LAT, LON = -33.4372, -70.6506
@@ -67,6 +68,9 @@ def fake_osm():
             {"type": "way", "id": 8, "tags": {"leisure": "park"}, "geometry": _square(LAT - 0.0016, LON + 0.0006, 0.0006)},
             {"type": "way", "id": 9, "tags": {"natural": "water"}, "geometry": _square(LAT + 0.0012, LON - 0.0014, 0.0004)},
             {"type": "way", "id": 10, "tags": {"amenity": "bench"}, "geometry": _square(LAT, LON)},
+            {"type": "node", "id": 11, "lat": LAT + 0.001, "lon": LON - 0.0003, "tags": {"highway": "crossing"}},
+            {"type": "node", "id": 12, "lat": LAT - 0.001, "lon": LON - 0.0003, "tags": {"highway": "traffic_signals"}},
+            {"type": "node", "id": 13, "lat": LAT - 0.0012, "lon": LON + 0.001, "tags": {"amenity": "bench"}},
         ]
     }
 
@@ -74,7 +78,8 @@ def fake_osm():
 def test_parse_osm_kinds_and_multipolygon():
     feats = parse_osm(fake_osm(), Projection(LAT, LON))
     kinds = sorted(f.kind for f in feats)
-    assert kinds == ["building", "building", "building", "park", "road", "road", "road", "tree", "water"]
+    assert kinds == ["bench", "building", "building", "building", "crossing", "park", "road", "road", "road",
+                     "traffic_signals", "tree", "water"]  # fmt: skip
     courtyard = next(f for f in feats if f.osm_id == 6)
     assert len(courtyard.geom.interiors) == 1
     assert courtyard.geom.area == pytest.approx(66.8 * 55.7 - 22.3 * 18.6, rel=0.02)
@@ -139,12 +144,126 @@ def test_walls_face_outwards_with_whole_windows():
     assert widths == [2.0, 2.0, 4.0, 4.0]
 
 
-def test_road_width_rules():
-    assert layers.road_width({"highway": "residential"}) == ("road", 6.5)
-    assert layers.road_width({"highway": "primary", "lanes": "4"}) == ("road", pytest.approx(13.8))
-    assert layers.road_width({"highway": "footway"}) == ("path", 2.0)
-    assert layers.road_width({"highway": "primary", "tunnel": "yes"}) is None
-    assert layers.road_width({"highway": "proposed"}) is None
+def way(tags, coords=((0, 0), (100, 0))):
+    return streets.classify_way(Feature("road", LineString(coords), tags, 1), load_rules())
+
+
+def test_street_rules_follow_tags_then_defaults():
+    plain = way({"highway": "residential"})
+    assert (plain.kind, plain.width, plain.lanes, plain.sidewalk_left, plain.sidewalk_right) == ("road", 6.5, 2, 1.8, 1.8)
+    wide = way({"highway": "primary", "lanes": "4"})
+    assert wide.width == pytest.approx(13.8) and wide.lanes == 4
+    assert way({"highway": "residential", "sidewalk": "no"}).sidewalk_left == 0.0
+    one_side = way({"highway": "residential", "sidewalk": "right"})
+    assert (one_side.sidewalk_left, one_side.sidewalk_right) == (0.0, 1.8)
+    assert way({"highway": "secondary", "oneway": "yes"}).oneway
+    assert way({"highway": "footway"}).kind == "path"
+    assert way({"highway": "footway", "footway": "sidewalk"}) is None  # la vereda sale de la regla
+    assert way({"highway": "primary", "tunnel": "yes"}) is None
+    assert way({"highway": "proposed"}) is None
+
+
+def test_rules_file_overrides_and_rejects_typos(tmp_path):
+    path = tmp_path / "rules.json"
+    path.write_text(json.dumps({"roads": {"residential": {"sidewalk": 3.0}}, "markings": {"dash": 2.0}}))
+    rules = load_rules(str(path))
+    assert rules["roads"]["residential"]["sidewalk"] == 3.0 and rules["roads"]["residential"]["width"] == 6.5
+    assert rules["markings"]["dash"] == 2.0 and rules["markings"]["gap"] == 5.0
+    path.write_text(json.dumps({"markings": {"dashh": 2.0}}))
+    with pytest.raises(ValueError):
+        load_rules(str(path))
+
+
+def test_junctions_and_dashes():
+    rules = load_rules()
+    a = streets.classify_way(Feature("road", LineString([(0, 0), (50, 0), (100, 0)]), {"highway": "secondary"}, 1), rules)
+    b = streets.classify_way(Feature("road", LineString([(50, 0), (50, 80)]), {"highway": "residential"}, 2), rules)
+    c = streets.classify_way(Feature("road", LineString([(100, 0), (150, 0)]), {"highway": "secondary"}, 3), rules)
+    # (50, 0) es un cruce; (100, 0) solo une dos tramos de la misma calle.
+    assert streets.junction_points([a, b, c]) == {(50.0, 0.0): 9.0}
+    dashes = streets.stripe_pieces(LineString([(0, 0), (40, 0)]), 3.0, 5.0, 0.12)
+    assert len(dashes) == 5 and dashes[0].area == pytest.approx(3.0 * 0.12)
+    solid = streets.stripe_pieces(LineString([(0, 0), (40, 0)]), 3.0, 0.0, 0.12)
+    assert sum(p.area for p in solid) == pytest.approx(40 * 0.12)
+
+
+def test_streets_build_sidewalks_markings_and_furniture():
+    feats = [
+        Feature("road", LineString([(-90, 0), (90, 0)]), {"highway": "secondary", "name": "Av. Uno"}, 1),
+        Feature("road", LineString([(0, -90), (0, 0)]), {"highway": "residential"}, 2),
+        Feature("road", LineString([(0, 0), (0, 90)]), {"highway": "residential"}, 3),
+        Feature("crossing", Point(40, 0), {"highway": "crossing"}, 4),
+        Feature("traffic_signals", Point(-40, 0), {"highway": "traffic_signals"}, 5),
+        Feature("bench", Point(30, 30), {"amenity": "bench"}, 6),
+    ]
+    area = box(-100, -100, 100, 100)
+    hf = HeightField(-100, -100, 4.0, 4.0, np.zeros((51, 51)))
+    building = box(10, 6, 40, 30)
+    out = streets.build_streets(feats, hf, area, load_rules(), [building], Polygon(), 8.0)
+    assert out.count == 3
+    assert not out.sidewalks.intersects(building.buffer(-0.1)) and not out.sidewalks.intersects(out.carriage.buffer(-0.1))
+    # Vereda de 2,5 m a cada lado de 180 m de avenida, más las de la calle lateral.
+    assert 900 < out.sidewalks.area < 1700
+    assert out.ground_offset([50.0], [5.5])[0] == pytest.approx(0.2)  # sobre la vereda
+    assert out.ground_offset([50.0], [0.0])[0] == 0.0  # sobre la calzada
+    assert all(not mesh.empty for name, mesh in out.meshes.items() if name != "Paths")
+    assert len(out.props["traffic_lights"]) == 2 and len(out.props["benches"]) == 1
+    assert len(out.props["lamps"]) >= 6
+    for x, y, _ in out.props["lamps"] + out.props["traffic_lights"]:
+        assert not out.carriage.contains(Point(x, y))
+    road = next(r for r in out.lines if r["name"] == "Av. Uno")
+    assert (road["lanes"], road["sidewalk_left"]) == (2, 2.5)
+
+
+def test_tree_species_from_tags():
+    assert props.species_for({"species": "Phoenix canariensis"}, 0.1) == "palm"
+    assert props.species_for({"leaf_type": "needleleaved"}, 0.1) == "conifer"
+    assert props.species_for({"genus": "Platanus"}, 0.99) == "broadleaf"
+    assert [props.species_for({}, v) for v in (0.1, 0.9, 0.99)] == ["broadleaf", "conifer", "palm"]
+    for build, height, _ in props.TREE_SPECIES.values():
+        model = build(1)
+        top = max(mesh.arrays()[0][:, 2].max() for mesh in model.values())
+        assert top == pytest.approx(height, rel=0.25)
+
+
+def panorama(colour_east, colour_west):
+    """Panorámica de 360° mirando al norte: el este queda a la derecha del centro."""
+    img = np.full((180, 360, 3), (140, 180, 235), np.uint8)  # cielo
+    img[:, 225:315] = colour_east  # rumbo 45°..135°
+    img[:, 45:135] = colour_west  # rumbo 225°..315°
+    return img
+
+
+def test_photo_colours_pick_the_right_building():
+    east, west = box(10, -20, 30, 20), box(-30, -20, -10, 20)
+    polys, heights = [east, west], [20.0, 20.0]
+    photo = photos.Photo("test", "1", 0.0, 0.0, 0.0, 360.0, "")
+    import shapely as shp
+
+    found = photos.sample_photo(photo, panorama((200, 60, 50), (240, 230, 200)), polys, heights, shp.STRtree(polys))
+    colours = photos.facade_colours({k: [v] for k, v in found.items()})
+    assert (colours[0]["colour"] ** (1 / 2.2) * 255).round() == pytest.approx([200, 60, 50], abs=1)
+    assert (colours[1]["colour"] ** (1 / 2.2) * 255).round() == pytest.approx([240, 230, 200], abs=1)
+    # Cámara dentro de un edificio: posición poco fiable, no se usa.
+    inside = photos.Photo("test", "2", 20.0, 0.0, 0.0, 360.0, "")
+    assert photos.sample_photo(inside, panorama((1, 1, 1), (2, 2, 2)), polys, heights, shp.STRtree(polys)) == {}
+
+
+def test_photo_colours_ignore_sky_and_plants():
+    sky = np.tile(np.array([[140, 180, 235]], np.uint8), (60, 1))
+    plants = np.tile(np.array([[40, 120, 30]], np.uint8), (60, 1))
+    assert photos.facade_colours({0: [sky, plants]}) == {}
+    wall = np.tile(np.array([[210, 190, 160]], np.uint8), (40, 1))
+    result = photos.facade_colours({0: [sky, plants, wall]})
+    assert (result[0]["colour"] ** (1 / 2.2) * 255).round() == pytest.approx([210, 190, 160], abs=1)
+
+
+def test_thin_prefers_panoramas_and_respects_limit():
+    flat = photos.Photo("t", "a", 1.0, 1.0, 0.0, 70.0, "")
+    pano = photos.Photo("t", "b", 2.0, 2.0, 0.0, 360.0, "")
+    assert photos.thin([flat, pano]) == [pano]
+    many = [photos.Photo("t", str(i), i * 20.0, 0.0, 0.0, 70.0, "") for i in range(50)]
+    assert len(photos.thin(many, limit=10)) == 10
 
 
 def read_glb(path):
@@ -167,6 +286,37 @@ def test_write_glb_axes(tmp_path):
     assert doc["nodes"][0]["name"] == "Tri"
 
 
+def test_instancing_and_baking(tmp_path):
+    mesh = MeshBuilder()
+    mesh.add([[0, 0, 0], [1, 0, 0], [0, 0, 2]], layers.UP, [0, 1, 2])
+    copies = np.array([[10, 0, 0, 0, 1, 1], [0, 10, 5, np.pi / 2, 2, 3]], dtype=float)
+    node = Node("Trees", [(mesh, 0)], copies)
+    write_glb(str(tmp_path / "i.glb"), [node], [Material("M")])
+    doc = read_glb(tmp_path / "i.glb")
+    assert doc["extensionsUsed"] == ["EXT_mesh_gpu_instancing"]
+    attrs = doc["nodes"][0]["extensions"]["EXT_mesh_gpu_instancing"]["attributes"]
+    assert all(doc["accessors"][attrs[k]]["count"] == 2 for k in ("TRANSLATION", "ROTATION", "SCALE"))
+    # Sin instanciado, las copias quedan fundidas: giro de 90° y escala aplicados.
+    write_glb(str(tmp_path / "b.glb"), [node], [Material("M")], instancing=False)
+    baked = read_glb(tmp_path / "b.glb")
+    assert "extensionsUsed" not in baked
+    pos = baked["accessors"][baked["meshes"][0]["primitives"][0]["attributes"]["POSITION"]]
+    assert pos["count"] == 6 and pos["max"] == pytest.approx([11.0, 11.0, 0.0], abs=1e-5)
+    assert pos["min"] == pytest.approx([0.0, 0.0, -12.0], abs=1e-5)
+
+
+def test_load_glb_roundtrip(tmp_path):
+    mesh = MeshBuilder()
+    mesh.add([[0, 0, 0], [1, 0, 0], [0, 2, 3]], layers.UP, [0, 1, 2], [[0, 0], [1, 0], [0, 1]], [0.2, 0.4, 0.6])
+    path = tmp_path / "model.glb"
+    write_glb(str(path), [Node("M", [(mesh, 0)])], [Material("Paint", color=(0.5, 0.25, 1.0, 1.0), roughness=0.4)])
+    (loaded, mat), = load_glb(str(path))
+    pos, nrm, uv, col, idx = loaded.arrays()
+    assert pos == pytest.approx(np.array([[0, 0, 0], [1, 0, 0], [0, 2, 3]], dtype=float))
+    assert nrm[0] == pytest.approx([0, 0, 1]) and uv[2] == pytest.approx([0, 1]) and col[0] == pytest.approx([0.2, 0.4, 0.6])
+    assert (mat.name, mat.color[:3], mat.roughness) == ("Paint", (0.5, 0.25, 1.0), 0.4)
+
+
 class FakeFetcher:
     """Elevación en pendiente, imagen verde lisa y el OSM de prueba."""
 
@@ -185,6 +335,8 @@ class FakeFetcher:
         return out.getvalue()
 
     def get(self, url, **kwargs):
+        if "panoramax" in url:
+            return json.dumps({"features": []}).encode()
         return self._tile(url)
 
     def get_many(self, urls, **kwargs):
@@ -204,12 +356,14 @@ def test_generate_end_to_end(tmp_path, monkeypatch):
     doc = read_glb(out)
     names = [n["name"] for n in doc["nodes"]]
     assert names[:4] == ["Terrain_0_0-col", "Terrain_1_0-col", "Terrain_0_1-col", "Terrain_1_1-col"]
-    assert {"Roads", "Paths", "Water", "Trees"} <= set(names)
-    assert any(n.startswith("Buildings_") for n in names)
-    assert len(doc["images"]) == 4 + 6  # 4 baldosas + fachadas, techo, asfalto y vereda
+    assert {"Roads-col", "Sidewalks-col", "Markings", "Water", "TrafficLights", "Benches", "Lamps"} <= set(names)
+    assert any(n.startswith("Buildings_") for n in names) and any(n.startswith("Trees_") for n in names)
+    assert doc["extensionsUsed"] == ["EXT_mesh_gpu_instancing"]
+    assert summary["stats"]["furniture"] >= 3 and summary["stats"]["photos"] == 0
     meta = json.loads(out.with_suffix(".json").read_text(encoding="utf-8"))
     road = next(r for r in meta["roads"] if r["name"] == "Calle Uno")
-    assert road["kind"] == "road" and len(road["points"]) > 2
+    assert road["kind"] == "road" and len(road["points"]) > 2 and road["sidewalk_left"] == 1.8
+    assert set(meta["furniture"]) >= {"lamps", "traffic_lights", "benches"} and len(meta["trees"][0]) == 5
     assert all(r["id"] != 5 for r in meta["roads"])  # el túnel no se dibuja
     assert meta["origin"]["elevation_m"] == pytest.approx(512, abs=40)
     # El punto elegido queda en el origen: el terreno pasa por y = 0.

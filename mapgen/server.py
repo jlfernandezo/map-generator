@@ -12,16 +12,17 @@ from pathlib import Path
 from .scene import MAX_RADIUS, Options, generate
 
 WEB_DIR = Path(__file__).parent / "web"
-BOOL_OPTIONS = ("buildings", "roads", "water", "trees", "flat", "collision")
+BOOL_OPTIONS = ("buildings", "roads", "water", "trees", "flat", "collision", "furniture", "photos")
 NUMBER_OPTIONS = {"resolution": (0.1, 20.0), "terrain_step": (1.0, 50.0)}
 
 
 class Jobs:
     """Cola de un solo trabajador: las generaciones corren de a una."""
 
-    def __init__(self, output_dir: str, cache_dir: str):
+    def __init__(self, output_dir: str, cache_dir: str, rules_path: str | None = None, models_dir: str | None = None):
         self.output_dir = Path(output_dir)
         self.cache_dir = cache_dir
+        self.rules_path, self.models_dir = rules_path, models_dir
         self.jobs: dict[str, dict] = {}
         self.lock = threading.Lock()
         self.busy = threading.Lock()
@@ -31,7 +32,8 @@ class Jobs:
         if not (-85 <= lat <= 85 and -180 <= lon <= 180 and 20 <= radius <= MAX_RADIUS):
             raise ValueError(f"Coordenadas o radio fuera de rango (radio entre 20 y {MAX_RADIUS:.0f} m)")
         name = f"map_{lat:.5f}_{lon:.5f}_{radius:.0f}m.glb".replace("-", "m")
-        opts = Options(lat=lat, lon=lon, radius=radius, output=str(self.output_dir / name), cache_dir=self.cache_dir)
+        opts = Options(lat=lat, lon=lon, radius=radius, output=str(self.output_dir / name), cache_dir=self.cache_dir,
+                       rules_path=self.rules_path, models_dir=self.models_dir)  # fmt: skip
         for key in BOOL_OPTIONS:
             if key in payload:
                 setattr(opts, key, bool(payload[key]))
@@ -113,8 +115,15 @@ def make_handler(jobs: Jobs):
     return Handler
 
 
-def serve(host: str = "127.0.0.1", port: int = 8765, output_dir: str = "output", cache_dir: str = ".mapgen-cache") -> None:
-    jobs = Jobs(output_dir, cache_dir)
+def serve(
+    host: str = "127.0.0.1",
+    port: int = 8765,
+    output_dir: str = "output",
+    cache_dir: str = ".mapgen-cache",
+    rules_path: str | None = None,
+    models_dir: str | None = None,
+) -> None:
+    jobs = Jobs(output_dir, cache_dir, rules_path, models_dir)
     httpd = ThreadingHTTPServer((host, port), make_handler(jobs))
     print(f"mapgen en http://{host}:{port}  (Ctrl+C para salir)")
     try:

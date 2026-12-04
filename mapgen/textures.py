@@ -140,3 +140,32 @@ def pavement(size: int = 512) -> bytes:
         arr[k : k + 2, :] -= 26
         arr[:, k : k + 2] -= 26
     return _encode(arr)
+
+
+def leaves(size: int = 512) -> bytes:
+    """Follaje: manchas de hojas claras y oscuras sobre verde profundo."""
+    rng = np.random.default_rng(101)
+    img = Image.new("RGB", (size * 3, size * 3), (38, 70, 26))
+    draw = ImageDraw.Draw(img)
+    for _ in range(2600):
+        x, y = rng.uniform(0, size, 2)
+        w, h = rng.uniform(size / 60, size / 22, 2)
+        tone = rng.uniform(0.55, 1.5)
+        colour = (int(min(255, 52 * tone + rng.uniform(0, 14))), int(min(255, 96 * tone)), int(min(255, 34 * tone)))
+        for ox in (0, size, 2 * size):
+            for oy in (0, size, 2 * size):
+                draw.ellipse([x + ox - w, y + oy - h, x + ox + w, y + oy + h], fill=colour)
+    tile = img.crop((size, size, size * 2, size * 2)).filter(ImageFilter.GaussianBlur(1.1))
+    arr = np.asarray(tile, dtype=np.float64) + _noise(rng, size, 10.0)[..., None]
+    return _encode(arr)
+
+
+def bark(size: int = 256) -> bytes:
+    """Corteza: vetas verticales."""
+    rng = np.random.default_rng(113)
+    grain = _noise(rng, size, 1.0, octaves=5)
+    stretched = np.asarray(Image.fromarray(grain[:, : size // 8].astype(np.float32), mode="F").resize((size, size), Image.BICUBIC))
+    arr = np.full((size, size, 3), 1.0) * np.array([118.0, 96.0, 76.0])
+    arr += (stretched.T * 46)[..., None]
+    arr += rng.normal(0, 5, (size, size))[..., None]
+    return _encode(arr)

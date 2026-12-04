@@ -50,15 +50,17 @@ class Fetcher:
         tmp.write_bytes(data)
         tmp.replace(path)
 
-    def get(self, url: str, *, retries: int = 3, allow_404: bool = False) -> bytes | None:
-        """GET con caché. Devuelve ``None`` en un 404 si ``allow_404``."""
+    def get(self, url: str, *, retries: int = 3, allow_404: bool = False, headers: dict | None = None) -> bytes | None:
+        """GET con caché. Devuelve ``None`` en un 404 si ``allow_404``.
+
+        Las cabeceras (donde va el token, si hay) no forman parte de la clave de caché."""
         cached = self._read_cache(url)
         if cached is not None:
             return cached
         last: Exception | None = None
         for attempt in range(retries):
             try:
-                resp = self.session.get(url, timeout=self.timeout)
+                resp = self.session.get(url, timeout=self.timeout, headers=headers)
                 if resp.status_code == 404 and allow_404:
                     return None
                 if resp.status_code == 200:
@@ -72,9 +74,19 @@ class Fetcher:
             time.sleep(1.5 * (attempt + 1))
         raise FetchError(f"No se pudo descargar {url}: {last}")
 
-    def get_many(self, urls: list[str], *, workers: int = 8, allow_404: bool = False) -> list[bytes | None]:
+    def get_many(self, urls: list[str], *, workers: int = 8, allow_404: bool = False, skip_errors: bool = False) -> list[bytes | None]:
+        """Varias descargas en paralelo. Con ``skip_errors`` una falla deja ``None`` en su lugar."""
+
+        def one(url: str) -> bytes | None:
+            try:
+                return self.get(url, allow_404=allow_404)
+            except FetchError:
+                if skip_errors:
+                    return None
+                raise
+
         with ThreadPoolExecutor(max_workers=workers) as pool:
-            return list(pool.map(lambda u: self.get(u, allow_404=allow_404), urls))
+            return list(pool.map(one, urls))
 
     def post_form(self, urls: list[str], data: dict, *, cache_key: str, timeout: float = 100.0) -> bytes:
         """POST probando cada URL en orden (espejos). La respuesta se guarda en caché."""
@@ -84,7 +96,7 @@ class Fetcher:
         errors = []
         # El último espejo que respondió va primero; uno caído no debe frenar cada consulta.
         ordered = sorted(urls, key=lambda u: u != _LAST_GOOD.get(urls[0]))
-        for attempt in range(3):  # los espejos públicos fallan a ratos: se da más de una vuelta
+        for attempt in range(4):  # los espejos públicos fallan a ratos: se da más de una vuelta
             errors = []
             for url in ordered:
                 try:
