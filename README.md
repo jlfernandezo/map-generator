@@ -19,7 +19,8 @@ lugar del mundo: los datos son abiertos y de cobertura global.
 | Calles | OpenStreetMap + [reglas](docs/reglas.md) | Calzada, veredas con solera, pistas demarcadas y pasos de cebra |
 | Mobiliario | OpenStreetMap + reglas | Faroles, semáforos, bancas, paraderos y bolardos |
 | Agua y mar | OpenStreetMap | Mallas planas; el mar se aplana a nivel 0 |
-| Árboles | OpenStreetMap | Hoja ancha, coníferas y palmeras según la especie etiquetada; relleno de bosques y parques |
+| Edificios que faltan | Microsoft Global ML Building Footprints | Donde OSM no tiene un edificio, se usa su planta detectada en imágenes aéreas |
+| Árboles | OpenStreetMap + imagen satelital como referencia | Hoja ancha, coníferas y palmeras según la especie etiquetada; relleno de bosques y parques |
 
 ![Avenida con pistas, veredas, pasos de cebra y faroles](docs/calles.jpg)
 
@@ -68,6 +69,7 @@ El mapa es un cuadrado de `2 × radio` de lado, centrado en el punto. Opciones m
 | `--rules` | Archivo JSON con tus reglas de calles | reglas incluidas |
 | `--models` | Carpeta con tus propios modelos `.glb` | modelos incluidos |
 | `--no-photos` | No usar fotos de calle para el color de fachadas | — |
+| `--no-ml-buildings` | No completar los edificios que faltan en OSM con el catálogo de huellas | — |
 | `--no-landmarks` | No tratar distinto a los edificios emblemáticos ni consultar Wikidata | — |
 | `--save-references` | Guardar la foto de referencia de cada edificio emblemático en `<nombre>_referencias/` | — |
 | `--mapillary-token` | Sumar las fotos de Mapillary | solo Panoramax |
@@ -138,6 +140,26 @@ resultado anterior, `--ground satellite` (o la casilla «Foto satelital» en la 
 - **Calidad según el lugar.** El resultado depende de cuánto detalle tenga OpenStreetMap ahí: en una ciudad
   europea o japonesa hay alturas, techos y árboles; en una zona poco mapeada habrá calles y pocos edificios,
   y el suelo saldrá casi entero de la lectura de la imagen.
+
+## Donde OpenStreetMap tiene pocos datos
+
+En muchas zonas rurales OSM solo trae los caminos. Para que el modelo no salga vacío, lo que falta se completa así:
+
+- **Edificios:** se consultan las plantas del catálogo abierto *Global ML Building Footprints* (más de mil
+  millones de edificios de todo el mundo, detectados automáticamente en imágenes aéreas). Solo se agregan
+  las que no coinciden con un edificio de OSM. Las pequeñas se tratan como casas, con techo a cuatro aguas.
+- **Árboles:** las copas se reconocen en la imagen (verde oscuro y rugoso, frente al pasto, que es liso)
+  y se planta un árbol cada 7 m dentro de ellas (9 m en ciudad). La especie por omisión depende de la
+  latitud: palmeras solo en zonas cálidas y más coníferas lejos del ecuador.
+- **Caminos:** fuera de la ciudad, un camino menor sin etiqueta `surface` se mira en la imagen; si se ve
+  claro o terroso queda de ripio, sin demarcación.
+- **Entorno rural:** sin veredas ni faroles salvo que OSM los indique (`sidewalk`, `lit=yes`), y el suelo
+  sin datos no se asume pavimento. El entorno se deduce de cuánto hay construido; se puede fijar con la regla `context`.
+
+![Zona rural de Chiloé: imagen de referencia y modelo generado](docs/rural.jpg)
+
+A la izquierda, la imagen que se usó como referencia; a la derecha, el modelo. En OSM esta zona solo tenía
+los tres caminos: las 22 casas salieron del catálogo de huellas y los 2.843 árboles, de la lectura de la imagen.
 
 ## Edificios emblemáticos
 
@@ -229,7 +251,9 @@ Detalles de cómo viene el modelo:
 - **La elevación tiene unos 30 m de detalle real.** Sirve para cerros y pendientes, no para escalinatas ni muros.
   Los lomos falsos que dejan los edificios se aplanan con una [regla ajustable](docs/reglas.md#relieve-falso-terrainflatten).
 - **Puentes y túneles** no se modelan: los puentes siguen el terreno y los túneles se omiten.
-- **Cobertura dispareja.** En zonas donde OSM tiene pocos edificios, el modelo tendrá pocos edificios.
+- **Cobertura dispareja.** Donde OSM tiene pocos datos, edificios y árboles salen de fuentes automáticas:
+  las plantas pueden estar corridas un par de metros o faltar bajo árboles, la altura es estimada, y un
+  árbol plantado marca dónde hay copa, no cada tronco real.
 
 ## Datos y licencias
 
@@ -237,9 +261,11 @@ El modelo generado contiene datos de terceros; si lo publicas, incluye estas atr
 (también vienen dentro del `.json`):
 
 - Geometría: © colaboradores de OpenStreetMap, licencia ODbL.
-- Imagen: © Esri, Maxar, Earthstar Geographics y la comunidad de usuarios GIS. Revisa las
+- Imagen: © Esri, Maxar, Earthstar Geographics y la comunidad de usuarios GIS. Por omisión solo se lee como
+  referencia y no queda dentro del modelo. Si usas `--ground satellite`, las texturas sí son la imagen: revisa las
   [condiciones de uso de Esri](https://www.esri.com/en-us/legal/terms/full-master-agreement) antes de
-  distribuir un juego con estas texturas, o usa otro proveedor con `--imagery-url`.
+  distribuir un juego con ellas, o usa otro proveedor con `--imagery-url`.
+- Edificios que faltan en OSM: Microsoft Global ML Building Footprints, licencia ODbL.
 - Elevación: Mapzen Terrain Tiles (AWS Open Data).
 - Fotos de calle: Panoramax y Mapillary, licencia CC BY-SA. Solo se usa su color; las fotos no se incluyen en el modelo.
 

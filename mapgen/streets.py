@@ -31,6 +31,8 @@ class Way:
     sidewalk_left: float
     sidewalk_right: float
     rule: dict
+    unpaved: bool = False  # ripio o tierra: sin veredas, sin demarcación y sin faroles
+    lit: bool = True  # False: la regla no le pone faroles
 
 
 @dataclass
@@ -230,11 +232,38 @@ def _along(way: Way, spacing: float, offset: float, alternate: bool, phase: floa
     return out
 
 
-def build_streets(features: list[Feature], hf: HeightField, area, rules: dict, footprints: list, water, cell: float) -> Streets:
+UNPAVED = {"unpaved", "gravel", "fine_gravel", "compacted", "dirt", "ground", "earth", "mud", "sand", "grass", "pebblestone", "rock", "clay"}
+# Vías menores: fuera de la ciudad y sin etiqueta ``surface``, se mira la imagen para saber si son de ripio.
+MINOR = {"unclassified", "residential", "service", "track", "road", "tertiary", "living_street"}
+
+
+def apply_context(way: Way, urban: bool, looks_unpaved=None) -> None:
+    """Ajusta una vía a su entorno: ripio o pavimento, y veredas y faroles solo donde corresponden."""
+    tags = way.feature.tags
+    surface = tags.get("surface", "")
+    if surface:
+        way.unpaved = surface in UNPAVED
+    elif way.highway == "track":
+        way.unpaved = True
+    elif not urban and way.highway in MINOR and looks_unpaved is not None:
+        way.unpaved = bool(looks_unpaved(way.line))
+    sidewalk_tagged = any(key.startswith("sidewalk") for key in tags)
+    if way.unpaved or (not urban and not sidewalk_tagged):
+        # Un camino rural no tiene veredas, salvo que OSM diga lo contrario.
+        way.sidewalk_left = way.sidewalk_right = 0.0
+    lit = tags.get("lit")
+    way.lit = lit not in ("no", "disused") and (urban or lit in ("yes", "24/7", "automatic")) and not way.unpaved
+
+
+def build_streets(
+    features: list[Feature], hf: HeightField, area, rules: dict, footprints: list, water, cell: float, urban: bool = True, looks_unpaved=None
+) -> Streets:
     result = Streets()
     bounds = area.bounds
     ways = [w for w in (classify_way(f, rules) for f in features if f.kind == "road") if w is not None]
     roads = [w for w in ways if w.kind == "road"]
+    for w in roads:
+        apply_context(w, urban, looks_unpaved)
     paths = [w for w in ways if w.kind == "path"]
     result.count = len(ways)
     curb = float(rules["sidewalk"]["curb_height"])
@@ -269,7 +298,12 @@ def build_streets(features: list[Feature], hf: HeightField, area, rules: dict, f
     result.sidewalks = sidewalks
 
     road_mesh, walk_mesh, path_mesh, mark_mesh = MeshBuilder(), MeshBuilder(), MeshBuilder(), MeshBuilder()
-    layers.drape(road_mesh, carriage, hf, bounds, cell, ROAD_OFFSET, 4.0)
+    paved = layers.buffer_lines([(w.line, w.width) for w in roads if not w.unpaved], area)
+    layers.drape(road_mesh, paved, hf, bounds, cell, ROAD_OFFSET, 4.0)
+    gravel_mesh = MeshBuilder()
+    gravel = layers.buffer_lines([(w.line, w.width) for w in roads if w.unpaved], area)
+    if not gravel.is_empty:
+        layers.drape(gravel_mesh, gravel.difference(paved) if not paved.is_empty else gravel, hf, bounds, cell, ROAD_OFFSET - 0.02, 3.0)
     if not sidewalks.is_empty:
         layers.drape(walk_mesh, sidewalks, hf, bounds, cell, sidewalk_top, 2.0)
         _add_curb(walk_mesh, sidewalks, hf, sidewalk_top, -0.15, cell)
@@ -292,7 +326,7 @@ def build_streets(features: list[Feature], hf: HeightField, area, rules: dict, f
             break
         index = int(tree.nearest(node.geom))
         way = roads[index]
-        if way.line.distance(node.geom) > 1.0 or way.highway in ("motorway", "trunk", "service", "track"):
+        if way.line.distance(node.geom) > 1.0 or way.unpaved or way.highway in ("motorway", "trunk", "service", "track"):
             continue
         at = way.line.project(node.geom)
         dx, dy = _direction(way.line, at)
@@ -311,6 +345,8 @@ def build_streets(features: list[Feature], hf: HeightField, area, rules: dict, f
     line_width = float(marks["line_width"])
     lane = float(rules["lane_width"])
     for w in roads:
+        if w.unpaved:
+            continue
         offsets: list[tuple[float, bool]] = []  # (distancia al eje, continua)
         lanes = max(1, w.lanes)
         if w.oneway:
@@ -335,7 +371,7 @@ def build_streets(features: list[Feature], hf: HeightField, area, rules: dict, f
     inside = [p for p in painted + zebra if area.contains(p)]
     _add_flat(mark_mesh, inside, hf, ROAD_OFFSET + 0.02)
 
-    result.meshes = {"Roads": road_mesh, "Sidewalks": walk_mesh, "Paths": path_mesh, "Markings": mark_mesh}
+    result.meshes = {"Roads": road_mesh, "RoadsUnpaved": gravel_mesh, "Sidewalks": walk_mesh, "Paths": path_mesh, "Markings": mark_mesh}
 
     # ---- mobiliario
     built_geom = unary_union(footprints) if footprints else Polygon()
@@ -355,7 +391,7 @@ def build_streets(features: list[Feature], hf: HeightField, area, rules: dict, f
     # La regla completa lo que OSM no trae: no pone un farol a menos de 20 m de uno real.
     known = shapely.STRtree([Point(x, y) for x, y, _ in lamps]) if lamps else None
     for w in roads:
-        spacing = float(w.rule.get("lamps", 0))
+        spacing = float(w.rule.get("lamps", 0)) if w.lit else 0.0
         if spacing > 0 and w.line.length > 12:
             for p in _along(w, spacing, w.width / 2 + float(lamp_rule["offset"]), alternate=True):
                 if free(p[0], p[1]) and (known is None or len(known.query(Point(p[0], p[1]).buffer(20.0), predicate="intersects")) == 0):
@@ -434,6 +470,7 @@ def build_streets(features: list[Feature], hf: HeightField, area, rules: dict, f
                     "width": round(w.width, 2),
                     "lanes": w.lanes,
                     "oneway": w.oneway,
+                    "surface": w.feature.tags.get("surface") or ("unpaved" if w.unpaved else "paved" if w.kind == "road" else ""),
                     "sidewalk_left": round(w.sidewalk_left, 2),
                     "sidewalk_right": round(w.sidewalk_right, 2),
                     "points": [[round(float(px), 2), round(float(pz), 2), round(float(-py), 2)] for (px, py), pz in zip(xy, z)],

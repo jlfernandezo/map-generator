@@ -50,7 +50,31 @@ def classify_satellite(rgb: np.ndarray, urban: bool) -> np.ndarray:
     out[(g >= r * 1.04) & (g > b * 1.22) & (green > 14) & (lum >= 45)] = INDEX["grass"]
     if not urban:
         out[(lum > 232) & (sat < 0.06)] = INDEX["snow"]
+    out[canopy(rgb, strict=urban)] = INDEX["forest"]
     return out
+
+
+def _box(values: np.ndarray, radius: int) -> np.ndarray:
+    """Promedio en una ventana cuadrada de lado 2·radius + 1 (los bordes se repiten)."""
+    size = 2 * radius + 1
+    padded = np.pad(values.astype(np.float64), radius + 1, mode="edge")[:-1, :-1]
+    total = padded.cumsum(axis=0).cumsum(axis=1)
+    h, w = values.shape
+    window = total[size:, size:] - total[:-size, size:] - total[size:, :-size] + total[:-size, :-size]
+    return (window[:h, :w] / size**2).astype(np.float32)
+
+
+def canopy(rgb: np.ndarray, radius: int = 4, strict: bool = False) -> np.ndarray:
+    """Copas de árboles: verde oscuro y rugoso (luces y sombras mezcladas), a diferencia del pasto, que es liso."""
+    raw = rgb.astype(np.float32)
+    lum = raw.mean(axis=-1)
+    mean = _box(lum, radius)
+    rough = np.sqrt(np.maximum(_box(lum * lum, radius) - mean * mean, 0.0))
+    r, g, b = (_box(raw[..., k], radius) for k in range(3))
+    if strict:
+        # En ciudad las sombras entre edificios también son oscuras y rugosas: se exige un verde claro.
+        return (rough > 13.0) & (mean < 84.0) & (g >= r * 1.06) & (g > b * 1.3)
+    return (rough > 13.0) & (mean < 84.0) & (g >= r) & (g > b * 1.18)
 
 
 def _blur(mask: np.ndarray, radius: float) -> np.ndarray:
@@ -111,7 +135,7 @@ def class_map(sat_rgb, x0, y0, x1, y1, osm_areas, blocked_polys, blocked_lines, 
     ``sat_rgb``: imagen de referencia del rectángulo (o ``None``). ``osm_areas``: lista de
     (geometría, material) ya ordenada de mayor a menor. ``blocked_*``: edificios y calles,
     que tapan el suelo en la imagen y no deben opinar.
-    Devuelve (mapa de materiales, puntos donde la imagen opinó de verdad, puntos tapados).
+    Devuelve (mapa de materiales, puntos donde la imagen opinó de verdad, puntos tapados, copas de árboles vistas).
     """
     size = sat_rgb.shape[1] if sat_rgb is not None else 256
     px_per_m = size / (x1 - x0)
@@ -125,13 +149,16 @@ def class_map(sat_rgb, x0, y0, x1, y1, osm_areas, blocked_polys, blocked_lines, 
         seen = np.where(hidden, UNKNOWN, classify_satellite(sat_rgb, urban))
     else:
         seen = np.full(hidden.shape, UNKNOWN, dtype=np.uint8)
+    trees = seen == INDEX["forest"]
+    if urban:
+        seen = np.where(trees, INDEX["grass"], seen)  # bajo un árbol de ciudad hay pasto o un alcorque, no suelo de bosque
     resolved = fill_votes(seen, px_per_m, default)
     forced = Painter(x0, y0, x1, y1, size, UNKNOWN)
     for geom, name in osm_areas:
         forced.polygon(geom, INDEX[name], restore=UNKNOWN)
     forced_arr = forced.array()
     final = np.where(forced_arr != UNKNOWN, forced_arr, resolved)
-    return final, seen != UNKNOWN, hidden
+    return final, seen != UNKNOWN, hidden, trees
 
 
 def local_tones(samples: dict[int, list[np.ndarray]], strength: float = 0.6, limit: float = 45.0) -> dict[int, np.ndarray]:
@@ -210,3 +237,17 @@ def roof_tint(seen: np.ndarray | None, kind: str) -> np.ndarray:
     srgb = np.clip(colour, 0, 255) / 255.0
     linear = np.where(srgb <= 0.04045, srgb / 12.92, ((srgb + 0.055) / 1.055) ** 2.4)
     return np.clip(linear / textures.ROOF_BRIGHTNESS, 0.04, 1.0).astype(np.float32)
+
+
+def trees_from_canopy(trees: np.ndarray, x0: float, y0: float, x1: float, y1: float, spacing: float, rng: np.random.Generator) -> np.ndarray:
+    """Posiciones (x, y) para plantar árboles donde la imagen muestra copas: una grilla con desorden."""
+    h, w = trees.shape
+    xs = np.arange(x0 + spacing / 2, x1, spacing)
+    ys = np.arange(y0 + spacing / 2, y1, spacing)
+    gx, gy = np.meshgrid(xs, ys)
+    gx = gx + rng.uniform(-0.35, 0.35, gx.shape) * spacing
+    gy = gy + rng.uniform(-0.35, 0.35, gy.shape) * spacing
+    px = np.clip(((gx - x0) / (x1 - x0) * w).astype(int), 0, w - 1)
+    py = np.clip(((y1 - gy) / (y1 - y0) * h).astype(int), 0, h - 1)
+    keep = trees[py, px]
+    return np.column_stack([gx[keep], gy[keep]])

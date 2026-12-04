@@ -45,6 +45,7 @@ Ejemplo: avenidas con veredas más anchas y árboles cada 12 m, y calles residen
 
 | Clave | Qué controla | Valor |
 |---|---|---|
+| `context` | Entorno: `urban`, `rural` o `auto`. En rural no hay veredas ni faroles (salvo etiqueta de OSM) y los caminos menores pueden ser de ripio | `auto` |
 | `driving_side` | Lado de conducción; decide dónde van semáforos y paraderos. `auto` lo deduce del país | `auto` |
 | `lane_width` | Ancho de pista | 3,3 m |
 | `paths` | Ancho de vías peatonales y ciclovías por tipo | 1,6 a 5 m |

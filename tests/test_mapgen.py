@@ -1,5 +1,6 @@
 """Pruebas sin red: las descargas se reemplazan por datos sintéticos."""
 
+import gzip
 import io
 import json
 import struct
@@ -11,7 +12,7 @@ from shapely.geometry import LineString, Point, Polygon, box
 
 import shapely
 
-from mapgen import ground, landmarks, layers, photos, props, scene, streets, textures
+from mapgen import footprints, ground, landmarks, layers, photos, props, scene, streets, textures
 from mapgen.geo import Projection, lonlat_to_tile_frac, meters_per_pixel, zoom_for_resolution
 from mapgen.gltf import Material, MeshBuilder, Node, load_glb, write_glb
 from mapgen.osm import Feature, country_of, ground_class, parse_length, parse_osm, sea_polygons
@@ -239,7 +240,7 @@ def test_streets_build_sidewalks_markings_and_furniture():
     assert 900 < out.sidewalks.area < 1700
     assert out.ground_offset([50.0], [5.5])[0] == pytest.approx(0.2)  # sobre la vereda
     assert out.ground_offset([50.0], [0.0])[0] == 0.0  # sobre la calzada
-    assert all(not mesh.empty for name, mesh in out.meshes.items() if name != "Paths")
+    assert all(not mesh.empty for name, mesh in out.meshes.items() if name not in ("Paths", "RoadsUnpaved"))
     assert len(out.props["traffic_lights"]) == 2 and len(out.props["benches"]) == 1
     assert len(out.props["lamps"]) >= 6
     for x, y, _ in out.props["lamps"] + out.props["traffic_lights"]:
@@ -383,7 +384,7 @@ def test_generate_end_to_end(tmp_path, monkeypatch):
     monkeypatch.setattr(scene, "Fetcher", FakeFetcher)
     out = tmp_path / "map.glb"
     seen = []
-    summary = scene.generate(scene.Options(lat=LAT, lon=LON, radius=200, output=str(out), resolution=2.0, chunk_size=200), lambda f, m: seen.append(f))
+    summary = scene.generate(scene.Options(lat=LAT, lon=LON, radius=200, output=str(out), resolution=2.0, chunk_size=200, rules={"context": "urban"}), lambda f, m: seen.append(f))
     assert seen == sorted(seen) and seen[-1] == 1.0
     assert summary["stats"]["buildings"] == 3 and summary["stats"]["trees"] >= 1
     doc = read_glb(out)
@@ -526,7 +527,7 @@ def test_satellite_is_read_not_pasted():
     desert = np.full((32, 32, 3), (205, 165, 115), np.uint8)
     assert ground.classify_satellite(desert, urban=False)[16, 16] == ground.INDEX["sand"]
     assert ground.classify_satellite(desert, urban=True)[16, 16] != ground.INDEX["sand"]
-    classes, opined, hidden = ground.class_map(photo, 0, 0, 64, 64, [(shapely.box(40, 40, 60, 60), "sand")], [shapely.box(0, 0, 8, 8)], [], True, ground.INDEX["paved"])
+    classes, opined, hidden, trees = ground.class_map(photo, 0, 0, 64, 64, [(shapely.box(40, 40, 60, 60), "sand")], [shapely.box(0, 0, 8, 8)], [], True, ground.INDEX["paved"])
     assert classes[12, 12] == ground.INDEX["grass"]  # la sombra se rellena con lo que la rodea
     assert classes[10, 50] == ground.INDEX["sand"]  # el área de OSM manda (y = 54, arriba es el norte)
     assert hidden[60, 4] and not hidden[10, 50]
@@ -594,3 +595,96 @@ def test_names_match_in_any_script():
     assert landmarks.same_name("Église Saint-Sulpice", "Saint-Sulpice")
     assert landmarks.same_name("Собор Василия Блаженного", "собор василия блаженного")
     assert not landmarks.same_name("東京駅", "新宿駅")
+
+
+# ---- zonas con pocos datos en OSM: árboles y caminos leídos de la imagen, edificios de catálogo
+
+
+def test_canopy_is_dark_and_rough_pasture_is_smooth():
+    rng = np.random.default_rng(3)
+    photo = np.zeros((80, 160, 3), np.uint8)
+    forest = np.clip(np.array([50, 78, 44]) + rng.normal(0, 26, (80, 80, 1)), 0, 255)
+    photo[:, :80] = forest
+    photo[:, 80:] = np.clip(np.array([106, 122, 80]) + rng.normal(0, 3, (80, 80, 1)), 0, 255)
+    trees = ground.canopy(photo)
+    assert trees[:, 10:70].mean() > 0.8 and trees[:, 95:].mean() < 0.05
+    seen = ground.classify_satellite(photo, urban=False)
+    assert seen[40, 40] == ground.INDEX["forest"] and seen[40, 120] == ground.INDEX["grass"]
+    spots = ground.trees_from_canopy(trees, 0, 0, 160, 80, 7.0, rng)
+    assert len(spots) > 30 and spots[:, 0].max() < 90  # se plantan solo donde hay copas
+
+
+def test_rural_roads_have_no_sidewalks_or_lamps():
+    def way(tags):
+        return streets.classify_way(Feature("road", LineString([(0, 0), (200, 0)]), {"highway": "unclassified", **tags}, 1), load_rules())
+
+    city = way({})
+    streets.apply_context(city, True)
+    assert city.sidewalk_left > 0 and city.lit and not city.unpaved
+    country = way({})
+    streets.apply_context(country, False, lambda line: True)
+    assert country.unpaved and country.sidewalk_left == 0 and not country.lit
+    paved = way({"surface": "asphalt", "lit": "yes", "sidewalk": "both"})
+    streets.apply_context(paved, False, lambda line: True)  # la etiqueta de OSM manda sobre la imagen
+    assert not paved.unpaved and paved.lit and paved.sidewalk_left > 0
+    gravel = way({"surface": "gravel"})
+    streets.apply_context(gravel, True)
+    assert gravel.unpaved and gravel.sidewalk_left == 0 and not gravel.lit
+
+
+def test_default_species_follow_latitude():
+    assert all(props.species_for({}, v / 100, 64.0) != "palm" for v in range(100))
+    assert sum(props.species_for({}, v / 100, 64.0) == "conifer" for v in range(100)) > 50
+    assert any(props.species_for({}, v / 100, 10.0) == "palm" for v in range(100))
+
+
+def _footprint_file(rows):
+    blob = io.BytesIO()
+    with gzip.open(blob, "wb") as out:
+        for ring, height in rows:
+            out.write((json.dumps({"type": "Feature", "properties": {"height": height, "confidence": -1.0}, "geometry": {"type": "Polygon", "coordinates": [ring]}}) + "\n").encode())
+    return blob.getvalue()
+
+
+def _ring(lat, lon, size=0.0001):
+    return [[lon, lat], [lon + size, lat], [lon + size, lat + size], [lon, lat + size], [lon, lat]]
+
+
+def test_ml_footprints_fill_what_osm_lacks(tmp_path, monkeypatch):
+    assert footprints.quadkey(-42.263917, -73.681167) == "212010131"
+    data = _footprint_file([(_ring(LAT + 0.001, LON + 0.0015), 6.5), (_ring(LAT + 10, LON), -1.0)])
+    found = footprints.read_buildings(data, (LAT - 0.01, LON - 0.01, LAT + 0.01, LON + 0.01))
+    assert len(found) == 1 and found[0]["height"] == 6.5
+
+    class WithCatalog(FakeFetcher):
+        def _read_cache(self, key):
+            return None
+
+        def _write_cache(self, key, data):
+            pass
+
+        def get(self, url, **kwargs):
+            if url == footprints.INDEX_URL:
+                rows = "Location,QuadKey,Url,Size,UploadDate\nX,%s,https://example.invalid/part.csv.gz,1.0KB,2026-01-01\n" % footprints.quadkey(LAT, LON)
+                return rows.encode()
+            if url.endswith("part.csv.gz"):
+                # Una casa nueva y otra que cae sobre un edificio que OSM ya tiene.
+                return _footprint_file([(_ring(LAT + 0.001, LON + 0.0015), 6.5), (_ring(LAT + 0.00005, LON + 0.00005), 9.0)])
+            return super().get(url, **kwargs)
+
+    monkeypatch.setattr(scene, "Fetcher", WithCatalog)
+    meta = scene.generate(scene.Options(lat=LAT, lon=LON, radius=250, output=str(tmp_path / "ml.glb"), cache_dir=str(tmp_path), photos=False))
+    assert meta["stats"]["buildings_from_ml"] == 1 and meta["stats"]["buildings"] == 4, meta["notes"]
+    assert any("Microsoft" in line for line in meta["attribution"])
+    meta = scene.generate(scene.Options(lat=LAT, lon=LON, radius=250, output=str(tmp_path / "ml.glb"), cache_dir=str(tmp_path), photos=False, ml_buildings=False))
+    assert meta["stats"]["buildings_from_ml"] == 0 and meta["stats"]["buildings"] == 3
+
+
+def test_rural_scene_end_to_end(tmp_path, monkeypatch):
+    monkeypatch.setattr(scene, "Fetcher", FakeFetcher)
+    out = tmp_path / "campo.glb"
+    meta = scene.generate(scene.Options(lat=LAT, lon=LON, radius=250, output=str(out), cache_dir=str(tmp_path), photos=False, rules={"context": "rural"}))
+    assert meta["context"] == "rural"
+    raw = out.read_bytes()
+    names = {n["name"] for n in json.loads(raw[20 : 20 + struct.unpack("<I", raw[12:16])[0]])["nodes"]}
+    assert "Sidewalks-col" not in names and "Lamps" not in names

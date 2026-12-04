@@ -12,6 +12,9 @@ import json
 
 DEFAULT_RULES: dict = {
     # Lado por el que se conduce: decide dónde van los semáforos.
+    # Entorno: "auto" lo deduce de cuánto hay construido; "urban" o "rural" lo fijan.
+    # En entorno rural no hay veredas ni faroles (salvo que OSM los indique) y el suelo sin datos no es pavimento.
+    "context": "auto",
     "driving_side": "auto",  # auto: según el país; o "right" / "left"
     "lane_width": 3.3,
     # Por tipo de vía (etiqueta highway):

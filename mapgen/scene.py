@@ -17,12 +17,13 @@ import shapely
 from shapely.geometry import LineString, box
 from shapely.ops import unary_union
 
+from . import footprints as ml_footprints
 from . import ground, landmarks, layers, photos, props, textures
 from .fetch import Fetcher
 from .geo import Projection, meters_per_pixel
 from .gltf import Material, MeshBuilder, Node, load_glb, write_glb
 from .imagery import PROVIDERS, Imagery
-from .osm import LEFT_HAND_TRAFFIC, country_of, fetch_osm, ground_class, parse_osm, sea_polygons
+from .osm import Feature, LEFT_HAND_TRAFFIC, country_of, fetch_osm, ground_class, parse_osm, sea_polygons
 from .rules import load_rules
 from .streets import _add_curb, _add_flat, build_streets, stripe_pieces
 from .terrain import fetch_heightfield, flat_heightfield
@@ -55,6 +56,7 @@ class Options:
     roof_satellite_max_height: float = 30.0  # sobre esta altura el techo usa textura genérica
     collision: bool = True  # sufijo -col: Godot genera la colisión al importar
     photos: bool = True  # color de fachadas desde fotos a nivel de calle
+    ml_buildings: bool = True  # completar con huellas detectadas en imágenes los edificios que OSM no tiene
     landmarks: bool = True  # edificios emblemáticos: tipo, foto de referencia y datos de Wikidata
     save_references: bool = False  # guardar las fotos de referencia junto al modelo
     mapillary_token: str | None = None  # si falta, se usa la variable MAPILLARY_TOKEN
@@ -130,6 +132,34 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
     features = parse_osm(osm, proj)
     sea = unary_union(sea_polygons(features, area))
 
+    # ---- edificios que OSM no tiene, desde el catálogo abierto de huellas
+    added_buildings = 0
+    if opts.buildings and opts.ml_buildings:
+        say(0.04, "Buscando edificios que faltan en el mapa")
+        try:
+            extra, extra_notes = ml_footprints.fetch_buildings(fetcher, geo_box)
+            notes += extra_notes
+            mapped = [f.geom for f in features if f.kind in ("building", "building_part")]
+            known = shapely.STRtree(mapped) if mapped else None
+            for number, item in enumerate(extra):
+                lon, lat = np.asarray(item["ring"], dtype=float).T
+                x, y = proj.to_local(lat, lon)
+                poly = shapely.Polygon(np.column_stack([x, y]))
+                if not poly.is_valid:
+                    poly = poly.buffer(0)
+                if poly.is_empty or poly.geom_type != "Polygon" or poly.area < 12.0 or not poly.intersects(area):
+                    continue
+                if known is not None and len(known.query(poly.buffer(1.0), predicate="intersects")):
+                    continue  # ya está en OSM
+                # Sin más datos: lo pequeño se trata como casa (techo a cuatro aguas); lo grande, como galpón o bloque.
+                tags = {"building": "house" if poly.area < 220.0 else "yes", "source": "ml"}
+                if item.get("height"):
+                    tags["height"] = f"{float(item['height']):.1f}"
+                features.append(Feature("building", poly, tags, -(number + 1)))
+                added_buildings += 1
+        except Exception as exc:  # es un complemento: sin él el modelo sale igual
+            notes.append(f"No se pudo consultar el catálogo de huellas de edificios: {exc}")
+
     # ---- lista de edificios: se necesita antes del relieve, para reconocer lomos falsos
     records = []
     for feat in layers.filter_building_parts(features):
@@ -197,12 +227,15 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
     col = "-col" if opts.collision else ""
     chunk_len = side / n_chunks
     catalog = opts.ground != "satellite"
+    seen_trees: list[np.ndarray] = []  # árboles vistos en la imagen
     sat_refs: dict[int, tuple] = {}  # imagen de referencia por baldosa, para leer el color de los techos
     # ¿Ciudad o campo? Cuenta lo construido y las calles sobre la tierra firme del área.
     open_water = unary_union([sea, *[f.geom for f in features if f.kind == "water" and f.geom.geom_type in ("Polygon", "MultiPolygon")]]).intersection(area)
     land = max(1.0, area.area - open_water.area)
     road_length = sum(f.geom.intersection(area).length for f in features if f.kind == "road" and f.geom.geom_type == "LineString")
-    urban = sum(rec["poly"].area for rec in records) > 0.06 * land or road_length > 0.012 * land
+    urban = sum(rec["poly"].area for rec in records) > 0.05 * land or road_length > 0.02 * land
+    if rules.get("context", "auto") in ("urban", "rural"):
+        urban = rules["context"] == "urban"
     if catalog:
         # La imagen solo se lee (a ~0,7 m por píxel basta) para saber qué suelo hay; no va al modelo.
         ref_zoom = imagery.pick_zoom(max(0.7, resolution))
@@ -247,7 +280,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
         samples: dict[int, list] = {}
         for cx, cy, rect, sat in refs:
             near = box(*rect)
-            classes, opined, hidden = ground.class_map(
+            classes, opined, hidden, canopy = ground.class_map(
                 sat, *rect,
                 [(g, n) for g, n in osm_ground if g.intersects(near)],
                 [p for p in building_polys if p.intersects(near)],
@@ -255,6 +288,12 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                 urban, default,
             )  # fmt: skip
             maps.append((classes, hidden))
+            if canopy.any():
+                # Árboles que se ven en la imagen y OSM no trae: se plantan después, solo dentro de la baldosa.
+                spots = ground.trees_from_canopy(canopy, *rect, 9.0 if urban else 7.0, np.random.default_rng(opts.seed + cy * n_chunks + cx))
+                x0, y0 = -r + cx * chunk_len, -r + cy * chunk_len
+                inside = (spots[:, 0] >= x0) & (spots[:, 0] < x0 + chunk_len) & (spots[:, 1] >= y0) & (spots[:, 1] < y0 + chunk_len)
+                seen_trees.append(spots[inside])
             if sat is not None:
                 sat_refs[cy * n_chunks + cx] = (sat, rect)
                 for index in np.unique(classes):
@@ -284,6 +323,31 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             chunks.append(chunk)
             mesh = layers.build_terrain(hf, chunk, cx * cells, (cx + 1) * cells, cy * cells, (cy + 1) * cells)
             nodes.append(Node(f"Terrain_{chunk.name}{col}", [(mesh, chunk.material)]))
+
+    def seen_at(xy: np.ndarray) -> np.ndarray | None:
+        """Color de la imagen de referencia en cada punto (x, y); ``None`` si no hay imagen."""
+        out = []
+        for x, y in np.asarray(xy, dtype=float).reshape(-1, 2):
+            ref = sat_refs.get(chunk_of(x, y))
+            if ref is None:
+                continue
+            sat, (rx0, ry0, rx1, ry1) = ref
+            px = min(sat.shape[1] - 1, max(0, int((x - rx0) / (rx1 - rx0) * sat.shape[1])))
+            py = min(sat.shape[0] - 1, max(0, int((ry1 - y) / (ry1 - ry0) * sat.shape[0])))
+            out.append(sat[py, px])
+        return np.asarray(out, dtype=np.float32) if out else None
+
+    def looks_unpaved(line) -> bool | None:
+        """¿Se ve de ripio o tierra? El asfalto es oscuro y gris; el ripio, claro o terroso."""
+        clipped = line.intersection(area)
+        if clipped.is_empty or clipped.length < 8:
+            return None
+        colours = seen_at([clipped.interpolate(d).coords[0] for d in np.arange(2.0, clipped.length, 5.0)])
+        if colours is None or len(colours) < 3:
+            return None
+        r, g, b = np.median(colours, axis=0)
+        lum = (r + g + b) / 3
+        return bool(lum >= 125 or (r > b * 1.15 and lum >= 95))
 
     def roof_seen(poly) -> np.ndarray | None:
         """Color del techo visto desde arriba: mediana de la imagen de referencia dentro de la planta."""
@@ -317,7 +381,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
         return named[name]
 
     stats = {"buildings": 0, "landmarks": 0, "landmarks_with_reference_colour": 0, "buildings_with_photo_colour": 0,
-             "photos": 0, "roads": 0, "trees": 0, "furniture": 0}  # fmt: skip
+             "buildings_from_ml": 0, "photos": 0, "roads": 0, "trees": 0, "trees_from_imagery": 0, "furniture": 0}  # fmt: skip
 
     # ---- edificios: el color desde fotos y luego las mallas
     if not opts.buildings:
@@ -474,7 +538,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
     streets = None
     if opts.roads:
         say(0.74, "Trazando calles y veredas")
-        streets = build_streets(features, hf, area, rules, footprints, water_geom, drape_cell)
+        streets = build_streets(features, hf, area, rules, footprints, water_geom, drape_cell, urban, looks_unpaved if sat_refs else None)
         stats["roads"] = streets.count
         rails = layers.buffer_lines([(f.geom, 3.0) for f in features if f.kind == "rail"], area).difference(streets.carriage)
         rail_mesh = MeshBuilder()
@@ -482,6 +546,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
         streets.meshes["Rails"] = rail_mesh
         mat_args = {
             "Roads": dict(image=textures.asphalt(), repeat=True, roughness=0.9),
+            "RoadsUnpaved": dict(image=textures._encode(textures.ground_tile("gravel")), repeat=True, roughness=1.0),
             "Sidewalks": dict(image=textures.pavement(), repeat=True, roughness=0.9),
             "Paths": dict(image=textures.pavement(), repeat=True, roughness=0.9),
             "Markings": dict(color=(0.92, 0.92, 0.88, 1.0), roughness=0.6),
@@ -490,7 +555,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
         for name, mesh in streets.meshes.items():
             if not mesh.empty:
                 mat_name = "Sidewalks" if name == "Paths" else name
-                suffix = col if name in ("Roads", "Sidewalks") else ""
+                suffix = col if name in ("Roads", "RoadsUnpaved", "Sidewalks") else ""
                 nodes.append(Node(name + suffix, [(mesh, material(mat_name, **mat_args[mat_name]))]))
 
     # ---- aeropuertos y muelles
@@ -567,13 +632,26 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                 found = layers.scatter_points(zone, spacing, rng, budget)
                 budget -= len(found)
                 planted += [(px, py, f.tags) for px, py in found]
+        if seen_trees and budget > 0:
+            # Árboles que se ven en la imagen: no dentro de un bosque o parque ya plantado, ni pegados a un árbol de OSM.
+            spots = np.concatenate(seen_trees)
+            filled = unary_union([f.geom for f in features if f.kind in ("wood", "park")] + [blocked.buffer(1.5)])
+            spots = spots[~shapely.contains_xy(filled, spots[:, 0], spots[:, 1])]
+            if planted and len(spots):
+                known = shapely.STRtree(shapely.points([(p[0], p[1]) for p in planted]))
+                near = known.query(shapely.points(spots), predicate="dwithin", distance=5.0)[0]
+                spots = np.delete(spots, np.unique(near), axis=0)
+            rng.shuffle(spots)
+            spots = spots[:budget]
+            planted += [(float(px), float(py), {}) for px, py in spots]
+            stats["trees_from_imagery"] = len(spots)
         planted = planted[: opts.max_trees]
         if planted:
             xy = np.array([[p[0], p[1]] for p in planted])
             z = ground_z(xy)
             groups: dict[tuple[str, int], list] = {}
             for index, ((px, py, tags), pz) in enumerate(zip(planted, z)):
-                species = props.species_for(tags, _hash(index, 7))
+                species = props.species_for(tags, _hash(index, 7), opts.lat)
                 low, high = TREE_HEIGHTS[species]
                 height = layers.parse_length(tags.get("height")) or float(rng.uniform(low, high))
                 height = min(max(height, 2.5), 45.0)
@@ -614,6 +692,9 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
         opts.imagery_attribution if not catalog else "Imagen satelital usada solo como referencia de materiales y colores (no va dentro del modelo): " + opts.imagery_attribution,
         "Elevación: Mapzen Terrain Tiles (AWS Open Data)",
     ]
+    if added_buildings:
+        sources.append(ml_footprints.ATTRIBUTION)
+    stats["buildings_from_ml"] = added_buildings
     if used_photos:
         sources.append("Colores de fachada a partir de fotos de " + " y ".join(sorted({p.source.capitalize() for p in used_photos})) + " (CC BY-SA)")
     out = Path(opts.output)
@@ -672,6 +753,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
         "terrain": {"cell_m": round(step, 3), "chunks": n_chunks**2, "min_y": round(float(hf.heights.min()), 2), "max_y": round(float(hf.heights.max()), 2)},
         "country": country,
         "driving_side": rules["driving_side"],
+        "context": "urban" if urban else "rural",
         "ground": {
             "mode": "catalog" if catalog else "satellite",
             "m_per_px": round(px_m, 3) if catalog else round(meters_per_pixel(opts.lat, zoom), 3),

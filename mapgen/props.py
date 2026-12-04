@@ -272,8 +272,8 @@ PALM_WORDS = ("palm", "phoenix", "washingtonia", "jubaea", "syagrus", "arecaceae
 CONIFER_WORDS = ("pinus", "araucaria", "cupressus", "cedrus", "abies", "picea", "sequoia", "pino", "ciprés", "cipres")
 
 
-def species_for(tags: dict, pick: float) -> str:
-    """Especie según las etiquetas de OSM; si no dicen nada, mayoría de hoja ancha."""
+def species_for(tags: dict, pick: float, lat: float | None = None) -> str:
+    """Especie según las etiquetas de OSM; si no dicen nada, una mezcla que depende de la latitud."""
     text = " ".join(str(tags.get(k, "")) for k in ("species", "genus", "taxon", "species:es", "species:en", "name")).lower()
     if any(word in text for word in PALM_WORDS) or tags.get("leaf_type") == "palm":
         return "palm"
@@ -281,4 +281,8 @@ def species_for(tags: dict, pick: float) -> str:
         return "conifer"
     if text.strip() or tags.get("leaf_type") == "broadleaved":
         return "broadleaf"
-    return "broadleaf" if pick < 0.86 else "conifer" if pick < 0.95 else "palm"
+    # Sin datos: palmeras solo en zonas cálidas; más coníferas mientras más lejos del ecuador.
+    away = abs(lat) if lat is not None else 30.0
+    palms = 0.05 if away < 36 else 0.0
+    conifers = 0.09 if away < 40 else 0.3 if away < 55 else 0.6
+    return "broadleaf" if pick < 1 - palms - conifers else "conifer" if pick < 1 - palms else "palm"
