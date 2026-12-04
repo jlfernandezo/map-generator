@@ -182,7 +182,10 @@ def colours_from_photos(
         try:
             photos += search()
         except (FetchError, ValueError, KeyError) as exc:
-            notes.append(f"{name} no respondió: {exc}")
+            if name == "Mapillary" and any(code in str(exc) for code in ("HTTP 400", "HTTP 401", "HTTP 403")):
+                notes.append("Mapillary rechazó el token: revisa que sea el «Client Token» de tu aplicación")
+            else:
+                notes.append(f"{name} no respondió: {exc}")
     if not photos or not polys:
         return {}, [], notes
     tree = shapely.STRtree(polys)

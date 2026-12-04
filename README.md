@@ -108,7 +108,9 @@ Donde no hay fotos, el edificio queda con un color de una paleta neutra.
 - **Panoramax** se usa siempre; es abierto y no pide clave. Su cobertura es muy dispareja: buena en Francia y parte de Europa, escasa en casi todo el resto.
 - **Mapillary** tiene mucha más cobertura. Crea un token gratuito en
   [mapillary.com/dashboard/developers](https://www.mapillary.com/dashboard/developers) y pásalo con
-  `--mapillary-token` o en la variable `MAPILLARY_TOKEN`.
+  `--mapillary-token`, en la variable `MAPILLARY_TOKEN` o en el campo «Fotos de Mapillary» de la interfaz.
+  La herramienta no trae ningún token: cada persona usa el suyo. No se escribe en el `.glb` ni en el
+  `.json`; la interfaz lo guarda en el navegador solo si marcas «Recordarlo».
 
 ## Suelo y techos de catálogo
 

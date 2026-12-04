@@ -800,3 +800,42 @@ def test_tiled_ground_uses_shared_materials_and_overlays(tmp_path, monkeypatch):
     monkeypatch.setattr(scene, "Fetcher", FakeFetcher)
     meta = scene.generate(scene.Options(lat=LAT, lon=LON, radius=250, output=str(out), cache_dir=str(tmp_path), photos=False, download_textures=False))
     assert not any("Poly Haven" in line for line in meta["attribution"])
+
+
+def test_server_takes_the_token_from_each_person_and_never_returns_it(tmp_path, monkeypatch):
+    from mapgen import server
+
+    seen = {}
+
+    def fake_generate(opts, say):
+        seen["opts"] = opts
+        return {"options": {"ground": opts.ground}, "notes": []}
+
+    monkeypatch.setattr(server, "generate", fake_generate)
+    jobs = server.Jobs(str(tmp_path), str(tmp_path))
+    job = jobs.submit({"lat": LAT, "lon": LON, "radius": 100, "ground": "catalog", "mapillary_token": "MLY|123|abc"})
+    for _ in range(200):
+        if jobs.get(job)["status"] == "done":
+            break
+        import time
+
+        time.sleep(0.01)
+    assert seen["opts"].mapillary_token == "MLY|123|abc" and seen["opts"].ground == "catalog"
+    assert "MLY|123|abc" not in json.dumps(jobs.get(job))
+    jobs.submit({"lat": LAT, "lon": LON, "radius": 100, "ground": "otra cosa"})
+    with pytest.raises(ValueError):
+        jobs.submit({"lat": LAT, "lon": LON, "mapillary_token": "con espacios\ny saltos"})
+    with pytest.raises(ValueError):
+        jobs.submit({"lat": LAT, "lon": LON, "mapillary_token": "x" * 400})
+
+
+def test_rejected_mapillary_token_is_explained():
+    class Rejecting:
+        def get(self, url, **kwargs):
+            if "mapillary" in url:
+                raise photos.FetchError(f"No se pudo descargar {url}: HTTP 401 en {url}")
+            return json.dumps({"features": []}).encode()
+
+    proj = Projection(LAT, LON)
+    found, used, notes = photos.colours_from_photos(Rejecting(), proj, (LAT - 0.001, LON - 0.001, LAT + 0.001, LON + 0.001), [box(0, 0, 10, 10)], [6.0], "malo")
+    assert not found and any("rechazó el token" in n for n in notes) and not any("malo" in n for n in notes)

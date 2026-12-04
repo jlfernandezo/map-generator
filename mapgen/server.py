@@ -13,6 +13,7 @@ from .scene import MAX_RADIUS, Options, generate
 
 WEB_DIR = Path(__file__).parent / "web"
 BOOL_OPTIONS = ("buildings", "roads", "water", "trees", "flat", "collision", "furniture", "photos")
+GROUND_MODES = ("tiled", "catalog", "satellite")
 NUMBER_OPTIONS = {"resolution": (0.1, 20.0), "terrain_step": (1.0, 50.0)}
 
 
@@ -37,8 +38,15 @@ class Jobs:
         for key in BOOL_OPTIONS:
             if key in payload:
                 setattr(opts, key, bool(payload[key]))
-        if "satellite" in payload:
-            opts.ground = "satellite" if payload["satellite"] else "catalog"
+        if payload.get("ground") in GROUND_MODES:
+            opts.ground = payload["ground"]
+        elif payload.get("satellite"):  # versiones anteriores de la interfaz
+            opts.ground = "satellite"
+        token = payload.get("mapillary_token")
+        if token:  # lo ingresa cada persona; no se guarda ni se devuelve
+            if not isinstance(token, str) or len(token) > 300 or not token.isprintable() or " " in token:
+                raise ValueError("El token de Mapillary no tiene un formato válido")
+            opts.mapillary_token = token
         for key, (low, high) in NUMBER_OPTIONS.items():
             if key in payload:
                 setattr(opts, key, min(high, max(low, float(payload[key]))))
