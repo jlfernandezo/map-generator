@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import io
 import json
+import time
 import math
 import urllib.parse
 from dataclasses import dataclass, field
@@ -99,10 +100,11 @@ class Landmark:
     styles: list[str] = field(default_factory=list)
     colour: np.ndarray | None = None
     matched_by_name: bool = False  # el enlace con Wikidata se dedujo por nombre y cercanía
+    alt_names: tuple = ()  # el mismo nombre en otros idiomas
 
     @property
     def image_url(self) -> str:
-        return FILE_URL.format(name=urllib.parse.quote(self.image.replace(" ", "_")), width=800) if self.image else ""
+        return FILE_URL.format(name=urllib.parse.quote(self.image.replace(" ", "_")), width=500) if self.image else ""
 
     @property
     def page_url(self) -> str:
@@ -140,18 +142,27 @@ def find_landmarks(records: list[dict], areas: list) -> list[Landmark]:
         commons = tags.get("wikimedia_commons", "")
         if commons.startswith("File:"):
             image = commons[5:]
-        found.append(Landmark(index, cat, name, qid if qid.startswith("Q") else "", inherited, image))
+        mark = Landmark(index, cat, name, qid if qid.startswith("Q") else "", inherited, image)
+        # El mismo edificio puede llamarse distinto según el idioma: se comparan todos sus nombres.
+        mark.alt_names = tuple(sorted({v for k, v in tags.items() if v and v != name and (k.startswith("name:") or k in ("int_name", "official_name", "alt_name", "short_name"))}))
+        found.append(mark)
     return found
 
 
 _FIELDS = (
     "OPTIONAL { ?i wdt:P18 ?img } OPTIONAL { ?i wdt:P373 ?cat } OPTIONAL { ?i wdt:P2048 ?h } "
     "OPTIONAL { ?i wdt:P1101 ?floors } OPTIONAL { ?i wdt:P186 ?mat } OPTIONAL { ?i wdt:P149 ?style } "
-    'OPTIONAL { ?i rdfs:label ?les FILTER(lang(?les) = "es") } OPTIONAL { ?i rdfs:label ?len FILTER(lang(?len) = "en") } '
     'SERVICE wikibase:label { bd:serviceParam wikibase:language "en,es". } }'
 )
-_SELECT = "SELECT ?i ?loc ?img ?cat ?h ?floors ?matLabel ?styleLabel ?les ?len WHERE { "
-_STOPWORDS = {"de", "del", "la", "las", "el", "los", "y", "the", "of", "and", "en", "a"}
+_SELECT = "SELECT ?i ?loc ?img ?cat ?h ?floors ?matLabel ?styleLabel WHERE { "
+# Nombres en todos los idiomas de los lugares del área, para emparejar en cualquier país.
+_NAMES = 'SELECT ?i ?loc (GROUP_CONCAT(DISTINCT ?l; separator="|") AS ?names) WHERE { '
+
+# Palabras vacías en los idiomas más comunes: no cuentan al comparar nombres.
+_STOPWORDS = set(
+    "de del la las el los y en a al the of and at in on st le les du des et d l au aux der die das und von zu am im "
+    "di il lo gli e della dei delle do da dos das o os as van het een den i och af".split()
+)
 
 
 def _sparql(fetcher: Fetcher, query: str) -> dict[str, dict]:
@@ -172,9 +183,8 @@ def _sparql(fetcher: Fetcher, query: str) -> dict[str, dict]:
                     entry.setdefault(key, float(row[key]["value"]))
             except ValueError:
                 pass
-        for key in ("les", "len"):
-            if key in row:
-                entry["names"].add(row[key]["value"])
+        if "names" in row:
+            entry["names"].update(n for n in row["names"]["value"].split("|") if n)
         if "matLabel" in row:
             entry["mat"].add(row["matLabel"]["value"].lower())
         if "styleLabel" in row:
@@ -185,7 +195,8 @@ def _sparql(fetcher: Fetcher, query: str) -> dict[str, dict]:
 def _tokens(name: str) -> set[str]:
     import unicodedata
 
-    plain = unicodedata.normalize("NFKD", name.lower()).encode("ascii", "ignore").decode()
+    # Se quitan los acentos pero se conservan las letras de cualquier alfabeto.
+    plain = "".join(ch for ch in unicodedata.normalize("NFKD", name.casefold()) if not unicodedata.combining(ch))
     words = "".join(ch if ch.isalnum() else " " for ch in plain).split()
     return {w for w in words if w not in _STOPWORDS}
 
@@ -196,7 +207,9 @@ def same_name(a: str, b: str) -> bool:
     if not ta or not tb:
         return False
     shared = ta & tb
-    return len(shared) / min(len(ta), len(tb)) >= 0.75 and any(len(w) > 3 for w in shared) and len(shared) >= min(2, len(ta), len(tb))
+    # Una palabra "con peso": más de tres letras, o dos signos en escrituras sin espacios (chino, japonés…).
+    solid = any(len(w) > 3 or (len(w) >= 2 and not w.isascii()) for w in shared)
+    return len(shared) / min(len(ta), len(tb)) >= 0.75 and solid and len(shared) >= min(2, len(ta), len(tb))
 
 
 def fetch_wikidata(fetcher: Fetcher, landmarks: list[Landmark], bbox=None, positions: dict | None = None) -> None:
@@ -220,12 +233,13 @@ def fetch_wikidata(fetcher: Fetcher, landmarks: list[Landmark], bbox=None, posit
             f'bd:serviceParam wikibase:cornerSouthWest "Point({west:.5f} {south:.5f})"^^geo:wktLiteral ; '
             f'wikibase:cornerNorthEast "Point({east:.5f} {north:.5f})"^^geo:wktLiteral ' + "} "
         )
-        nearby = _sparql(fetcher, _SELECT + area + _FIELDS)
+        nearby = _sparql(fetcher, _NAMES + area + "?i rdfs:label ?l } GROUP BY ?i ?loc")
+        matched = []
         for lm in unlinked:
             lat, lon = positions[lm.index]
             best = None
             for qid, entry in nearby.items():
-                if "lonlat" not in entry or not any(same_name(lm.name, name) for name in entry["names"]):
+                if "lonlat" not in entry or not any(same_name(mine, name) for mine in (lm.name, *lm.alt_names) for name in entry["names"]):
                     continue
                 dx = (entry["lonlat"][0] - lon) * 111320 * math.cos(math.radians(lat))
                 dy = (entry["lonlat"][1] - lat) * 111320
@@ -234,7 +248,10 @@ def fetch_wikidata(fetcher: Fetcher, landmarks: list[Landmark], bbox=None, posit
                     best = (dist, qid)
             if best:
                 lm.wikidata, lm.matched_by_name = best[1], True
-                data[best[1]] = nearby[best[1]]
+                matched.append(best[1])
+        for start in range(0, len(set(matched)), 150):
+            values = " ".join("wd:" + q for q in sorted(set(matched))[start : start + 150])
+            data.update(_sparql(fetcher, _SELECT + "VALUES ?i { " + values + " } OPTIONAL { ?i wdt:P625 ?loc } " + _FIELDS))
     for lm in landmarks:
         entry = data.get(lm.wikidata)
         if not entry:
@@ -263,21 +280,34 @@ def colour_from_reference(image: np.ndarray) -> np.ndarray | None:
     return result[0]["colour"] if 0 in result else None
 
 
-def colours_from_references(fetcher: Fetcher, landmarks: list[Landmark]) -> list[str]:
+def colours_from_references(fetcher: Fetcher, landmarks: list[Landmark], budget_s: float = 45.0) -> list[str]:
     """Baja la foto de referencia de cada edificio emblemático y le saca el color."""
     notes = []
     todo = [lm for lm in landmarks if lm.image and not lm.inherited]
-    blobs = fetcher.get_many([lm.image_url for lm in todo], workers=4, allow_404=True, skip_errors=True)
-    failed = 0
-    for lm, blob in zip(todo, blobs):
-        if not blob:
-            failed += 1
-            continue
-        try:
-            image = np.asarray(Image.open(io.BytesIO(blob)).convert("RGB"))
-        except OSError:
-            continue
-        lm.colour = colour_from_reference(image)
+    urls = list(dict.fromkeys(lm.image_url for lm in todo))  # un edificio dibujado por partes comparte foto
+    blobs: dict[str, bytes | None] = {}
+    started = time.time()
+    for start in range(0, len(urls), 4):
+        if time.time() - started > budget_s:
+            notes.append(f"Se alcanzó el tiempo máximo para fotos de referencia ({budget_s:.0f} s); el resto queda con su color de paleta")
+            break
+        batch = urls[start : start + 4]
+        got = fetcher.get_many(batch, workers=2, allow_404=True, skip_errors=True, retries=2)
+        blobs.update(zip(batch, got))
+        if len(batch) >= 3 and not any(got):
+            # El servidor de fotos no está respondiendo (o pide ir más lento): no se insiste.
+            notes.append("El servidor de fotos de referencia dejó de responder; el resto de los edificios queda con su color de paleta")
+            break
+    colours: dict[str, np.ndarray | None] = {}
+    for url, blob in blobs.items():
+        if blob:
+            try:
+                colours[url] = colour_from_reference(np.asarray(Image.open(io.BytesIO(blob)).convert("RGB")))
+            except OSError:
+                colours[url] = None
+    for lm in todo:
+        lm.colour = colours.get(lm.image_url)
+    failed = sum(1 for url in blobs if not blobs[url])
     if failed:
         notes.append(f"No se pudieron bajar {failed} fotos de referencia")
     return notes

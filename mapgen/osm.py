@@ -21,6 +21,9 @@ OVERPASS_URLS = [
 ]
 
 QUERY = """[out:json][timeout:120][bbox:{s},{w},{n},{e}];
+is_in({lat},{lon})->.here;
+area.here["ISO3166-1"];
+out tags;
 (
   way["building"];
   relation["building"]["type"="multipolygon"];
@@ -33,8 +36,14 @@ QUERY = """[out:json][timeout:120][bbox:{s},{w},{n},{e}];
   way["waterway"~"^(river|stream|canal|riverbank)$"];
   way["landuse"~"^(forest|reservoir|basin)$"];
   relation["landuse"="forest"]["type"="multipolygon"];
-  way["leisure"~"^(park|garden)$"];
-  relation["leisure"="park"]["type"="multipolygon"];
+  way["leisure"~"^(park|garden|pitch|golf_course|playground|common)$"];
+  relation["leisure"~"^(park|garden|golf_course)$"]["type"="multipolygon"];
+  way["landuse"~"^(grass|meadow|village_green|recreation_ground|cemetery|farmland|orchard|vineyard|allotments|construction|brownfield|quarry|railway)$"];
+  relation["landuse"~"^(grass|meadow|farmland|orchard|vineyard|cemetery)$"]["type"="multipolygon"];
+  way["natural"~"^(beach|sand|dune|bare_rock|scree|shingle|scrub|heath|grassland|wetland|glacier)$"];
+  relation["natural"~"^(beach|sand|bare_rock|scree|scrub|heath|grassland|wetland|glacier)$"]["type"="multipolygon"];
+  way["amenity"="parking"]["parking"!~"^(underground|multi-storey)$"];
+  way["place"="square"];
   way["amenity"~"^(hospital|university|college|school)$"];
   relation["amenity"~"^(hospital|university|college|school)$"]["type"="multipolygon"];
   way["landuse"~"^(harbour|port)$"];
@@ -59,7 +68,9 @@ class Feature:
 
 
 def fetch_osm(fetcher: Fetcher, south: float, west: float, north: float, east: float) -> dict:
-    query = QUERY.format(s=f"{south:.6f}", w=f"{west:.6f}", n=f"{north:.6f}", e=f"{east:.6f}")
+    query = QUERY.format(
+        s=f"{south:.6f}", w=f"{west:.6f}", n=f"{north:.6f}", e=f"{east:.6f}", lat=f"{(south + north) / 2:.6f}", lon=f"{(west + east) / 2:.6f}"
+    )
     raw = fetcher.post_form(OVERPASS_URLS, {"data": query}, cache_key="overpass:" + query)
     data = json.loads(raw)
     if "elements" not in data:
@@ -88,7 +99,7 @@ def _classify(tags: dict, is_node: bool) -> str | None:
     if tags.get("man_made") == "pier":
         return "pier"
     if "highway" in tags:
-        return "road"
+        return "ground" if tags.get("area") == "yes" else "road"
     if "railway" in tags:
         return "rail"
     natural = tags.get("natural")
@@ -104,6 +115,8 @@ def _classify(tags: dict, is_node: bool) -> str | None:
         return "wood"
     if tags.get("leisure") in ("park", "garden"):
         return "park"
+    if ground_class(tags):
+        return "ground"
     if (
         tags.get("amenity") in ("hospital", "university", "college", "school")
         or tags.get("landuse") in ("harbour", "port")
@@ -114,7 +127,61 @@ def _classify(tags: dict, is_node: bool) -> str | None:
     return None
 
 
-AREA_KINDS = {"building", "building_part", "water", "wood", "park", "precinct", "apron"}
+AREA_KINDS = {"building", "building_part", "water", "wood", "park", "precinct", "apron", "ground"}
+
+# Qué material de suelo corresponde a cada etiqueta de OSM (ver ``mapgen.ground``).
+_SURFACES = {
+    "asphalt": "paved", "concrete": "concrete", "paving_stones": "paved", "sett": "paved", "cobblestone": "paved", "paved": "paved",
+    "grass": "grass", "sand": "sand", "gravel": "gravel", "fine_gravel": "gravel", "compacted": "gravel", "pebblestone": "gravel",
+    "dirt": "dirt", "ground": "dirt", "earth": "dirt", "mud": "dirt", "unpaved": "dirt", "rock": "rock", "snow": "snow", "ice": "snow",
+    "artificial_turf": "grass", "clay": "dirt", "tartan": "paved",
+}  # fmt: skip
+_GROUND_TAGS = {
+    "landuse": {
+        "grass": "grass", "meadow": "grass", "village_green": "grass", "recreation_ground": "grass", "cemetery": "grass",
+        "farmland": "farmland", "orchard": "farmland", "vineyard": "farmland", "allotments": "farmland",
+        "construction": "dirt", "brownfield": "dirt", "quarry": "rock", "railway": "gravel", "forest": "forest",
+    },
+    "natural": {
+        "beach": "sand", "sand": "sand", "dune": "sand", "bare_rock": "rock", "scree": "rock", "shingle": "gravel",
+        "scrub": "scrub", "heath": "scrub", "grassland": "grass", "wetland": "scrub", "glacier": "snow", "wood": "forest",
+    },
+    "leisure": {"park": "grass", "garden": "grass", "pitch": "grass", "golf_course": "grass", "playground": "dirt", "common": "grass"},
+    "amenity": {"parking": "paved"},
+    "place": {"square": "paved"},
+    "aeroway": {"apron": "concrete"},
+}  # fmt: skip
+
+
+def ground_class(tags: dict) -> str | None:
+    """Material del suelo según las etiquetas de un área de OSM, o ``None`` si no dice nada."""
+    by_tag = None
+    for key, table in _GROUND_TAGS.items():
+        if tags.get(key) in table:
+            by_tag = table[tags[key]]
+            break
+    if by_tag is None and tags.get("highway") and tags.get("area") == "yes":
+        by_tag = "paved"
+    if by_tag is None:
+        return None
+    return _SURFACES.get(tags.get("surface", ""), by_tag)
+
+
+# Países donde se maneja por la izquierda (código ISO 3166-1).
+LEFT_HAND_TRAFFIC = set(
+    "AG AI AU BB BD BM BN BS BT BW CC CK CX CY DM FJ FK GB GD GG GY HK ID IE IM IN JE JM JP KE KI KN KY LC LK LS "
+    "MO MS MT MU MV MW MY MZ NA NF NP NR NU NZ PG PK PN SB SC SG SH SR SZ TC TH TK TL TO TT TV TZ UG VC VG VI WS ZA ZM ZW".split()
+)
+
+
+def country_of(osm: dict) -> str:
+    """Código ISO del país del punto elegido, si el servidor de OSM lo informó."""
+    for el in osm.get("elements", []):
+        if el.get("type") == "area":
+            code = el.get("tags", {}).get("ISO3166-1", "")
+            if len(code) == 2:
+                return code.upper()
+    return ""
 
 
 def _coords(geometry: list, proj: Projection) -> list[tuple[float, float]]:
@@ -180,8 +247,6 @@ def parse_osm(data: dict, proj: Projection) -> list[Feature]:
                     for poly in _valid_polygons(Polygon(pts)):
                         features.append(Feature(kind, poly, tags, osm_id))
             elif len(pts) >= 2:
-                if tags.get("area") == "yes" and kind == "road":
-                    continue  # plazas peatonales: las muestra la imagen satelital
                 features.append(Feature(kind, LineString(pts), tags, osm_id))
         elif etype == "relation" and kind in AREA_KINDS:
             for poly in _relation_polygons(el, proj):

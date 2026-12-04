@@ -1,0 +1,212 @@
+"""Suelo con texturas de catálogo.
+
+La imagen satelital no se pega sobre el terreno: solo se *lee* para saber qué hay en cada
+punto (pasto, tierra, arena, pavimento…) donde OpenStreetMap no lo dice. El suelo se pinta
+después con texturas propias, sin árboles, autos ni sombras impresos.
+
+Orden de decisión para cada punto:
+
+1. Un área de OSM con material conocido (parque, playa, plaza, cultivo…).
+2. Lo que se ve en la imagen satelital cerca de ese punto, ignorando edificios, calles y sombras.
+3. El suelo por omisión de la zona: pavimento en ciudad, el más común en el resto.
+"""
+
+from __future__ import annotations
+
+import numpy as np
+from PIL import Image, ImageDraw, ImageFilter
+
+from . import textures
+from .layers import polygons_of
+
+CLASSES = textures.GROUND_CLASSES
+INDEX = {name: i for i, name in enumerate(CLASSES)}
+UNKNOWN = 255
+NATURAL = ("grass", "forest", "scrub", "farmland", "dirt", "sand", "rock")  # toman el tono del lugar
+
+
+def classify_satellite(rgb: np.ndarray, urban: bool) -> np.ndarray:
+    """Material que sugiere cada píxel de la imagen (índice en ``CLASSES`` o ``UNKNOWN``)."""
+    soft = np.asarray(Image.fromarray(rgb).filter(ImageFilter.GaussianBlur(1.5)), dtype=np.float32)
+    r, g, b = soft[..., 0], soft[..., 1], soft[..., 2]
+    high, low = soft.max(axis=-1), soft.min(axis=-1)
+    lum = soft.mean(axis=-1)
+    sat = (high - low) / (high + 1.0)
+    green = 2 * g - r - b
+    out = np.full(lum.shape, UNKNOWN, dtype=np.uint8)
+    grey = (sat < 0.12) & (lum >= 70)
+    out[grey] = INDEX["paved" if urban else "rock"]
+    warm = (r >= g) & (g >= b) & (sat >= 0.12) & (lum >= 70)
+    # En ciudad, un tono cálido y apagado casi siempre es pavimento o un techo, no tierra.
+    out[warm] = INDEX["paved"] if urban else INDEX["dirt"]
+    # Tierra a la vista: color marcado pero no rojizo (lo rojizo en ciudad suele ser teja o baldosa).
+    out[warm & (sat >= 0.28) & ((r < g * 1.2) | (not urban))] = INDEX["dirt"]
+    if not urban:
+        # Arena: clara y cálida. En ciudad eso mismo suele ser un pavimento claro, y la arena la marca OSM (playas).
+        out[warm & (lum > 150)] = INDEX["sand"]
+    if not urban:
+        out[(g >= r * 0.97) & (g > b * 1.18) & (green > 4) & (sat >= 0.12) & (lum >= 60)] = INDEX["scrub"]
+    # Vegetación: verde con poco azul. Una sombra verdosa (azul alto) no cuenta.
+    out[(g >= r * 1.04) & (g > b * 1.22) & (green > 14) & (lum >= 45)] = INDEX["grass"]
+    if not urban:
+        out[(lum > 232) & (sat < 0.06)] = INDEX["snow"]
+    return out
+
+
+def _blur(mask: np.ndarray, radius: float) -> np.ndarray:
+    return np.asarray(Image.fromarray((mask * 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(radius)), dtype=np.float32) / 255.0
+
+
+def fill_votes(classes: np.ndarray, px_per_m: float, default: int) -> np.ndarray:
+    """Limpia el ruido y rellena lo desconocido con lo que hay cerca.
+
+    Cada punto toma el material más votado a unos 4 m; si ahí no hay datos, a unos 20 m;
+    si tampoco, el suelo por omisión.
+    """
+    present = [c for c in np.unique(classes) if c != UNKNOWN]
+    result = np.full(classes.shape, default, dtype=np.uint8)
+    if not present:
+        return result
+    for radius, need in ((20.0 * px_per_m, 0.02), (4.0 * px_per_m, 0.2)):
+        votes = np.stack([_blur(classes == c, radius) for c in present])
+        total = votes.sum(axis=0)
+        best = np.asarray(present, dtype=np.uint8)[votes.argmax(axis=0)]
+        result = np.where(total > need, best, result)
+    return result
+
+
+class Painter:
+    """Dibuja geometrías locales (metros) en una imagen del rectángulo dado; arriba es el norte."""
+
+    def __init__(self, x0: float, y0: float, x1: float, y1: float, size: int, fill: int = 0):
+        self.x0, self.y1 = x0, y1
+        self.scale = size / (x1 - x0)
+        self.image = Image.new("L", (size, int(round((y1 - y0) * self.scale))), fill)
+        self.draw = ImageDraw.Draw(self.image)
+
+    def _px(self, coords) -> list[tuple[float, float]]:
+        pts = np.asarray(coords, dtype=float)[:, :2]
+        return list(zip(((pts[:, 0] - self.x0) * self.scale).tolist(), ((self.y1 - pts[:, 1]) * self.scale).tolist()))
+
+    def polygon(self, geom, value: int, restore=None) -> None:
+        for poly in polygons_of(geom):
+            self.draw.polygon(self._px(poly.exterior.coords), fill=value)
+            for hole in poly.interiors:
+                # Un hueco vuelve a lo que había: se aproxima con el valor de fondo.
+                if restore is not None:
+                    self.draw.polygon(self._px(hole.coords), fill=restore)
+
+    def line(self, geom, width_m: float, value: int) -> None:
+        for part in getattr(geom, "geoms", [geom]):
+            if part.geom_type == "LineString" and len(part.coords) >= 2:
+                self.draw.line(self._px(part.coords), fill=value, width=max(1, int(round(width_m * self.scale))))
+
+    def array(self) -> np.ndarray:
+        return np.asarray(self.image)
+
+
+def class_map(sat_rgb, x0, y0, x1, y1, osm_areas, blocked_polys, blocked_lines, urban: bool, default: int) -> tuple[np.ndarray, np.ndarray]:
+    """Material de cada punto del rectángulo.
+
+    ``sat_rgb``: imagen de referencia del rectángulo (o ``None``). ``osm_areas``: lista de
+    (geometría, material) ya ordenada de mayor a menor. ``blocked_*``: edificios y calles,
+    que tapan el suelo en la imagen y no deben opinar.
+    Devuelve (mapa de materiales, puntos donde la imagen opinó de verdad, puntos tapados).
+    """
+    size = sat_rgb.shape[1] if sat_rgb is not None else 256
+    px_per_m = size / (x1 - x0)
+    block = Painter(x0, y0, x1, y1, size)
+    for poly in blocked_polys:
+        block.polygon(poly.buffer(3.0), 1)  # los edificios se ven inclinados: se ignora también su borde
+    for line, width in blocked_lines:
+        block.line(line, width, 1)
+    hidden = block.array() > 0
+    if sat_rgb is not None:
+        seen = np.where(hidden, UNKNOWN, classify_satellite(sat_rgb, urban))
+    else:
+        seen = np.full(hidden.shape, UNKNOWN, dtype=np.uint8)
+    resolved = fill_votes(seen, px_per_m, default)
+    forced = Painter(x0, y0, x1, y1, size, UNKNOWN)
+    for geom, name in osm_areas:
+        forced.polygon(geom, INDEX[name], restore=UNKNOWN)
+    forced_arr = forced.array()
+    final = np.where(forced_arr != UNKNOWN, forced_arr, resolved)
+    return final, seen != UNKNOWN, hidden
+
+
+def local_tones(samples: dict[int, list[np.ndarray]], strength: float = 0.6, limit: float = 45.0) -> dict[int, np.ndarray]:
+    """Cuánto correr el color de cada suelo natural hacia el que se ve en el lugar.
+
+    Así el pasto sale amarillento en zonas secas y la tierra rojiza donde lo es, sin copiar la foto.
+    """
+    shifts = {}
+    for index, parts in samples.items():
+        name = CLASSES[index]
+        if name not in NATURAL or not parts:
+            continue
+        seen = np.median(np.concatenate(parts), axis=0)
+        base = np.asarray(textures.GROUND_BASE[name], dtype=np.float32)
+        shifts[index] = np.clip((seen - base) * strength, -limit, limit).astype(np.float32)
+    return shifts
+
+
+def paint(classes: np.ndarray, out_px: int, origin_px: tuple[int, int], tones: dict[int, np.ndarray], soft_px: float = 1.2) -> Image.Image:
+    """Textura final: cada material con su baldosa de catálogo, con bordes suaves entre materiales.
+
+    ``origin_px`` es la posición de la esquina noroeste en píxeles del mapa completo, para que
+    las baldosas continúen sin costuras de una porción de terreno a la siguiente.
+    """
+    h = int(round(classes.shape[0] * out_px / classes.shape[1]))
+    out = np.zeros((h, out_px, 3), dtype=np.float32)
+    total = np.zeros((h, out_px, 1), dtype=np.float32)
+    present = np.unique(classes)
+    for index in present:
+        mask = Image.fromarray(((classes == index) * 255).astype(np.uint8))
+        if len(present) > 1:
+            mask = mask.filter(ImageFilter.GaussianBlur(soft_px))
+        weight = np.asarray(mask.resize((out_px, h), Image.BILINEAR), dtype=np.float32)[..., None] / 255.0
+        tile = textures.ground_tile(CLASSES[int(index)])
+        n = tile.shape[0]
+        rows = (np.arange(h) + origin_px[1]) % n
+        cols = (np.arange(out_px) + origin_px[0]) % n
+        layer = tile[rows][:, cols]
+        if int(index) in tones:
+            layer = layer + tones[int(index)]
+        out += layer * weight
+        total += weight
+    out /= np.maximum(total, 1e-3)
+    return Image.fromarray(np.clip(out, 0, 255).astype(np.uint8), mode="RGB")
+
+
+# ---------------------------------------------------------------- techos
+
+
+def roof_kind(tags: dict, seen: np.ndarray | None, pitched: bool) -> str:
+    """Tipo de techo del catálogo: por etiqueta de OSM o por el color que se ve desde arriba."""
+    material = (tags.get("roof:material") or "").lower()
+    for word, kind in (("tile", "tiles"), ("metal", "metal"), ("tin", "metal"), ("zinc", "metal"), ("copper", "metal"), ("slate", "slate"), ("stone", "slate")):
+        if word in material:
+            return kind
+    if material in ("concrete", "tar_paper", "gravel", "asphalt", "bitumen"):
+        return "flat"
+    if seen is not None:
+        r, g, b = (float(v) for v in seen)
+        lum = (r + g + b) / 3
+        if r > g * 1.12 and r > b * 1.25:
+            return "tiles"
+        if pitched:
+            return "metal" if lum > 150 else "slate" if lum < 95 else "tiles"
+    return "tiles" if pitched else "flat"
+
+
+def roof_tint(seen: np.ndarray | None, kind: str) -> np.ndarray:
+    """Color del techo (lineal, para COLOR_0), a partir del que se ve en la imagen."""
+    fallback = {"tiles": (176, 96, 70), "metal": (168, 172, 176), "slate": (92, 96, 104), "flat": (150, 150, 148)}[kind]
+    colour = np.asarray(fallback, dtype=np.float32)
+    if seen is not None:
+        # Lo que se ve trae sombras y suciedad: se mezcla con el color típico del material y se aclara si quedó muy oscuro.
+        colour = 0.65 * np.asarray(seen, dtype=np.float32) + 0.35 * colour
+        colour *= max(1.0, 80.0 / max(1.0, float(colour.mean())))
+    srgb = np.clip(colour, 0, 255) / 255.0
+    linear = np.where(srgb <= 0.04045, srgb / 12.92, ((srgb + 0.055) / 1.055) ** 2.4)
+    return np.clip(linear / textures.ROOF_BRIGHTNESS, 0.04, 1.0).astype(np.float32)

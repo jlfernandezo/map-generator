@@ -1,17 +1,19 @@
 # mapgen
 
 Pones unas coordenadas y un radio, y obtienes un modelo 3D de ese lugar listo para Godot:
-terreno con relieve e imagen satelital real, edificios, calles, agua y árboles, en un solo archivo `.glb`.
+terreno con relieve, edificios, calles, agua y árboles, en un solo archivo `.glb`. Funciona en cualquier
+lugar del mundo: los datos son abiertos y de cobertura global.
 
-![Centro de Santiago generado con mapgen](docs/preview.jpg)
+![Barrio de Santiago generado con mapgen](docs/preview.jpg)
 
 ## Qué genera
 
 | Capa | De dónde sale | Cómo queda |
 |---|---|---|
-| Terreno | Elevación abierta (Mapzen Terrain Tiles) | Malla con relieve, cortada en baldosas, con la imagen satelital encima |
-| Imagen satelital | Esri World Imagery (hasta ~0,25 m por píxel) | Textura del terreno y de los techos |
-| Edificios | OpenStreetMap + fotos de calle | Plantas extruidas a su altura; techo con la foto satelital; fachadas con ventanas y, donde hay fotos, su color real |
+| Terreno | Elevación abierta (Mapzen Terrain Tiles) | Malla con relieve, cortada en baldosas |
+| Suelo | OpenStreetMap + imagen satelital como referencia | Texturas de catálogo (pasto, tierra, arena, roca, pavimento…) según el material de cada punto; sin árboles, autos ni sombras impresos |
+| Imagen satelital | Esri World Imagery | No va en el modelo: solo se lee para saber qué suelo hay y de qué color son los techos |
+| Edificios | OpenStreetMap + fotos de calle | Plantas extruidas a su altura; techo de catálogo (tejas, metal, pizarra o plano) con el color que se ve desde arriba; fachadas con ventanas y, donde hay fotos, su color real |
 | Edificios emblemáticos | OpenStreetMap + Wikidata + Wikimedia Commons | Iglesias, hospitales, universidades, centros comerciales, terminales y otros con fachada propia de su tipo, altura y color tomados de su ficha y su foto de referencia, y techos con forma |
 | Aeropuertos y puertos | OpenStreetMap | Pistas y calles de rodaje con demarcación; muelles elevados sobre el agua |
 | Calles | OpenStreetMap + [reglas](docs/reglas.md) | Calzada, veredas con solera, pistas demarcadas y pasos de cebra |
@@ -56,7 +58,8 @@ El mapa es un cuadrado de `2 × radio` de lado, centrado en el punto. Opciones m
 | Opción | Para qué | Por omisión |
 |---|---|---|
 | `--radius` | Radio en metros (20 a 5000) | 300 |
-| `--resolution` | Metros por píxel de la imagen satelital | 0.3 |
+| `--resolution` | Metros por píxel de la textura del suelo | 0.3 |
+| `--ground satellite` | Volver a pegar la foto satelital sobre el suelo y los techos | texturas de catálogo |
 | `--terrain-step` | Tamaño de celda del terreno, en metros | 4 |
 | `--chunk-size` | Lado de cada baldosa de terreno, en metros | 512 |
 | `--flat` | Terreno plano | no |
@@ -97,10 +100,44 @@ La herramienta busca fotos a nivel de calle alrededor del punto, calcula qué ed
 parte de cada foto y toma de ahí el color del muro, descartando cielo, vegetación, ventanas y sombras.
 Donde no hay fotos, el edificio queda con un color de una paleta neutra.
 
-- **Panoramax** se usa siempre; es abierto y no pide clave. Su cobertura en Chile es parcial.
+- **Panoramax** se usa siempre; es abierto y no pide clave. Su cobertura es muy dispareja: buena en Francia y parte de Europa, escasa en casi todo el resto.
 - **Mapillary** tiene mucha más cobertura. Crea un token gratuito en
   [mapillary.com/dashboard/developers](https://www.mapillary.com/dashboard/developers) y pásalo con
   `--mapillary-token` o en la variable `MAPILLARY_TOKEN`.
+
+## Suelo y techos de catálogo
+
+La foto satelital trae pegado todo lo que había ese día: copas de árboles, autos, sombras, edificios
+inclinados. Por eso **no se usa como textura**. Se usa como referencia, y el suelo se pinta con
+texturas propias:
+
+1. Si OpenStreetMap dice qué hay (un parque, una playa, una plaza, un cultivo, un estacionamiento), eso manda.
+2. Si no, se mira la imagen alrededor de cada punto, ignorando edificios, calles, agua y sombras:
+   verde es pasto, tonos cálidos son tierra o arena, gris es pavimento en ciudad y roca fuera de ella.
+3. Donde la imagen no deja ver el suelo, se usa el más cercano; y si no hay ninguno, pavimento en ciudad
+   o el suelo más común del área en el campo.
+
+Cada suelo natural toma además el **tono del lugar** (pasto amarillento en zonas secas, tierra rojiza
+donde lo es), sacado del color medio de la imagen, no de sus píxeles. Con los techos pasa lo mismo: el
+tipo (tejas, metal, pizarra, plano) sale de `roof:material` o del color visto desde arriba, y la textura
+es de catálogo.
+
+El `.json` informa qué proporción del suelo a la vista quedó con cada material (`ground.surfaces`). Como
+la imagen ya no va dentro del modelo, el archivo no redistribuye fotos satelitales. Si prefieres el
+resultado anterior, `--ground satellite` (o la casilla «Foto satelital» en la interfaz) lo recupera.
+
+## En cualquier país
+
+![Westminster en Londres y la isla de la Cité en París](docs/mundo.jpg)
+
+- **Lado de conducción.** Se deduce del país del punto elegido (Reino Unido, Japón, India, Australia y
+  otros circulan por la izquierda), y decide dónde van semáforos y paraderos. Se puede fijar con la regla `driving_side`.
+- **Nombres en cualquier idioma y alfabeto.** Los edificios emblemáticos se emparejan con Wikidata
+  comparando todos sus nombres (`name`, `name:en`, `name:ja`…), con o sin acentos.
+- **Medidas.** Se entienden alturas y anchos en metros o en pies.
+- **Calidad según el lugar.** El resultado depende de cuánto detalle tenga OpenStreetMap ahí: en una ciudad
+  europea o japonesa hay alturas, techos y árboles; en una zona poco mapeada habrá calles y pocos edificios,
+  y el suelo saldrá casi entero de la lectura de la imagen.
 
 ## Edificios emblemáticos
 
@@ -168,7 +205,7 @@ Detalles de cómo viene el modelo:
   `Rails`, `Water`, `Trees_<especie>_<variante>`, `Lamps`, `TrafficLights`, `Benches`, `BusShelters` y `Bollards`.
 - **Instanciado:** árboles y mobiliario usan la extensión `EXT_mesh_gpu_instancing`, que Godot importa
   como `MultiMeshInstance3D`. Si tu versión no los muestra, genera con `--no-instancing`.
-- **Materiales:** `Satellite_x_y`, `Facade_*`, `Roof_Generic`, `Roads`, `Sidewalks`, `Markings`, `Water`,
+- **Materiales:** `Ground_x_y`, `Facade_*`, `Roof_Tiles`, `Roof_Metal`, `Roof_Slate`, `Roof_Flat`, `Roads`, `Sidewalks`, `Markings`, `Water`,
   `Leaves`, `Bark` y `Props`. El color de cada edificio, árbol y mueble va en el color por vértice.
 - **Texturas grandes:** para mapas extensos, en la pestaña *Import* del `.glb` conviene dejar las texturas
   en *VRAM Compressed*.
@@ -179,12 +216,16 @@ Detalles de cómo viene el modelo:
 - **Un edificio emblemático no queda idéntico al real.** Mejora su tipo de fachada, color, altura y techo,
   pero no se reconstruyen torres, columnas ni ornamentos que no estén dibujados en OSM.
 - **No todos tienen ficha.** Sin ficha en Wikidata o sin foto exterior de día, el edificio queda con el color de la paleta.
-- **Las plataformas de aeropuerto** quedan con la imagen satelital; solo pistas y calles de rodaje tienen malla propia.
-- **El color real depende de que haya fotos.** Sin token de Mapillary, en muchas zonas de Chile habrá pocas o ninguna.
+- **Las plataformas de aeropuerto** son suelo de hormigón liso: no se dibujan sus marcas ni las posiciones de los aviones.
+- **El color real depende de que haya fotos.** Sin token de Mapillary, en la mayoría de los países habrá pocas o ninguna.
 - **Las veredas siguen la regla, no la realidad.** Su ancho es el de la regla o la etiqueta de OSM, no una medición.
 - **La altura depende de OSM.** Donde no hay altura ni número de pisos, se estima por el tipo y el tamaño del edificio.
-- **Los edificios altos se ven «acostados» en la foto.** La imagen satelital no es perfectamente vertical,
-  así que sobre 30 m de altura el techo usa una textura genérica en vez de la foto.
+- **El suelo es tan fino como su textura.** A 0,3 m por píxel se ve bien desde arriba o a la altura de un auto;
+  muy de cerca se nota borroso. Bajar `--resolution` mejora eso a costa de un archivo más grande.
+- **La lectura de la imagen se equivoca a veces.** Un techo no dibujado en OSM o un pavimento rojizo pueden
+  quedar como tierra. Dibujar el área en OpenStreetMap lo corrige.
+- **El color del techo de los edificios altos no se lee.** La imagen no es perfectamente vertical y sobre
+  30 m de altura lo que se ve encima de la planta ya no es su techo: quedan con un gris neutro.
 - **La elevación tiene unos 30 m de detalle real.** Sirve para cerros y pendientes, no para escalinatas ni muros.
   Los lomos falsos que dejan los edificios se aplanan con una [regla ajustable](docs/reglas.md#relieve-falso-terrainflatten).
 - **Puentes y túneles** no se modelan: los puentes siguen el terreno y los túneles se omiten.

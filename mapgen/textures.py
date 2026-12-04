@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import functools
 import io
+import zlib
 
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
@@ -305,3 +307,98 @@ FACADE_STYLES = {
     "retail": (facade_retail, 6.0, 6.0, 0.75, 0.0),
     "brick": (facade_brick, 3.4, 3.2, 0.9, 0.0),
 }
+
+
+# ---------------------------------------------------------------- catálogo de suelos
+#
+# Cada suelo es una baldosa repetible de 512 px, pensada para verse bien entre 0,15 y 0,5 m por píxel.
+# ``mapgen.ground`` las combina según el material de cada punto del mapa.
+
+GROUND_BASE = {
+    "grass": (98, 128, 64), "forest": (70, 92, 52), "scrub": (128, 126, 86), "farmland": (142, 130, 88),
+    "dirt": (150, 124, 98), "sand": (214, 197, 162), "rock": (134, 130, 124), "gravel": (152, 148, 142),
+    "paved": (168, 166, 162), "concrete": (178, 177, 172), "snow": (240, 243, 247),
+}  # fmt: skip
+GROUND_CLASSES = list(GROUND_BASE)
+
+
+@functools.lru_cache(maxsize=None)
+def ground_tile(name: str, size: int = 512) -> np.ndarray:
+    """Baldosa repetible (float, 0..255) del suelo ``name``."""
+    rng = np.random.default_rng(zlib.crc32(name.encode()))
+    base = np.array(GROUND_BASE[name], dtype=np.float32)
+    coarse = _noise(rng, size, 1.0, 5)[..., None]
+    fine = rng.normal(0, 1, (size, size, 1))
+    arr = np.broadcast_to(base, (size, size, 3)).astype(np.float32).copy()
+    if name in ("grass", "forest", "scrub"):
+        patches = _noise(rng, size, 1.0, 3)[..., None]
+        arr += coarse * 13 + fine * 7
+        arr += patches * np.array([10, 4, -6], dtype=np.float32)  # manchones más secos o más verdes
+        if name == "forest":
+            litter = (_noise(rng, size, 1.0, 6)[..., None] > 0.25) * np.array([26, 8, -4], dtype=np.float32)
+            arr += litter
+        if name == "scrub":
+            bushes = (_noise(rng, size, 1.0, 6)[..., None] > 0.3) * np.array([-44, -28, -30], dtype=np.float32)
+            arr += bushes
+    elif name == "farmland":
+        rows = np.sin(np.arange(size) * (2 * np.pi / 8))[None, :, None]
+        arr += coarse * 12 + fine * 5 + rows * 9
+    elif name in ("dirt", "sand"):
+        arr += coarse * (14 if name == "dirt" else 7) + fine * (6 if name == "dirt" else 3)
+        if name == "sand":
+            arr += np.sin(np.arange(size) * (2 * np.pi / 16) + coarse[..., 0] * 3)[..., None] * 3
+    elif name in ("rock", "gravel"):
+        arr += coarse * (26 if name == "rock" else 8) + fine * (9 if name == "rock" else 16)
+        if name == "rock":
+            arr += (np.abs(_noise(rng, size, 1.0, 6)[..., None]) < 0.05) * -34.0  # grietas
+    elif name == "paved":
+        arr += coarse * 6 + fine * 4
+        slab = rng.normal(0, 5, (size // 4, size // 4))
+        arr += np.kron(slab, np.ones((4, 4)))[..., None]
+        arr[::4, :] -= 14
+        arr[:, ::4] -= 14
+    elif name == "concrete":
+        arr += coarse * 7 + fine * 4
+        arr[::32, :] -= 22
+        arr[:, ::32] -= 22
+    else:  # snow
+        arr += coarse * 5 + fine * 1.5
+    return np.clip(arr, 0, 255)
+
+
+# ---------------------------------------------------------------- catálogo de techos
+#
+# Texturas claras y casi sin color: el color lo pone cada edificio (COLOR_0).
+
+
+def _roof(kind: str, size: int = 512) -> bytes:
+    rng = np.random.default_rng(zlib.crc32(("roof" + kind).encode()))
+    arr = np.full((size, size, 3), 226.0)
+    arr += _noise(rng, size, 9.0)[..., None]
+    rows = np.arange(size)
+    if kind == "tiles":
+        # Hileras de tejas: una sombra bajo cada hilera y canales a lo largo de la pendiente.
+        arr -= ((rows % 32) < 5)[:, None, None] * 46.0
+        arr -= (((rows % 32) / 32.0) ** 2)[:, None, None] * 18.0
+        arr += np.cos(rows * (2 * np.pi / 16))[None, :, None] * 12.0
+        arr += rng.normal(0, 5, (size // 16, size // 16)).repeat(16, 0).repeat(16, 1)[..., None]
+    elif kind == "metal":
+        arr += np.cos(rows * (2 * np.pi / 16))[None, :, None] * 15.0  # ondas de la plancha
+        arr -= ((rows % 128) < 2)[:, None, None] * 30.0  # traslapes
+    elif kind == "slate":
+        arr -= ((rows % 16) < 2)[:, None, None] * 34.0
+        offset = ((rows // 16) % 2) * 16
+        cols = (rows[None, :] + offset[:, None]) % 32 < 2
+        arr -= cols[..., None] * 26.0
+        arr += rng.normal(0, 7, (size // 16, size // 8)).repeat(16, 0).repeat(8, 1)[..., None]
+    else:  # flat: grava o membrana
+        arr += rng.normal(0, 8, (size, size))[..., None]
+    return _encode(arr)
+
+
+ROOF_KINDS = ("flat", "tiles", "metal", "slate")
+ROOF_BRIGHTNESS = 0.76  # brillo medio (lineal) de estas texturas: el color del edificio se divide por él
+
+
+def roof_texture(kind: str) -> bytes:
+    return _roof(kind)

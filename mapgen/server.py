@@ -37,6 +37,8 @@ class Jobs:
         for key in BOOL_OPTIONS:
             if key in payload:
                 setattr(opts, key, bool(payload[key]))
+        if "satellite" in payload:
+            opts.ground = "satellite" if payload["satellite"] else "catalog"
         for key, (low, high) in NUMBER_OPTIONS.items():
             if key in payload:
                 setattr(opts, key, min(high, max(low, float(payload[key]))))

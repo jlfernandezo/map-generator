@@ -11,10 +11,10 @@ from shapely.geometry import LineString, Point, Polygon, box
 
 import shapely
 
-from mapgen import landmarks, layers, photos, props, scene, streets
+from mapgen import ground, landmarks, layers, photos, props, scene, streets, textures
 from mapgen.geo import Projection, lonlat_to_tile_frac, meters_per_pixel, zoom_for_resolution
 from mapgen.gltf import Material, MeshBuilder, Node, load_glb, write_glb
-from mapgen.osm import Feature, parse_length, parse_osm, sea_polygons
+from mapgen.osm import Feature, country_of, ground_class, parse_length, parse_osm, sea_polygons
 from mapgen.rules import load_rules
 from mapgen.terrain import HeightField, flatten_false_relief
 
@@ -501,3 +501,96 @@ def test_generate_without_landmarks_or_wikidata(tmp_path, monkeypatch):
     assert meta["stats"]["landmarks"] == 0
     meta = scene.generate(scene.Options(lat=LAT, lon=LON, radius=250, output=str(tmp_path / "b.glb"), cache_dir=str(tmp_path), photos=False, landmarks=False))
     assert meta["stats"]["landmarks"] == 0 and json.loads((tmp_path / "b.json").read_text())["landmarks"] == []
+
+
+# ---- suelo de catálogo y funcionamiento en cualquier país
+
+
+def test_ground_class_from_osm_tags():
+    assert ground_class({"leisure": "park"}) == "grass"
+    assert ground_class({"leisure": "park", "surface": "paving_stones"}) == "paved"
+    assert ground_class({"natural": "beach"}) == "sand"
+    assert ground_class({"highway": "pedestrian", "area": "yes"}) == "paved"
+    assert ground_class({"landuse": "farmland"}) == "farmland"
+    assert ground_class({"building": "yes"}) is None
+
+
+def test_satellite_is_read_not_pasted():
+    photo = np.zeros((64, 64, 3), np.uint8)
+    photo[:, :32] = (70, 120, 50)  # pasto
+    photo[:, 32:] = (150, 150, 150)  # gris
+    photo[10:14, 10:14] = (10, 10, 10)  # sombra: no opina
+    seen = ground.classify_satellite(photo, urban=True)
+    assert seen[32, 8] == ground.INDEX["grass"] and seen[32, 56] == ground.INDEX["paved"]
+    assert ground.classify_satellite(photo, urban=False)[32, 56] == ground.INDEX["rock"]
+    desert = np.full((32, 32, 3), (205, 165, 115), np.uint8)
+    assert ground.classify_satellite(desert, urban=False)[16, 16] == ground.INDEX["sand"]
+    assert ground.classify_satellite(desert, urban=True)[16, 16] != ground.INDEX["sand"]
+    classes, opined, hidden = ground.class_map(photo, 0, 0, 64, 64, [(shapely.box(40, 40, 60, 60), "sand")], [shapely.box(0, 0, 8, 8)], [], True, ground.INDEX["paved"])
+    assert classes[12, 12] == ground.INDEX["grass"]  # la sombra se rellena con lo que la rodea
+    assert classes[10, 50] == ground.INDEX["sand"]  # el área de OSM manda (y = 54, arriba es el norte)
+    assert hidden[60, 4] and not hidden[10, 50]
+    image = np.asarray(ground.paint(classes, 128, (0, 0), {}))
+    assert image.shape == (128, 128, 3)
+    # Lo pintado es la textura de catálogo, no la foto: en el pasto no queda rastro de la sombra.
+    patch = image[20:28, 20:28].reshape(-1, 3).mean(axis=0)
+    assert patch[1] > patch[0] and patch[1] > 90
+
+
+def test_ground_tiles_repeat_and_local_tone():
+    for name in textures.GROUND_CLASSES:
+        tile = textures.ground_tile(name)
+        assert tile.shape == (512, 512, 3) and 0 <= tile.min() and tile.max() <= 255
+    dry = np.full((500, 3), (150, 140, 70), np.float32)
+    shift = ground.local_tones({ground.INDEX["grass"]: [dry], ground.INDEX["paved"]: [dry]})
+    assert set(shift) == {ground.INDEX["grass"]} and shift[ground.INDEX["grass"]][0] > 0  # pasto más amarillo; el pavimento no cambia
+
+
+def test_roof_from_catalog():
+    assert ground.roof_kind({"roof:material": "roof_tiles"}, None, False) == "tiles"
+    assert ground.roof_kind({}, np.array([170.0, 90.0, 70.0]), False) == "tiles"
+    assert ground.roof_kind({}, np.array([120.0, 120.0, 120.0]), False) == "flat"
+    assert ground.roof_kind({}, np.array([200.0, 200.0, 205.0]), True) == "metal"
+    tint = ground.roof_tint(np.array([20.0, 20.0, 20.0]), "flat")
+    assert tint.shape == (3,) and 0.04 <= tint.min() and tint.max() <= 1.0
+
+
+def test_country_sets_driving_side(tmp_path, monkeypatch):
+    assert country_of({"elements": [{"type": "area", "id": 1, "tags": {"ISO3166-1": "GB"}}]}) == "GB"
+    assert country_of(fake_osm()) == ""
+
+    class British(FakeFetcher):
+        def post_form(self, urls, data, **kwargs):
+            osm = fake_osm()
+            osm["elements"].insert(0, {"type": "area", "id": 3600062149, "tags": {"ISO3166-1": "GB", "name": "United Kingdom"}})
+            return json.dumps(osm).encode()
+
+    monkeypatch.setattr(scene, "Fetcher", British)
+    meta = scene.generate(scene.Options(lat=LAT, lon=LON, radius=250, output=str(tmp_path / "gb.glb"), cache_dir=str(tmp_path), photos=False))
+    assert meta["country"] == "GB" and meta["driving_side"] == "left"
+    monkeypatch.setattr(scene, "Fetcher", FakeFetcher)
+    meta = scene.generate(scene.Options(lat=LAT, lon=LON, radius=250, output=str(tmp_path / "x.glb"), cache_dir=str(tmp_path), photos=False))
+    assert meta["driving_side"] == "right" and meta["ground"]["mode"] == "catalog" and meta["ground"]["surfaces"]
+
+
+def test_satellite_mode_still_available(tmp_path, monkeypatch):
+    monkeypatch.setattr(scene, "Fetcher", FakeFetcher)
+    out = tmp_path / "sat.glb"
+    meta = scene.generate(scene.Options(lat=LAT, lon=LON, radius=250, output=str(out), cache_dir=str(tmp_path), photos=False, ground="satellite"))
+    assert meta["ground"]["mode"] == "satellite"
+    raw = out.read_bytes()
+    doc = json.loads(raw[20 : 20 + struct.unpack("<I", raw[12:16])[0]])
+    assert any(m["name"].startswith("Satellite_") for m in doc["materials"])
+    meta = scene.generate(scene.Options(lat=LAT, lon=LON, radius=250, output=str(out), cache_dir=str(tmp_path), photos=False))
+    raw = out.read_bytes()
+    doc = json.loads(raw[20 : 20 + struct.unpack("<I", raw[12:16])[0]])
+    names = {m["name"] for m in doc["materials"]}
+    assert any(n.startswith("Ground_") for n in names) and not any(n.startswith("Satellite_") for n in names)
+    assert any(n.startswith("Roof_") for n in names)
+
+
+def test_names_match_in_any_script():
+    assert landmarks.same_name("東京駅", "東京駅")
+    assert landmarks.same_name("Église Saint-Sulpice", "Saint-Sulpice")
+    assert landmarks.same_name("Собор Василия Блаженного", "собор василия блаженного")
+    assert not landmarks.same_name("東京駅", "新宿駅")

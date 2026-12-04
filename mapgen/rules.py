@@ -12,7 +12,7 @@ import json
 
 DEFAULT_RULES: dict = {
     # Lado por el que se conduce: decide dónde van los semáforos.
-    "driving_side": "right",
+    "driving_side": "auto",  # auto: según el país; o "right" / "left"
     "lane_width": 3.3,
     # Por tipo de vía (etiqueta highway):
     #   width        ancho de calzada en metros si OSM no trae lanes ni width

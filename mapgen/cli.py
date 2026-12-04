@@ -15,7 +15,8 @@ def _add_generate(sub) -> None:
     p.add_argument("lon", type=float, help="Longitud en grados decimales (ej. -70.6506)")
     p.add_argument("-r", "--radius", type=float, default=300.0, help="Radio en metros; el mapa es un cuadrado de 2 x radio (300)")
     p.add_argument("-o", "--output", default="output/map.glb", help="Archivo .glb de salida")
-    p.add_argument("--resolution", type=float, default=0.3, help="Metros por píxel de la imagen satelital (0.3)")
+    p.add_argument("--resolution", type=float, default=0.3, help="Metros por píxel de la textura del suelo (0.3)")
+    p.add_argument("--ground", choices=("catalog", "satellite"), default="catalog", help="Suelo y techos con texturas de catálogo (por omisión) o con la foto satelital encima")
     p.add_argument("--terrain-step", type=float, default=4.0, help="Tamaño de celda del terreno en metros (4)")
     p.add_argument("--terrain-smooth", type=float, default=15.0, help="Suavizado del relieve en metros (15)")
     p.add_argument("--chunk-size", type=float, default=512.0, help="Lado de cada baldosa de terreno en metros (512)")
@@ -63,6 +64,7 @@ def options_from_args(args) -> Options:
         radius=args.radius,
         output=args.output,
         resolution=args.resolution,
+        ground=args.ground,
         terrain_step=args.terrain_step,
         terrain_smooth=args.terrain_smooth,
         chunk_size=args.chunk_size,

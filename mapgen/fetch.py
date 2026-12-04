@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -46,7 +47,8 @@ class Fetcher:
         if not path:
             return
         path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = path.with_suffix(f".tmp{os.getpid()}")
+        # Nombre único por proceso e hilo: dos descargas de la misma dirección no se pisan.
+        tmp = path.with_suffix(f".tmp{os.getpid()}_{threading.get_ident()}")
         tmp.write_bytes(data)
         tmp.replace(path)
 
@@ -69,24 +71,36 @@ class Fetcher:
                 last = FetchError(f"HTTP {resp.status_code} en {url}")
                 if resp.status_code in (400, 401, 403, 404):
                     break
+                if resp.status_code == 429:
+                    # El servidor pide ir más lento: se espera lo que diga, con tope.
+                    try:
+                        wait = float(resp.headers.get("Retry-After", 4 * (attempt + 1)))
+                    except ValueError:
+                        wait = 4.0 * (attempt + 1)
+                    time.sleep(min(15.0, max(1.0, wait)))
+                    continue
             except requests.RequestException as exc:
                 last = exc
             time.sleep(1.5 * (attempt + 1))
         raise FetchError(f"No se pudo descargar {url}: {last}")
 
-    def get_many(self, urls: list[str], *, workers: int = 8, allow_404: bool = False, skip_errors: bool = False) -> list[bytes | None]:
+    def get_many(
+        self, urls: list[str], *, workers: int = 8, allow_404: bool = False, skip_errors: bool = False, retries: int = 3
+    ) -> list[bytes | None]:
         """Varias descargas en paralelo. Con ``skip_errors`` una falla deja ``None`` en su lugar."""
 
         def one(url: str) -> bytes | None:
             try:
-                return self.get(url, allow_404=allow_404)
+                return self.get(url, allow_404=allow_404, retries=retries)
             except FetchError:
                 if skip_errors:
                     return None
                 raise
 
+        unique = list(dict.fromkeys(urls))
         with ThreadPoolExecutor(max_workers=workers) as pool:
-            return list(pool.map(one, urls))
+            results = dict(zip(unique, pool.map(one, unique)))
+        return [results[url] for url in urls]
 
     def post_form(self, urls: list[str], data: dict, *, cache_key: str, timeout: float = 100.0) -> bytes:
         """POST probando cada URL en orden (espejos). La respuesta se guarda en caché."""

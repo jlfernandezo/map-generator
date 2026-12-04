@@ -65,8 +65,9 @@
     <label><input type="checkbox" id="collision" checked> Colisiones</label>
     <label><input type="checkbox" id="furniture" checked> Mobiliario</label>
     <label><input type="checkbox" id="photos" checked> Color por fotos</label>
+    <label title="Pegar la foto satelital sobre el suelo y los techos, en vez de texturas de catálogo"><input type="checkbox" id="satellite"> Foto satelital</label>
   </div>
-  <label for="resolution">Detalle de la imagen satelital (m por píxel)</label>
+  <label for="resolution">Detalle de la textura del suelo (m por píxel)</label>
   <input id="resolution" type="number" min="0.15" max="10" step="0.05" value="0.3">
   <button id="go">Generar modelo</button>
   <div class="bar"><div id="fill"></div></div>
@@ -209,7 +210,7 @@ $('go').onclick = async () => {
   try {
     const body = { lat: +$('lat').value, lon: +$('lon').value, radius: +$('radius').value,
       resolution: +$('resolution').value, flat: !$('relief').checked };
-    ['buildings', 'roads', 'water', 'trees', 'collision', 'furniture', 'photos'].forEach(k => body[k] = $(k).checked);
+    ['buildings', 'roads', 'water', 'trees', 'collision', 'furniture', 'photos', 'satellite'].forEach(k => body[k] = $(k).checked);
     const res = await fetch('/api/generate', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
     const data = await res.json();
     if (!res.ok) throw new Error(data.error);
