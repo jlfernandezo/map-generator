@@ -32,6 +32,79 @@ def _gaussian_blur(grid: np.ndarray, sigma_cells: float) -> np.ndarray:
     return np.apply_along_axis(lambda c: np.convolve(c, kernel, mode="valid"), 0, tmp)
 
 
+def _slide(grid: np.ndarray, size: int, op) -> np.ndarray:
+    """Mínimo o máximo móvil en una ventana cuadrada de ``size`` celdas."""
+    pad = size // 2
+    out = grid
+    for axis in (0, 1):
+        widths = [(0, 0), (0, 0)]
+        widths[axis] = (pad, size - 1 - pad)
+        windows = np.lib.stride_tricks.sliding_window_view(np.pad(out, widths, mode="edge"), size, axis=axis)
+        out = op(windows, axis=-1)
+    return out
+
+
+def flatten_false_relief(
+    heights: np.ndarray,
+    cell: float,
+    window_m: float,
+    max_slope_deg: float,
+    remove_dips: bool = True,
+    building_heights: np.ndarray | None = None,
+) -> np.ndarray:
+    """Quita subidas y bajadas que probablemente no existen.
+
+    La elevación abierta es un modelo de superficie: en ciudad trae los edificios
+    «pegados» al suelo como lomos de pocos metros. La regla es: un lomo (o un hoyo)
+    que sube y vuelve a bajar dentro de ``window_m`` metros, con una pendiente de
+    hasta ``max_slope_deg`` grados, se considera falso y se aplana. Lo que supera
+    esa pendiente, o sigue subiendo más allá de la ventana, se respeta.
+
+    ``building_heights`` (misma forma que ``heights``) es la altura de los edificios
+    del mapa en cada celda: un lomo que no es más alto que los edificios que tiene
+    encima también se considera falso, aunque supere la pendiente.
+    """
+    if window_m <= 0 or max_slope_deg <= 0:
+        return heights
+    # Se trabaja en una grilla de al menos 8 m por celda: el ruido es más ancho que eso.
+    factor = max(1, int(round(8.0 / cell)))
+    coarse = heights[::factor, ::factor]
+    size = max(3, int(round(window_m / (cell * factor))) | 1)
+    limit = math.tan(math.radians(max_slope_deg)) * window_m / 2.0  # alto máximo de un lomo falso
+    bump_limit = np.full(coarse.shape, limit)
+    if building_heights is not None:
+        # La elevación tiene unos 30 m de detalle: un edificio «mancha» también las celdas vecinas.
+        spread = max(3, int(round(60.0 / (cell * factor))) | 1)
+        bump_limit = np.maximum(bump_limit, _slide(building_heights[::factor, ::factor], spread, np.max))
+
+    def remove(grid: np.ndarray, lows, highs, allowed) -> np.ndarray:
+        base = _slide(_slide(grid, size, lows), size, highs)  # sin lomos más angostos que la ventana
+        removed = np.abs(grid - base)
+        # Un lomo se juzga entero, por su punto más alto: si supera el límite, es real y se deja.
+        peak = _slide(removed / allowed, size, np.max)
+        keep = np.clip((peak - 1.0) / 0.5, 0.0, 1.0)
+        keep = _gaussian_blur(keep * keep * (3 - 2 * keep), size / 6.0)
+        return base + keep * (grid - base)
+
+    result = remove(coarse, np.min, np.max, bump_limit)
+    if remove_dips:
+        result = remove(result, np.max, np.min, limit)
+    change = result - coarse
+    if factor > 1:
+        ys = np.arange(heights.shape[0]) / factor
+        xs = np.arange(heights.shape[1]) / factor
+        j = np.minimum(ys.astype(int), change.shape[0] - 2) if change.shape[0] > 1 else np.zeros(len(ys), int)
+        i = np.minimum(xs.astype(int), change.shape[1] - 2) if change.shape[1] > 1 else np.zeros(len(xs), int)
+        v, u = np.clip(ys - j, 0, 1)[:, None], np.clip(xs - i, 0, 1)[None, :]
+        change = (
+            change[np.ix_(j, i)] * (1 - u) * (1 - v)
+            + change[np.ix_(j, i + 1)] * u * (1 - v)
+            + change[np.ix_(j + 1, i)] * (1 - u) * v
+            + change[np.ix_(j + 1, i + 1)] * u * v
+        )
+    return heights + change
+
+
 class HeightField:
     """Grilla regular de alturas sobre el rectángulo local [x0, x1] x [y0, y1].
 
@@ -79,6 +152,8 @@ def fetch_heightfield(
     dx: float,
     dy: float,
     smooth_m: float = 12.0,
+    flatten: dict | None = None,
+    building_heights: np.ndarray | None = None,
 ) -> HeightField:
     """Descarga la elevación y la remuestrea a la grilla local pedida."""
     zoom = zoom_for_resolution(proj.lat0, max(dx, 4.0), TERRARIUM_MAX_ZOOM, min_zoom=8)
@@ -115,6 +190,15 @@ def fetch_heightfield(
         + mosaic[j + 1, i] * (1 - u) * v
         + mosaic[j + 1, i + 1] * u * v
     )
+    if flatten and flatten.get("enabled", True):
+        heights = flatten_false_relief(
+            heights,
+            max(dx, dy),
+            float(flatten["window_m"]),
+            float(flatten["max_slope_deg"]),
+            bool(flatten.get("remove_dips", True)),
+            building_heights if flatten.get("use_buildings", True) else None,
+        )
     heights = _gaussian_blur(heights, smooth_m / max(dx, dy))
     return HeightField(x0, y0, dx, dy, heights)
 

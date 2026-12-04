@@ -64,6 +64,17 @@ DEFAULT_RULES: dict = {
         "max": 1500,
     },
     "street_trees": {"offset": 1.0, "max": 3000},
+    # Relieve falso: un lomo o un hoyo que sube y vuelve a bajar dentro de window_m metros,
+    # con pendiente de hasta max_slope_deg grados, se aplana. Lo demás se respeta.
+    "terrain": {
+        "flatten": {
+            "enabled": True,
+            "window_m": 200.0,
+            "max_slope_deg": 5.0,
+            "remove_dips": True,   # aplanar también los hoyos, no solo los lomos
+            "use_buildings": True, # un lomo no más alto que los edificios que tiene encima es falso
+        },
+    },
 }  # fmt: skip
 
 

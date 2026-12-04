@@ -71,6 +71,41 @@ Ejemplo: avenidas con veredas más anchas y árboles cada 12 m, y calles residen
 | Faroles | Nodos `highway=street_lamp` y la regla `lamps` |
 | Especie del árbol | `species`, `genus`, `taxon` o `leaf_type`; si faltan, mayoría de hoja ancha |
 
+## Relieve falso (`terrain.flatten`)
+
+La elevación abierta mide la superficie, no el suelo: en ciudad los edificios quedan «pegados» al terreno
+como lomos de varios metros, y una calle plana sale subiendo y bajando. La regla decide qué desnivel es
+falso y lo aplana:
+
+> Un lomo (o un hoyo) que sube y vuelve a bajar dentro de `window_m` metros, con una pendiente de hasta
+> `max_slope_deg` grados, se considera falso. Lo que es más empinado, o sigue subiendo más allá de esa
+> distancia, se respeta.
+
+Con los valores por omisión (200 m y 5°), se aplana todo lomo de hasta unos 8,7 m que empiece y termine
+dentro de 200 m. Una ladera sostenida no se toca, por empinada que sea, porque no vuelve a bajar.
+
+| Clave | Qué controla | Valor |
+|---|---|---|
+| `enabled` | Aplicar la regla | sí |
+| `window_m` | Distancia dentro de la cual una subida y bajada se considera sospechosa | 200 m |
+| `max_slope_deg` | Pendiente máxima de un lomo falso | 5° |
+| `remove_dips` | Aplanar también los hoyos | sí |
+| `use_buildings` | Un lomo que no supera la altura de los edificios que tiene encima es falso, aunque pase la pendiente | sí |
+
+Cada lomo se juzga entero, por su punto más alto: un cerro real no queda «mordido» en la base.
+Desde la línea de comandos: `--flatten-window`, `--flatten-slope` y `--no-flatten`.
+
+Efecto medido sobre las calles (cambios de sentido de la pendiente por kilómetro):
+
+| Zona | Sin la regla | Con la regla | Relieve total con la regla |
+|---|---|---|---|
+| Centro de Santiago (plano) | 9,8 | 1,3 | de 24 m baja a 10 m |
+| Ñuñoa (plano) | 7,1 | 1,3 | de 17 m baja a 11 m |
+| Valparaíso (cerros) | 6,2 | 5,3 | 122 m, se conserva |
+
+Si en tu zona se pierde un desnivel real y pequeño (una quebrada baja, un terraplén), baja `window_m`
+o `max_slope_deg`. Si quedan lomos falsos, súbelos.
+
 ## Lo que todavía no cubren las reglas
 
 - Bandejones centrales, ciclovías pintadas en la calzada y estacionamientos.

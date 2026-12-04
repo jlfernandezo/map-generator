@@ -37,7 +37,7 @@ class Options:
     radius: float = 300.0  # mitad del lado del cuadrado, en metros
     output: str = "output/map.glb"
     terrain_step: float = 4.0  # tamaño de celda del terreno, en metros
-    terrain_smooth: float = 30.0  # suavizado del relieve, en metros
+    terrain_smooth: float = 15.0  # suavizado del relieve, en metros
     flat: bool = False  # terreno plano (sin descargar elevación)
     resolution: float = 0.3  # metros por píxel de la imagen satelital
     chunk_size: float = 512.0  # lado de cada baldosa de terreno, en metros
@@ -57,6 +57,7 @@ class Options:
     mapillary_token: str | None = None  # si falta, se usa la variable MAPILLARY_TOKEN
     max_photos: int = 400
     rules_path: str | None = None  # archivo JSON con reglas de calles
+    rules: dict | None = None  # reglas sueltas que se aplican encima del archivo
     models_dir: str | None = None  # carpeta con modelos .glb propios
     instancing: bool = True  # árboles y mobiliario como copias (MultiMesh en Godot)
     cache_dir: str = ".mapgen-cache"
@@ -97,7 +98,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
         raise ValueError("Coordenadas fuera de rango")
     if not 20.0 <= opts.radius <= MAX_RADIUS:
         raise ValueError(f"El radio debe estar entre 20 y {MAX_RADIUS:.0f} metros")
-    rules = load_rules(opts.rules_path)
+    rules = load_rules(opts.rules_path, opts.rules)
     started = time.time()
     say = progress or (lambda fraction, message: None)
     fetcher = Fetcher(opts.cache_dir or None)
@@ -122,12 +123,31 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
     features = parse_osm(osm, proj)
     sea = unary_union(sea_polygons(features, area))
 
+    # ---- lista de edificios: se necesita antes del relieve, para reconocer lomos falsos
+    records = []
+    for feat in layers.filter_building_parts(features):
+        for poly in layers.polygons_of(feat.geom.intersection(area)):
+            poly = poly.simplify(0.15)
+            if poly.is_empty or poly.area < 4.0:
+                continue
+            height, min_height = layers.building_heights(feat.tags, feat.osm_id, poly.area)
+            records.append({"feat": feat, "poly": poly, "height": height, "min_height": min_height})
+    built_heights = np.zeros((n_cells + 1, n_cells + 1))
+    for rec in records:
+        x0, y0, x1, y1 = rec["poly"].bounds
+        i0, i1 = int(max(0, (x0 + r) // step)), int(min(n_cells, (x1 + r) // step + 1))
+        j0, j1 = int(max(0, (y0 + r) // step)), int(min(n_cells, (y1 + r) // step + 1))
+        view = built_heights[j0 : j1 + 1, i0 : i1 + 1]
+        np.maximum(view, rec["height"], out=view)
+
     say(0.08, "Descargando elevación")
     if opts.flat:
         hf = flat_heightfield(-r, -r, n_cells + 1, n_cells + 1, step, step)
         elevation = 0.0
     else:
-        hf = fetch_heightfield(fetcher, proj, -r, -r, n_cells + 1, n_cells + 1, step, step, opts.terrain_smooth)
+        hf = fetch_heightfield(
+            fetcher, proj, -r, -r, n_cells + 1, n_cells + 1, step, step, opts.terrain_smooth, rules["terrain"]["flatten"], built_heights
+        )
         if not sea.is_empty:
             # La elevación abierta trae ruido sobre el agua (barcos, grúas): el mar va a nivel 0.
             gx, gy = np.meshgrid(-r + np.arange(n_cells + 1) * step, -r + np.arange(n_cells + 1) * step)
@@ -166,16 +186,9 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
 
     stats = {"buildings": 0, "buildings_with_photo_colour": 0, "photos": 0, "roads": 0, "trees": 0, "furniture": 0}
 
-    # ---- edificios: primero la lista, luego el color desde fotos, al final las mallas
-    records = []
-    if opts.buildings:
-        for feat in layers.filter_building_parts(features):
-            for poly in layers.polygons_of(feat.geom.intersection(area)):
-                poly = poly.simplify(0.15)
-                if poly.is_empty or poly.area < 4.0:
-                    continue
-                height, min_height = layers.building_heights(feat.tags, feat.osm_id, poly.area)
-                records.append({"feat": feat, "poly": poly, "height": height, "min_height": min_height})
+    # ---- edificios: el color desde fotos y luego las mallas
+    if not opts.buildings:
+        records = []
     footprints = [rec["poly"] for rec in records]
     used_photos: list = []
     if opts.photos and records:

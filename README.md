@@ -57,6 +57,7 @@ El mapa es un cuadrado de `2 × radio` de lado, centrado en el punto. Opciones m
 | `--terrain-step` | Tamaño de celda del terreno, en metros | 4 |
 | `--chunk-size` | Lado de cada baldosa de terreno, en metros | 512 |
 | `--flat` | Terreno plano | no |
+| `--flatten-window`, `--flatten-slope` | Qué subidas y bajadas se consideran falsas y se aplanan | 200 m y 5° |
 | `--no-buildings`, `--no-roads`, `--no-water`, `--no-trees`, `--no-furniture` | Quitar una capa | — |
 | `--rules` | Archivo JSON con tus reglas de calles | reglas incluidas |
 | `--models` | Carpeta con tus propios modelos `.glb` | modelos incluidos |
@@ -146,6 +147,7 @@ Detalles de cómo viene el modelo:
 - **Los edificios altos se ven «acostados» en la foto.** La imagen satelital no es perfectamente vertical,
   así que sobre 30 m de altura el techo usa una textura genérica en vez de la foto.
 - **La elevación tiene unos 30 m de detalle real.** Sirve para cerros y pendientes, no para escalinatas ni muros.
+  Los lomos falsos que dejan los edificios se aplanan con una [regla ajustable](docs/reglas.md#relieve-falso-terrainflatten).
 - **Puentes y túneles** no se modelan: los puentes siguen el terreno y los túneles se omiten.
 - **Cobertura dispareja.** En zonas donde OSM tiene pocos edificios, el modelo tendrá pocos edificios.
 

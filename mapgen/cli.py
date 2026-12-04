@@ -17,10 +17,13 @@ def _add_generate(sub) -> None:
     p.add_argument("-o", "--output", default="output/map.glb", help="Archivo .glb de salida")
     p.add_argument("--resolution", type=float, default=0.3, help="Metros por píxel de la imagen satelital (0.3)")
     p.add_argument("--terrain-step", type=float, default=4.0, help="Tamaño de celda del terreno en metros (4)")
-    p.add_argument("--terrain-smooth", type=float, default=30.0, help="Suavizado del relieve en metros (30)")
+    p.add_argument("--terrain-smooth", type=float, default=15.0, help="Suavizado del relieve en metros (15)")
     p.add_argument("--chunk-size", type=float, default=512.0, help="Lado de cada baldosa de terreno en metros (512)")
     p.add_argument("--max-texture", type=int, default=4096, help="Tamaño máximo de cada textura satelital (4096)")
     p.add_argument("--flat", action="store_true", help="Terreno plano, sin elevación")
+    p.add_argument("--flatten-window", type=float, help="Relieve falso: largo en metros dentro del cual un lomo se aplana (200)")
+    p.add_argument("--flatten-slope", type=float, help="Relieve falso: pendiente máxima en grados de un lomo que se aplana (5)")
+    p.add_argument("--no-flatten", action="store_true", help="No corregir relieve falso")
     p.add_argument("--no-buildings", action="store_true", help="Sin edificios")
     p.add_argument("--no-roads", action="store_true", help="Sin mallas de calles (quedan en la imagen satelital)")
     p.add_argument("--no-water", action="store_true", help="Sin mallas de agua")
@@ -78,6 +81,15 @@ def options_from_args(args) -> Options:
         instancing=not args.no_instancing,
         cache_dir=args.cache_dir,
     )
+    flatten = {}
+    if args.flatten_window is not None:
+        flatten["window_m"] = args.flatten_window
+    if args.flatten_slope is not None:
+        flatten["max_slope_deg"] = args.flatten_slope
+    if args.no_flatten:
+        flatten["enabled"] = False
+    if flatten:
+        opts.rules = {"terrain": {"flatten": flatten}}
     if args.imagery_url:
         opts.imagery_url = args.imagery_url
         opts.imagery_attribution = args.imagery_attribution or "Imagen: proveedor indicado por el usuario"

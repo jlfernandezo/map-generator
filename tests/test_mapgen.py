@@ -14,7 +14,7 @@ from mapgen.geo import Projection, lonlat_to_tile_frac, meters_per_pixel, zoom_f
 from mapgen.gltf import Material, MeshBuilder, Node, load_glb, write_glb
 from mapgen.osm import Feature, parse_length, parse_osm, sea_polygons
 from mapgen.rules import load_rules
-from mapgen.terrain import HeightField
+from mapgen.terrain import HeightField, flatten_false_relief
 
 LAT, LON = -33.4372, -70.6506
 
@@ -118,6 +118,37 @@ def test_heightfield_matches_terrain_triangles():
     # En la diagonal de la celda vale el promedio de sus dos extremos.
     assert hf.sample(1.0, 1.0) == pytest.approx((hf.heights[0, 0] + hf.heights[1, 1]) / 2)
     assert hf.sample(-50.0, 999.0) == pytest.approx(hf.heights[5, 0])
+
+
+def _bump(gx, gy, cx, cy, width, height):
+    return height * np.exp(-((gx - cx) ** 2 + (gy - cy) ** 2) / (2 * (width / 4) ** 2))
+
+
+def test_flatten_removes_false_bumps_and_keeps_real_relief():
+    cell = 4.0
+    gx, gy = np.meshgrid(np.arange(200) * cell, np.arange(200) * cell)  # 800 x 800 m
+    slope = gx * 0.08  # ladera real y sostenida de 8 %
+    false_bump = _bump(gx, gy, 200, 200, 80, 6.0)  # lomo de 6 m en 80 m: ruido de edificios
+    false_dip = -_bump(gx, gy, 600, 200, 80, 5.0)
+    hill = _bump(gx, gy, 400, 600, 160, 40.0)  # cerro de 40 m: demasiado empinado para ser ruido
+    out = flatten_false_relief(slope + false_bump + false_dip + hill, cell, 200.0, 5.0)
+    at = lambda x, y: (int(y / cell), int(x / cell))
+    assert abs(out[at(200, 200)] - slope[at(200, 200)]) < 1.0  # el lomo desaparece
+    assert abs(out[at(600, 200)] - slope[at(600, 200)]) < 1.0  # el hoyo también
+    assert out[at(400, 600)] - slope[at(400, 600)] > 36.0  # el cerro queda
+    # Lejos de todo, la ladera queda como estaba.
+    assert out[at(700, 700)] == pytest.approx(slope[at(700, 700)], abs=0.5)
+    assert np.polyfit(gx[150], out[150], 1)[0] == pytest.approx(0.08, abs=0.01)
+
+
+def test_flatten_uses_building_heights_and_can_be_disabled():
+    cell = 4.0
+    gx, gy = np.meshgrid(np.arange(150) * cell, np.arange(150) * cell)
+    tower_bump = _bump(gx, gy, 300, 300, 100, 20.0)  # bulto de 20 m: supera la regla de pendiente
+    assert flatten_false_relief(tower_bump, cell, 200.0, 5.0)[75, 75] > 15.0  # sin edificios, se cree real
+    towers = np.where((abs(gx - 300) < 40) & (abs(gy - 300) < 40), 60.0, 0.0)
+    assert flatten_false_relief(tower_bump, cell, 200.0, 5.0, building_heights=towers)[75, 75] < 2.0
+    assert flatten_false_relief(tower_bump, cell, 0.0, 5.0) is tower_bump
 
 
 def test_building_heights():
