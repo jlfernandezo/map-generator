@@ -13,7 +13,9 @@ from typing import Callable
 
 import requests
 
-USER_AGENT = "mapgen/0.1 (generador de mapas 3D)"
+from . import __version__
+
+USER_AGENT = f"mapgen/{__version__} (generador de mapas 3D)"
 
 
 _LAST_GOOD: dict[str, str] = {}
