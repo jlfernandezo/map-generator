@@ -3,7 +3,7 @@
   "context": "rural",
   "country": "CH",
   "driving_side": "right",
-  "file_mb": 11.39,
+  "file_mb": 12.38,
   "notes": [],
   "relief_m": 353.7,
   "stats": {
@@ -14,7 +14,7 @@
    "furniture": 0,
    "roads": 10,
    "trees": 278,
-   "triangles": 179825
+   "triangles": 204505
   },
   "surfaces": {
    "grass": 0.993,
@@ -25,72 +25,72 @@
   "context": "urban",
   "country": "NL",
   "driving_side": "right",
-  "file_mb": 36.05,
+  "file_mb": 36.0,
   "notes": [],
   "relief_m": 5.0,
   "stats": {
-   "barriers": 22,
+   "barriers": 17,
    "bridges": 9,
-   "buildings": 782,
-   "buildings_from_ml": 1,
-   "furniture": 252,
+   "buildings": 780,
+   "buildings_from_ml": 0,
+   "furniture": 295,
    "roads": 211,
-   "trees": 299,
-   "triangles": 519136
+   "trees": 360,
+   "triangles": 526348
   },
   "surfaces": {
-   "dirt": 0.007,
-   "grass": 0.14,
+   "dirt": 0.008,
+   "grass": 0.163,
    "gravel": 0.0,
-   "paved": 0.853
+   "paved": 0.829
   }
  },
  "cairo-downtown": {
   "context": "urban",
   "country": "EG",
   "driving_side": "right",
-  "file_mb": 16.5,
+  "file_mb": 17.25,
   "notes": [],
   "relief_m": 47.2,
   "stats": {
    "barriers": 0,
    "bridges": 0,
-   "buildings": 140,
+   "buildings": 138,
    "buildings_from_ml": 25,
-   "furniture": 125,
+   "furniture": 124,
    "roads": 115,
-   "trees": 88,
-   "triangles": 198522
+   "trees": 189,
+   "triangles": 217328
   },
   "surfaces": {
-   "dirt": 0.016,
-   "grass": 0.42,
-   "paved": 0.563
+   "dirt": 0.017,
+   "grass": 0.411,
+   "paved": 0.572
   }
  },
  "chiloe-rural": {
   "context": "rural",
   "country": "CL",
   "driving_side": "right",
-  "file_mb": 38.52,
+  "file_mb": 38.56,
   "notes": [
-   "Muchas copias de árboles o mobiliario: sus modelos se simplificaron (2131574 -> 755790 triángulos) para que el archivo no pese de más. Con --instancing se conservan completos."
+   "Muchas copias de árboles o mobiliario: sus modelos se simplificaron (2131994 -> 755682 triángulos) para que el archivo no pese de más. Con --instancing se conservan completos."
   ],
   "relief_m": 22.0,
   "stats": {
    "barriers": 0,
    "bridges": 0,
    "buildings": 22,
-   "buildings_from_ml": 21,
+   "buildings_from_ml": 22,
    "furniture": 0,
    "roads": 3,
-   "trees": 2842,
-   "triangles": 817343
+   "trees": 2843,
+   "triangles": 817233
   },
   "surfaces": {
-   "dirt": 0.051,
+   "dirt": 0.05,
    "forest": 0.429,
-   "grass": 0.402,
+   "grass": 0.403,
    "rock": 0.003,
    "scrub": 0.116
   }
@@ -99,7 +99,7 @@
   "context": "rural",
   "country": "AE",
   "driving_side": "right",
-  "file_mb": 5.28,
+  "file_mb": 5.33,
   "notes": [],
   "relief_m": 41.7,
   "stats": {
@@ -122,9 +122,9 @@
   "context": "urban",
   "country": "KE",
   "driving_side": "left",
-  "file_mb": 34.07,
+  "file_mb": 34.2,
   "notes": [
-   "Muchas copias de árboles o mobiliario: sus modelos se simplificaron (513428 -> 500290 triángulos) para que el archivo no pese de más. Con --instancing se conservan completos."
+   "Muchas copias de árboles o mobiliario: sus modelos se simplificaron (515160 -> 501004 triángulos) para que el archivo no pese de más. Con --instancing se conservan completos."
   ],
   "relief_m": 82.0,
   "stats": {
@@ -134,8 +134,8 @@
    "buildings_from_ml": 17,
    "furniture": 65,
    "roads": 28,
-   "trees": 590,
-   "triangles": 646217
+   "trees": 601,
+   "triangles": 646931
   },
   "surfaces": {
    "dirt": 0.295,
@@ -147,7 +147,7 @@
   "context": "urban",
   "country": "NG",
   "driving_side": "right",
-  "file_mb": 17.6,
+  "file_mb": 17.7,
   "notes": [],
   "relief_m": 4.5,
   "stats": {
@@ -170,7 +170,7 @@
   "context": "urban",
   "country": "GB",
   "driving_side": "left",
-  "file_mb": 24.18,
+  "file_mb": 25.54,
   "notes": [],
   "relief_m": 7.0,
   "stats": {
@@ -178,22 +178,22 @@
    "bridges": 13,
    "buildings": 497,
    "buildings_from_ml": 0,
-   "furniture": 108,
+   "furniture": 113,
    "roads": 278,
-   "trees": 145,
-   "triangles": 284769
+   "trees": 297,
+   "triangles": 319697
   },
   "surfaces": {
-   "dirt": 0.003,
+   "dirt": 0.009,
    "grass": 0.585,
-   "paved": 0.412
+   "paved": 0.406
   }
  },
  "los-angeles-interchange": {
   "context": "urban",
   "country": "US",
   "driving_side": "right",
-  "file_mb": 25.58,
+  "file_mb": 25.71,
   "notes": [],
   "relief_m": 14.5,
   "stats": {
@@ -201,15 +201,15 @@
    "bridges": 40,
    "buildings": 59,
    "buildings_from_ml": 0,
-   "furniture": 118,
+   "furniture": 122,
    "roads": 188,
    "trees": 285,
-   "triangles": 369649
+   "triangles": 370089
   },
   "surfaces": {
-   "dirt": 0.073,
-   "grass": 0.492,
-   "paved": 0.433,
+   "dirt": 0.072,
+   "grass": 0.49,
+   "paved": 0.437,
    "sand": 0.001,
    "scrub": 0.0
   }
@@ -218,7 +218,7 @@
   "context": "urban",
   "country": "IN",
   "driving_side": "left",
-  "file_mb": 16.88,
+  "file_mb": 17.15,
   "notes": [],
   "relief_m": 6.3,
   "stats": {
@@ -226,10 +226,10 @@
    "bridges": 0,
    "buildings": 131,
    "buildings_from_ml": 0,
-   "furniture": 122,
+   "furniture": 125,
    "roads": 92,
-   "trees": 68,
-   "triangles": 186398
+   "trees": 91,
+   "triangles": 190090
   },
   "surfaces": {
    "dirt": 0.002,
@@ -241,9 +241,9 @@
   "context": "urban",
   "country": "US",
   "driving_side": "right",
-  "file_mb": 37.55,
+  "file_mb": 38.21,
   "notes": [
-   "Muchas copias de árboles o mobiliario: sus modelos se simplificaron (511969 -> 492535 triángulos) para que el archivo no pese de más. Con --instancing se conservan completos."
+   "Muchas copias de árboles o mobiliario: sus modelos se simplificaron (604771 -> 512631 triángulos) para que el archivo no pese de más. Con --instancing se conservan completos."
   ],
   "relief_m": 4.7,
   "stats": {
@@ -251,15 +251,15 @@
    "bridges": 0,
    "buildings": 487,
    "buildings_from_ml": 3,
-   "furniture": 109,
-   "roads": 163,
-   "trees": 611,
-   "triangles": 652176
+   "furniture": 149,
+   "roads": 157,
+   "trees": 931,
+   "triangles": 672250
   },
   "surfaces": {
-   "dirt": 0.002,
-   "grass": 0.38,
-   "paved": 0.607,
+   "dirt": 0.003,
+   "grass": 0.381,
+   "paved": 0.605,
    "sand": 0.011
   }
  },
@@ -267,7 +267,7 @@
   "context": "urban",
   "country": "FR",
   "driving_side": "right",
-  "file_mb": 37.06,
+  "file_mb": 40.3,
   "notes": [],
   "relief_m": 24.7,
   "stats": {
@@ -275,10 +275,10 @@
    "bridges": 7,
    "buildings": 450,
    "buildings_from_ml": 1,
-   "furniture": 511,
+   "furniture": 629,
    "roads": 261,
-   "trees": 356,
-   "triangles": 568289
+   "trees": 591,
+   "triangles": 653980
   },
   "surfaces": {
    "concrete": 0.002,
@@ -293,7 +293,7 @@
   "context": "urban",
   "country": "IS",
   "driving_side": "right",
-  "file_mb": 23.91,
+  "file_mb": 25.68,
   "notes": [],
   "relief_m": 15.1,
   "stats": {
@@ -301,10 +301,10 @@
    "bridges": 2,
    "buildings": 323,
    "buildings_from_ml": 1,
-   "furniture": 439,
+   "furniture": 552,
    "roads": 193,
-   "trees": 99,
-   "triangles": 249723
+   "trees": 157,
+   "triangles": 294067
   },
   "surfaces": {
    "dirt": 0.042,
@@ -318,46 +318,46 @@
   "context": "urban",
   "country": "CL",
   "driving_side": "right",
-  "file_mb": 18.61,
+  "file_mb": 19.76,
   "notes": [],
   "relief_m": 5.0,
   "stats": {
-   "barriers": 20,
+   "barriers": 21,
    "bridges": 0,
-   "buildings": 151,
+   "buildings": 149,
    "buildings_from_ml": 1,
-   "furniture": 112,
-   "roads": 109,
-   "trees": 155,
-   "triangles": 233462
+   "furniture": 141,
+   "roads": 108,
+   "trees": 249,
+   "triangles": 263012
   },
   "surfaces": {
-   "dirt": 0.004,
-   "grass": 0.639,
-   "paved": 0.357
+   "dirt": 0.03,
+   "grass": 0.625,
+   "paved": 0.344
   }
  },
  "sydney-opera": {
   "context": "urban",
   "country": "AU",
   "driving_side": "left",
-  "file_mb": 19.44,
+  "file_mb": 21.36,
   "notes": [],
   "relief_m": 89.9,
   "stats": {
    "barriers": 27,
    "bridges": 2,
-   "buildings": 116,
+   "buildings": 119,
    "buildings_from_ml": 0,
-   "furniture": 109,
+   "furniture": 128,
    "roads": 122,
-   "trees": 129,
-   "triangles": 198592
+   "trees": 373,
+   "triangles": 249298
   },
   "surfaces": {
-   "forest": 0.016,
-   "grass": 0.581,
-   "paved": 0.391,
+   "forest": 0.017,
+   "grass": 0.578,
+   "paved": 0.393,
    "rock": 0.005,
    "scrub": 0.007
   }
@@ -366,7 +366,7 @@
   "context": "urban",
   "country": "JP",
   "driving_side": "left",
-  "file_mb": 21.61,
+  "file_mb": 22.03,
   "notes": [],
   "relief_m": 14.6,
   "stats": {
@@ -374,10 +374,10 @@
    "bridges": 5,
    "buildings": 101,
    "buildings_from_ml": 3,
-   "furniture": 92,
+   "furniture": 105,
    "roads": 532,
-   "trees": 114,
-   "triangles": 245210
+   "trees": 135,
+   "triangles": 250622
   },
   "surfaces": {
    "dirt": 0.012,
@@ -389,9 +389,9 @@
   "context": "rural",
   "country": "IT",
   "driving_side": "right",
-  "file_mb": 32.07,
+  "file_mb": 32.52,
   "notes": [
-   "Muchas copias de árboles o mobiliario: sus modelos se simplificaron (1339623 -> 546351 triángulos) para que el archivo no pese de más. Con --instancing se conservan completos."
+   "Muchas copias de árboles o mobiliario: sus modelos se simplificaron (1399263 -> 550067 triángulos) para que el archivo no pese de más. Con --instancing se conservan completos."
   ],
   "relief_m": 87.2,
   "stats": {
@@ -402,7 +402,7 @@
    "furniture": 0,
    "roads": 12,
    "trees": 2623,
-   "triangles": 600104
+   "triangles": 603820
   },
   "surfaces": {
    "dirt": 0.021,
@@ -416,7 +416,7 @@
   "context": "urban",
   "country": "CL",
   "driving_side": "right",
-  "file_mb": 25.2,
+  "file_mb": 25.51,
   "notes": [],
   "relief_m": 80.3,
   "stats": {
@@ -424,10 +424,10 @@
    "bridges": 2,
    "buildings": 382,
    "buildings_from_ml": 73,
-   "furniture": 178,
+   "furniture": 179,
    "roads": 174,
-   "trees": 108,
-   "triangles": 258490
+   "trees": 111,
+   "triangles": 263750
   },
   "surfaces": {
    "concrete": 0.011,
