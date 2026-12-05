@@ -73,6 +73,7 @@ class Options:
     roof_satellite_max_height: float = 30.0  # sobre esta altura el techo usa textura genérica
     collision: bool = True  # sufijo -col: Godot genera la colisión al importar
     photos: bool = True  # color de fachadas desde fotos a nivel de calle
+    roof_details: bool = True  # pretiles, equipos sobre techos planos grandes, zócalo comercial y balizas
     ml_buildings: bool = True  # completar con huellas detectadas en imágenes los edificios que OSM no tiene
     landmarks: bool = True  # edificios emblemáticos: tipo, foto de referencia y datos de Wikidata
     save_references: bool = False  # guardar las fotos de referencia junto al modelo
@@ -556,14 +557,32 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
         say(0.66, "Construyendo edificios")
         roof_mat = lambda: material("Roof_Generic", image=textures.roof_generic(), repeat=True, roughness=0.95)
 
-        def facade_material(style: str) -> int:
+        def facade_material(style: str, floodlit: bool = False) -> int:
             make, _, _, roughness, metallic = textures.FACADE_STYLES[style]
-            name = "Facade_" + style.capitalize()
+            floodlit = floodlit and opts.night_lights
+            name = "Facade_" + style.capitalize() + ("_Lit" if floodlit else "")
             if name in named:
                 return named[name]
             image = make()
-            glow = dict(emissive=(1.0, 1.0, 1.0), emissive_image=textures.window_glow(image, len(named))) if opts.night_lights else {}
+            glow = {}
+            if opts.night_lights:
+                windows = textures.window_glow(image, len(named))
+                # Un edificio emblemático se ve iluminado con focos: toda la fachada brilla un poco, cálida.
+                glow = dict(emissive=(1.0, 1.0, 1.0), emissive_image=textures.floodlit(image, windows) if floodlit else windows)
             return material(name, image=image, repeat=True, roughness=roughness, metallic=metallic, **glow)
+
+        def shopfront_material() -> int:
+            glow = dict(emissive=(1.0, 1.0, 1.0), emissive_image=textures.shopfront_glow(), emissive_strength=1.6) if opts.night_lights else {}
+            return material("Facade_Shopfront", image=textures.facade_shopfront(), repeat=True, roughness=0.5, **glow)
+
+        # Comercio a la calle: lo dice el edificio, o un punto de comercio dibujado dentro de él.
+        shop_points = [f.geom for f in features if f.geom.geom_type == "Point" and layers.is_retail(f.tags)]
+        with_shop = {i for i, rec in enumerate(records) if layers.is_retail(rec["feat"].tags)}
+        if shop_points and opts.roof_details:
+            hit_pt, hit_rec = shapely.STRtree(footprints).query(shop_points, predicate="dwithin", distance=1.5)
+            with_shop.update(int(i) for i in hit_rec)
+        footprint_tree = shapely.STRtree(footprints)
+        details = {"shopfronts": 0, "parapets": 0, "rooftop_units": 0, "beacons": 0, "floodlit": 0, "pitched_roofs": 0}
 
         builders: dict[tuple[int, int], MeshBuilder] = {}
 
@@ -575,8 +594,15 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             cy = min(n_chunks - 1, max(0, int((y + r) / chunk_len)))
             return cy * n_chunks + cx
 
-        default_roofs = rules["buildings"]["default_roofs"]
-        for rec in records:
+        default_roofs = dict(rules["buildings"]["default_roofs"])
+        house_roof = veg.profile["house_roof"] if rules["buildings"].get("roofs_by_climate", True) else None
+        if house_roof:
+            # El techo normal de una casa depende del clima: plano en el desierto cálido, empinado donde nieva.
+            for kind in layers.HOUSE_KINDS:
+                if house_roof == "flat" or default_roofs.get(kind, "hipped") == "hipped":
+                    default_roofs[kind] = house_roof
+        pitch = 40.0 if house_roof == "gabled" else 25.0 if house_roof == "hipped" else layers.TILE_PITCH
+        for number, rec in enumerate(records):
             feat, poly, height, min_height = rec["feat"], rec["poly"], rec["height"], rec["min_height"]
             height = max(height, min_height + 2.0)
             lm = rec.get("landmark")
@@ -608,21 +634,68 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                     colour, rec["colour_source"] = photo["colour"].astype(np.float32), "fotos de calle"
                     stats["buildings_with_photo_colour"] += 1
             home = chunk_at(poly.centroid.x, poly.centroid.y)
-            shape = layers.roof_shape(feat.tags, default_roofs, poly, height)
-            rise, profile = layers.roof_profile(poly, shape, feat.tags, top - ref) if shape != "flat" else (0.0, None)
+            seen_roof = roof_seen(poly) if catalog and height <= opts.roof_satellite_max_height else None
+            tiled = seen_roof is not None and seen_roof[0] > seen_roof[1] * 1.12 and seen_roof[0] > seen_roof[2] * 1.25
+            homely = not lm and default_roofs.get("house", "flat") != "flat" and layers.looks_like_house(feat.tags, poly, height, urban, bool(tiled))
+            shape = layers.roof_shape(feat.tags, default_roofs, poly, height, homely)
+            rise, profile = layers.roof_profile(poly, shape, feat.tags, top - ref, pitch) if shape != "flat" else (0.0, None)
+            faces = layers.roof_faces(poly, shape) if rise > 0 else None
             eave = top - rise
             _, bay_width, level_height, _, _ = textures.FACADE_STYLES[style]
-            walls = builder(home, facade_material(style))
-            layers.add_walls(walls, poly, base, eave, ref, colour, feat.osm_id, style, bay_width, level_height)
+            # Con focos solo lo que de verdad se ilumina así: templos, palacios, museos; no una torre de 200 m.
+            lit = bool(lm) and not lm.inherited and lm.category in ("worship", "heritage", "civic", "museum", "stadium") and height <= 80.0
+            details["floodlit"] += int(lit and opts.night_lights)
+            walls = builder(home, facade_material(style, lit))
+            wall_base = base
+            if opts.roof_details and number in with_shop and min_height <= 0 and style != "industrial" and eave - ref >= layers.SHOPFRONT_HEIGHT + 1.5:
+                # Zócalo comercial: vitrinas y letreros en el primer piso; el resto de la fachada parte encima.
+                wall_base = ref + layers.SHOPFRONT_HEIGHT
+                band = builder(home, shopfront_material())
+                layers.add_shopfront(band, poly, wall_base - layers.SHOPFRONT_HEIGHT, wall_base, 0.5 + 0.5 * colour, feat.osm_id)
+                if base < wall_base - layers.SHOPFRONT_HEIGHT:
+                    layers.add_parapet(walls, poly, base, wall_base - layers.SHOPFRONT_HEIGHT - base, colour * 0.8)  # cimiento en pendiente
+                details["shopfronts"] += 1
+            layers.add_walls(walls, poly, wall_base, eave, ref, colour, feat.osm_id, style, bay_width, level_height)
+            if min_height > 0:
+                # Parte elevada (un puente entre edificios, un voladizo): se cierra por abajo.
+                verts, idx = layers.triangulate(poly)
+                if len(idx):
+                    walls.add(np.column_stack([verts, np.full(len(verts), base)]), -layers.UP, idx.reshape(-1, 3)[:, ::-1].ravel(), np.full((len(verts), 2), 0.004), colour * 0.6)
             roof_cell = float(np.clip(math.sqrt(poly.area) / 10.0, 0.8, 3.0))
             if rise > 0:
-                layers.add_roof_gables(walls, poly, profile, eave, colour, roof_cell)
+                layers.add_roof_gables(walls, poly, profile, eave, colour, roof_cell, faces)
                 rec["roof"] = shape
+                details["pitched_roofs"] += 1
+            elif opts.roof_details and not lm:
+                if height >= 6.5 and poly.area >= 60.0 and style != "industrial":
+                    layers.add_parapet(walls, poly, top, 0.45 + 0.5 * _hash(feat.osm_id, 21), colour * 0.92)
+                    details["parapets"] += 1
+                big = poly.area >= (350.0 if style in ("office", "retail", "institutional", "industrial") else 600.0)
+                if big and height >= (6.0 if style != "residential" else 12.0):
+                    units = layers.rooftop_units(poly, feat.osm_id, height, int(np.clip(poly.area / 500.0, 1, 5)))
+                    if units:
+                        gear = builder(home, material("Rooftop", roughness=0.7, metallic=0.2))
+                        for c, axis, hu, hv, tall in units:
+                            tone = 0.42 + 0.3 * _hash(feat.osm_id, int(c[0] * 7 + c[1] * 13))
+                            layers.add_oriented_box(gear, c, axis, hu, hv, top, top + tall, (tone, tone, tone * 1.03))
+                        details["rooftop_units"] += len(units)
+            crown = opts.roof_details and opts.night_lights and height >= 45.0
+            if crown:
+                # Solo en lo más alto de cada conjunto: una torre dibujada por partes lleva balizas en su punta, no en cada escalón.
+                around = footprint_tree.query(poly.buffer(1.0), predicate="intersects")
+                crown = all(records[int(i)]["height"] <= height + 0.5 for i in around)
+            if crown:
+                # Balizas rojas de obstáculo en las esquinas de los edificios altos: solo brillan, no iluminan.
+                beacons = builder(home, material("AviationLight", color=(0.9, 0.05, 0.03, 1.0), roughness=0.4, emissive=(1.0, 0.0, 0.0), emissive_strength=1.2))
+                spot = poly.representative_point()
+                for bx, by in layers.beacon_points(poly) if poly.area >= 150.0 else [(spot.x, spot.y)]:
+                    layers.add_oriented_box(beacons, (bx, by), (1.0, 0.0), 0.45, 0.45, top - 0.2, top + 1.3, (1.0, 1.0, 1.0))
+                    details["beacons"] += 1
             roof_tint = layers.parse_colour(feat.tags.get("roof:colour") or feat.tags.get("roof:color"))
             satellite_roof = not catalog and height <= opts.roof_satellite_max_height and roof_tint is None
             if catalog:
                 # Techo de catálogo: el tipo y el color salen de OSM o de lo que se ve desde arriba.
-                seen = roof_seen(poly) if height <= opts.roof_satellite_max_height else None
+                seen = seen_roof
                 kind = ground.roof_kind(feat.tags, seen, rise > 0)
                 rec["roof_material"] = kind
                 roof_material, roof_size, roof_mean = pbr(
@@ -654,7 +727,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                         target, uv_fn = builder(index, roof_mat()), (lambda v: v / 6.0)
                         tint = roof_tint if roof_tint is not None else colour * 0.9
                     if rise > 0:
-                        layers.add_shaped_roof(target, piece, profile, eave, uv_fn, tint, roof_cell)
+                        layers.add_shaped_roof(target, piece, profile, eave, uv_fn, tint, roof_cell, faces)
                         continue
                     verts, idx = layers.triangulate(piece)
                     if len(idx):
@@ -664,6 +737,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             prims = [(mesh, mat) for (ci, mat), mesh in sorted(builders.items(), key=lambda kv: kv[0]) if ci == index]
             if prims:
                 nodes.append(Node(f"Buildings_{chunk.name}{col}", prims))
+        stats["building_details"] = details
         key = lambda lm: (lm.name, lm.wikidata) if (lm.name or lm.wikidata) else id(lm)
         own = [lm for lm in marks if not lm.inherited]
         stats["landmarks"] = len({key(lm) for lm in own})

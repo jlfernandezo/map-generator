@@ -47,6 +47,8 @@ def _add_generate(sub) -> None:
     p.add_argument("--light-intensity", type=float, default=150.0, help="Intensidad de cada luz de farol, en candelas (por omisión: 150)")
     p.add_argument("--light-temperature", type=float, default=3000.0,
                    help="Temperatura de color de los faroles, en Kelvin: 2000 sodio, 3000 cálido, 4000 neutro, 5500 frío (por omisión: 3000)")
+    p.add_argument("--no-roof-details", action="store_true",
+                   help="Sin pretiles, equipos de techo, zócalo comercial (vitrinas) ni balizas en edificios altos")
     p.add_argument("--no-photos", action="store_true", help="No usar fotos de calle para el color de las fachadas")
     p.add_argument("--no-ml-buildings", action="store_true", help="No completar con huellas detectadas en imágenes los edificios que OSM no tiene")
     p.add_argument("--no-landmarks", action="store_true", help="No tratar distinto a los edificios emblemáticos ni consultar Wikidata")
@@ -107,6 +109,7 @@ def options_from_args(args) -> Options:
         max_lights=max(1, args.max_lights),
         light_intensity=args.light_intensity,
         light_temperature=min(8000.0, max(1800.0, args.light_temperature)),
+        roof_details=not args.no_roof_details,
         photos=not args.no_photos,
         landmarks=not args.no_landmarks,
         ml_buildings=not args.no_ml_buildings,
