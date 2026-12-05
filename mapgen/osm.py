@@ -10,7 +10,7 @@ import shapely
 from shapely.geometry import LineString, Point, Polygon
 from shapely.ops import polygonize, unary_union
 
-from .fetch import Fetcher
+from .fetch import FetchError, Fetcher
 from .geo import Projection
 
 OVERPASS_URLS = [
@@ -68,15 +68,40 @@ class Feature:
     osm_id: int = 0
 
 
-def fetch_osm(fetcher: Fetcher, south: float, west: float, north: float, east: float) -> dict:
-    query = QUERY.format(
-        s=f"{south:.6f}", w=f"{west:.6f}", n=f"{north:.6f}", e=f"{east:.6f}", lat=f"{(south + north) / 2:.6f}", lon=f"{(west + east) / 2:.6f}"
-    )
-    raw = fetcher.post_form(OVERPASS_URLS, {"data": query}, cache_key="overpass:" + query)
-    data = json.loads(raw)
-    if "elements" not in data:
-        raise RuntimeError("Respuesta de Overpass sin elementos")
-    return data
+def _complete(raw: bytes) -> bool:
+    """Overpass responde 200 aunque se le acabe el tiempo o la memoria: lo avisa en ``remark``."""
+    try:
+        data = json.loads(raw)
+    except ValueError:
+        return False
+    return "elements" in data and "error" not in str(data.get("remark", "")).lower()
+
+
+def _query(fetcher: Fetcher, south: float, west: float, north: float, east: float, lat: float, lon: float, rounds: int) -> dict:
+    query = QUERY.format(s=f"{south:.6f}", w=f"{west:.6f}", n=f"{north:.6f}", e=f"{east:.6f}", lat=f"{lat:.6f}", lon=f"{lon:.6f}")
+    return json.loads(fetcher.post_form(OVERPASS_URLS, {"data": query}, cache_key="overpass:" + query, rounds=rounds, check=_complete))
+
+
+def fetch_osm(fetcher: Fetcher, south: float, west: float, north: float, east: float, depth: int = 0) -> dict:
+    """Los datos de OpenStreetMap del rectángulo. Si la consulta entera no sale, se pide por cuartos y se une."""
+    lat, lon = (south + north) / 2, (west + east) / 2
+    side_m = (north - south) * 111_320.0
+    can_split = depth < 2 and side_m > 600.0 and not getattr(fetcher, "offline", False)
+    try:
+        return _query(fetcher, south, west, north, east, lat, lon, rounds=2 if can_split else 4)
+    except FetchError:
+        if not can_split:
+            raise
+    seen: set[tuple[str, int]] = set()
+    elements: list[dict] = []
+    for s, w, n, e in ((south, west, lat, lon), (south, lon, lat, east), (lat, west, north, lon), (lat, lon, north, east)):
+        for el in fetch_osm(fetcher, s, w, n, e, depth + 1)["elements"]:
+            key = (el.get("type", ""), int(el.get("id", 0)))
+            # Una vía que cruza dos cuartos llega entera en ambos; las áreas (país) se repiten igual.
+            if key not in seen:
+                seen.add(key)
+                elements.append(el)
+    return {"elements": elements}
 
 
 def _classify(tags: dict, is_node: bool) -> str | None:

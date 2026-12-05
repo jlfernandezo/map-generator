@@ -25,6 +25,8 @@ var _environment: WorldEnvironment
 
 
 func _ready() -> void:
+	if map == null:
+		map = get_parent() as Node3D  # como hijo del mapa no hace falta asignarlo
 	_apply()
 
 

@@ -8,7 +8,7 @@ import math
 import numpy as np
 from PIL import Image
 
-from .fetch import Fetcher
+from .fetch import FetchError, Fetcher, is_image
 from .geo import Projection, lonlat_to_tile_frac, zoom_for_resolution
 
 TERRARIUM_URL = "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png"
@@ -173,11 +173,18 @@ def fetch_heightfield(
     n = 2**zoom
     coords = [(x, y) for y in range(ty_min, ty_max + 1) for x in range(tx_min, tx_max + 1)]
     urls = [TERRARIUM_URL.format(z=zoom, x=x % n, y=min(max(y, 0), n - 1)) for x, y in coords]
-    tiles = fetcher.get_many(urls)
+    tiles = fetcher.get_many(urls, skip_errors=True, check=is_image)
+    missing = sum(png is None for png in tiles)
+    if missing == len(tiles):
+        raise FetchError("No se pudo descargar ninguna baldosa de elevación")
     width, height = (tx_max - tx_min + 1) * 256, (ty_max - ty_min + 1) * 256
-    mosaic = np.zeros((height, width), dtype=np.float64)
+    mosaic = np.full((height, width), np.nan, dtype=np.float64)
     for (x, y), png in zip(coords, tiles):
-        mosaic[(y - ty_min) * 256 : (y - ty_min + 1) * 256, (x - tx_min) * 256 : (x - tx_min + 1) * 256] = _decode(png)
+        if png is not None:
+            mosaic[(y - ty_min) * 256 : (y - ty_min + 1) * 256, (x - tx_min) * 256 : (x - tx_min + 1) * 256] = _decode(png)
+    if missing:
+        # Una baldosa que no llegó se rellena con la altura media del resto: un llano, no un precipicio.
+        mosaic[np.isnan(mosaic)] = float(np.nanmean(mosaic))
 
     # Muestreo bilineal en centros de píxel.
     px = np.clip((tx - tx_min) * 256 - 0.5, 0, width - 1.001)
@@ -200,7 +207,9 @@ def fetch_heightfield(
             building_heights if flatten.get("use_buildings", True) else None,
         )
     heights = _gaussian_blur(heights, smooth_m / max(dx, dy))
-    return HeightField(x0, y0, dx, dy, heights)
+    hf = HeightField(x0, y0, dx, dy, heights)
+    hf.missing_tiles = missing
+    return hf
 
 
 def flat_heightfield(x0: float, y0: float, nx: int, ny: int, dx: float, dy: float) -> HeightField:

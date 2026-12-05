@@ -57,6 +57,7 @@ def _add_generate(sub) -> None:
     p.add_argument("--imagery-max-zoom", type=int, help="Zoom máximo de ese proveedor")
     p.add_argument("--imagery-attribution", help="Atribución de ese proveedor")
     p.add_argument("--cache-dir", default=".mapgen-cache", help="Carpeta de caché de descargas")
+    p.add_argument("--offline", action="store_true", help="No usar la red: solo lo ya descargado en la caché")
     p.add_argument("--quiet", action="store_true", help="No mostrar el avance")
 
 
@@ -108,6 +109,7 @@ def options_from_args(args) -> Options:
         models_dir=args.models,
         instancing=args.instancing and not args.no_instancing,
         cache_dir=args.cache_dir,
+        offline=args.offline,
     )
     flatten = {}
     if args.flatten_window is not None:

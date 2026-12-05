@@ -82,6 +82,7 @@ El mapa es un cuadrado de `2 × radio` de lado, centrado en el punto. Opciones m
 | `--mapillary-token` | Sumar las fotos de Mapillary | solo Panoramax |
 | `--instancing` | Árboles y mobiliario como copias de un modelo (`EXT_mesh_gpu_instancing`); en Godot requiere el complemento. Achica mucho el archivo donde hay bosque | mallas fundidas |
 | `--no-collision` | No generar colisiones en Godot | — |
+| `--offline` | No usar la red: solo lo que ya está en la caché | — |
 | `--imagery-url` | Otro proveedor de imagen, como plantilla `{z}/{x}/{y}` | Esri |
 
 `mapgen generate --help` muestra todas. Las descargas se guardan en `.mapgen-cache/`, así que repetir
@@ -242,6 +243,47 @@ tuyos, deja archivos `.glb` en una carpeta y pásala con `--models`:
 Los modelos van con Y hacia arriba, en metros y con la base en el origen. Los árboles se escalan a la
 altura de cada ejemplar. Se lee la geometría con su color o textura base; no animaciones.
 
+## Sin conexión y con mala red
+
+Todo lo que se baja queda en la caché (`.mapgen-cache`, o la carpeta de `--cache-dir`), así que
+regenerar un lugar no vuelve a usar la red.
+
+- **`--offline`** no toca la red: usa solo la caché y, si falta algo esencial, lo dice de inmediato.
+- **Servidores saturados:** cada descarga se reintenta con esperas crecientes y respetando lo que pida
+  el servidor. OpenStreetMap se consulta en cuatro espejos; si el área entera no sale, se pide por
+  cuartos y se une.
+- **Descargas cortadas:** una imagen incompleta se descarta y se vuelve a pedir, y un archivo dañado
+  en la caché se repara solo.
+- **Lo accesorio no bota la generación.** Sin elevación el terreno sale plano; sin imagen satelital el
+  suelo sale de OpenStreetMap; sin fotos o sin el catálogo de huellas el modelo sale igual. Cada caso
+  queda anotado en `notes` del `.json`. Solo OpenStreetMap es indispensable.
+- El `.json` trae en `network` cuánto salió de la caché, cuánto se descargó, los reintentos y las fallas.
+
+## Complemento para Godot
+
+[`docs/godot/addons/mapgen`](docs/godot/addons/mapgen) es un complemento para Godot 4.5: copia la carpeta
+a `addons/mapgen` de tu proyecto y actívalo en *Proyecto → Configuración → Complementos*. Necesita
+Python con mapgen instalado en el mismo equipo.
+
+Agrega el panel **Mapgen** al editor:
+
+1. Escribe latitud, longitud y radio (o pega «latitud, longitud» copiado de un mapa).
+2. **Generar mapa** llama a mapgen, muestra el avance y deja el `.glb` en `res://maps`.
+3. **Añadir a la escena** pone el mapa en la escena abierta y, si corresponde, le cuelga los nodos
+   `MapgenNight` (día y noche) y `MapgenTraffic` (semáforos en marcha), ya conectados.
+
+El panel ofrece el tipo de suelo, luces de noche y su color, copias como MultiMesh, fotos de calle y
+modo sin conexión. Si Python no está en la ruta del sistema, indica su comando o ruta en el campo
+*Python*. El token de Mapillary no se pide en el panel: se toma de la variable de entorno, como en la
+línea de comandos.
+
+El complemento trae además:
+
+- `gpu_instancing.gd`: hace que Godot lea los árboles y el mobiliario de `--instancing` como `MultiMeshInstance3D`.
+- `mapgen_night.gd` y `mapgen_traffic.gd`: los scripts de noche y de semáforos. Como hijos del mapa
+  no necesitan configuración; en otro lugar, asígnales el mapa en `map`.
+- `generator.gd`: para llamar a mapgen desde tu propio código (`run(opciones)` devuelve el resumen).
+
 ## En Godot 4
 
 1. Copia el `.glb` (y el `.json` si lo vas a usar) dentro de tu proyecto. Godot lo importa solo.
@@ -301,7 +343,7 @@ Con `--night-lights` (o la casilla «Luces de noche») el modelo queda listo par
   fachada, con una textura de luz propia distinta por estilo.
 
 Un `.glb` no guarda el ambiente (cielo oscuro, luz ambiente, resplandor) ni la lógica de encender y
-apagar. Para eso está [`docs/godot/mapgen_night.gd`](docs/godot/mapgen_night.gd): se pone en un `Node3D`,
+apagar. Para eso está [`mapgen_night.gd`](docs/godot/addons/mapgen/mapgen_night.gd): se pone en un `Node3D`,
 se le asigna el mapa y su propiedad `night` cambia entre día y noche (apaga las luces, lleva el brillo
 de las ventanas a cero y quita el ambiente nocturno).
 
@@ -329,7 +371,7 @@ tres luces son piezas separadas (`TrafficRed…`, `TrafficAmber…`, `TrafficGre
 de 45 m forman un cruce; dentro de él, una calle es la fase 0 y la que la cruza la fase 1. Si
 OpenStreetMap dibuja el semáforo en la esquina misma, cada calle que llega recibe el suyo, antes del
 cruce. Sin script el modelo queda en un instante creíble (fase 0 en verde, fase 1 en rojo), de día y
-de noche. Con [`docs/godot/mapgen_traffic.gd`](docs/godot/mapgen_traffic.gd) funcionan: verde, amarillo
+de noche. Con [`mapgen_traffic.gd`](docs/godot/addons/mapgen/mapgen_traffic.gd) funcionan: verde, amarillo
 y rojo por cruce, con las calles que se cruzan en contrafase y cada cruce desfasado del vecino. El
 `.json` trae la lista en `traffic_signals` (nombre, posición, giro, cruce y fase).
 

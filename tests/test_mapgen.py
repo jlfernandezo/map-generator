@@ -1085,3 +1085,121 @@ def test_split_node_keeps_every_triangle_and_collision_suffix():
     assert all(mat == 3 for p in pieces for _, mat in p.primitives)
     small = Node("Water", [(MeshBuilder(), 0)])
     assert split_node(small, 40.0) == [small]
+
+
+# ------------------------------------------------------------------ red
+
+
+class _Resp:
+    def __init__(self, status=200, content=b"ok", headers=None):
+        self.status_code, self.content, self.headers = status, content, headers or {}
+
+
+class _Session:
+    """Responde lo que se le deja en cola; una excepción en la cola se lanza."""
+
+    def __init__(self, queue):
+        self.queue, self.calls, self.headers = list(queue), [], {}
+
+    def _next(self, url):
+        self.calls.append(url)
+        item = self.queue.pop(0)
+        if isinstance(item, Exception):
+            raise item
+        return item
+
+    def get(self, url, **kwargs):
+        return self._next(url)
+
+    def post(self, url, **kwargs):
+        return self._next(url)
+
+
+def _fetcher(tmp_path, queue, **kwargs):
+    from mapgen.fetch import Fetcher
+
+    f = Fetcher(tmp_path / "cache", **kwargs)
+    f.session = _Session(queue)
+    f.sleep = lambda seconds: None
+    return f
+
+
+def test_fetch_retries_then_caches(tmp_path):
+    import requests
+
+    f = _fetcher(tmp_path, [requests.ConnectionError("x"), _Resp(503), _Resp(200, b"data")])
+    assert f.get("https://a.example/x") == b"data"
+    assert f.stats["retries"] == 2 and f.stats["downloaded"] == 1
+    assert f.get("https://a.example/x") == b"data" and len(f.session.calls) == 3  # la segunda vez sale de la caché
+    assert f.stats["from_cache"] == 1
+
+
+def test_fetch_gives_up_fast_on_client_errors_and_explains(tmp_path):
+    import requests
+
+    from mapgen.fetch import FetchError
+
+    f = _fetcher(tmp_path, [_Resp(403)])
+    with pytest.raises(FetchError, match="HTTP 403"):
+        f.get("https://a.example/x")
+    assert len(f.session.calls) == 1
+    f = _fetcher(tmp_path, [requests.ConnectionError("x")] * 4)
+    with pytest.raises(FetchError, match="sin internet"):
+        f.get("https://a.example/y")
+
+
+def test_fetch_rejects_truncated_downloads_and_heals_the_cache(tmp_path):
+    from mapgen.fetch import is_image
+
+    out = io.BytesIO()
+    Image.new("RGB", (64, 64), (1, 2, 3)).save(out, format="PNG")
+    good = out.getvalue()
+    f = _fetcher(tmp_path, [_Resp(200, good[: len(good) // 2]), _Resp(200, good)])
+    assert f.get("https://a.example/t.png", check=is_image) == good
+    f._cache_path("https://a.example/t.png").write_bytes(good[:20])  # caché dañada
+    f.session = _Session([_Resp(200, good)])
+    assert f.get("https://a.example/t.png", check=is_image) == good
+
+
+def test_fetch_offline_uses_only_the_cache(tmp_path):
+    from mapgen.fetch import FetchError
+
+    _fetcher(tmp_path, [_Resp(200, b"data")]).get("https://a.example/x")
+    f = _fetcher(tmp_path, [], offline=True)
+    assert f.get("https://a.example/x") == b"data"
+    with pytest.raises(FetchError, match="sin conexión"):
+        f.get("https://a.example/otra")
+    with pytest.raises(FetchError, match="sin conexión"):
+        f.post_form(["https://a.example/api"], {}, cache_key="k")
+
+
+def test_overpass_error_remark_is_not_cached_and_big_areas_split(tmp_path):
+    from mapgen import osm
+
+    timed_out = json.dumps({"elements": [], "remark": "runtime error: Query timed out"}).encode()
+
+    def part(ids):
+        return _Resp(200, json.dumps({"elements": [{"type": "way", "id": i} for i in ids]}).encode())
+
+    # La consulta entera falla en los 4 espejos, dos vueltas; después cada cuarto responde.
+    queue = [_Resp(200, timed_out)] * (2 * len(osm.OVERPASS_URLS)) + [part([1, 2]), part([2, 3]), part([3, 4]), part([4, 5])]
+    f = _fetcher(tmp_path, queue)
+    data = osm.fetch_osm(f, 0.0, 0.0, 0.02, 0.02)
+    assert sorted(el["id"] for el in data["elements"]) == [1, 2, 3, 4, 5]
+
+
+def test_generate_survives_without_elevation(tmp_path, monkeypatch):
+    from mapgen.fetch import FetchError
+
+    class NoRelief(FakeFetcher):
+        def get_many(self, urls, **kwargs):
+            if any("terrarium" in u for u in urls):
+                if kwargs.get("skip_errors"):
+                    return [None] * len(urls)
+                raise FetchError("caído")
+            return super().get_many(urls, **kwargs)
+
+    monkeypatch.setattr(scene, "Fetcher", NoRelief)
+    meta = scene.generate(scene.Options(lat=-33.45, lon=-70.66, radius=120, output=str(tmp_path / "m.glb"), cache_dir="", photos=False, landmarks=False))
+    assert any("plano" in note for note in meta["notes"])
+    assert meta["terrain"]["max_y"] == meta["terrain"]["min_y"] == 0

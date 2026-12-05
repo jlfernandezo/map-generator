@@ -27,6 +27,8 @@ var _time := 0.0
 
 
 func _ready() -> void:
+	if map == null:
+		map = get_parent() as Node3D  # como hijo del mapa no hace falta asignarlo
 	for colour in COLOURS:
 		var lit := StandardMaterial3D.new()
 		lit.albedo_color = COLOURS[colour]

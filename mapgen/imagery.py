@@ -8,7 +8,7 @@ import math
 import numpy as np
 from PIL import Image
 
-from .fetch import Fetcher
+from .fetch import FetchError, Fetcher, is_image
 from .geo import Projection, lonlat_to_tile_frac, meters_per_pixel
 
 PROVIDERS = {
@@ -42,7 +42,10 @@ class Imagery:
         lat, lon = self.proj.to_geo(*probe_xy)
         while zoom > 12:
             tx, ty = lonlat_to_tile_frac(lat, lon, zoom)
-            data = self.fetcher.get(self.url.format(z=zoom, x=int(tx), y=int(ty)), allow_404=True)
+            try:
+                data = self.fetcher.get(self.url.format(z=zoom, x=int(tx), y=int(ty)), allow_404=True, check=is_image)
+            except FetchError:
+                data = None
             if data is not None and not _is_placeholder(Image.open(io.BytesIO(data))):
                 break
             zoom -= 1
@@ -59,7 +62,7 @@ class Imagery:
         n = 2**zoom
         coords = [(x, y) for y in range(ty0, ty1 + 1) for x in range(tx0, tx1 + 1)]
         urls = [self.url.format(z=zoom, x=x % n, y=y) for x, y in coords]
-        tiles = self.fetcher.get_many(urls, allow_404=True)
+        tiles = self.fetcher.get_many(urls, allow_404=True, check=is_image)
         mosaic = Image.new("RGB", ((tx1 - tx0 + 1) * 256, (ty1 - ty0 + 1) * 256), (90, 90, 90))
         for (x, y), data in zip(coords, tiles):
             if data is None:

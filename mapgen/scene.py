@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Callable
 
 import numpy as np
+from PIL import Image
 import shapely
 from shapely.geometry import LineString, box
 from shapely.ops import unary_union
@@ -20,7 +21,7 @@ from shapely.ops import unary_union
 from . import footprints as ml_footprints
 from . import catalog as material_catalog
 from . import barriers, ground, landmarks, layers, photos, props, textures
-from .fetch import Fetcher
+from .fetch import FetchError, Fetcher
 from .geo import Projection, meters_per_pixel
 from .gltf import Material, MeshBuilder, Node, bake_instances, load_glb, split_node, write_glb
 from .imagery import PROVIDERS, Imagery
@@ -79,6 +80,7 @@ class Options:
     models_dir: str | None = None  # carpeta con modelos .glb propios
     instancing: bool = False  # árboles y mobiliario como copias (EXT_mesh_gpu_instancing): Godot las necesita con su complemento
     cache_dir: str = ".mapgen-cache"
+    offline: bool = False  # no usar la red: solo lo que ya está en la caché
     seed: int = 1
 
 
@@ -119,7 +121,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
     rules = load_rules(opts.rules_path, opts.rules)
     started = time.time()
     say = progress or (lambda fraction, message: None)
-    fetcher = Fetcher(opts.cache_dir or None)
+    fetcher = Fetcher(opts.cache_dir or None, offline=opts.offline)
     proj = Projection(opts.lat, opts.lon)
     r = opts.radius
     side = 2 * r
@@ -137,7 +139,12 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
     lat_s, lon_w = proj.to_geo(-r, -r)
     lat_n, lon_e = proj.to_geo(r, r)
     geo_box = (float(lat_s), float(lon_w), float(lat_n), float(lon_e))
-    osm = fetch_osm(fetcher, *geo_box)
+    try:
+        osm = fetch_osm(fetcher, *geo_box)
+    except FetchError as exc:
+        # Sin OpenStreetMap no hay calles ni edificios: no vale la pena seguir.
+        hint = "Genera este lugar una vez con conexión para dejarlo en la caché." if opts.offline else "Los servidores públicos se saturan a ratos: prueba de nuevo en unos minutos o con un radio menor."
+        raise FetchError(f"No se pudieron obtener los datos de OpenStreetMap. {exc}. {hint}") from exc
     country = country_of(osm)
     if rules.get("driving_side", "auto") == "auto":
         # El lado de conducción sale del país del punto elegido; si no se sabe, derecha.
@@ -229,9 +236,16 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
         hf = flat_heightfield(-r, -r, n_cells + 1, n_cells + 1, step, step)
         elevation = 0.0
     else:
-        hf = fetch_heightfield(
-            fetcher, proj, -r, -r, n_cells + 1, n_cells + 1, step, step, opts.terrain_smooth, rules["terrain"]["flatten"], built_heights
-        )
+        try:
+            hf = fetch_heightfield(
+                fetcher, proj, -r, -r, n_cells + 1, n_cells + 1, step, step, opts.terrain_smooth, rules["terrain"]["flatten"], built_heights
+            )
+            if getattr(hf, "missing_tiles", 0):
+                notes.append("Faltó parte de la elevación: esa zona quedó a la altura media del resto")
+        except FetchError as exc:
+            # Sin relieve el mapa igual sirve: sale plano y se avisa.
+            notes.append(f"No se pudo descargar la elevación y el terreno salió plano ({exc})")
+            hf = flat_heightfield(-r, -r, n_cells + 1, n_cells + 1, step, step)
         if not sea.is_empty:
             # La elevación abierta trae ruido sobre el agua (barcos, grúas): el mar va a nivel 0.
             gx, gy = np.meshgrid(-r + np.arange(n_cells + 1) * step, -r + np.arange(n_cells + 1) * step)
@@ -432,7 +446,12 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                 materials.append(Material(f"Ground_{cx}_{cy}", image=_jpeg(img, 88), roughness=0.95))
             else:
                 say(0.12 + 0.4 * done, f"Imagen satelital {len(chunks) + 1}/{n_chunks**2} (zoom {zoom})")
-                img = imagery.crop(x0, y0, x0 + chunk_len, y0 + chunk_len, zoom, opts.max_texture)
+                try:
+                    img = imagery.crop(x0, y0, x0 + chunk_len, y0 + chunk_len, zoom, opts.max_texture)
+                except FetchError:
+                    img = Image.new("RGB", (256, 256), (110, 112, 104))
+                    if not any("imagen satelital" in note for note in notes):
+                        notes.append("No se pudo descargar la imagen satelital en parte del área: esas baldosas quedaron en gris")
                 materials.append(Material(f"Satellite_{cx}_{cy}", image=_jpeg(img), roughness=0.95))
             chunk = layers.Chunk(cx, cy, x0, y0, x0 + chunk_len, y0 + chunk_len, len(materials) - 1)
             chunks.append(chunk)
@@ -962,6 +981,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
         "imagery": {"zoom": zoom, "m_per_px": round(px_m, 3) if catalog else round(meters_per_pixel(opts.lat, zoom), 3), "used_as": "referencia" if catalog else "textura"},
         "stats": {**stats, "triangles": triangles, "nodes": len(nodes), "file_mb": round(out.stat().st_size / 1e6, 2), "seconds": round(time.time() - started, 1)},
         "notes": notes,
+        "network": dict(getattr(fetcher, "stats", {})),
         "attribution": sources,
         "options": {k: v for k, v in asdict(opts).items() if k not in hidden},
     }
