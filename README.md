@@ -33,11 +33,57 @@ edificios emblemáticos con su nombre, tipo, posición y enlaces a sus fotos.
 
 ## Instalación
 
-Necesita Python 3.10 o superior.
+Necesita Python 3.10 o superior. Desde la carpeta del proyecto:
 
 ```bash
-pip install -e .
+pip install .
 ```
+
+Eso instala el comando `mapgen` y sus bibliotecas (numpy, pillow, requests, shapely y mapbox-earcut).
+Conviene hacerlo dentro de un entorno virtual:
+
+```bash
+python -m venv .venv
+source .venv/bin/activate      # en Windows: .venv\Scripts\activate
+pip install .
+```
+
+Para repartirlo a otras personas se puede armar un solo archivo instalable (`.whl`), que trae todo lo
+que la herramienta necesita, incluida la interfaz web:
+
+```bash
+pip wheel --no-deps -w dist .
+pip install dist/mapgen-*.whl     # en el otro equipo
+```
+
+La interfaz web no depende de ninguna CDN: Leaflet y three.js van dentro del paquete
+(`mapgen/web/vendor/`). La red solo hace falta para los datos del mapa.
+
+### Comprobar la instalación
+
+```bash
+mapgen --version
+mapgen doctor
+```
+
+`mapgen doctor` revisa la versión de Python, que estén las bibliotecas, que se pueda escribir en la
+carpeta de caché y que responda cada servidor de datos (los espejos de Overpass, la elevación, la
+imagen satelital, las fotos de calle y Wikidata). Muestra un renglón por revisión, con `OK` o `FALLA`
+y el motivo:
+
+```
+  [OK   ] Python: 3.12.3
+  [OK   ] Biblioteca numpy: 2.1.0
+  [OK   ] Carpeta de caché (.mapgen-cache): se puede escribir
+  [falla] OpenStreetMap (Overpass): overpass-api.de: el servidor no respondió a tiempo (no impide generar)
+  [OK   ] Datos de OpenStreetMap: 3 de 4 espejos responden; se usarán los que responden
+  [OK   ] Elevación: s3.amazonaws.com: responde
+```
+
+Termina con código distinto de cero solo si falla algo sin lo cual no se puede generar: Python, una
+biblioteca, la caché o todos los espejos de OpenStreetMap a la vez. Los demás servidores son
+opcionales (sin elevación el terreno sale plano, sin fotos las fachadas van sin color real) y se
+marcan `falla` en minúscula. Con `--no-network` no prueba la red y con `--cache-dir` revisa otra carpeta.
 
 ## Uso
 
@@ -419,6 +465,17 @@ El modelo generado contiene datos de terceros; si lo publicas, incluye estas atr
 - Elevación: Mapzen Terrain Tiles (AWS Open Data).
 - Fotos de calle: Panoramax y Mapillary, licencia CC BY-SA. Solo se usa su color; las fotos no se incluyen en el modelo.
 
+### Bibliotecas incluidas en el paquete
+
+La interfaz web trae copiadas, sin cambios, dos bibliotecas de terceros. Sus licencias van junto a
+ellas y hay que conservarlas al redistribuir `mapgen`:
+
+- [Leaflet](https://leafletjs.com) 1.9.4, licencia BSD de 2 cláusulas: `mapgen/web/vendor/leaflet/LICENSE`.
+- [three.js](https://threejs.org) 0.160.0 (el núcleo, `GLTFLoader`, `OrbitControls` y `BufferGeometryUtils`),
+  licencia MIT: `mapgen/web/vendor/three/LICENSE`.
+
+Qué archivos son y cómo actualizarlos está en [`mapgen/web/vendor/LEEME.md`](mapgen/web/vendor/LEEME.md).
+
 ## Desarrollo
 
 ```bash
@@ -426,7 +483,8 @@ pip install -e ".[dev]"
 pytest
 ```
 
-Las pruebas no usan la red.
+Las pruebas no usan la red. La versión se escribe en un solo lugar, `mapgen/__init__.py`; de ahí la
+toman `pyproject.toml`, `mapgen --version` y la identificación de las descargas.
 
 ### Batería mundial
 
