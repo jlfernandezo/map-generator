@@ -354,6 +354,8 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
     urban = sum(rec["poly"].area for rec in records) > 0.05 * land or road_length > 0.02 * land
     if rules.get("context", "auto") in ("urban", "rural"):
         urban = rules["context"] == "urban"
+    seen_tints: dict[str, np.ndarray] = {}  # tinte de cada suelo del lugar: las matas de pasto toman el mismo tono
+    ground_cover: dict[str, list] = {}  # suelo -> parches puestos sobre el terreno ("base": el suelo de todo lo demás)
     if catalog:
         # La imagen solo se lee (a ~0,7 m por píxel basta) para saber qué suelo hay; no va al modelo.
         ref_zoom = imagery.pick_zoom(max(0.7, resolution))
@@ -429,10 +431,21 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
         seen_colour = {index: np.median(np.concatenate(parts), axis=0) for index, parts in samples.items() if parts}
 
         def ground_tint(index: int, mean) -> np.ndarray | None:
-            """Tinte que lleva la textura hacia el tono que se ve en el lugar (solo suelos naturales)."""
+            """Tinte que lleva la textura hacia el tono que se ve en el lugar (solo suelos naturales).
+
+            Desde el satélite todo se ve más oscuro y apagado (atmósfera, sombras de árboles y edificios): el tinte
+            solo acerca el tono, sin oscurecer más de un cuarto ni torcer un canal mucho más que los otros."""
             if ground.CLASSES[index] not in ground.NATURAL or index not in seen_colour or mean is None:
                 return None
-            return material_catalog.tint_towards(seen_colour[index], mean, 0.7)
+            tint = material_catalog.tint_towards(seen_colour[index], mean, 0.7)
+            is_grass = ground.CLASSES[index] == "grass"
+            level = float(tint @ np.array([0.2126, 0.7152, 0.0722], dtype=np.float32))
+            tint = tint / max(level, 1e-3) * max(level, 0.75)
+            centre = float(tint.mean())
+            tint = np.clip(centre + np.clip(tint - centre, -0.08, 0.08), 0.0, 1.0).astype(np.float32)
+            if is_grass:
+                seen_tints["grass"] = tint
+            return tint
 
         overlay_cell = max(step * 2, 6.0)
     for cy in range(n_chunks):
@@ -447,7 +460,8 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                 chunk = layers.Chunk(cx, cy, x0, y0, x0 + chunk_len, y0 + chunk_len, base_mat)
                 chunk.uv_size = base_size
                 chunks.append(chunk)
-                mesh = layers.build_terrain(bed, chunk, cx * cells, (cx + 1) * cells, cy * cells, (cy + 1) * cells, ground_tint(base_class, base_mean))
+                mesh = layers.build_terrain(bed, chunk, cx * cells, (cx + 1) * cells, cy * cells, (cy + 1) * cells, ground_tint(base_class, base_mean),
+                                            ground.CLASSES[base_class])  # fmt: skip
                 nodes.append(Node(f"Terrain_{chunk.name}{col}", [(mesh, chunk.material)]))
                 # Parches de los otros suelos: primero las áreas de OSM (borde exacto), después lo leído en la imagen.
                 cell_box = box(x0, y0, x0 + chunk_len, y0 + chunk_len)
@@ -475,11 +489,14 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                         found = found.difference(taken)
                     if not found.is_empty:
                         patches.setdefault(int(index), []).append(found)
+                for index, parts in patches.items():
+                    ground_cover.setdefault(ground.CLASSES[index], []).extend(parts)
+                ground_cover.setdefault("base", [ground.CLASSES[base_class]])
                 prims = []
                 for index, parts in sorted(patches.items()):
                     mat, size_m, mean = ground_material(ground.CLASSES[index])
                     patch_mesh = MeshBuilder()
-                    layers.drape(patch_mesh, unary_union(parts), bed, bounds, overlay_cell, 0.025, size_m, ground_tint(index, mean))
+                    layers.drape(patch_mesh, unary_union(parts), bed, bounds, overlay_cell, 0.025, size_m, ground_tint(index, mean), ground.CLASSES[index])
                     if not patch_mesh.empty:
                         prims.append((patch_mesh, mat))
                 if prims:
@@ -620,8 +637,37 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             return named[name]
 
         def shopfront_material() -> int:
+            if "Facade_Shopfront" in named:
+                return named["Facade_Shopfront"]
+            if opts.facade_details:
+                # Vitrinas con relieve y un tablero liso arriba, donde van los letreros con el nombre de cada local.
+                sheet, lit = facades.shopfront()
+                glow = dict(emissive=(1.0, 1.0, 1.0), emissive_image=lit, emissive_strength=1.6) if opts.night_lights else {}
+                return material("Facade_Shopfront", image=sheet.color, normal_image=sheet.normal, orm_image=sheet.orm, repeat=True,
+                                roughness=1.0, metallic=1.0, **glow)  # fmt: skip
             glow = dict(emissive=(1.0, 1.0, 1.0), emissive_image=textures.shopfront_glow(), emissive_strength=1.6) if opts.night_lights else {}
             return material("Facade_Shopfront", image=textures.facade_shopfront(), repeat=True, roughness=0.5, **glow)
+
+        def blind_material(style: str) -> int:
+            kind = "brick" if style == "brick" else "plaster"
+            name = "Facade_Blind" + ("_Brick" if kind == "brick" else "")
+            if name not in named:
+                sheet = facades.blind_wall(kind)
+                return material(name, image=sheet.color, normal_image=sheet.normal, orm_image=sheet.orm, repeat=True, roughness=1.0, metallic=1.0)
+            return named[name]
+
+        def party_walls(number: int, poly):
+            """Prueba de muro medianero para el edificio ``number``: sus vecinos pegados, de cierto tamaño."""
+            if not opts.facade_details or records[number]["feat"].kind != "building":
+                return None
+            near = []
+            for j in footprint_tree.query(poly.buffer(layers.PARTY_TOLERANCE)):
+                other = records[int(j)]
+                # Un techo sobre la vereda (portal, cobertizo) o un cuerpo en altura no tapa el muro: no cuenta.
+                grounded = other["min_height"] <= 0 and other["feat"].tags.get("building") not in ("roof", "carport", "canopy")
+                if int(j) != number and other["feat"].kind == "building" and grounded and other["poly"].area >= 30.0 and other["height"] >= 3.5:
+                    near.append(other["poly"])
+            return layers.party_wall_test(near, poly)
 
         # Comercio a la calle: lo dice el edificio, o un punto de comercio dibujado dentro de él.
         # Los puntos con nombre no pasan por ``parse_osm`` (no son geometría del mapa): se leen de la respuesta misma.
@@ -669,7 +715,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                 sign_material = material("ShopSigns", image=sheet, image_mime="image/png", roughness=0.6, **glow)
             road_lines = unary_union([f.geom for f in features if f.kind == "road"]) if shop_signs else None
         details = {"shopfronts": 0, "parapets": 0, "rooftop_units": 0, "beacons": 0, "floodlit": 0, "pitched_roofs": 0,
-                   "ground_floors": 0, "cornices": 0, "balconies": 0, "roof_extras": 0, "chimneys": 0, "shop_signs": 0, "awnings": 0}  # fmt: skip
+                   "ground_floors": 0, "cornices": 0, "balconies": 0, "roof_extras": 0, "chimneys": 0, "shop_signs": 0, "awnings": 0, "party_walls": 0}  # fmt: skip
 
         builders: dict[tuple[int, int], MeshBuilder] = {}
         trims: dict[tuple[int, int], MeshBuilder] = {}  # molduras y balcones: sin colisión y fuera de la vista lejana
@@ -758,11 +804,13 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             rec["facade_variant"] = variant + 1
             walls = builder(home, facade_material(style, lit, variant))
             wall_base = base
+            blind = party_walls(number, poly) if min_height <= 0 else None
             if opts.roof_details and number in with_shop and min_height <= 0 and style != "industrial" and eave - ref >= layers.SHOPFRONT_HEIGHT + 1.5:
                 # Zócalo comercial: vitrinas y letreros en el primer piso; el resto de la fachada parte encima.
                 wall_base = ref + layers.SHOPFRONT_HEIGHT
                 band = builder(home, shopfront_material())
-                layers.add_shopfront(band, poly, wall_base - layers.SHOPFRONT_HEIGHT, wall_base, 0.5 + 0.5 * colour, feat.osm_id)
+                layers.add_shopfront(band, poly, wall_base - layers.SHOPFRONT_HEIGHT, wall_base, 0.5 + 0.5 * colour, feat.osm_id, blind=blind,
+                                     blind_mesh=builder(home, blind_material(style)) if blind else None, blind_colour=colour)
                 if base < wall_base - layers.SHOPFRONT_HEIGHT:
                     layers.add_parapet(walls, poly, base, wall_base - layers.SHOPFRONT_HEIGHT - base, colour * 0.8)  # cimiento en pendiente
                 details["shopfronts"] += 1
@@ -770,12 +818,14 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                 # Planta baja propia: puerta, ventanas con reja y portón en vivienda; acceso vidriado en oficinas.
                 wall_base = min(eave, ref + level_height * (1.1 if style == "office" else 1.0))
                 band = builder(home, ground_floor_material(style if style == "office" or floors_here >= 3 else "house"))
-                layers.add_shopfront(band, poly, ref, wall_base, colour if style == "residential" else 0.6 + 0.4 * colour, feat.osm_id, bay_width)
+                layers.add_shopfront(band, poly, ref, wall_base, colour if style == "residential" else 0.6 + 0.4 * colour, feat.osm_id, bay_width, blind=blind,
+                                     blind_mesh=builder(home, blind_material(style)) if blind else None, blind_colour=colour)
                 if base < ref:
                     layers.add_parapet(walls, poly, base, ref - base, colour * 0.8)  # cimiento en pendiente
                 details["ground_floors"] += 1
             if wall_base < eave - 0.05:
-                layers.add_walls(walls, poly, wall_base, eave, ref, colour, feat.osm_id, style, bay_width, level_height)
+                details["party_walls"] += layers.add_walls(walls, poly, wall_base, eave, ref, colour, feat.osm_id, style, bay_width, level_height,
+                                                           blind, builder(home, blind_material(style)) if blind else None)  # fmt: skip
             if number in shop_signs and min_height <= 0 and eave - ref >= streetlife.SIGN_BASE + 0.9:
                 taken: list = []
                 for point, cell, shop_id, trade in shop_signs[number]:
@@ -898,7 +948,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                         target.add(np.column_stack([verts, np.full(len(verts), top)]), layers.UP, idx, uv_fn(verts), tint)
             stats["buildings"] += 1
         for index, chunk in enumerate(chunks):
-            prims = [(mesh, mat) for (ci, mat), mesh in sorted(builders.items(), key=lambda kv: kv[0]) if ci == index]
+            prims = [(mesh, mat) for (ci, mat), mesh in sorted(builders.items(), key=lambda kv: kv[0]) if ci == index and not mesh.empty]
             if prims:
                 nodes.append(Node(f"Buildings_{chunk.name}{col}", prims))
             prims = [(mesh, mat) for (ci, mat), mesh in sorted(trims.items(), key=lambda kv: kv[0]) if ci == index and not mesh.empty]
@@ -977,6 +1027,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             "RoadsUnpaved": ("RoadsUnpaved", ("gravel", lambda: dict(image=textures._encode(textures.ground_tile("gravel")), repeat=True, roughness=1.0)), True),
             "Sidewalks": ("Sidewalks", paving, True),
             "Paths": ("Sidewalks", paving, False),
+            "PlazaBands": ("Sidewalks", paving, False),
             "Markings": ("Markings", paint, False),
             "Decals": ("RoadDecals", dict(image=textures.road_decals(), image_mime="image/png", roughness=0.8, alpha_cutoff=0.5), False),
             "ColouredLanes": ("ColouredLanes", dict(roughness=0.85), True),
@@ -1064,6 +1115,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
         else:
             mat_index = {
                 "leaves": lambda: material("Leaves", image=textures.leaves(), repeat=True, roughness=0.9, double_sided=True),
+                "grass": lambda: material("GrassCards", image=textures.grass_cards(), image_mime="image/png", roughness=0.9, alpha_cutoff=0.4),
                 "cards": lambda: material("LeafCards", image=textures.leaf_cards(), image_mime="image/png", roughness=0.85, alpha_cutoff=0.45),
                 "bark": lambda: material("Bark", image=textures.bark(), normal_image=textures.bark_relief(), repeat=True, roughness=0.95),
                 "props": lambda: material("Props", roughness=0.55, metallic=0.3),
@@ -1077,6 +1129,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
 
     # ---- árboles
     tree_points = []
+    trunk_xy = np.zeros((0, 2))  # dónde quedó cada árbol: al pie crece pasto que la cortadora no alcanza
     species_count: dict[str, int] = {}
     if opts.trees:
         say(0.84, "Plantando árboles")
@@ -1128,6 +1181,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
         planted = planted[: opts.max_trees]
         if planted:
             xy = np.array([[p[0], p[1]] for p in planted])
+            trunk_xy = xy
             z = ground_z(xy)
             groups: dict[tuple[str, int], list] = {}
             planted_mix = veg.planted_mix()
@@ -1155,6 +1209,74 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                 inst[:, 4], inst[:, 5] = scale * inst[:, 4], scale
                 nodes.append(Node(f"Trees_{species}_{variant + 1}", prims, inst))
             stats["trees"] = len(planted)
+
+    # ---- matas de pasto en parques y prados: lo que más cambia el suelo visto a la altura de los ojos
+    grass_rule = rules["grass"]
+    if opts.trees and grass_rule["enabled"] and int(grass_rule["max"]) > 0:
+        lawns, meadows = [], []
+        for f in features:
+            if f.kind in ("ground", "park") and f.geom.geom_type in ("Polygon", "MultiPolygon") and ground_class(f.tags) == "grass":
+                wild = f.tags.get("natural") == "grassland" or f.tags.get("landuse") in ("meadow", "recreation_ground")
+                (meadows if wild else lawns).append(f.geom)
+        # Lo que se leyó como pasto en la imagen, y el suelo de todo el resto si es pasto: en la ciudad es césped
+        # (plazas, bandejones, patios); en el campo, potrero o prado.
+        seen_grass = list(ground_cover.get("grass", []))
+        if ground_cover.get("base") == ["grass"]:
+            covered = unary_union([g for name, parts in ground_cover.items() if name not in ("base", "grass") for g in parts])
+            seen_grass.append(own_area.difference(covered) if not covered.is_empty else own_area)
+        (lawns if urban else meadows).extend(seen_grass)
+        if lawns or meadows:
+            say(0.89, "Sembrando pasto")
+            keep_out = [*footprints, water_geom, airfield_geom]
+            if streets:
+                keep_out += [streets.carriage, streets.decks, streets.sidewalks, streets._raised]
+                if streets.paths is not None:
+                    keep_out.append(streets.paths.buffer(0.3))
+            keep_out = unary_union([g for g in keep_out if g is not None and not g.is_empty]).buffer(0.25)
+            rng = np.random.default_rng(opts.seed + 17)
+            budget, spacing = int(grass_rule["max"]), float(grass_rule["spacing"])
+            zones = {kind: unary_union(layers.polygons_of(unary_union(geoms).intersection(own_area).difference(keep_out)))
+                     for kind, geoms in (("lawn", lawns), ("wild", meadows)) if geoms}  # fmt: skip
+            zones = {kind: z for kind, z in zones.items() if not z.is_empty}
+            total = sum(z.area for kind, z in zones.items() if kind == "wild")
+            # Con poco espacio, una mata cada ``spacing`` metros; si no alcanza el tope, se ralean parejo.
+            spacing = max(spacing, math.sqrt(total / budget)) if total > 0 else spacing
+            texture_mean = np.array([0.36, 0.57, 0.16], dtype=np.float32)  # tono medio de la lámina, lineal
+            mean = ground_material("grass")[2]
+            target = np.array([0.12, 0.15, 0.045], dtype=np.float32) if mean is None else (np.clip(np.asarray(mean, dtype=np.float32), 1, 255) / 255.0) ** 2.2
+            # 1.45: las láminas se ven contra el cielo y se sombrean entre ellas; sin esto quedan más oscuras que el suelo.
+            base = np.clip(1.45 * target / texture_mean * seen_tints.get("grass", np.ones(3, dtype=np.float32)), 0.0, 1.0)
+            planted_grass = 0
+            for kind, zone in zones.items():
+                if kind == "lawn":
+                    # Un césped cortado no tiene matas: solo donde no entra la cortadora, en los bordes y al pie de los árboles.
+                    edge = zone.boundary.buffer(0.45).intersection(zone)
+                    pts = layers.scatter_points(edge, 0.55, rng, budget - planted_grass)
+                    if len(trunk_xy):
+                        inside = trunk_xy[shapely.contains_xy(zone, trunk_xy[:, 0], trunk_xy[:, 1])]
+                        ang = rng.uniform(0, 2 * np.pi, (len(inside), 6))
+                        reach = rng.uniform(0.25, 0.7, (len(inside), 6))
+                        ring = np.stack([inside[:, None, 0] + np.cos(ang) * reach, inside[:, None, 1] + np.sin(ang) * reach], axis=-1).reshape(-1, 2)
+                        pts = np.vstack([pts, ring[: max(0, budget - planted_grass - len(pts))]])
+                else:
+                    pts = layers.scatter_points(zone, spacing, rng, budget - planted_grass)
+                if not len(pts):
+                    continue
+                z = ground_z(pts)
+                # Tres tonos, elegidos con la misma variación que el suelo de abajo: la mata calza con su mancha.
+                shade = layers.ground_variation(pts[:, 0], pts[:, 1], "grass")
+                level = np.digitize(shade.mean(axis=1) / max(1e-6, float(shade.mean())), [0.95, 1.05])
+                for tone in range(3):
+                    pick = level == tone
+                    if not pick.any():
+                        continue
+                    colour = np.clip(base * shade[pick].mean(axis=0) / max(1e-6, float(shade.mean())), 0.0, 1.0)
+                    prims, _ = model_prims(f"grass_{kind}_{tone + 1}", lambda: props.grass_tuft(kind, colour))
+                    size = rng.uniform(0.75, 1.3, int(pick.sum()))
+                    inst = np.column_stack([pts[pick], z[pick], rng.uniform(0, 2 * np.pi, int(pick.sum())), size, size])
+                    nodes.append(Node(f"Grass_{kind}_{tone + 1}", prims, inst))
+                planted_grass += len(pts)
+            stats["grass_tufts"] = planted_grass
 
     # ---- mobiliario urbano
     furniture = {}

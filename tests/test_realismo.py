@@ -640,3 +640,92 @@ def test_scene_urban_details_cars_and_power_lines(tmp_path, monkeypatch):
     assert any(n.startswith("PowerLines") for n in names) and any(n.startswith("ParkedCars_") for n in names)
     meta = json.loads(out.with_suffix(".json").read_text())
     assert len(meta["furniture"]["parked_cars"]) == stats["parked_cars"]
+
+
+# ------------------------------------------------------- calidad: fachadas y suelo
+
+
+def test_shopfront_sheet_has_glass_glow_and_plain_fascia():
+    from PIL import Image
+
+    from mapgen import facades
+
+    images, glow = facades.shopfront()
+    color = np.asarray(Image.open(io.BytesIO(images.color)).convert("RGB"), dtype=np.float32)
+    assert color.shape[:2] == (facades.SHOPFRONT_SIZE[1], facades.SHOPFRONT_SIZE[0])
+    lit = np.asarray(Image.open(io.BytesIO(glow)).convert("L"), dtype=np.float32)
+    assert lit.max() > 100 and (lit > 20).mean() < 0.6  # brilla el vidrio, no todo
+    # La franja del letrero va lisa: el texto real lo pone el letrero de la tienda.
+    h = color.shape[0]
+    band = color[int(h * facades.FASCIA[0]) + 3 : int(h * facades.FASCIA[1]) - 3, 20:236]
+    assert band.std(axis=(0, 1)).max() < 25
+
+
+def test_blind_walls_tile_in_metres():
+    from mapgen import facades, layers
+    from mapgen.gltf import MeshBuilder
+
+    for kind in ("plaster", "brick"):
+        assert facades.blind_wall(kind).color
+    mesh = MeshBuilder()
+    layers.add_blind_wall(mesh, (0.0, 0.0), (8.0, 0.0), 0.0, 6.0, [0.8, 0.7, 0.6], size=4.0)
+    uv = np.concatenate([np.asarray(u, dtype=np.float32).reshape(-1, 2) for u in mesh._uv])
+    assert np.ptp(uv[:, 0]) == pytest.approx(2.0, abs=1e-3) and np.ptp(uv[:, 1]) == pytest.approx(1.5, abs=1e-3)
+
+
+def test_party_wall_test_finds_shared_walls_only():
+    from mapgen import layers
+
+    own = box(0, 0, 10, 10)
+    blind = layers.party_wall_test([box(10, 0, 20, 10)], own)
+    assert blind((10, 0), (10, 10))  # pegado al vecino
+    assert not blind((0, 0), (10, 0)) and not blind((0, 0), (0, 10))  # da a la calle
+    assert layers.party_wall_test([], own) is None
+    # Un vecino que se monta encima no cuenta: son datos dudosos.
+    assert layers.party_wall_test([box(2, 2, 12, 12)], own) is None
+
+
+def test_ground_variation_is_seamless_and_deterministic():
+    from mapgen import layers
+
+    x = np.array([0.0, 100.0, 1234.5, -77.0])
+    y = np.array([0.0, -50.0, 9.0, 3000.0])
+    a, b = layers.ground_variation(x, y, "grass"), layers.ground_variation(x, y, "grass")
+    assert np.array_equal(a, b) and a.shape == (4, 3) and a.max() <= 1.0 and a.min() > 0.6
+    # Continuo: dos puntos a un centímetro casi no cambian (no hay costura entre partes del mapa).
+    n0, n1 = layers.world_noise(np.array([64.0]), np.array([10.0]), 9.0), layers.world_noise(np.array([64.01]), np.array([10.0]), 9.0)
+    assert abs(float(n0[0] - n1[0])) < 0.01
+    grid = np.mgrid[0:400:7.0, 0:400:7.0].reshape(2, -1)
+    assert np.ptp(layers.ground_variation(grid[0], grid[1], "grass")[:, 1]) > 0.08  # sí varía a escala de decenas de metros
+
+
+def test_grass_cards_and_tufts():
+    from PIL import Image
+
+    from mapgen import props, textures
+
+    img = Image.open(io.BytesIO(textures.grass_cards()))
+    assert img.mode == "RGBA" and img.width == 2 * img.height
+    alpha = np.asarray(img)[..., 3]
+    assert 0.03 < (alpha > 100).mean() < 0.7
+    for kind in ("lawn", "wild"):
+        model = props.grass_tuft(kind, [0.3, 0.5, 0.15])
+        assert model
+
+
+def test_pedestrian_areas_are_paved_whole_with_bands():
+    from mapgen import streets
+
+    outline = LineString([(0, 0), (60, 0), (60, 60), (0, 60), (0, 0)])
+    pond = Polygon([(25, 25), (35, 25), (35, 35), (25, 35)])
+    features = [
+        Feature("road", outline, {"highway": "pedestrian", "area": "yes"}, 1),
+        Feature("road", LineString([(0, -5), (60, -5)]), {"highway": "pedestrian"}, 2),  # calle peatonal, no plaza
+        Feature("water", pond, {"natural": "water"}, 3),
+    ]
+    plaza = streets.plaza_areas(features, box(-100, -100, 100, 100))
+    assert plaza.area == pytest.approx(3600 - 100, rel=1e-3)
+    assert not plaza.contains(Point(30, 30)) and plaza.contains(Point(10, 10))
+    bands = streets.plaza_bands(plaza)
+    assert plaza.buffer(1e-6).contains(bands) and 0.05 < bands.area / plaza.area < 0.35
+    assert streets.plaza_areas(features[1:], box(-100, -100, 100, 100)).is_empty

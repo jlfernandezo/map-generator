@@ -505,3 +505,27 @@ def species_for(tags: dict, pick: float, lat: float | None = None, mix: dict | N
     palms = 0.05 if away < 36 else 0.0
     conifers = 0.09 if away < 40 else 0.3 if away < 55 else 0.6
     return "broadleaf" if pick < 1 - palms - conifers else "conifer" if pick < 1 - palms else "palm"
+
+
+# --------------------------------------------------------------------- pasto
+
+GRASS_SIZES = {"lawn": (0.75, 0.3), "wild": (0.9, 0.6)}  # ancho y alto de una mata, en metros
+
+
+def grass_tuft(kind: str, colour) -> Model:
+    """Mata de pasto: dos láminas cruzadas con su base en el suelo. Las normales miran hacia arriba, como el suelo,
+    para que la mata tome la misma luz que el pasto que la rodea y no se recorte contra él."""
+    from .textures import GRASS_CELLS
+
+    width, height = GRASS_SIZES[kind]
+    u0 = GRASS_CELLS[kind]
+    m = MeshBuilder()
+    up = np.tile([0.0, 0.0, 1.0], (4, 1)).astype(np.float32)
+    shade = np.asarray(colour, dtype=np.float32)
+    colours = np.clip(np.array([shade * 0.85, shade * 0.85, shade * 1.1, shade * 1.1]), 0.0, 1.0)  # más oscuro abajo, entre las hojas
+    for ang in (0.3, 0.3 + np.pi / 2):
+        dx, dy = math.cos(ang) * width / 2, math.sin(ang) * width / 2
+        corners = [[-dx, -dy, -0.02], [dx, dy, -0.02], [dx, dy, height], [-dx, -dy, height]]
+        uv = [[u0 + 0.004, 0.996], [u0 + 0.496, 0.996], [u0 + 0.496, 0.004], [u0 + 0.004, 0.004]]
+        m.add(corners, up, [0, 1, 2, 0, 2, 3, 0, 2, 1, 0, 3, 2], uv, colours)
+    return {"grass": m}

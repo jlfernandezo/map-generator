@@ -255,6 +255,15 @@ Además:
   sobre la planta baja.
 - **Balcones** con losa y baranda en los edificios de puertas-ventana, salvo contra el edificio vecino.
 
+**Locales y medianeros.** Las vitrinas tienen su propia lámina: un tablero liso para el letrero (el
+nombre real lo pone el letrero de la tienda, ver [Detalle urbano](#detalle-urbano-letreros-toldos-autos-y-cables)),
+dintel con sombra, vidrio con mercadería y puerta, zócalo de piedra o cerámica, una cortina metálica a
+medio bajar y un local de marcos de madera. De noche el vidrio se enciende. Los muros pegados a un
+edificio vecino no llevan ventanas: lo que asoma sobre el vecino más bajo es un muro ciego de estuco
+con parches o de ladrillo, con la textura repetida cada 4 m en vez de estirada. No cuentan como vecinos
+los techos sueltos (portales, cobertizos), los cuerpos en altura ni los contornos que se montan, porque
+eso suele ser un dato mal dibujado.
+
 Molduras y balcones van en nodos `Details_…`, sin colisión y fuera de la versión liviana de los mapas
 por partes. `--no-facade-details` deja las fachadas planas de antes.
 
@@ -276,6 +285,26 @@ apagan con la regla `"decals": {"enabled": false}`.
 Lo que cuesta, medido con los mismos datos: Santiago centro (radio 250 m) pasa de 14,1 a 20,6 MB y de
 186 a 273 mil triángulos; Ámsterdam (radio 300 m) de 20,8 a 33,8 MB. De ese aumento, unos 4 MB son
 texturas, que en un mapa por partes se guardan una sola vez.
+
+### Suelo, pasto y plazas
+
+![Plaza, calle y prado con la variación del suelo, las matas de pasto y el adoquinado de plaza](docs/calidad.jpg)
+
+- **El suelo no se repite.** Sobre la textura, que se repite cada pocos metros, va un color por vértice
+  que cambia a escala de decenas de metros: manchas más claras y más oscuras y, en el pasto, zonas más
+  secas. Sale de la posición en el mundo, así que no tiene costuras entre partes del mapa y es igual en
+  cada generación.
+- **El tinte del satélite tiene tope.** El color visto desde arriba acerca el tono del suelo natural,
+  pero no lo oscurece más de un cuarto ni tuerce un canal más que los otros (antes el pasto quedaba gris).
+- **Matas de pasto.** En el campo (`natural=grassland`, `landuse=meadow`, pasto visto en la imagen
+  fuera de la ciudad) se reparten matas de pasto silvestre. En un césped de ciudad solo van donde no
+  entra la cortadora: en el borde y al pie de cada árbol. Nunca sobre calles, veredas, senderos, agua ni
+  edificios. Regla `grass`: `{"enabled": true, "spacing": 1.2, "max": 12000}`. En Chiloé rural (radio
+  250 m) son 12 000 matas, unos 75 mil triángulos y 3 MB más.
+- **Plazas enteras.** Un área peatonal de OSM (`highway=pedestrian` o `footway` cerrada con
+  `area=yes`) se pavimenta completa, no solo la franja de su contorno. Los prados, jardineras y piletas
+  dibujados adentro conservan su suelo. El pavimento lleva una guarda más oscura a lo largo del borde
+  y, en las plazas de más de 500 m², una cuadrícula de juntas cada 7 m alineada con la plaza.
 
 ## Detalle urbano: letreros, toldos, autos y cables
 

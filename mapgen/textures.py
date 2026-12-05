@@ -640,6 +640,60 @@ def leaf_cards(size: int = 768) -> bytes:
     return out.getvalue()
 
 
+GRASS_CELLS = {"lawn": 0.0, "wild": 0.5}  # u de la mitad izquierda de cada casillero (la lámina es de 2 x 1)
+
+
+@functools.lru_cache(maxsize=None)
+def grass_cards(width: int = 512) -> bytes:
+    """Lámina de matas de pasto caladas (PNG con transparencia), en gris verdoso claro: el tono lo da el color por vértice.
+
+    Izquierda: pasto corto de prado, tupido. Derecha: pasto silvestre, más alto y suelto, con alguna espiga.
+    La base de cada mata está en el borde de abajo."""
+    rng = np.random.default_rng(149)
+    scale = 2
+    cell_w, cell_h = width * scale // 2, width * scale // 2
+    rgb = Image.new("RGB", (cell_w * 2, cell_h), (160, 205, 100))
+    alpha = Image.new("L", (cell_w * 2, cell_h), 0)
+    d_rgb, d_a = ImageDraw.Draw(rgb), ImageDraw.Draw(alpha)
+
+    def blade(x: float, length: float, lean: float, width_px: float, tone: float, ox: int):
+        # Hoja curva y aguzada: un polígono de la base a la punta, más clara arriba.
+        steps = 6
+        left, right = [], []
+        for k in range(steps + 1):
+            t = k / steps
+            cx = ox + x + lean * length * t * t
+            cy = cell_h - 1 - length * t
+            w = width_px * (1.0 - t) ** 0.8 / 2
+            left.append((cx - w, cy))
+            right.append((cx + w, cy))
+        shade = int(150 + 90 * tone)
+        tip = int(min(255, shade + 30))
+        d_rgb.polygon(left + right[::-1], fill=(int(shade * 0.78), shade, int(shade * 0.5)))
+        d_rgb.line([left[-2], left[-1]], fill=(tip, tip, int(tip * 0.85)), width=max(1, int(width_px / 3)))
+        d_a.polygon(left + right[::-1], fill=255)
+
+    for ox, count, tall, spread in ((0, 150, 0.55, 0.9), (cell_w, 70, 0.95, 0.8)):
+        for _ in range(count):
+            x = cell_w * (0.5 + rng.normal(0.0, 0.2) * spread)
+            x = float(np.clip(x, cell_w * 0.04, cell_w * 0.96))
+            length = cell_h * tall * rng.uniform(0.45, 1.0) * (1.0 - abs(x / cell_w - 0.5) * 0.9)
+            blade(x, length, rng.uniform(-0.35, 0.35), cell_w * rng.uniform(0.012, 0.022), rng.uniform(0.0, 1.0), ox)
+        if ox:
+            for _ in range(5):  # espigas
+                x = ox + cell_w * rng.uniform(0.2, 0.8)
+                top = cell_h * (1.0 - tall * rng.uniform(0.8, 0.98))
+                d_rgb.line([(x, cell_h - 1), (x + rng.uniform(-8, 8), top)], fill=(196, 190, 150), width=3)
+                d_a.line([(x, cell_h - 1), (x, top)], fill=255, width=3)
+                d_rgb.ellipse([x - 5, top - 2, x + 5, top + cell_h * 0.07], fill=(214, 200, 150))
+                d_a.ellipse([x - 5, top - 2, x + 5, top + cell_h * 0.07], fill=255)
+    rgb = rgb.resize((width, width // 2), Image.LANCZOS)
+    alpha = alpha.resize((width, width // 2), Image.LANCZOS)
+    out = io.BytesIO()
+    Image.merge("RGBA", (*rgb.split(), alpha)).save(out, format="PNG", optimize=True)
+    return out.getvalue()
+
+
 @functools.lru_cache(maxsize=None)
 def bark_relief(size: int = 256) -> bytes:
     """Mapa de normales de la corteza: las vetas oscuras son surcos."""

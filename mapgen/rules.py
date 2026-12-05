@@ -60,6 +60,8 @@ DEFAULT_RULES: dict = {
     },
     # Tapas, rejillas, parches y grietas selladas sobre el asfalto.
     "decals": {"enabled": True},
+    # Matas de pasto sobre parques y prados: una cada ``spacing`` metros, hasta ``max``.
+    "grass": {"enabled": True, "spacing": 1.2, "max": 12000},
     # Letreros con el nombre de cada local y toldos sobre algunas vitrinas.
     "shop_signs": {"max": 160, "awnings": True},
     # Autos estacionados (solo con --parked-cars): cuántos como máximo y qué fracción de los puestos se ocupa.

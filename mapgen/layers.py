@@ -8,7 +8,7 @@ import zlib
 import mapbox_earcut as earcut
 import numpy as np
 import shapely
-from shapely.geometry import Polygon
+from shapely.geometry import LineString, Polygon
 from shapely.geometry.polygon import orient
 from shapely.ops import unary_union
 
@@ -134,7 +134,54 @@ class Chunk:
 # -------------------------------------------------------------------- terreno
 
 
-def build_terrain(hf: HeightField, chunk: Chunk, i0: int, i1: int, j0: int, j1: int, colour=None) -> MeshBuilder:
+def _lattice(ix: np.ndarray, iy: np.ndarray, salt: int) -> np.ndarray:
+    """Valor pseudoaleatorio en [0, 1) para cada nudo entero de la grilla: el mismo en cualquier corrida y baldosa."""
+    h = (ix.astype(np.int64) * 374761393 + iy.astype(np.int64) * 668265263 + salt * 2147483647) & 0xFFFFFFFF
+    h = ((h ^ (h >> 13)) * 1274126177) & 0xFFFFFFFF
+    return ((h ^ (h >> 16)) & 0xFFFFFF) / float(0x1000000)
+
+
+def world_noise(x, y, scale: float, salt: int = 0) -> np.ndarray:
+    """Ruido suave en [-1, 1] según la posición en el mundo, de grano ``scale`` metros. No tiene costuras entre partes."""
+    gx, gy = np.asarray(x, dtype=np.float64) / scale, np.asarray(y, dtype=np.float64) / scale
+    x0, y0 = np.floor(gx), np.floor(gy)
+    fx, fy = gx - x0, gy - y0
+    fx, fy = fx * fx * (3 - 2 * fx), fy * fy * (3 - 2 * fy)
+    a, b = _lattice(x0, y0, salt), _lattice(x0 + 1, y0, salt)
+    c, d = _lattice(x0, y0 + 1, salt), _lattice(x0 + 1, y0 + 1, salt)
+    return (a + (b - a) * fx + (c - a) * fy + (a - b - c + d) * fx * fy) * 2.0 - 1.0
+
+
+# Suelo -> (cuánto cambia el brillo de un lugar a otro, cuánto se seca o amarillea)
+GROUND_VARIATION = {
+    "grass": (0.13, 0.16), "forest": (0.12, 0.08), "scrub": (0.12, 0.1), "farmland": (0.1, 0.12),
+    "dirt": (0.1, 0.0), "sand": (0.06, 0.0), "rock": (0.09, 0.0), "gravel": (0.08, 0.0),
+    "paved": (0.07, 0.0), "concrete": (0.07, 0.0), "snow": (0.03, 0.0),
+}  # fmt: skip
+
+
+def ground_variation(x, y, kind: str) -> np.ndarray:
+    """Color por vértice que rompe la repetición de un suelo: manchas más claras y oscuras, y pasto más seco a ratos.
+
+    La textura se repite cada pocos metros; esto cambia a escala de decenas de metros, como el pasto pisado,
+    la sombra de un árbol que ya no está o el pavimento más gastado."""
+    bright, dry = GROUND_VARIATION.get(kind, (0.06, 0.0))
+    light = 0.65 * world_noise(x, y, 9.0, 1) + 0.35 * world_noise(x, y, 31.0, 2)
+    out = np.repeat((1.0 + bright * light)[:, None], 3, axis=1)
+    if dry:
+        parched = np.clip(world_noise(x, y, 23.0, 3) * 1.6 - 0.2, 0.0, 1.0) * dry
+        out *= np.column_stack([1.0 + 0.6 * parched, 1.0 - 0.15 * parched, 1.0 - 0.6 * parched])
+    return np.clip(out, 0.0, 1.0).astype(np.float32) / max(1.0, 1.0 + bright)
+
+
+def _vary(colour, points: np.ndarray, kind: str | None):
+    if kind is None:
+        return colour
+    base = np.ones(3, dtype=np.float32) if colour is None else np.asarray(colour, dtype=np.float32)
+    return ground_variation(points[:, 0], points[:, 1], kind) * base
+
+
+def build_terrain(hf: HeightField, chunk: Chunk, i0: int, i1: int, j0: int, j1: int, colour=None, kind: str | None = None) -> MeshBuilder:
     """Malla del terreno para las celdas [i0, i1] x [j0, j1] de la grilla."""
     xs = hf.x0 + np.arange(i0, i1 + 1) * hf.dx
     ys = hf.y0 + np.arange(j0, j1 + 1) * hf.dy
@@ -154,19 +201,19 @@ def build_terrain(hf: HeightField, chunk: Chunk, i0: int, i1: int, j0: int, j1: 
         nrm.reshape(-1, 3),
         idx,
         chunk.uv(gx.ravel(), gy.ravel()),
-        colour,
+        _vary(colour, np.column_stack([gx.ravel(), gy.ravel()]), kind),
     )
     return mesh
 
 
-def drape(mesh: MeshBuilder, geom, hf: HeightField, bounds, cell: float, offset: float, uv_scale: float, color=None):
-    """Apoya polígonos sobre el terreno, cortados para seguir su relieve."""
+def drape(mesh: MeshBuilder, geom, hf: HeightField, bounds, cell: float, offset: float, uv_scale: float, color=None, kind: str | None = None):
+    """Apoya polígonos sobre el terreno, cortados para seguir su relieve. Con ``kind``, el color varía como ese suelo."""
     for piece in split_by_grid(geom, bounds, cell):
         verts, idx = triangulate(piece)
         if not len(idx):
             continue
         z = hf.sample(verts[:, 0], verts[:, 1]) + offset
-        mesh.add(np.column_stack([verts, z]), UP, idx, verts / uv_scale, color)
+        mesh.add(np.column_stack([verts, z]), UP, idx, verts / uv_scale, _vary(color, verts, kind))
 
 
 # ------------------------------------------------------------------ edificios
@@ -280,6 +327,66 @@ def _wall_runs(ring: np.ndarray) -> list[list[int]]:
     return runs
 
 
+PARTY_TOLERANCE = 0.6  # metros: un muro a esta distancia de otro edificio está pegado a él
+
+
+def party_wall_test(neighbours: list, own: Polygon | None = None):
+    """``blind(p0, p1)``: ¿el muro entre esos dos puntos está pegado a un vecino? None si no hay vecinos.
+
+    Un muro medianero no tiene ventanas: lo que asoma sobre el vecino más bajo es un muro ciego.
+    """
+    if own is not None:
+        # Dos contornos que se montan de verdad no son vecinos pegados sino datos dudosos: ahí no se adivina.
+        neighbours = [n for n in neighbours if n.intersection(own).area <= 0.05 * min(n.area, own.area) + 1.0]
+    if not neighbours:
+        return None
+    # Solo la franja a lo largo del contorno del vecino: un muro que cae dentro de él es un dato mal dibujado, no un medianero.
+    zone = unary_union([n.boundary.buffer(PARTY_TOLERANCE, join_style="mitre") for n in neighbours])
+    shapely.prepare(zone)
+
+    def blind(p0, p1) -> bool:
+        seg = LineString([tuple(p0), tuple(p1)])
+        if seg.length < 0.5 or not zone.intersects(seg):
+            return False
+        return seg.intersection(zone).length >= 0.6 * seg.length
+
+    return blind
+
+
+def _split_runs(runs: list[list[int]], flags: dict[int, bool]) -> list[list[int]]:
+    """Parte cada muro en los tramos que no son medianeros."""
+    out = []
+    for run in runs:
+        piece: list[int] = []
+        for i in run:
+            if flags.get(i):
+                if piece:
+                    out.append(piece)
+                piece = []
+            else:
+                piece.append(i)
+        if piece:
+            out.append(piece)
+    return out
+
+
+def add_blind_wall(mesh: MeshBuilder, p0, p1, base: float, top: float, colour, size: float = 4.0) -> None:
+    """Muro ciego entre ``p0`` y ``p1``: la textura va en metros, así calza con el muro de al lado."""
+    length = float(np.hypot(p1[0] - p0[0], p1[1] - p0[1]))
+    if length < 1e-4:
+        return
+    normal = np.array([(p1[1] - p0[1]) / length, -(p1[0] - p0[0]) / length, 0.0], dtype=np.float32)
+    # La u parte de una coordenada del mundo, para que dos muros seguidos no repitan la misma mancha.
+    u0 = (abs(p0[0]) * 0.37 + abs(p0[1]) * 0.61) / size
+    mesh.add(
+        [[p0[0], p0[1], base], [p1[0], p1[1], base], [p1[0], p1[1], top], [p0[0], p0[1], top]],
+        normal,
+        [0, 1, 2, 0, 2, 3],
+        [[u0, -base / size], [u0 + length / size, -base / size], [u0 + length / size, -top / size], [u0, -top / size]],
+        colour,
+    )
+
+
 def add_walls(
     mesh: MeshBuilder,
     poly: Polygon,
@@ -291,8 +398,14 @@ def add_walls(
     style: str,
     bay_width: float = 3.4,
     level_height: float = LEVEL_HEIGHT,
-):
+    blind=None,
+    blind_mesh: MeshBuilder | None = None,
+) -> int:
+    """Muros con ventanas repartidas por módulo. Con ``blind`` y ``blind_mesh``, los medianeros van ciegos aparte.
+
+    Devuelve cuántos tramos de muro quedaron ciegos."""
     floors = max(1, round((top - ref) / level_height))
+    blinded = 0
     u_shift = int(_hash01(osm_id, 1) * FACADE_BAYS)
     v_shift = int(_hash01(osm_id, 2) * FACADE_FLOORS)
     v_top = v_shift / FACADE_FLOORS
@@ -305,7 +418,15 @@ def add_walls(
             continue
         nxt = np.roll(ring, -1, axis=0)
         lengths = np.linalg.norm(nxt - ring, axis=1)
-        for run in _wall_runs(ring):
+        runs = _wall_runs(ring)
+        if blind is not None and blind_mesh is not None:
+            flags = {i: bool(blind(ring[i], nxt[i])) for i in range(len(ring))}
+            for i, flag in flags.items():
+                if flag:
+                    add_blind_wall(blind_mesh, ring[i], nxt[i], base, top, colour)
+                    blinded += 1
+            runs = _split_runs(runs, flags)
+        for run in runs:
             total = float(lengths[run].sum())
             if total < 0.05:
                 continue
@@ -332,6 +453,7 @@ def add_walls(
                     [[ua, v_base], [ub, v_base], [ub, v_top], [ua, v_top]],
                     colour,
                 )
+    return blinded
 
 
 def building_colour(tags: dict, osm_id: int, style: str) -> np.ndarray:
@@ -584,8 +706,21 @@ def is_retail(tags: dict) -> bool:
     return tags.get("amenity") in RETAIL_AMENITIES or tags.get("tourism") == "hotel"
 
 
-def add_shopfront(mesh: MeshBuilder, poly: Polygon, low: float, high: float, colour, osm_id: int, bay_width: float = SHOPFRONT_BAY):
-    """Franja de vitrinas entre ``low`` y ``high`` en todos los muros: una vitrina entera por módulo."""
+def _plain_band(mesh: MeshBuilder, p0, p1, low: float, high: float, colour, length: float) -> None:
+    """Un tramo de zócalo sin vitrina: toma solo el machón liso del borde de un módulo."""
+    if length < 1e-4:
+        return
+    normal = np.array([(p1[1] - p0[1]) / length, -(p1[0] - p0[0]) / length, 0.0], dtype=np.float32)
+    u0, u1 = 0.005 / FACADE_BAYS, 0.04 / FACADE_BAYS
+    mesh.add([[p0[0], p0[1], low], [p1[0], p1[1], low], [p1[0], p1[1], high], [p0[0], p0[1], high]], normal, [0, 1, 2, 0, 2, 3],
+             [[u0, 1.0], [u1, 1.0], [u1, 0.0], [u0, 0.0]], colour)  # fmt: skip
+
+
+def add_shopfront(mesh: MeshBuilder, poly: Polygon, low: float, high: float, colour, osm_id: int, bay_width: float = SHOPFRONT_BAY, blind=None,
+                  blind_mesh: MeshBuilder | None = None, blind_colour=None):  # fmt: skip
+    """Franja de vitrinas entre ``low`` y ``high`` en todos los muros: una vitrina entera por módulo.
+
+    Un muro medianero (``blind``) lleva solo el machón liso: ahí no hay vitrina que valga."""
     u_shift = int(_hash01(osm_id, 5) * FACADE_BAYS)
     poly = orient(poly, 1.0)
     for line in [poly.exterior, *poly.interiors]:
@@ -594,7 +729,17 @@ def add_shopfront(mesh: MeshBuilder, poly: Polygon, low: float, high: float, col
             continue
         nxt = np.roll(ring, -1, axis=0)
         lengths = np.linalg.norm(nxt - ring, axis=1)
+        flags = {i: bool(blind(ring[i], nxt[i])) for i in range(len(ring))} if blind is not None else {}
         for run in _wall_runs(ring):
+            if any(flags.get(i) for i in run):
+                for k in [i for i in run if flags.get(i)]:
+                    if blind_mesh is not None:
+                        add_blind_wall(blind_mesh, ring[k], nxt[k], low, high, colour if blind_colour is None else blind_colour)
+                    else:
+                        _plain_band(mesh, ring[k], nxt[k], low, high, colour, lengths[k])
+                run = [i for i in run if not flags.get(i)]
+                if not run:
+                    continue
             total = float(lengths[run].sum())
             if total < 0.05:
                 continue

@@ -151,6 +151,7 @@ tendido en el trópico. Con `false` la tabla se usa tal cual en todo el mundo:
 | `signs.offset`, `height`, `max` | Distancia al borde de la calzada, altura del centro de la placa y tope de señales | 0,7 m, 2,2 m, 400 |
 | `decals.enabled` | Tapas de cámara, rejillas, parches y grietas selladas sobre el asfalto | sí |
 | `shop_signs.max`, `awnings` | Tope de letreros con el nombre de los locales (0 los apaga) y si algunos llevan toldo | 160, sí |
+| `grass.enabled`, `spacing`, `max` | Matas de pasto en prados del campo y en los bordes de los céspedes; distancia entre matas y tope | sí, 1,2 m, 12 000 |
 | `parked_cars.max`, `occupancy` | Con `--parked-cars`: tope de autos y fracción de los puestos que se ocupa | 500, 0,6 |
 
 Dónde va cada cosa:

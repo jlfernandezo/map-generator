@@ -58,6 +58,7 @@ class Streets:
     signs: list = field(default_factory=list)  # señales: (x, y, giro, tipo, texto)
     medians: object = None  # bandejones centrales
     decks: object = None  # planta de los puentes: nada crece ni se planta ahí
+    paths: object = None  # senderos y veredas sueltas: nada crece encima
     parking_spots: list = field(default_factory=list)  # puestos de estacionamiento en la calle: (x, y, giro)
 
     def ground_offset(self, x, y) -> np.ndarray:
@@ -134,6 +135,51 @@ def classify_way(feature: Feature, rules: dict) -> Way | None:
         width = explicit if explicit and 0.8 <= explicit <= 20.0 else float(rules["paths"][highway])
         return Way(feature, feature.geom, "path", highway, width, 0, False, 0.0, 0.0, {})
     return None
+
+
+SOFT_KINDS = ("park", "ground", "wood", "water")
+
+
+def plaza_areas(features: list, area) -> Polygon:
+    """Áreas peatonales de OSM (``highway=pedestrian`` o ``footway`` cerrada con ``area=yes``), sin lo que tienen adentro:
+    prados, jardineras y piletas se quedan con su propio suelo."""
+    squares = []
+    for f in features:
+        if f.kind != "road" or f.tags.get("highway") not in ("pedestrian", "footway") or f.tags.get("area") != "yes":
+            continue
+        coords = list(f.geom.coords)
+        if len(coords) >= 4 and coords[0] == coords[-1]:
+            poly = Polygon(coords).buffer(0)
+            if poly.area >= 20.0:
+                squares.append(poly)
+    if not squares:
+        return Polygon()
+    plaza = unary_union(squares).intersection(area)
+    inner = [f.geom for f in features if f.kind in SOFT_KINDS and f.geom.geom_type in ("Polygon", "MultiPolygon")
+             and f.geom.intersects(plaza) and f.geom.area < 0.8 * plaza.area]  # fmt: skip
+    return plaza.difference(unary_union(inner)) if inner else plaza
+
+
+def plaza_bands(plaza, edge: float = 0.5, width: float = 0.6, every: float = 7.0, line: float = 0.35):
+    """Guardas de una plaza: una franja a lo largo de cada borde y, en las grandes, una cuadrícula alineada con ella."""
+    out = [plaza.buffer(-edge, join_style="mitre").difference(plaza.buffer(-edge - width, join_style="mitre"))]
+    for piece in layers.polygons_of(plaza):
+        if piece.area < 500.0:
+            continue
+        frame = piece.minimum_rotated_rectangle
+        if frame.geom_type != "Polygon":
+            continue
+        c = np.asarray(frame.exterior.coords)[:4]
+        u, v = c[1] - c[0], c[3] - c[0]
+        lu, lv = float(np.linalg.norm(u)), float(np.linalg.norm(v))
+        if lu < 1e-3 or lv < 1e-3:
+            continue
+        lines = [LineString([c[0] + u * t / lu, c[0] + u * t / lu + v]) for t in np.arange(every, lu - every / 2, every)]
+        lines += [LineString([c[0] + v * t / lv, c[0] + v * t / lv + u]) for t in np.arange(every, lv - every / 2, every)]
+        if lines:
+            grid = unary_union(lines).buffer(line / 2, cap_style="flat")
+            out.append(grid.intersection(piece.buffer(-edge - width, join_style="mitre")))
+    return unary_union(out)
 
 
 def junction_points(ways: list[Way]) -> dict[tuple[float, float], float]:
@@ -868,13 +914,13 @@ def build_streets(
         if not zone.is_empty:
             paved = paved.difference(zone)
             layers.drape(colour_mesh, zone, hf, bounds, cell, ROAD_OFFSET, 4.0, list(colour))
-    layers.drape(road_mesh, paved, hf, bounds, cell, ROAD_OFFSET, 4.0)
+    layers.drape(road_mesh, paved, hf, bounds, cell, ROAD_OFFSET, 4.0, kind="paved")
     gravel_mesh = MeshBuilder()
     gravel = layers.buffer_lines([(w.line, w.width) for w in roads if w.unpaved], area)
     if not gravel.is_empty:
         layers.drape(gravel_mesh, gravel.difference(paved) if not paved.is_empty else gravel, hf, bounds, cell, ROAD_OFFSET - 0.02, 3.0)
     if not sidewalks.is_empty:
-        layers.drape(walk_mesh, sidewalks, hf, bounds, cell, sidewalk_top, 2.0)
+        layers.drape(walk_mesh, sidewalks, hf, bounds, cell, sidewalk_top, 2.0, kind="paved")
         _add_curb(walk_mesh, sidewalks, hf, sidewalk_top, -0.15, cell)
     for _, inner, outer in notches:
         # Rebaje de solera: una rampa desde la calzada hasta la vereda.
@@ -890,7 +936,14 @@ def build_streets(
     walkable = [w for w in paths if not (w.highway == "cycleway" and cycle_colour and cycle_rule["colour_paths"])]
     taken = unary_union([carriage, result._raised])
     paths_geom = layers.buffer_lines([(w.line, w.width) for w in walkable], area).difference(taken)
-    layers.drape(path_mesh, paths_geom, hf, bounds, cell, 0.09, 2.0)
+    plaza_mesh = MeshBuilder()
+    plaza = plaza_areas(features, area).difference(unary_union([taken, built_geom]))
+    if not plaza.is_empty:
+        # Una plaza se pavimenta entera, no solo la franja de su contorno; y lleva guardas de otra piedra.
+        paths_geom = unary_union([paths_geom, plaza])
+        layers.drape(plaza_mesh, plaza_bands(plaza), hf, bounds, cell, 0.095, 2.0, [0.62, 0.6, 0.57], kind="paved")
+    layers.drape(path_mesh, paths_geom, hf, bounds, cell, 0.09, 2.0, kind="paved")
+    result.paths = paths_geom
     if len(walkable) < len(paths):
         riding = [w for w in paths if w not in walkable]
         path_paint: list = []
@@ -933,7 +986,7 @@ def build_streets(
 
     result.meshes = {
         "Decals": decal_mesh,
-        "Roads": road_mesh, "RoadsUnpaved": gravel_mesh, "Sidewalks": walk_mesh, "Paths": path_mesh, "Markings": mark_mesh,
+        "Roads": road_mesh, "RoadsUnpaved": gravel_mesh, "Sidewalks": walk_mesh, "Paths": path_mesh, "PlazaBands": plaza_mesh, "Markings": mark_mesh,
         "ColouredLanes": colour_mesh, "Medians": median_mesh, "Bridges": bridge_mesh,
     }  # fmt: skip
 
