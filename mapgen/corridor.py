@@ -182,11 +182,14 @@ class Plan:
         return float(sum(line.length for line in self.lines))
 
 
-def _square(bounds, step: float, chunk_size: float, margin: float) -> tuple[tuple[float, float], float, float]:
-    """Cuadrado de trabajo: centro, radio y lado de baldosa, con las esquinas en la grilla global."""
+def _square(bounds, step: float, chunk_size: float, margin: float, anchor: tuple[float, float] = (0.0, 0.0)) -> tuple[tuple[float, float], float, float]:
+    """Cuadrado de trabajo: centro, radio y lado de baldosa, con las esquinas en la grilla global.
+
+    ``anchor`` es un punto cualquiera de esa grilla (la esquina del relieve de un mapa ya generado).
+    """
     unit = 16.0 * step  # la grilla del terreno y las de los cortes de calles y agua son divisores de esto
-    x0 = math.floor((bounds[0] - margin) / unit) * unit
-    y0 = math.floor((bounds[1] - margin) / unit) * unit
+    x0 = anchor[0] + math.floor((bounds[0] - margin - anchor[0]) / unit) * unit
+    y0 = anchor[1] + math.floor((bounds[1] - margin - anchor[1]) / unit) * unit
     need = max(bounds[2] + margin - x0, bounds[3] + margin - y0, 2 * unit)
     n = max(1, math.ceil(need / chunk_size - 1e-9))
     while True:
@@ -425,6 +428,11 @@ class Piece:
     strip: object
     margin: float = MARGIN
     lod: bool = True
+    # Al agrandar un mapa: la zona nueva completa. Los edificios se cortan en su borde (como en el borde de
+    # cualquier mapa) en vez de ir enteros, porque lo que queda fuera ya está, o estará, en la zona vecina.
+    limit: object = None
+    fade: float = 24.0  # metros en que el relieve se suelta del de los vecinos
+    writer: object = None  # quién escribe el tramo: por omisión, un .glb suelto con texturas compartidas
     neighbours: list = field(default_factory=list)  # (x0, y0, paso, alturas, franja) de tramos ya generados, en metros globales
     heights: object = None  # el relieve con que quedó, para coserle los que vienen
     row: dict = field(default_factory=dict)  # lo que va al índice
@@ -445,10 +453,26 @@ class Piece:
 
     def owns_building(self, geom) -> bool:
         """Un edificio va entero en un solo tramo: toca la franja y su centro queda más cerca de este eje."""
-        if geom.is_empty or not shapely.intersects(self.strip, geom):
+        if self.limit is not None:
+            geom = geom.intersection(self.limit)
+            if geom.is_empty or geom.area <= 0:
+                return False
+        elif geom.is_empty or not shapely.intersects(self.strip, geom):
             return False
         centre = geom.centroid
         return bool(shapely.contains_xy(self.cell, centre.x, centre.y))
+
+    def building_parts(self, geom, area) -> list[tuple[object, bool]]:
+        """Qué se construye de un edificio: [(planta, solo de contexto)]. Lo de contexto no se dibuja aquí."""
+        owned = self.owns_building(geom)
+        if self.limit is None:
+            return [(geom, False)] if owned else [(geom.intersection(area), True)]
+        return [(geom.intersection(self.limit), not owned), (geom.intersection(area).difference(self.limit), True)]
+
+    def write(self, out: str, nodes: list[Node], materials: list, extras: dict, **how) -> dict:
+        from .tiles import write_part
+
+        return self.writer(self, out, nodes, materials, extras, **how) if self.writer else write_part(out, nodes, materials, extras, **how)
 
     def inside(self, x, y) -> np.ndarray:
         return shapely.contains_xy(self.clip, np.asarray(x, dtype=np.float64), np.asarray(y, dtype=np.float64))
@@ -460,10 +484,14 @@ class Piece:
         return [row for row, ok in zip(rows, mask) if ok]
 
     def stitch(self, hf) -> None:
-        """Lleva el relieve al de los tramos vecinos ya generados cerca de su franja, y se va soltando en 24 m."""
+        """Lleva el relieve al de los tramos vecinos ya generados cerca de su franja, y se va soltando de a poco."""
         gx = hf.x0 + self.offset[0] + np.arange(hf.nx) * hf.dx
         gy = hf.y0 + self.offset[1] + np.arange(hf.ny) * hf.dy
-        hold, fade = 2.0 * max(hf.dx, hf.dy), 24.0
+        hold, fade = 2.0 * max(hf.dx, hf.dy), float(self.fade)
+        original = hf.heights.copy()
+        known = np.zeros(hf.heights.shape, dtype=bool)  # celdas donde algún vecino tiene relieve
+        held = np.zeros(hf.heights.shape, dtype=bool)  # celdas que quedaron iguales a las de un vecino
+        strips = []
         for x0, y0, step, heights, strip in self.neighbours:
             if abs(step - hf.dx) > 1e-6 or abs(step - hf.dy) > 1e-6:
                 continue
@@ -480,6 +508,35 @@ class Piece:
             theirs = heights[np.ix_(j[jj], i[ii])]
             view = hf.heights[np.ix_(jj, ii)]
             hf.heights[np.ix_(jj, ii)] = weight * theirs + (1.0 - weight) * view
+            known[np.ix_(jj, ii)] = True
+            held[np.ix_(jj, ii)] |= weight >= 1.0
+            strips.append(strip)
+        if strips and held.any() and not known.all():
+            # Más allá de donde el vecino tiene datos (un mapa termina justo en su borde) no hay con qué mezclar celda a
+            # celda: ahí se arrastra la diferencia medida en la celda igualada más cercana y se la deja ir con la distancia.
+            # Sin esto, dos descargas del relieve que no coinciden dejarían un escalón pegado a la unión.
+            mx, my = np.meshgrid(gx, gy)
+            away = shapely.distance(unary_union(strips), shapely.points(mx.ravel(), my.ravel())).reshape(mx.shape)
+            weight = np.clip(1.0 - (away - hold) / fade, 0.0, 1.0)
+            target = np.argwhere(~known & (weight > 0.0))
+            source = np.argwhere(held)
+            if len(target):
+                shift = (hf.heights - original)[held]
+                carried = np.zeros(hf.heights.shape)
+                carried[held] = shift
+                for start in range(0, len(target), 2048):
+                    block = target[start : start + 2048]
+                    gap = ((block[:, None, :] - source[None, :, :]) ** 2).sum(axis=2)
+                    carried[block[:, 0], block[:, 1]] = shift[np.argmin(gap, axis=1)]
+                free = np.zeros(hf.heights.shape, dtype=bool)
+                free[target[:, 0], target[:, 1]] = True
+                for _ in range(3):  # la diferencia arrastrada cambia de a saltos entre celdas de origen: se suaviza
+                    padded = np.pad(carried, 1, mode="edge")
+                    blurred = sum(padded[a : a + carried.shape[0], b : b + carried.shape[1]] for a in range(3) for b in range(3)) / 9.0
+                    near = np.pad(free | held, 1, mode="edge")
+                    count = sum(near[a : a + carried.shape[0], b : b + carried.shape[1]] for a in range(3) for b in range(3))
+                    carried = np.where(free & (count == 9), blurred, carried)
+                hf.heights[free] += (weight * carried)[free]
         self.heights = (hf.x0 + self.offset[0], hf.y0 + self.offset[1], float(hf.dx), hf.heights.copy())
 
     def cut(self, nodes: list[Node]) -> list[Node]:

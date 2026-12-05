@@ -161,6 +161,67 @@ def _triangles(nodes: list[Node]) -> int:
     return total
 
 
+def _write_tile(root: Path, name: str, tile_id: str, key: Key, box, tile_nodes: list[Node], materials: list[Material], extras: dict | None,
+                instancing: bool, compact: bool, far: bool, prepare) -> dict:  # fmt: skip
+    """Escribe una baldosa (y su versión liviana) y devuelve su fila del índice."""
+    texture_dir = str(root / TEXTURES)
+    kx, ky = key
+    west, south, east, north = box
+    low, high = _height_range(tile_nodes)
+    if not np.isfinite(low):
+        low = high = 0.0
+    tile_extras = {**(extras or {}), "tile": [kx, ky]}
+    full = prepare(tile_nodes) if prepare else tile_nodes
+    write_glb(str(root / f"{name}.glb"), full, materials, tile_extras, instancing=instancing, compact=compact,
+              texture_dir=texture_dir, texture_uri=TEXTURES + "/")  # fmt: skip
+    row = {
+        "id": tile_id,
+        "x": kx,
+        "y": ky,
+        "file": f"{name}.glb",
+        "lod": None,
+        # Caja en ejes de Godot (X este, Y arriba, -Z norte).
+        "min": [round(west, 2), round(low, 2), round(-north, 2)],
+        "max": [round(east, 2), round(high, 2), round(-south, 2)],
+        "triangles": _triangles(tile_nodes),
+        "bytes": os.path.getsize(root / f"{name}.glb"),
+    }
+    distant = far_version(tile_nodes) if far else []
+    if distant:
+        write_glb(str(root / f"{name}_lod.glb"), distant, materials, {**tile_extras, "lod": True}, instancing=False,
+                  compact=compact, texture_dir=texture_dir, texture_uri=TEXTURES + "/")  # fmt: skip
+        row["lod"] = f"{name}_lod.glb"
+        row["lod_triangles"] = _triangles(distant)
+        row["lod_bytes"] = os.path.getsize(root / f"{name}_lod.glb")
+    return row
+
+
+def append_tiles(folder: str, nodes: list[Node], materials: list[Material], bounds: tuple[float, float, float, float], extras: dict | None = None,
+                 instancing: bool = False, compact: bool = True, far: bool = True, prepare=None) -> list[dict]:  # fmt: skip
+    """Suma a un mapa por partes las baldosas de una zona nueva (``nodes``, ya en coordenadas del mapa).
+
+    Usa la grilla del índice. Si la zona nueva cae en una baldosa que ya existe (el borde del mapa no
+    coincidía con la grilla), su parte va en un archivo aparte de la misma baldosa (``tile_X_Y_b.glb``, id
+    ``X_Y_b``): nada de lo ya escrito se toca. Devuelve las filas agregadas al índice.
+    """
+    root = Path(folder)
+    manifest = json.loads((root / MANIFEST).read_text(encoding="utf-8"))
+    grid = Grid(bounds, float(manifest["tile_size"]))
+    taken = {row["id"] for row in manifest["tiles"]}
+    added = []
+    for key, tile_nodes in partition(nodes, grid).items():
+        tile_id = tile_name(key)
+        for letter in "bcdefghijklmnopqrstuvwxyz":
+            if tile_id not in taken:
+                break
+            tile_id = f"{tile_name(key)}_{letter}"
+        taken.add(tile_id)
+        added.append(_write_tile(root, "tile_" + tile_id, tile_id, key, grid.box(key), tile_nodes, materials, extras, instancing, compact, far, prepare))
+    manifest["tiles"] += added
+    (root / MANIFEST).write_text(json.dumps(manifest, ensure_ascii=False, indent=1), encoding="utf-8")
+    return added
+
+
 def write_tiles(
     folder: str,
     nodes: list[Node],
@@ -186,36 +247,9 @@ def write_tiles(
     texture_dir = str(root / TEXTURES)
     rows = []
     grid = Grid(bounds, size)
-    for (kx, ky), tile_nodes in partition(nodes, grid).items():
-        name = "tile_" + tile_name((kx, ky))
-        west, south, east, north = grid.box((kx, ky))
-        low, high = _height_range(tile_nodes)
-        if not np.isfinite(low):
-            low = high = 0.0
-        tile_extras = {**(extras or {}), "tile": [kx, ky]}
-        full = prepare(tile_nodes) if prepare else tile_nodes
-        write_glb(str(root / f"{name}.glb"), full, materials, tile_extras, instancing=instancing, compact=compact,
-                  texture_dir=texture_dir, texture_uri=TEXTURES + "/")  # fmt: skip
-        row = {
-            "id": tile_name((kx, ky)),
-            "x": kx,
-            "y": ky,
-            "file": f"{name}.glb",
-            "lod": None,
-            # Caja en ejes de Godot (X este, Y arriba, -Z norte).
-            "min": [round(west, 2), round(low, 2), round(-north, 2)],
-            "max": [round(east, 2), round(high, 2), round(-south, 2)],
-            "triangles": _triangles(tile_nodes),
-            "bytes": os.path.getsize(root / f"{name}.glb"),
-        }
-        distant = far_version(tile_nodes) if far else []
-        if distant:
-            write_glb(str(root / f"{name}_lod.glb"), distant, materials, {**tile_extras, "lod": True}, instancing=False,
-                      compact=compact, texture_dir=texture_dir, texture_uri=TEXTURES + "/")  # fmt: skip
-            row["lod"] = f"{name}_lod.glb"
-            row["lod_triangles"] = _triangles(distant)
-            row["lod_bytes"] = os.path.getsize(root / f"{name}_lod.glb")
-        rows.append(row)
+    for key, tile_nodes in partition(nodes, grid).items():
+        rows.append(_write_tile(root, "tile_" + tile_name(key), tile_name(key), key, grid.box(key), tile_nodes, materials, extras,
+                                instancing, compact, far, prepare))  # fmt: skip
     # El índice no guarda totales ni límites del conjunto: cada baldosa se describe sola, así que se le
     # pueden sumar baldosas de una zona vecina sin rehacer nada.
     manifest = {

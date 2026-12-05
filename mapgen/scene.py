@@ -218,13 +218,16 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
     records = []
     for feat in layers.filter_building_parts(features):
         # En un corredor cada edificio va entero en un solo tramo; los de los vecinos solo sirven de contexto.
-        owned = piece is None or piece.owns_building(feat.geom)
-        for poly in layers.polygons_of(feat.geom if piece and owned else feat.geom.intersection(area)):
-            poly = poly.simplify(0.15)
-            if poly.is_empty or poly.area < 4.0:
-                continue
-            height, min_height = layers.building_heights(feat.tags, feat.osm_id, poly.area)
-            records.append({"feat": feat, "poly": poly, "height": height, "min_height": min_height, "skip": not owned})
+        for whole in layers.polygons_of(feat.geom):
+            # La altura sin datos se estima con la planta completa: un edificio cortado por el borde del mapa
+            # queda igual de alto que su otra mitad en el mapa vecino.
+            height, min_height = layers.building_heights(feat.tags, feat.osm_id, whole.area)
+            for shape, context in piece.building_parts(whole, area) if piece else [(whole.intersection(area), False)]:
+                for poly in layers.polygons_of(shape):
+                    poly = poly.simplify(0.15)
+                    if poly.is_empty or poly.area < 4.0:
+                        continue
+                    records.append({"feat": feat, "poly": poly, "height": height, "min_height": min_height, "skip": context})
     marks: list = []
     if opts.buildings and opts.landmarks and records:
         say(0.05, "Identificando edificios emblemáticos")
@@ -1127,14 +1130,18 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
         nodes = piece.cut(nodes)
         extras = {**extras, "corridor_origin_lat": piece.origin[0], "corridor_origin_lon": piece.origin[1],
                   "corridor_offset": [round(piece.offset[0], 3), 0.0, round(-piece.offset[1], 3)]}  # fmt: skip
-        piece.row = tile_export.write_part(str(out), nodes, materials, extras, instancing=opts.instancing, compact=opts.compact,
-                                           far=piece.lod, prepare=light_pieces)  # fmt: skip
-        file_bytes = out.stat().st_size
+        piece.row = piece.write(str(out), nodes, materials, extras, instancing=opts.instancing, compact=opts.compact,
+                                far=piece.lod, prepare=light_pieces)  # fmt: skip
+        file_bytes = piece.row["bytes"]
     elif opts.tiles > 0:
         tiles_dir = out.with_suffix("")
         tile_manifest = tile_export.write_tiles(str(tiles_dir), nodes, materials, opts.tiles, bounds, extras, instancing=opts.instancing,
                                                 compact=opts.compact, far=opts.tiles_lod, prepare=light_pieces)  # fmt: skip
         file_bytes, texture_bytes = tile_export.folder_bytes(str(tiles_dir))
+        # Lo que hace falta para agrandar el mapa después («mapgen extend») sin que se note la unión.
+        from . import extend
+
+        extend.save_map_state(tiles_dir, opts, bounds, hf, elevation, country, rules["driving_side"], veg.summary().get("climate", opts.climate))
     else:
         nodes = light_pieces(nodes)
         write_glb(str(out), nodes, materials, extras, instancing=opts.instancing, compact=opts.compact)

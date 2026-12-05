@@ -50,7 +50,7 @@ jobs:
         shell: bash
         run: |
           mkdir -p paquete/mapgen-${{ matrix.nombre }}
-          cp dist/${{ matrix.archivo }} README.md paquete/mapgen-${{ matrix.nombre }}/
+          cp dist/${{ matrix.archivo }} README.md LICENSE paquete/mapgen-${{ matrix.nombre }}/
           cp -r docs/godot/addons paquete/mapgen-${{ matrix.nombre }}/addons
           # El complemento lleva su propio ejecutable: basta copiar addons/ al proyecto de Godot.
           mkdir -p paquete/mapgen-${{ matrix.nombre }}/addons/mapgen/bin

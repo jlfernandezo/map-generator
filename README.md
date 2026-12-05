@@ -174,7 +174,8 @@ El mapa es un cuadrado de `2 × radio` de lado, centrado en el punto. Opciones m
 un lugar es casi instantáneo.
 
 Para generar solo una franja a lo largo de una línea (el trazado de un metro o un tren) en vez de un
-cuadrado, ver [Modo corredor](#modo-corredor-solo-una-franja-a-lo-largo-de-una-línea).
+cuadrado, ver [Modo corredor](#modo-corredor-solo-una-franja-a-lo-largo-de-una-línea). Para
+agrandar después un mapa por partes, ver [Agrandar un mapa](#agrandar-un-mapa-hacia-los-puntos-cardinales).
 
 ## Reglas de calles
 
@@ -546,6 +547,56 @@ crea él mismo las colisiones y comparte las texturas entre baldosas. Al exporta
 
 Las colisiones solo existen en las baldosas completas: lo que deba chocar con el suelo tiene que estar
 a menos de `near_distance` del nodo `target`.
+
+### Agrandar un mapa hacia los puntos cardinales
+
+Un mapa generado con `--tiles` se puede agrandar después, sin volver a generar lo que ya está:
+
+```bash
+mapgen generate --radius 500 --tiles 250 -o output/ciudad.glb -- -33.4376 -70.6512
+mapgen extend output/ciudad --norte 500 --este 250
+```
+
+| Opción | Para qué |
+|---|---|
+| `--norte`, `--sur`, `--este`, `--oeste` METROS | Cuánto se suma hacia cada lado. Se lleva al múltiplo siguiente del lado de las partes |
+| `--cache-dir`, `--offline` | Como en `generate` |
+| `--mapillary-token` | Solo si el mapa original lo usó (tampoco aquí queda escrito en ningún archivo) |
+
+Cada franja nueva abarca todo el ancho que el mapa tiene en ese momento, así que el mapa sigue siendo
+un rectángulo. Lo demás (reglas, país, clima, resolución, opciones) se toma del mapa original: queda
+guardado en `output/ciudad/_estado/`, que no hace falta copiar al juego. Se puede ampliar las veces
+que se quiera, y si una ampliación se interrumpe, repetir el comando la termina.
+
+Qué cambia en la carpeta:
+
+- Se agregan `tile_X_Y.glb` y `tile_X_Y_lod.glb` en la misma grilla, y sus filas al final de
+  `tiles.json`. Las partes que ya estaban no se tocan: ni los archivos ni sus filas.
+- Por cada zona nueva queda `ampliacion_NNN.json` (metadatos) y `ampliacion_NNN_grafo.json` (grafo de
+  calles). Sus coordenadas son locales a la zona; para llevarlas a las del mapa se suma el `offset`
+  que trae la clave `corridor` del mismo archivo, igual que en el modo corredor.
+
+Cómo calza lo nuevo con lo viejo:
+
+- **Terreno**: lo nuevo toma en el borde exactamente las alturas que ya tenía el mapa y se va
+  acercando de a poco, en unos 100 m, al relieve recién descargado. No queda escalón ni grieta.
+- **Calles, veredas y suelo** se cortan justo en el borde y siguen al otro lado con el mismo ancho y a
+  la misma altura.
+- **Edificios**: uno que el mapa original dejó cortado en su borde se completa del otro lado con la
+  parte que faltaba, con la misma altura; los que caen enteros en lo nuevo salen enteros.
+- **Árboles, postes y señales** se ponen solo en la zona nueva, sin repetir los que ya estaban.
+
+Medido en Santiago centro: un mapa de 500 × 500 m con partes de 250 m, ampliado 250 m al norte y
+250 m al este (5 partes nuevas, 294 edificios, 12 MB), tarda 17 s con los datos ya descargados. En
+las uniones el terreno calza exacto y calles y veredas difieren a lo más 3 cm de altura.
+
+![Mapa ampliado al norte y al este, y una calle que cruza la unión](docs/ampliar.jpg)
+
+Límites: solo sirve para mapas por partes (`--tiles`) generados desde la versión 1.0, que son los que
+guardan `_estado/`; un mapa de un solo `.glb` hay que generarlo de nuevo. El nivel del agua se calcula
+por zona, así que un río que cruza la unión puede cambiar unos centímetros de nivel ahí. Y un cruce de
+calles que quedaba a pocos metros fuera del mapa original no existía para él: sus marcas de pavimento
+empiezan del lado nuevo.
 
 ## Modo corredor: solo una franja a lo largo de una línea
 
@@ -1025,6 +1076,9 @@ elegir un nodo de `entry_nodes("car")` como origen y uno de `exit_nodes("car")` 
   árbol plantado marca dónde hay copa, no cada tronco real.
 
 ## Datos y licencias
+
+El programa es software libre con licencia MIT: ver [LICENSE](LICENSE). La licencia cubre el código;
+los datos con que se arma cada modelo tienen las suyas, que siguen aquí.
 
 El modelo generado contiene datos de terceros; si lo publicas, incluye estas atribuciones
 (también vienen dentro del `.json`):

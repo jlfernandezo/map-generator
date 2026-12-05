@@ -561,9 +561,12 @@ def build_streets(
     if strips or not medians.is_empty:
         # Cerrar las rendijas entre tramos antes de recortar. El bandejón angosto y la solera del ancho son vereda.
         merged = unary_union(strips).buffer(0.4, quad_segs=2).buffer(-0.4, quad_segs=2) if strips else Polygon()
-        sidewalks = unary_union([merged.intersection(area).difference(blocked), medians]).difference(unary_union([grass, tracks]))
+        # El alisado se hace con un metro de sobra y se recorta después: así no redondea las esquinas contra el borde
+        # del mapa, y lo que se agregue más tarde al otro lado calza sin muescas.
+        wide = area.buffer(1.0, join_style="mitre")
+        sidewalks = unary_union([merged.intersection(wide).difference(blocked), medians]).difference(unary_union([grass, tracks]))
         sidewalks = unary_union([p for p in layers.polygons_of(sidewalks.buffer(-0.25).buffer(0.25, quad_segs=2)) if p.area > 3.0])
-        sidewalks = sidewalks.difference(unary_union([carriage, grass, tracks])) if not sidewalks.is_empty else sidewalks
+        sidewalks = sidewalks.intersection(area).difference(unary_union([carriage, grass, tracks])) if not sidewalks.is_empty else sidewalks
 
     # ---- cruces y pasos peatonales
     junctions = junction_points(roads)

@@ -1,4 +1,4 @@
-"""Línea de comandos: ``mapgen generate``, ``mapgen corridor``, ``mapgen serve``, ``mapgen rules`` y ``mapgen doctor``."""
+"""Línea de comandos: ``mapgen generate``, ``mapgen corridor``, ``mapgen extend``, ``mapgen serve``, ``mapgen rules`` y ``mapgen doctor``."""
 
 from __future__ import annotations
 
@@ -50,6 +50,19 @@ def _add_corridor(sub) -> None:
     p.add_argument("-o", "--output", default="output/corredor", help="Carpeta de salida (un .glb y un .json por tramo, texturas y corredor.json)")
     p.set_defaults(lat=0.0, lon=0.0, radius=300.0, tiles=0.0)
     _add_options(p)
+
+
+def _add_extend(sub) -> None:
+    p = sub.add_parser("extend", help="Agranda un mapa por partes (generado con --tiles) hacia el norte, el sur, el este o el oeste")
+    p.add_argument("folder", help="Carpeta del mapa: la que tiene tiles.json")
+    p.add_argument("--norte", "--north", type=float, default=0.0, metavar="METROS", help="Metros que se suman hacia el norte")
+    p.add_argument("--sur", "--south", type=float, default=0.0, metavar="METROS", help="Metros que se suman hacia el sur")
+    p.add_argument("--este", "--east", type=float, default=0.0, metavar="METROS", help="Metros que se suman hacia el este")
+    p.add_argument("--oeste", "--west", type=float, default=0.0, metavar="METROS", help="Metros que se suman hacia el oeste")
+    p.add_argument("--mapillary-token", help="Token de Mapillary (o variable MAPILLARY_TOKEN), si el mapa lo usó")
+    p.add_argument("--cache-dir", default=".mapgen-cache", help="Carpeta de caché de descargas")
+    p.add_argument("--offline", action="store_true", help="No usar la red: solo lo ya descargado en la caché")
+    p.add_argument("--quiet", action="store_true", help="No mostrar el avance")
 
 
 def _add_options(p) -> None:
@@ -206,6 +219,7 @@ def main(argv: list[str] | None = None) -> int:
     sub = parser.add_subparsers(dest="command", required=True)
     _add_generate(sub)
     _add_corridor(sub)
+    _add_extend(sub)
     _add_serve(sub)
     _add_doctor(sub)
     sub.add_parser("rules", help="Muestra las reglas de calles por omisión, para copiarlas y editarlas")
@@ -238,7 +252,12 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Error: falta una biblioteca ({exc}). Ejecuta «mapgen doctor» para ver cuál.", file=sys.stderr)
         return 1
     try:
-        if args.command == "corridor":
+        if args.command == "extend":
+            from . import extend
+
+            summary = extend.extend_map(args.folder, {"norte": args.norte, "sur": args.sur, "este": args.este, "oeste": args.oeste},
+                                        args.cache_dir, args.offline, args.mapillary_token, progress)  # fmt: skip
+        elif args.command == "corridor":
             from pathlib import Path
 
             from . import corridor
