@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "mapgen"
-version = "0.1.0"
+dynamic = ["version"]
 description = "Genera un modelo 3D (glTF) de cualquier punto del mundo, listo para Godot"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -25,8 +25,12 @@ mapgen = "mapgen.cli:main"
 [tool.setuptools]
 packages = ["mapgen"]
 
+[tool.setuptools.dynamic]
+version = { attr = "mapgen.__version__" }
+
 [tool.setuptools.package-data]
-mapgen = ["web/*"]
+# La interfaz web y las bibliotecas que usa (Leaflet y three.js, con sus licencias): ver mapgen/web/vendor/LEEME.md
+mapgen = ["web/*.html", "web/vendor/**/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

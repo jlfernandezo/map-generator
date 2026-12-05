@@ -1,12 +1,16 @@
-"""Línea de comandos: ``mapgen generate`` y ``mapgen serve``."""
+"""Línea de comandos: ``mapgen generate``, ``mapgen serve``, ``mapgen rules`` y ``mapgen doctor``."""
 
 from __future__ import annotations
 
 import argparse
 import json
 import sys
+from typing import TYPE_CHECKING
 
-from .scene import Options, generate
+from . import __version__
+
+if TYPE_CHECKING:  # el generador se carga al usarlo: «mapgen doctor» debe poder avisar que falta una biblioteca
+    from .scene import Options
 
 
 def _add_generate(sub) -> None:
@@ -71,7 +75,16 @@ def _add_serve(sub) -> None:
     p.add_argument("--models", help="Carpeta con modelos .glb propios")
 
 
+def _add_doctor(sub) -> None:
+    p = sub.add_parser("doctor", help="Revisa que Python, las bibliotecas, la caché y los servidores de datos estén en orden")
+    p.add_argument("--cache-dir", default=".mapgen-cache", help="Carpeta de caché que se va a revisar")
+    p.add_argument("--no-network", action="store_true", help="No probar los servidores de datos")
+    p.add_argument("--timeout", type=float, default=15.0, help="Segundos de espera por servidor (15)")
+
+
 def options_from_args(args) -> Options:
+    from .scene import Options
+
     opts = Options(
         lat=args.lat,
         lon=args.lon,
@@ -130,9 +143,11 @@ def options_from_args(args) -> Options:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="mapgen", description="Modelos 3D de cualquier punto del mundo, listos para Godot")
+    parser.add_argument("--version", action="version", version=f"mapgen {__version__}", help="Muestra la versión y sale")
     sub = parser.add_subparsers(dest="command", required=True)
     _add_generate(sub)
     _add_serve(sub)
+    _add_doctor(sub)
     sub.add_parser("rules", help="Muestra las reglas de calles por omisión, para copiarlas y editarlas")
     args = parser.parse_args(argv)
 
@@ -141,6 +156,11 @@ def main(argv: list[str] | None = None) -> int:
 
         print(json.dumps(DEFAULT_RULES, ensure_ascii=False, indent=2))
         return 0
+
+    if args.command == "doctor":
+        from .doctor import report, run_checks
+
+        return report(run_checks(args.cache_dir, network=not args.no_network, timeout=args.timeout))
 
     if args.command == "serve":
         from .server import serve
@@ -152,6 +172,11 @@ def main(argv: list[str] | None = None) -> int:
         if not args.quiet:
             print(f"[{fraction * 100:3.0f}%] {message}", file=sys.stderr, flush=True)
 
+    try:
+        from .scene import generate
+    except ImportError as exc:
+        print(f"Error: falta una biblioteca ({exc}). Ejecuta «mapgen doctor» para ver cuál.", file=sys.stderr)
+        return 1
     try:
         summary = generate(options_from_args(args), progress)
     except (ValueError, RuntimeError, OSError) as exc:

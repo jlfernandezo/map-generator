@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>mapgen · mapas 3D para Godot</title>
-<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<link rel="stylesheet" href="/vendor/leaflet/leaflet.css">
 <style>
   :root { --bg:#14171c; --panel:#1c2128; --line:#2d343e; --text:#e6e9ee; --dim:#98a2b0; --accent:#4c9fff; --ok:#49c08a; --err:#ff6b6b; }
   * { box-sizing: border-box; }
@@ -111,10 +111,10 @@
   <div id="view"></div>
 </main>
 
-<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="/vendor/leaflet/leaflet.js"></script>
 <script type="importmap">
-{ "imports": { "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
-               "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/" } }
+{ "imports": { "three": "/vendor/three/build/three.module.min.js",
+               "three/addons/": "/vendor/three/examples/jsm/" } }
 </script>
 <script type="module">
 import * as THREE from 'three';
