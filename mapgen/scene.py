@@ -21,6 +21,7 @@ from shapely.ops import unary_union
 from . import footprints as ml_footprints
 from . import catalog as material_catalog
 from . import barriers, ground, landmarks, layers, lod, photos, props, textures
+from . import tiles as tile_export
 from .fetch import FetchError, Fetcher
 from .geo import Projection, meters_per_pixel
 from .gltf import Material, MeshBuilder, Node, bake_instances, load_glb, split_node, write_glb
@@ -82,6 +83,8 @@ class Options:
     # Tope de triángulos para todas las copias fundidas (árboles, mobiliario): sobre él, los modelos que más
     # se repiten se simplifican. 0 = no simplificar. No rige con ``instancing``.
     copy_triangles: int = 500_000
+    tiles: float = 0.0  # > 0: el mapa se escribe en partes de este lado (m), en una carpeta con índice, en vez de un solo .glb
+    tiles_lod: bool = True  # con ``tiles``, además una versión liviana de cada parte para ver de lejos
     compact: bool = True  # datos de malla en formato compacto (color en bytes, índices de 16 bits, vértices unidos)
     cache_dir: str = ".mapgen-cache"
     offline: bool = False  # no usar la red: solo lo que ya está en la caché
@@ -922,16 +925,28 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                 f"Muchas copias de árboles o mobiliario: sus modelos se simplificaron ({lightened['before']} -> {lightened['after']} triángulos) "
                 "para que el archivo no pese de más. Con --instancing se conservan completos."
             )
-    if stats.get("lights") and opts.light_tile > 0:
+    def light_pieces(group: list[Node]) -> list[Node]:
+        if not (stats.get("lights") and opts.light_tile > 0):
+            return group
         # Cada malla recibe solo unas pocas luces en la mayoría de los motores: las superficies grandes se parten.
         pieces: list[Node] = []
-        for node in nodes:
+        for node in group:
             if node.primitives and node.instances is not None and not opts.instancing and not node.children:
                 node = Node(node.name, [(bake_instances(mesh, node.instances), mat) for mesh, mat in node.primitives], extras=node.extras)
-            splittable = node.primitives and node.instances is None and not node.children
+            splittable = node.primitives and node.instances is None and not node.children and node.placement is None
             pieces.extend(split_node(node, opts.light_tile) if splittable else [node])
-        nodes = pieces
-    write_glb(str(out), nodes, materials, extras, instancing=opts.instancing, compact=opts.compact)
+        return pieces
+
+    tile_manifest = None
+    if opts.tiles > 0:
+        tiles_dir = out.with_suffix("")
+        tile_manifest = tile_export.write_tiles(str(tiles_dir), nodes, materials, opts.tiles, bounds, extras, instancing=opts.instancing,
+                                                compact=opts.compact, far=opts.tiles_lod, prepare=light_pieces)  # fmt: skip
+        file_bytes = tile_manifest["bytes"]
+    else:
+        nodes = light_pieces(nodes)
+        write_glb(str(out), nodes, materials, extras, instancing=opts.instancing, compact=opts.compact)
+        file_bytes = out.stat().st_size
     triangles = 0
     for node in [n for top in nodes for n in (top, *top.children)]:
         copies = len(node.instances) if node.instances is not None else 1
@@ -977,7 +992,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
         sources.append("Fotos de referencia de Wikimedia Commons (licencia de cada foto en su página)")
     hidden = ("cache_dir", "output", "mapillary_token")
     summary = {
-        "glb": str(out),
+        "glb": str(out) if tile_manifest is None else None,
         "origin": {"lat": opts.lat, "lon": opts.lon, "elevation_m": round(elevation, 2)},
         "size_m": side,
         "axes": "X = este, Y = arriba, -Z = norte; 1 unidad = 1 metro; origen en el punto elegido",
@@ -991,12 +1006,21 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             "surfaces": {ground.CLASSES[i]: round(float(v / max(1.0, ground_stats.sum())), 3) for i, v in enumerate(ground_stats) if v > 0} if catalog else {},
         },
         "imagery": {"zoom": zoom, "m_per_px": round(px_m, 3) if catalog else round(meters_per_pixel(opts.lat, zoom), 3), "used_as": "referencia" if catalog else "textura"},
-        "stats": {**stats, "triangles": triangles, "nodes": len(nodes), "file_mb": round(out.stat().st_size / 1e6, 2), "seconds": round(time.time() - started, 1)},
+        "stats": {**stats, "triangles": triangles, "nodes": len(nodes), "file_mb": round(file_bytes / 1e6, 2), "seconds": round(time.time() - started, 1)},
         "notes": notes,
         "network": dict(getattr(fetcher, "stats", {})),
         "attribution": sources,
         "options": {k: v for k, v in asdict(opts).items() if k not in hidden},
     }
+    if tile_manifest is not None:
+        summary["tiles"] = {
+            "folder": str(tiles_dir),
+            "manifest": str(tiles_dir / tile_export.MANIFEST),
+            "tile_size_m": opts.tiles,
+            "count": len(tile_manifest["tiles"]),
+            "with_lod": sum(1 for row in tile_manifest["tiles"] if row["lod"]),
+            "textures_mb": round(tile_manifest["textures"]["bytes"] / 1e6, 2),
+        }
     meta = {
         **summary,
         "roads": streets.lines if streets else [],

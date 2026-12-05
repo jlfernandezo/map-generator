@@ -1,0 +1,258 @@
+## Carga por partes un mapa generado con `mapgen generate --tiles METROS`.
+##
+## Uso: copia la carpeta del mapa (la que tiene `tiles.json`) dentro del proyecto, agrega un Node3D a
+## tu escena, ponle este script, indica el `tiles.json` en `manifest` y el jugador o la cámara en
+## `target`. Mientras el juego corre, las baldosas a menos de `near_distance` se cargan completas (con
+## colisiones); hasta `far_distance` se usa su versión liviana (suelo, agua, calles y edificios, sin
+## colisiones); más lejos se descargan. Todo se carga en segundo plano, sin detener el juego.
+##
+## Las baldosas ya vienen en su lugar: este nodo debe quedar sin mover ni girar, igual que el mapa.
+##
+## Dentro del proyecto (`res://`) usa las escenas que Godot ya importó. Con una carpeta de fuera del
+## proyecto (`user://` o una ruta del disco) lee los .glb directamente y crea él mismo las colisiones.
+##
+## Al exportar el juego, agrega `*.json` en *Exportar → Recursos → Filtros para exportar archivos que
+## no son recursos*, para que `tiles.json` vaya incluido.
+extends Node3D
+
+## Una baldosa quedó a la vista. `level` es LEVEL_FAR (liviana) o LEVEL_FULL (completa).
+signal tile_loaded(id: String, level: int, node: Node3D)
+## Una baldosa (o una de sus versiones) se quitó de la escena.
+signal tile_unloaded(id: String, level: int)
+
+const LEVEL_NONE := 0
+const LEVEL_FAR := 1
+const LEVEL_FULL := 2
+
+## El `tiles.json` de la carpeta del mapa.
+@export_file("*.json") var manifest := ""
+## Nodo alrededor del cual se carga el mapa. Vacío: la cámara activa.
+@export var target: NodePath
+## Hasta esta distancia (m) las baldosas se cargan completas.
+@export var near_distance := 300.0
+## Hasta esta distancia (m) se muestra la versión liviana. 0: no usarla.
+@export var far_distance := 1500.0
+## Margen (m) antes de bajar de nivel o descargar, para que una baldosa no entre y salga en el borde.
+@export var margin := 50.0
+## Cada cuántos segundos se revisa qué cargar.
+@export var update_interval := 0.25
+## Cuántas baldosas se cargan a la vez en segundo plano.
+@export var max_loading := 2
+## Escribe en la consola cada carga y descarga.
+@export var verbose := false
+
+var _base := ""
+var _tiles: Array[Dictionary] = []
+var _loading := 0
+var _clock := 0.0
+var _mutex := Mutex.new()
+var _finished: Array = []  # [mapa, baldosa, nivel, nodo] que dejó listo un hilo
+var _generation := 0  # cambia al abrir otro mapa: lo que llegue del anterior se descarta
+static var _instancing_registered := false
+
+
+func _ready() -> void:
+	if manifest != "":
+		open(manifest)
+
+
+## Abre un `tiles.json`. Devuelve false si no se pudo leer.
+func open(path: String) -> bool:
+	close()
+	var text := FileAccess.get_file_as_string(path)
+	var data = JSON.parse_string(text) if text != "" else null
+	if typeof(data) != TYPE_DICTIONARY or data.get("format", "") != "mapgen-tiles":
+		push_error("MapgenStreamer: no se pudo leer %s" % path)
+		return false
+	manifest = path
+	_base = path.get_base_dir()
+	for row in data.get("tiles", []):
+		var low: Array = row["min"]
+		var high: Array = row["max"]
+		_tiles.append({
+			"id": String(row["id"]),
+			"files": {LEVEL_FULL: String(row["file"]), LEVEL_FAR: String(row["lod"]) if row.get("lod") != null else ""},
+			"rect": Rect2(low[0], low[2], high[0] - low[0], high[2] - low[2]),
+			"want": LEVEL_NONE,
+			"nodes": {},
+			"loading": {},
+		})
+	if verbose:
+		print("MapgenStreamer: ", _tiles.size(), " baldosas en ", _base)
+	_clock = update_interval
+	return true
+
+
+## Quita todas las baldosas y olvida el mapa.
+func close() -> void:
+	for tile in _tiles:
+		tile["want"] = LEVEL_NONE
+		for level in tile["nodes"].keys():
+			_drop(tile, level)
+	_tiles = []
+	_loading = 0
+	_generation += 1
+
+
+## Niveles a la vista por baldosa: { "2_3": LEVEL_FULL, ... }.
+func loaded_tiles() -> Dictionary:
+	var out := {}
+	for tile in _tiles:
+		for level in tile["nodes"]:
+			out[tile["id"]] = max(out.get(tile["id"], LEVEL_NONE), level)
+	return out
+
+
+## ¿Está ya a la vista todo lo que corresponde a la posición actual?
+func is_settled() -> bool:
+	for tile in _tiles:
+		if not tile["loading"].is_empty() or (tile["want"] != LEVEL_NONE and not tile["nodes"].has(tile["want"])):
+			return false
+	return true
+
+
+func _process(delta: float) -> void:
+	_collect()
+	_clock += delta
+	if _clock < update_interval or _tiles.is_empty():
+		return
+	_clock = 0.0
+	var where = _target_position()
+	if where == null:
+		return
+	var here := Vector2(where.x, where.z)
+	var queue: Array = []
+	for tile in _tiles:
+		var distance := _distance(tile["rect"], here)
+		var want := _wanted(tile, distance)
+		tile["want"] = want
+		if want == LEVEL_NONE:
+			for level in tile["nodes"].keys():
+				_drop(tile, level)
+		elif tile["nodes"].has(want):
+			for level in tile["nodes"].keys():
+				if level != want:
+					_drop(tile, level)  # la versión nueva ya está: se va la anterior
+		elif not tile["loading"].has(want):
+			queue.append([distance, tile])
+	queue.sort_custom(func(a, b): return a[0] < b[0])  # primero lo más cercano
+	for entry in queue:
+		if _loading >= max_loading:
+			break
+		_request(entry[1], entry[1]["want"])
+
+
+func _target_position():
+	var node: Node3D = get_node_or_null(target) as Node3D if not target.is_empty() else null
+	if node == null:
+		node = get_viewport().get_camera_3d()
+	if node == null:
+		return null
+	return to_local(node.global_position)
+
+
+func _distance(rect: Rect2, point: Vector2) -> float:
+	var dx := maxf(maxf(rect.position.x - point.x, point.x - rect.end.x), 0.0)
+	var dy := maxf(maxf(rect.position.y - point.y, point.y - rect.end.y), 0.0)
+	return Vector2(dx, dy).length()
+
+
+func _wanted(tile: Dictionary, distance: float) -> int:
+	var current: int = tile["want"]
+	if distance <= near_distance + (margin if current == LEVEL_FULL else 0.0):
+		return LEVEL_FULL
+	if far_distance > 0.0 and tile["files"][LEVEL_FAR] != "" and distance <= far_distance + (margin if current != LEVEL_NONE else 0.0):
+		return LEVEL_FAR
+	return LEVEL_NONE
+
+
+func _request(tile: Dictionary, level: int) -> void:
+	var path: String = _base.path_join(tile["files"][level])
+	_loading += 1
+	if path.begins_with("res://") and ResourceLoader.exists(path, "PackedScene"):
+		if ResourceLoader.load_threaded_request(path, "PackedScene") != OK:
+			_loading -= 1
+			push_error("MapgenStreamer: no se pudo pedir %s" % path)
+			return
+		tile["loading"][level] = path
+	else:
+		if not _instancing_registered:
+			# Fuera del editor nadie registró la lectura de copias (--instancing): se hace aquí, una vez.
+			GLTFDocument.register_gltf_document_extension(preload("gpu_instancing.gd").new())
+			_instancing_registered = true
+		tile["loading"][level] = ""
+		WorkerThreadPool.add_task(_load_file.bind(_generation, tile, level, path))
+
+
+## Corre en un hilo: lee el .glb, arma sus nodos y deja lista la colisión de los que terminan en -col.
+func _load_file(generation: int, tile: Dictionary, level: int, path: String) -> void:
+	var document := GLTFDocument.new()
+	var state := GLTFState.new()
+	var scene: Node = null
+	if document.append_from_file(path, state) == OK:
+		scene = document.generate_scene(state)
+	if scene != null:
+		for node in scene.find_children("*-col", "MeshInstance3D", true, false):
+			var body := StaticBody3D.new()
+			var shape := CollisionShape3D.new()
+			shape.shape = node.mesh.create_trimesh_shape()
+			body.add_child(shape)
+			node.add_child(body)
+			node.name = String(node.name).trim_suffix("-col")
+	_mutex.lock()
+	_finished.append([generation, tile, level, scene])
+	_mutex.unlock()
+
+
+## Recoge lo que terminó de cargarse y lo pone en la escena.
+func _collect() -> void:
+	for tile in _tiles:
+		for level in tile["loading"].keys():
+			var path: String = tile["loading"][level]
+			if path == "":
+				continue
+			var status := ResourceLoader.load_threaded_get_status(path)
+			if status == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
+				continue
+			var scene: Node = null
+			if status == ResourceLoader.THREAD_LOAD_LOADED:
+				scene = (ResourceLoader.load_threaded_get(path) as PackedScene).instantiate()
+			_place(tile, level, scene)
+	_mutex.lock()
+	var ready := _finished
+	_finished = []
+	_mutex.unlock()
+	for entry in ready:
+		if entry[0] == _generation:
+			_place(entry[1], entry[2], entry[3])
+		elif entry[3] != null:
+			entry[3].free()  # el mapa se cerró mientras cargaba
+
+
+func _place(tile: Dictionary, level: int, scene: Node) -> void:
+	tile["loading"].erase(level)
+	_loading -= 1
+	if scene == null:
+		push_error("MapgenStreamer: no se pudo cargar %s" % tile["files"][level])
+		return
+	if tile["want"] != level:
+		scene.free()  # el jugador ya se alejó (o se acercó) mientras cargaba
+		return
+	scene.name = "Tile_%s%s" % [tile["id"], "_lod" if level == LEVEL_FAR else ""]
+	add_child(scene)
+	tile["nodes"][level] = scene
+	for other in tile["nodes"].keys():
+		if other != level:
+			_drop(tile, other)
+	if verbose:
+		print("MapgenStreamer: + ", scene.name)
+	tile_loaded.emit(tile["id"], level, scene)
+
+
+func _drop(tile: Dictionary, level: int) -> void:
+	var node: Node = tile["nodes"][level]
+	tile["nodes"].erase(level)
+	if verbose:
+		print("MapgenStreamer: - ", node.name)
+	node.queue_free()
+	tile_unloaded.emit(tile["id"], level)

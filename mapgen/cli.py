@@ -52,6 +52,9 @@ def _add_generate(sub) -> None:
     p.add_argument("--instancing", action="store_true",
                    help="Árboles y mobiliario como copias de un modelo (archivo mucho más liviano). Godot solo las importa con el complemento docs/godot/addons/mapgen")
     p.add_argument("--no-instancing", action="store_true", help=argparse.SUPPRESS)  # era la opción anterior; hoy es el comportamiento normal
+    p.add_argument("--tiles", type=float, default=0.0, metavar="METROS",
+                   help="Mapa en partes para mapas grandes: en vez de un .glb, una carpeta con un .glb por baldosa de este lado, texturas compartidas y tiles.json")
+    p.add_argument("--no-tiles-lod", action="store_true", help="Con --tiles, no escribir la versión liviana de cada baldosa para ver de lejos")
     p.add_argument("--copy-triangles", type=int, default=500_000,
                    help="Tope de triángulos para las copias fundidas de árboles y mobiliario; sobre él sus modelos se simplifican. 0 = nunca (500000)")
     p.add_argument("--no-compact", action="store_true", help="Guardar las mallas sin compactar (todo en 32 bits, como antes)")
@@ -113,6 +116,8 @@ def options_from_args(args) -> Options:
         instancing=args.instancing and not args.no_instancing,
         copy_triangles=max(0, args.copy_triangles),
         compact=not args.no_compact,
+        tiles=max(0.0, args.tiles),
+        tiles_lod=not args.no_tiles_lod,
         cache_dir=args.cache_dir,
         offline=args.offline,
     )
