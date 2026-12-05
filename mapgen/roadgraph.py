@@ -276,8 +276,29 @@ def _lifted(xy: np.ndarray, way_id: int, decks: list) -> tuple[np.ndarray, np.nd
     return z, on
 
 
-def build(osm: dict, proj, bounds: tuple[float, float, float, float], hf, rules: dict, country: str = "", urban: bool = True, streets=None) -> dict:
-    """Arma el grafo a partir de la respuesta de Overpass. ``streets`` (opcional) aporta puentes y semáforos del modelo."""
+def _clip_area(xy: np.ndarray, area) -> list[tuple[np.ndarray, bool, bool]]:
+    """Como ``_clip``, pero contra un polígono cualquiera (el tramo de un corredor)."""
+    line = shapely.LineString(xy)
+    if shapely.covered_by(line, area):
+        return [(xy, False, False)]
+    cut = line.intersection(area)
+    out = []
+    for part in getattr(cut, "geoms", [cut]):
+        if part.geom_type != "LineString" or part.length <= 0:
+            continue
+        pts = np.asarray(part.coords)
+        out.append((pts, bool(np.abs(pts[0] - xy[0]).max() > 1e-6), bool(np.abs(pts[-1] - xy[-1]).max() > 1e-6)))
+    return out
+
+
+def build(osm: dict, proj, bounds: tuple[float, float, float, float], hf, rules: dict, country: str = "", urban: bool = True, streets=None,
+          clip=None) -> dict:  # fmt: skip
+    """Arma el grafo a partir de la respuesta de Overpass. ``streets`` (opcional) aporta puentes y semáforos del modelo.
+
+    Con ``clip`` (un polígono) el grafo se corta en ese contorno en vez de en el rectángulo ``bounds``.
+    """
+    if clip is not None:
+        bounds = tuple(float(v) for v in clip.bounds)
     # Los pasillos interiores (estaciones, galerías) no se dibujan, pero suelen ser lo que une dos barrios a pie.
     car_classes, path_classes = set(rules["roads"]), set(rules["paths"]) | {"corridor"}
     ways: dict[int, dict] = {}
@@ -345,7 +366,7 @@ def build(osm: dict, proj, bounds: tuple[float, float, float, float], hf, rules:
         for index in range(1, len(keys)):
             if index < len(keys) - 1 and uses[keys[index]] < 2 and keys[index] not in marks:
                 continue
-            for part, cut_a, cut_b in _clip(xy[last : index + 1], bounds):
+            for part, cut_a, cut_b in _clip_area(xy[last : index + 1], clip) if clip is not None else _clip(xy[last : index + 1], bounds):
                 a, b = keys[last], keys[index]
                 if cut_a:
                     cuts += 1

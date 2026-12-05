@@ -1,4 +1,4 @@
-"""Línea de comandos: ``mapgen generate``, ``mapgen serve``, ``mapgen rules`` y ``mapgen doctor``."""
+"""Línea de comandos: ``mapgen generate``, ``mapgen corridor``, ``mapgen serve``, ``mapgen rules`` y ``mapgen doctor``."""
 
 from __future__ import annotations
 
@@ -15,12 +15,44 @@ if TYPE_CHECKING:  # el generador se carga al usarlo: «mapgen doctor» debe pod
 from .climate import PROFILES as CLIMATES
 
 
+def _pair(text: str) -> tuple[float, float]:
+    try:
+        lat, lon = (float(v) for v in text.replace(";", ",").split(","))
+    except ValueError:
+        raise argparse.ArgumentTypeError("se escribe LAT,LON, por ejemplo -33.4372,-70.6506") from None
+    return lat, lon
+
+
 def _add_generate(sub) -> None:
     p = sub.add_parser("generate", help="Genera un modelo 3D alrededor de un punto")
     p.add_argument("lat", type=float, help="Latitud en grados decimales (ej. -33.4372)")
     p.add_argument("lon", type=float, help="Longitud en grados decimales (ej. -70.6506)")
     p.add_argument("-r", "--radius", type=float, default=300.0, help="Radio en metros; el mapa es un cuadrado de 2 x radio (300)")
     p.add_argument("-o", "--output", default="output/map.glb", help="Archivo .glb de salida")
+    p.add_argument("--tiles", type=float, default=0.0, metavar="METROS",
+                   help="Mapa en partes para mapas grandes: en vez de un .glb, una carpeta con un .glb por baldosa de este lado, texturas compartidas y tiles.json")
+    _add_options(p)
+
+
+def _add_corridor(sub) -> None:
+    p = sub.add_parser("corridor", help="Genera solo una franja alrededor de una línea (el trazado de un metro o un tren), en tramos")
+    p.add_argument("--path", required=True, metavar="ARCHIVO",
+                   help="Trazado: GeoJSON con LineString o MultiLineString (lon, lat), o lista de puntos lat,lon en .json o .csv")
+    p.add_argument("--corridor-width", type=float, default=200.0, metavar="METROS", help="Ancho de la franja a cada lado de la línea (200)")
+    p.add_argument("--chunk-along", type=float, default=400.0, metavar="METROS", help="Largo de cada tramo a lo largo de la línea (400)")
+    p.add_argument("--origin", type=_pair, metavar="LAT,LON",
+                   help="Origen geográfico común de todos los tramos (por omisión, el primer punto de la línea). "
+                        "Usa el mismo en todas tus líneas para que calcen entre sí")
+    p.add_argument("--skip", default="", metavar="DESDE-HASTA[,…]",
+                   help="Tramos que no se generan, como distancias en metros a lo largo de la línea (ej. 1200-1850,4000-4600): los túneles")
+    p.add_argument("--skip-area", metavar="ARCHIVO", help="GeoJSON con polígonos que tampoco se generan")
+    p.add_argument("--restart", action="store_true", help="Rehacer todos los tramos aunque la carpeta ya tenga los de una corrida igual")
+    p.add_argument("-o", "--output", default="output/corredor", help="Carpeta de salida (un .glb y un .json por tramo, texturas y corredor.json)")
+    p.set_defaults(lat=0.0, lon=0.0, radius=300.0, tiles=0.0)
+    _add_options(p)
+
+
+def _add_options(p) -> None:
     p.add_argument("--resolution", type=float, default=0.3, help="Metros por píxel de la textura del suelo (0.3)")
     p.add_argument("--ground", choices=("tiled", "catalog", "satellite"), default="tiled",
                    help="Suelo: tiled = materiales repetidos a tamaño real (por omisión); catalog = una imagen pintada por baldosa; satellite = la foto satelital")
@@ -67,9 +99,7 @@ def _add_generate(sub) -> None:
     p.add_argument("--instancing", action="store_true",
                    help="Árboles y mobiliario como copias de un modelo (archivo mucho más liviano). Godot solo las importa con el complemento docs/godot/addons/mapgen")
     p.add_argument("--no-instancing", action="store_true", help=argparse.SUPPRESS)  # era la opción anterior; hoy es el comportamiento normal
-    p.add_argument("--tiles", type=float, default=0.0, metavar="METROS",
-                   help="Mapa en partes para mapas grandes: en vez de un .glb, una carpeta con un .glb por baldosa de este lado, texturas compartidas y tiles.json")
-    p.add_argument("--no-tiles-lod", action="store_true", help="Con --tiles, no escribir la versión liviana de cada baldosa para ver de lejos")
+    p.add_argument("--no-tiles-lod", action="store_true", help="Con --tiles o en un corredor, no escribir la versión liviana de cada parte para ver de lejos")
     p.add_argument("--copy-triangles", type=int, default=500_000,
                    help="Tope de triángulos para las copias fundidas de árboles y mobiliario; sobre él sus modelos se simplifican. 0 = nunca (500000)")
     p.add_argument("--no-compact", action="store_true", help="Guardar las mallas sin compactar (todo en 32 bits, como antes)")
@@ -175,6 +205,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--version", action="version", version=f"mapgen {__version__}", help="Muestra la versión y sale")
     sub = parser.add_subparsers(dest="command", required=True)
     _add_generate(sub)
+    _add_corridor(sub)
     _add_serve(sub)
     _add_doctor(sub)
     sub.add_parser("rules", help="Muestra las reglas de calles por omisión, para copiarlas y editarlas")
@@ -207,7 +238,20 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Error: falta una biblioteca ({exc}). Ejecuta «mapgen doctor» para ver cuál.", file=sys.stderr)
         return 1
     try:
-        summary = generate(options_from_args(args), progress)
+        if args.command == "corridor":
+            from pathlib import Path
+
+            from . import corridor
+
+            summary = corridor.generate_corridor(
+                options_from_args(args), corridor.read_path(args.path), args.corridor_width, args.chunk_along, args.origin,
+                corridor.parse_ranges(args.skip),
+                corridor.parse_polygons(Path(args.skip_area).read_text(encoding="utf-8")) if args.skip_area else None,
+                args.restart, progress,
+            )  # fmt: skip
+            summary = {k: v for k, v in summary.items() if k != "pieces"} | {"pieces": len(summary["pieces"])}
+        else:
+            summary = generate(options_from_args(args), progress)
     except (ValueError, RuntimeError, OSError) as exc:
         print(f"Error: {exc}", file=sys.stderr)
         return 1

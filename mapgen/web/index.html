@@ -28,7 +28,7 @@
   .bar { height: 6px; background: var(--bg); border-radius: 3px; margin-top: 14px; overflow: hidden; }
   .bar > div { height: 100%; width: 0; background: var(--accent); transition: width .3s; }
   #status { color: var(--dim); font-size: 13px; margin-top: 6px; min-height: 19px; }
-  #status.err { color: var(--err); }
+  #status.err, .hint.err { color: var(--err); }
   #result { margin-top: 12px; border-top: 1px solid var(--line); padding-top: 12px; display: none; }
   #result dl { display: grid; grid-template-columns: auto 1fr; gap: 2px 12px; margin: 0 0 10px; font-size: 13px; }
   #result dt { color: var(--dim); } #result dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
@@ -86,6 +86,22 @@
   </select>
   <label for="resolution">Detalle de la textura del suelo (m por píxel)</label>
   <input id="resolution" type="number" min="0.15" max="10" step="0.05" value="0.3">
+  <details id="corridorBox">
+    <summary>Corredor: solo una franja a lo largo de una línea</summary>
+    <p class="hint">Carga el trazado (GeoJSON con <code>LineString</code> o <code>MultiLineString</code>, o puntos <code>lat,lon</code> en .json o .csv).
+      El mapa se genera solo en la franja, en tramos, dentro de una carpeta con un índice <code>corredor.json</code>.</p>
+    <input id="pathFile" type="file" accept=".geojson,.json,.csv,application/geo+json,application/json,text/csv">
+    <div class="row">
+      <div><label for="corridorWidth">Ancho por lado (m)</label><input id="corridorWidth" type="number" min="10" max="2000" step="10" value="200"></div>
+      <div><label for="chunkAlong">Largo de cada tramo (m)</label><input id="chunkAlong" type="number" min="50" max="5000" step="50" value="400"></div>
+    </div>
+    <label for="skip">Tramos sin generar (túneles), en metros de la línea</label>
+    <input id="skip" type="text" placeholder="1200-1850, 4000-4600">
+    <label for="corridorOrigin">Origen común (lat,lon); vacío: el inicio de la línea</label>
+    <input id="corridorOrigin" type="text" placeholder="-33.4372,-70.6506">
+    <p class="hint" id="corridorInfo">Sin trazado: se genera el cuadrado alrededor del punto.</p>
+    <a class="dl" id="pathClear" href="#" style="display:none">Quitar el trazado</a>
+  </details>
   <details id="mapillary">
     <summary>Fotos de Mapillary (opcional)</summary>
     <p class="hint">Con tu token gratuito de Mapillary se suman sus fotos de calle para el color de las fachadas.
@@ -102,6 +118,8 @@
     <dl id="facts"></dl>
     <ul id="notes"></ul>
     <a class="dl main" id="glb" download>Descargar .glb</a>
+    <a class="dl main" id="indexLink" download style="display:none">Descargar el índice corredor.json</a>
+    <p class="hint" id="folderHint" style="display:none"></p>
     <a class="dl" id="meta" download>Descargar metadatos .json</a>
   </div>
   <p class="credit">Datos: © colaboradores de OpenStreetMap · Imagery © Esri, Maxar, Earthstar Geographics · Mapzen Terrain Tiles · fotos de Panoramax y Mapillary (CC BY-SA)</p>
@@ -151,6 +169,40 @@ marker.on('dragend', () => setPoint(marker.getLatLng()));
 $('lat').addEventListener('change', () => map.panTo([+$('lat').value, +$('lon').value]));
 $('lon').addEventListener('change', () => map.panTo([+$('lat').value, +$('lon').value]));
 refresh();
+
+// ---- corredor: el trazado se manda al programa, que devuelve la franja y sus tramos para dibujarlos
+let pathText = null, corridorLayer = null;
+function corridorBody() {
+  return { path: pathText, width: +$('corridorWidth').value, chunk: +$('chunkAlong').value, skip: $('skip').value, origin: $('corridorOrigin').value };
+}
+async function previewCorridor() {
+  if (corridorLayer) { corridorLayer.remove(); corridorLayer = null; }
+  const on = pathText !== null;
+  $('pathClear').style.display = on ? 'block' : 'none';
+  $('go').textContent = on ? 'Generar corredor' : 'Generar modelo';
+  if (on) { marker.remove(); square.remove(); } else { marker.addTo(map); square.addTo(map); }
+  if (!on) { $('corridorInfo').textContent = 'Sin trazado: se genera el cuadrado alrededor del punto.'; return; }
+  try {
+    const res = await fetch('/api/corridor/preview', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corridorBody()) });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error);
+    corridorLayer = L.featureGroup().addTo(map);
+    data.pieces.forEach((piece, i) => L.polygon(piece.rings, { color: i % 2 ? '#ffb347' : '#4c9fff', weight: 1, fillOpacity: 0.25 })
+      .bindTooltip(`${piece.id}: ${Math.round(piece.from_m)}–${Math.round(piece.to_m)} m`).addTo(corridorLayer));
+    data.lines.forEach(line => L.polyline(line, { color: '#d33', weight: 3 }).addTo(corridorLayer));
+    map.fitBounds(corridorLayer.getBounds(), { padding: [20, 20] });
+    $('corridorInfo').textContent = `Línea de ${fmt(Math.round(data.length_m))} m en ${data.pieces.length} tramos; franja de ${data.area_km2.toLocaleString('es-CL')} km².`;
+    $('corridorInfo').classList.remove('err');
+    window.__corridorReady = data.pieces.length;
+  } catch (err) { $('corridorInfo').textContent = 'Error: ' + err.message; $('corridorInfo').classList.add('err'); }
+}
+$('pathFile').addEventListener('change', async e => {
+  const file = e.target.files[0];
+  pathText = file ? await file.text() : null;
+  previewCorridor();
+});
+$('pathClear').onclick = e => { e.preventDefault(); pathText = null; $('pathFile').value = ''; previewCorridor(); };
+['corridorWidth', 'chunkAlong', 'skip', 'corridorOrigin'].forEach(id => $(id).addEventListener('change', () => { if (pathText !== null) previewCorridor(); }));
 
 // ---- vista 3D
 let renderer, scene, camera, controls, current;
@@ -234,6 +286,33 @@ function showModel(url, size, night) {
     resolve();
   }, undefined, reject));
 }
+// Un corredor: cada tramo (su versión liviana si la línea es larga) en el lugar que dice el índice.
+async function showCorridor(index) {
+  initView();
+  if (current) scene.remove(current);
+  current = new THREE.Group();
+  scene.add(current);
+  const light = index.pieces.length > 8;
+  const centre = new THREE.Vector3();
+  index.pieces.forEach(p => centre.add(new THREE.Vector3((p.min[0] + p.max[0]) / 2, 0, (p.min[2] + p.max[2]) / 2)));
+  centre.divideScalar(Math.max(1, index.pieces.length));
+  let size = 400;
+  index.pieces.forEach(p => size = Math.max(size, Math.abs(p.min[0] - centre.x), Math.abs(p.max[0] - centre.x), Math.abs(p.min[2] - centre.z), Math.abs(p.max[2] - centre.z)));
+  await Promise.all(index.pieces.map(p => new Promise(resolve => new GLTFLoader().load(index.base_url + ((light && p.lod) || p.file), gltf => {
+    gltf.scene.position.set(p.offset[0] - centre.x, p.offset[1], p.offset[2] - centre.z);
+    gltf.scene.traverse(o => { if (o.isMesh) { o.material.vertexColors = true; o.material.needsUpdate = true; } if (o.isLight) o.visible = false; });
+    current.add(gltf.scene);
+    resolve();
+  }, undefined, resolve))));
+  scene.background = new THREE.Color(0x9fc3e6);
+  scene.children.filter(o => o.isDirectionalLight).forEach(o => scene.remove(o));
+  const sun = new THREE.DirectionalLight(0xfff2dc, 2.6);
+  sun.position.set(size * 0.5, size * 0.9, size * 0.35);
+  scene.add(sun);
+  controls.target.set(0, 0, 0);
+  camera.position.set(size * 0.6, size * 0.7, size * 0.9);
+  window.__modelReady = true;
+}
 function tab(view) {
   $('map').style.display = view ? 'none' : 'block';
   $('view').style.display = view ? 'block' : 'none';
@@ -256,7 +335,25 @@ try {
 } catch {}
 const fmt = n => n.toLocaleString('es-CL');
 function setStatus(text, error) { $('status').textContent = text; $('status').classList.toggle('err', !!error); }
+async function showCorridorResult(s) {
+  const sum = key => s.pieces.reduce((n, p) => n + (p.stats[key] || 0), 0);
+  $('facts').innerHTML = [
+    ['Largo de la línea', fmt(Math.round(s.length_m)) + ' m'], ['Tramos', fmt(s.pieces.length)], ['Ancho por lado', fmt(s.width_m) + ' m'],
+    ['Edificios', fmt(sum('buildings'))], ['Árboles', fmt(sum('trees'))], ['Mobiliario', fmt(sum('furniture'))],
+    ['Triángulos', fmt(s.pieces.reduce((n, p) => n + p.triangles, 0))], ['Peso total', (s.bytes / 1e6).toFixed(1) + ' MB'], ['Tiempo', s.seconds + ' s'],
+  ].map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('');
+  $('notes').replaceChildren(...(s.notes || []).map(text => Object.assign(document.createElement('li'), { textContent: text })));
+  $('glb').style.display = $('meta').style.display = 'none';
+  $('indexLink').style.display = 'block'; $('indexLink').href = s.index_url;
+  $('folderHint').style.display = 'block'; $('folderHint').textContent = 'Los tramos quedaron en la carpeta ' + s.folder;
+  $('result').style.display = 'block';
+  $('tabView').disabled = false;
+  tab(true);
+  await showCorridor(s);
+}
 async function showResult(s) {
+  if (s.corridor) return showCorridorResult(s);
+  $('glb').style.display = $('meta').style.display = 'block'; $('indexLink').style.display = $('folderHint').style.display = 'none';
   $('facts').innerHTML = [
     ['Tamaño', fmt(s.size_m) + ' m'], ['Edificios', fmt(s.stats.buildings)], ['Calles', fmt(s.stats.roads)],
     ['Árboles', fmt(s.stats.trees)], ['Mobiliario', fmt(s.stats.furniture)],
@@ -282,6 +379,7 @@ $('go').onclick = async () => {
     body.ground = $('ground').value;
     const token = $('token').value.trim();
     if (token) body.mapillary_token = token;
+    if (pathText !== null) body.corridor = corridorBody();
     try {  // el token solo se guarda si la persona lo pide, y solo en su navegador
       if (token && $('remember').checked) localStorage.setItem('mapgen.mapillary', token);
       else localStorage.removeItem('mapgen.mapillary');

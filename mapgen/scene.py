@@ -8,7 +8,7 @@ import math
 import os
 import time
 import zlib
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 from typing import Callable
 
@@ -96,6 +96,8 @@ class Options:
     tiles: float = 0.0  # > 0: el mapa se escribe en partes de este lado (m), en una carpeta con índice, en vez de un solo .glb
     tiles_lod: bool = True  # con ``tiles``, además una versión liviana de cada parte para ver de lejos
     compact: bool = True  # datos de malla en formato compacto (color en bytes, índices de 16 bits, vértices unidos)
+    # Modo corredor (ver ``mapgen.corridor``): este mapa es un tramo de una franja y solo se escribe su parte.
+    piece: object | None = None
     cache_dir: str = ".mapgen-cache"
     offline: bool = False  # no usar la red: solo lo que ya está en la caché
     seed: int = 1
@@ -139,7 +141,8 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
     started = time.time()
     say = progress or (lambda fraction, message: None)
     fetcher = Fetcher(opts.cache_dir or None, offline=opts.offline)
-    proj = Projection(opts.lat, opts.lon)
+    piece = opts.piece
+    proj = piece.projection() if piece else Projection(opts.lat, opts.lon)
     r = opts.radius
     side = 2 * r
     bounds = (-r, -r, r, r)
@@ -170,6 +173,9 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
         rules["country"] = country  # estilos de pintura y señales del país
     features = parse_osm(osm, proj)
     sea = unary_union(sea_polygons(features, area))
+    if piece:
+        # De un tramo solo importa su franja y un margen de contexto: el resto del cuadrado no se procesa.
+        features = [f for f in features if piece.near(f.geom)]
 
     # ---- edificios que OSM no tiene, desde el catálogo abierto de huellas
     added_buildings = 0
@@ -211,12 +217,14 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
     # ---- lista de edificios: se necesita antes del relieve, para reconocer lomos falsos
     records = []
     for feat in layers.filter_building_parts(features):
-        for poly in layers.polygons_of(feat.geom.intersection(area)):
+        # En un corredor cada edificio va entero en un solo tramo; los de los vecinos solo sirven de contexto.
+        owned = piece is None or piece.owns_building(feat.geom)
+        for poly in layers.polygons_of(feat.geom if piece and owned else feat.geom.intersection(area)):
             poly = poly.simplify(0.15)
             if poly.is_empty or poly.area < 4.0:
                 continue
             height, min_height = layers.building_heights(feat.tags, feat.osm_id, poly.area)
-            records.append({"feat": feat, "poly": poly, "height": height, "min_height": min_height})
+            records.append({"feat": feat, "poly": poly, "height": height, "min_height": min_height, "skip": not owned})
     marks: list = []
     if opts.buildings and opts.landmarks and records:
         say(0.05, "Identificando edificios emblemáticos")
@@ -273,10 +281,12 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
         elif not sea.is_empty:
             gx, gy = np.meshgrid(-r + np.arange(n_cells + 1) * step, -r + np.arange(n_cells + 1) * step)
             hf.heights[shapely.contains_xy(sea, gx, gy)] = 0.0
-        elevation = float(hf.sample(0.0, 0.0))
+        elevation = piece.datum if piece else float(hf.sample(0.0, 0.0))
         hf.heights -= elevation  # el punto elegido queda en altura 0
         if levels is not None:
             levels.shift(-elevation)
+    if piece:
+        piece.stitch(hf)  # el relieve calza con el de los tramos vecinos ya generados
 
     # ---- imagen satelital y terreno, por baldosa
     imagery = Imagery(fetcher, proj, opts.imagery_url, opts.imagery_max_zoom, opts.imagery_attribution)
@@ -618,6 +628,8 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                     default_roofs[kind] = house_roof
         pitch = 40.0 if house_roof == "gabled" else 25.0 if house_roof == "hipped" else layers.TILE_PITCH
         for number, rec in enumerate(records):
+            if rec.get("skip"):
+                continue
             feat, poly, height, min_height = rec["feat"], rec["poly"], rec["height"], rec["min_height"]
             height = max(height, min_height + 2.0)
             lm = rec.get("landmark")
@@ -733,7 +745,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                     part = shapely.clip_by_rect(poly, chunk.x0, chunk.y0, chunk.x1, chunk.y1)
                 else:
                     part = poly if index == home else None
-                for piece in layers.polygons_of(part):
+                for roof_part in layers.polygons_of(part):
                     if satellite_roof:
                         target, uv_fn, tint = builder(index, chunk.material), (lambda v, c=chunk: c.uv(v[:, 0], v[:, 1])), None
                     elif catalog:
@@ -742,9 +754,9 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                         target, uv_fn = builder(index, roof_mat()), (lambda v: v / 6.0)
                         tint = roof_tint if roof_tint is not None else colour * 0.9
                     if rise > 0:
-                        layers.add_shaped_roof(target, piece, profile, eave, uv_fn, tint, roof_cell, faces)
+                        layers.add_shaped_roof(target, roof_part, profile, eave, uv_fn, tint, roof_cell, faces)
                         continue
-                    verts, idx = layers.triangulate(piece)
+                    verts, idx = layers.triangulate(roof_part)
                     if len(idx):
                         target.add(np.column_stack([verts, np.full(len(verts), top)]), layers.UP, idx, uv_fn(verts), tint)
             stats["buildings"] += 1
@@ -759,6 +771,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
         stats["landmarks_with_reference_colour"] = len({key(lm) for lm in own if records[lm.index].get("colour_source") == "foto de referencia"})
 
     drape_cell = max(step * 2, 6.0)
+    own_area = piece.clip if piece else area  # donde se planta y se cierra: en un corredor, solo la parte del tramo
 
     # ---- agua
     water_geom = shapely.Polygon()
@@ -781,8 +794,8 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                 # cortada con la misma grilla del terreno para que en pendiente fuerte no se asome el suelo.
                 for body in levels.bodies:
                     if "level" in body:
-                        for piece in layers.split_by_grid(body["geom"], bounds, max(drape_cell * 8, 64.0)):
-                            verts, idx = layers.triangulate(piece)
+                        for sheet in layers.split_by_grid(body["geom"], bounds, max(drape_cell * 8, 64.0)):
+                            verts, idx = layers.triangulate(sheet)
                             if len(idx):
                                 mesh.add(np.column_stack([verts, np.full(len(verts), body["level"] + 0.12)]), layers.UP, idx, verts / 8.0)
                     else:
@@ -800,6 +813,10 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
         streets = build_streets(features, hf, area, rules, footprints, water_geom, drape_cell, urban, looks_unpaved if sat_refs else None,
                                 reserved=railways.corridor(tracks))  # fmt: skip
         stats["roads"] = streets.count
+        if piece:
+            streets.props = {kind: piece.rows_inside(rows) for kind, rows in streets.props.items()}
+            streets.signs = piece.rows_inside(streets.signs)
+            streets.lines = piece.clip_lines(streets.lines)
         railway = railways.build(tracks, features, hf, area, rules, drape_cell, streets, water_geom)
         if opts.rails:
             streets.meshes.update(railway.meshes)
@@ -873,7 +890,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
     # ---- cierres: rejas, muros y setos
     if opts.barriers:
         blocked_lines = unary_union([*footprints, *([streets.carriage, streets.decks] if streets else [])])
-        barrier_meshes, stats["barriers"] = barriers.build(features, hf, area, blocked_lines)
+        barrier_meshes, stats["barriers"] = barriers.build(features, hf, own_area, blocked_lines)
         prims = []
         for name, mesh in barrier_meshes.items():
             if mesh.empty:
@@ -922,10 +939,10 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
         say(0.84, "Plantando árboles")
         rng = np.random.default_rng(opts.seed)
         # Cada entrada: (x, y, etiquetas, origen, clave). Árboles de una misma hilera comparten clave, y con ella especie.
-        planted: list[tuple] = [(f.geom.x, f.geom.y, f.tags, "tree", None) for f in features if f.kind == "tree" and area.contains(f.geom)]
+        planted: list[tuple] = [(f.geom.x, f.geom.y, f.tags, "tree", None) for f in features if f.kind == "tree" and own_area.contains(f.geom)]
         for f in features:
             if f.kind == "tree_row":
-                line = f.geom.intersection(area)
+                line = f.geom.intersection(own_area)
                 if isinstance(line, LineString) and line.length > 4:
                     planted += [(p.x, p.y, f.tags, "row", f.osm_id) for p in (line.interpolate(d) for d in np.arange(2.0, line.length, 8.0))]
         if streets:
@@ -936,7 +953,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             for f in features:
                 if f.kind != kind or budget <= 0:
                     continue
-                zone = f.geom.intersection(area).difference(blocked.buffer(1.5))
+                zone = f.geom.intersection(own_area).difference(blocked.buffer(1.5))
                 found = layers.scatter_points(zone, spacing, rng, budget)
                 budget -= len(found)
                 planted += [(px, py, f.tags, kind, None) for px, py in found]
@@ -945,7 +962,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
         for f in features:
             if f.kind != "ground" or f.tags.get("natural") not in ("scrub", "heath") or scrub_budget <= 0:
                 continue
-            zone = f.geom.intersection(area).difference(blocked.buffer(1.0))
+            zone = f.geom.intersection(own_area).difference(blocked.buffer(1.0))
             found = layers.scatter_points(zone, 6.0, rng, scrub_budget)
             scrub_budget -= len(found)
             budget -= len(found)
@@ -955,6 +972,8 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             spots = np.concatenate(seen_trees)
             filled = unary_union([f.geom for f in features if f.kind in ("wood", "park")] + [blocked.buffer(1.5)])
             spots = spots[~shapely.contains_xy(filled, spots[:, 0], spots[:, 1])]
+            if piece:
+                spots = spots[piece.inside(spots[:, 0], spots[:, 1])]
             if planted and len(spots):
                 known = shapely.STRtree(shapely.points([(p[0], p[1]) for p in planted]))
                 near = known.query(shapely.points(spots), predicate="dwithin", distance=5.0)[0]
@@ -1104,7 +1123,14 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
         return pieces
 
     tile_manifest = None
-    if opts.tiles > 0:
+    if piece:
+        nodes = piece.cut(nodes)
+        extras = {**extras, "corridor_origin_lat": piece.origin[0], "corridor_origin_lon": piece.origin[1],
+                  "corridor_offset": [round(piece.offset[0], 3), 0.0, round(-piece.offset[1], 3)]}  # fmt: skip
+        piece.row = tile_export.write_part(str(out), nodes, materials, extras, instancing=opts.instancing, compact=opts.compact,
+                                           far=piece.lod, prepare=light_pieces)  # fmt: skip
+        file_bytes = out.stat().st_size
+    elif opts.tiles > 0:
         tiles_dir = out.with_suffix("")
         tile_manifest = tile_export.write_tiles(str(tiles_dir), nodes, materials, opts.tiles, bounds, extras, instancing=opts.instancing,
                                                 compact=opts.compact, far=opts.tiles_lod, prepare=light_pieces)  # fmt: skip
@@ -1122,7 +1148,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
     refs_dir = out.with_name(out.stem + "_referencias")
     for lm in marks:
         rec = records[lm.index]
-        if lm.inherited and not rec["feat"].tags.get("name"):
+        if rec.get("skip") or (lm.inherited and not rec["feat"].tags.get("name")):
             continue
         centre = rec["poly"].representative_point()
         landmark_rows.append(
@@ -1178,7 +1204,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
         "notes": notes,
         "network": dict(getattr(fetcher, "stats", {})),
         "attribution": sources,
-        "options": {k: v for k, v in asdict(opts).items() if k not in hidden},
+        "options": {k: v for k, v in asdict(replace(opts, piece=None)).items() if k not in hidden and k != "piece"},
     }
     if tile_manifest is not None:
         summary["tiles"] = {
@@ -1189,6 +1215,9 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             "with_lod": sum(1 for row in tile_manifest["tiles"] if row["lod"]),
             "textures_mb": round(texture_bytes / 1e6, 2),
         }
+    if piece:
+        summary["corridor"] = {"piece": piece.name, "origin": {"lat": piece.origin[0], "lon": piece.origin[1], "elevation_m": round(piece.datum, 2)},
+                               "offset": [round(piece.offset[0], 3), 0.0, round(-piece.offset[1], 3)]}  # fmt: skip
     meta = {
         **summary,
         "roads": streets.lines if streets else [],
@@ -1207,10 +1236,13 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
     }
     # ---- datos para el juego: grafo de calles (archivo aparte) y lugares con nombre
     if opts.graph:
-        graph = roadgraph.build(osm, proj, bounds, hf, rules, country, urban, streets)
+        graph = roadgraph.build(osm, proj, bounds, hf, rules, country, urban, streets, clip=piece.clip if piece else None)
         meta["graph"] = summary["graph"] = roadgraph.export(out.with_name(out.stem + "_grafo.json"), graph)
     if opts.places:
-        found = places.collect(osm, features, proj, area, hf, {rec["feat"].osm_id: rec["height"] for rec in records})
+        found = places.collect(osm, features, proj, own_area, hf, {rec["feat"].osm_id: rec["height"] for rec in records})
+        if piece:
+            mine = {f.osm_id for f in features if f.kind == "building" and piece.owns_building(f.geom)}
+            found["buildings"] = [row for row in found["buildings"] if row.get("osm_id") in mine]
         meta.update(found)
         summary["places"] = meta["places"] = places.counts(found)
     meta_path = out.with_suffix(".json")

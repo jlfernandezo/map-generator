@@ -232,6 +232,30 @@ def write_tiles(
     return manifest
 
 
+def write_part(path: str, nodes: list[Node], materials: list[Material], extras: dict | None = None, instancing: bool = False,
+               compact: bool = True, far: bool = True, prepare: Callable[[list[Node]], list[Node]] | None = None) -> dict:  # fmt: skip
+    """Escribe una parte suelta (``path`` y, con ``far``, su versión liviana ``…_lod.glb``) con las texturas en la
+    carpeta ``textures/`` de al lado, compartidas con las demás partes. Devuelve sus datos para un índice."""
+    out = Path(path)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    texture_dir = str(out.parent / TEXTURES)
+    low, high = _height_range(nodes)
+    if not np.isfinite(low):
+        low = high = 0.0
+    full = prepare(nodes) if prepare else nodes
+    write_glb(str(out), full, materials, extras, instancing=instancing, compact=compact, texture_dir=texture_dir, texture_uri=TEXTURES + "/")
+    row = {"file": out.name, "lod": None, "low": low, "high": high, "triangles": _triangles(nodes), "bytes": os.path.getsize(out)}
+    distant = far_version(nodes) if far else []
+    lod_path = out.with_name(out.stem + "_lod.glb")
+    if distant:
+        write_glb(str(lod_path), distant, materials, {**(extras or {}), "lod": True}, instancing=False, compact=compact,
+                  texture_dir=texture_dir, texture_uri=TEXTURES + "/")  # fmt: skip
+        row.update(lod=lod_path.name, lod_triangles=_triangles(distant), lod_bytes=os.path.getsize(lod_path))
+    elif lod_path.is_file():
+        lod_path.unlink()
+    return row
+
+
 def folder_bytes(folder: str) -> tuple[int, int]:
     """Peso total de la carpeta del mapa y, dentro de él, el de las texturas compartidas."""
     root = Path(folder)
