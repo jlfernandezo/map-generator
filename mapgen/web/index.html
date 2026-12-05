@@ -213,7 +213,7 @@ function showModel(url, size, night) {
     current.traverse(o => { if (o.isSpotLight || o.isPointLight) lamps.push(o); });
     const focus = new THREE.Vector3(+(params.get('tx') ?? 0), 0, +(params.get('tz') ?? 0));
     lamps.sort((a, b) => a.getWorldPosition(new THREE.Vector3()).distanceTo(focus) - b.getWorldPosition(new THREE.Vector3()).distanceTo(focus));
-    lamps.forEach((lamp, i) => { lamp.visible = night && i < 28; lamp.intensity *= 60; lamp.castShadow = false; });
+    lamps.forEach((lamp, i) => { lamp.visible = night && i < 28; lamp.intensity *= 2.4; lamp.castShadow = false; });
     tintLamps();
     scene.children.filter(o => o.isDirectionalLight).forEach(o => scene.remove(o));
     const sun = new THREE.DirectionalLight(night ? 0x8fa8ff : 0xfff2dc, night ? 0.08 : 2.6);

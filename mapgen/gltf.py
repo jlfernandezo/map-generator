@@ -102,6 +102,45 @@ def bake_instances(mesh: MeshBuilder, instances: np.ndarray) -> MeshBuilder:
     return out
 
 
+def split_by_tiles(mesh: MeshBuilder, tile: float) -> dict[tuple[int, int], MeshBuilder]:
+    """Reparte los triángulos de una malla en baldosas de ``tile`` metros, según dónde cae su centro.
+
+    Los motores limitan cuántas luces alcanzan a una misma malla (8 en los renderizadores livianos de
+    Godot): una calle entera en una sola pieza quedaría a oscuras bajo casi todos sus faroles.
+    """
+    pos, nrm, uv, col, idx = mesh.arrays()
+    tris = idx.reshape(-1, 3)
+    centre = pos[tris].mean(axis=1)
+    keys = np.floor(centre[:, :2] / tile).astype(np.int64)
+    uniq, inverse = np.unique(keys, axis=0, return_inverse=True)
+    inverse = inverse.reshape(-1)
+    out: dict[tuple[int, int], MeshBuilder] = {}
+    for k, key in enumerate(uniq):
+        part = tris[inverse == k]
+        used, local = np.unique(part, return_inverse=True)
+        piece = MeshBuilder()
+        piece.add(pos[used], nrm[used], local.reshape(-1), uv[used], col[used])
+        out[(int(key[0]), int(key[1]))] = piece
+    return out
+
+
+def split_node(node: Node, tile: float) -> list[Node]:
+    """Un nodo por baldosa (``Nombre_x_y``); el sufijo ``-col`` se conserva al final."""
+    base, suffix = (node.name[:-4], "-col") if node.name.endswith("-col") else (node.name, "")
+    tiles: dict[tuple[int, int], list] = {}
+    for mesh, material in node.primitives:
+        if mesh.empty:
+            continue
+        for key, piece in split_by_tiles(mesh, tile).items():
+            tiles.setdefault(key, []).append((piece, material))
+    if len(tiles) <= 1:
+        return [node]
+    def tag(k: int) -> str:
+        return f"m{-k}" if k < 0 else str(k)  # sin guiones: Godot lee sufijos como -col en los nombres
+
+    return [Node(f"{base}_t{tag(kx)}_{tag(ky)}{suffix}", prims, extras=node.extras) for (kx, ky), prims in sorted(tiles.items())]
+
+
 def _to_gltf_axes(v: np.ndarray) -> np.ndarray:
     return np.stack([v[:, 0], v[:, 2], -v[:, 1]], axis=1).astype(np.float32)
 

@@ -393,7 +393,7 @@ def test_generate_end_to_end(tmp_path, monkeypatch):
     assert names[:4] == ["Terrain_0_0-col", "Terrain_1_0-col", "Terrain_0_1-col", "Terrain_1_1-col"]
     assert {"Roads-col", "Sidewalks-col", "Markings", "Water", "TrafficLights", "Benches", "Lamps"} <= set(names)
     assert any(n.startswith("Buildings_") for n in names) and any(n.startswith("Trees_") for n in names)
-    assert "EXT_mesh_gpu_instancing" in doc["extensionsUsed"]
+    assert "EXT_mesh_gpu_instancing" not in doc.get("extensionsUsed", [])  # Godot no la lee sin complemento
     assert summary["stats"]["furniture"] >= 3 and summary["stats"]["photos"] == 0
     meta = json.loads(out.with_suffix(".json").read_text(encoding="utf-8"))
     road = next(r for r in meta["roads"] if r["name"] == "Calle Uno")
@@ -1070,3 +1070,18 @@ def test_each_traffic_light_is_its_own_node(tmp_path, monkeypatch):
     # El color de los faroles sigue la temperatura pedida (2000 K: anaranjado).
     light = doc["extensions"]["KHR_lights_punctual"]["lights"][0]["color"]
     assert light[0] == 1.0 and light[2] < 0.1 and meta["lights"]["temperature_k"] == 2000
+
+
+def test_split_node_keeps_every_triangle_and_collision_suffix():
+    from mapgen.gltf import MeshBuilder, Node, split_node
+
+    mesh = MeshBuilder()
+    for x in (-70.0, -10.0, 30.0, 90.0):
+        mesh.add([[x, 0, 0], [x + 5, 0, 0], [x, 5, 0]], [0, 0, 1], [0, 1, 2])
+    pieces = split_node(Node("Roads-col", [(mesh, 3)]), 40.0)
+    assert len(pieces) == 4
+    assert all(p.name.startswith("Roads_t") and p.name.endswith("-col") and p.name.count("-") == 1 for p in pieces)
+    assert sum(m.triangle_count for p in pieces for m, _ in p.primitives) == 4
+    assert all(mat == 3 for p in pieces for _, mat in p.primitives)
+    small = Node("Water", [(MeshBuilder(), 0)])
+    assert split_node(small, 40.0) == [small]

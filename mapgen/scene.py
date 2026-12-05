@@ -22,7 +22,7 @@ from . import catalog as material_catalog
 from . import barriers, ground, landmarks, layers, photos, props, textures
 from .fetch import Fetcher
 from .geo import Projection, meters_per_pixel
-from .gltf import Material, MeshBuilder, Node, load_glb, write_glb
+from .gltf import Material, MeshBuilder, Node, bake_instances, load_glb, split_node, write_glb
 from .imagery import PROVIDERS, Imagery
 from .osm import Feature, LEFT_HAND_TRAFFIC, country_of, fetch_osm, ground_class, parse_osm, sea_polygons
 from .rules import load_rules
@@ -61,7 +61,8 @@ class Options:
     barriers: bool = True  # rejas, muros, setos y defensas camineras
     night_lights: bool = False  # una luz por farol dentro del modelo, y faroles y ventanas que brillan
     max_lights: int = 300  # tope de luces dentro del modelo; el .json las trae todas
-    light_intensity: float = 6.0
+    light_intensity: float = 150.0  # candelas, como pide glTF
+    light_tile: float = 40.0  # con luces, el suelo y las calles se parten en piezas de este lado (m)
     light_temperature: float = 3000.0  # Kelvin: 2000 sodio anaranjado, 3000 LED cálido, 4000 neutro, 5500 frío
     max_trees: int = 6000
     roof_satellite_max_height: float = 30.0  # sobre esta altura el techo usa textura genérica
@@ -75,7 +76,7 @@ class Options:
     rules_path: str | None = None  # archivo JSON con reglas de calles
     rules: dict | None = None  # reglas sueltas que se aplican encima del archivo
     models_dir: str | None = None  # carpeta con modelos .glb propios
-    instancing: bool = True  # árboles y mobiliario como copias (MultiMesh en Godot)
+    instancing: bool = False  # árboles y mobiliario como copias (EXT_mesh_gpu_instancing): Godot las necesita con su complemento
     cache_dir: str = ".mapgen-cache"
     seed: int = 1
 
@@ -881,6 +882,15 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
     out = Path(opts.output)
     out.parent.mkdir(parents=True, exist_ok=True)
     extras = {"origin_lat": opts.lat, "origin_lon": opts.lon, "origin_elevation": round(elevation, 2), "attribution": sources}
+    if stats.get("lights") and opts.light_tile > 0:
+        # Cada malla recibe solo unas pocas luces en la mayoría de los motores: las superficies grandes se parten.
+        pieces: list[Node] = []
+        for node in nodes:
+            if node.primitives and node.instances is not None and not opts.instancing and not node.children:
+                node = Node(node.name, [(bake_instances(mesh, node.instances), mat) for mesh, mat in node.primitives], extras=node.extras)
+            splittable = node.primitives and node.instances is None and not node.children
+            pieces.extend(split_node(node, opts.light_tile) if splittable else [node])
+        nodes = pieces
     write_glb(str(out), nodes, materials, extras, instancing=opts.instancing)
     triangles = 0
     for node in [n for top in nodes for n in (top, *top.children)]:

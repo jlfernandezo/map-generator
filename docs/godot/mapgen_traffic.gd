@@ -40,13 +40,14 @@ func _ready() -> void:
 		_off[colour] = dark
 	if map == null:
 		return
-	for node in map.find_children("TrafficLight_j*", "MeshInstance3D", true, false):
+	for found in map.find_children("TrafficLight_j*", "MeshInstance3D", true, false):
+		var node: MeshInstance3D = found
 		var parts := String(node.name).split("_")  # TrafficLight, j003, p1, 012
-		if parts.size() < 4:
+		if parts.size() < 4 or node.mesh == null:
 			continue
 		var surfaces := {}
 		for surface in node.mesh.get_surface_count():
-			var material := node.mesh.surface_get_material(surface)
+			var material: Material = node.mesh.surface_get_material(surface)
 			if material == null:
 				continue
 			for colour in COLOURS:
@@ -67,7 +68,7 @@ func _process(delta: float) -> void:
 	var half := green_time + amber_time + all_red_time
 	for entry in _signals:
 		# Cada cruce va desfasado para que la ciudad no cambie toda al mismo tiempo.
-		var t := fmod(_time + entry["junction"] * 7.3 + entry["phase"] * half, half * 2.0)
+		var t: float = fmod(_time + entry["junction"] * 7.3 + entry["phase"] * half, half * 2.0)
 		var state := "Red"
 		if t < green_time:
 			state = "Green"
@@ -78,4 +79,5 @@ func _process(delta: float) -> void:
 		entry["state"] = state
 		for colour in COLOURS:
 			var material: Material = _on[colour] if colour == state else _off[colour]
-			entry["node"].set_surface_override_material(entry["surfaces"][colour], material)
+			var node: MeshInstance3D = entry["node"]
+			node.set_surface_override_material(entry["surfaces"][colour], material)

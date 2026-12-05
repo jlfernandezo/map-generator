@@ -80,7 +80,7 @@ El mapa es un cuadrado de `2 × radio` de lado, centrado en el punto. Opciones m
 | `--no-landmarks` | No tratar distinto a los edificios emblemáticos ni consultar Wikidata | — |
 | `--save-references` | Guardar la foto de referencia de cada edificio emblemático en `<nombre>_referencias/` | — |
 | `--mapillary-token` | Sumar las fotos de Mapillary | solo Panoramax |
-| `--no-instancing` | Árboles y mobiliario como mallas fundidas | instanciado |
+| `--instancing` | Árboles y mobiliario como copias de un modelo (`EXT_mesh_gpu_instancing`); en Godot requiere el complemento | mallas fundidas |
 | `--no-collision` | No generar colisiones en Godot | — |
 | `--imagery-url` | Otro proveedor de imagen, como plantilla `{z}/{x}/{y}` | Esri |
 
@@ -255,8 +255,14 @@ Detalles de cómo viene el modelo:
   Godot crea un `StaticBody3D` con colisión exacta al importar.
 - **Nodos:** `Terrain_x_y`, `Ground_x_y` (parches de otros suelos) y `Buildings_x_y` (uno por baldosa), `Roads`, `Sidewalks`, `Markings`, `Paths`,
   `Rails`, `Bridges`, `Barriers`, `Water`, `Trees_<especie>_<variante>`, `Lamps`, `TrafficLights`, `Benches`, `BusShelters` y `Bollards`.
-- **Instanciado:** árboles y mobiliario usan la extensión `EXT_mesh_gpu_instancing`, que Godot importa
-  como `MultiMeshInstance3D`. Si tu versión no los muestra, genera con `--no-instancing`.
+- **Árboles y mobiliario:** por omisión van como mallas con todas las copias ya puestas, porque Godot
+  no lee la extensión `EXT_mesh_gpu_instancing` (deja una sola copia en el origen). Con `--instancing`
+  el archivo pesa menos y cada grupo es un solo modelo repetido; para que Godot lo entienda, copia
+  [`docs/godot/addons/mapgen`](docs/godot/addons/mapgen) a `addons/` de tu proyecto y actívalo en
+  *Proyecto → Configuración → Complementos* antes de importar: cada grupo llega como `MultiMeshInstance3D`.
+  Importa con el editor abierto; la importación sin ventana (`--headless`) no guarda las posiciones.
+- **Probado en Godot 4.5:** importación sin errores, colisiones, luces, materiales que brillan, los dos
+  scripts de ejemplo y el complemento.
 - **Materiales:** `Ground_<suelo>` (`Ground_Grass`, `Ground_Paved`…), `RoadsUnpaved`, `Concrete`, `Facade_*`, `Roof_Tiles`, `Roof_Metal`, `Roof_Slate`, `Roof_Flat`, `Roads`, `Sidewalks`, `Markings`, `Water`,
   `Leaves`, `Bark` y `Props`. El color de cada edificio, árbol y mueble va en el color por vértice.
 - **Texturas grandes:** para mapas extensos, en la pestaña *Import* del `.glb` conviene dejar las texturas
@@ -302,7 +308,14 @@ de las ventanas a cero y quita el ambiente nocturno).
 Cientos de luces en tiempo real pesan. Por eso el modelo lleva a lo más `--max-lights` (300), repartidas
 parejo por el mapa, y sin sombras. El `.json` trae **todas** las posiciones en `lights.lamps`, con o sin
 `--night-lights`, para que en mapas grandes un script cree luces solo cerca del jugador. La intensidad
-se ajusta con `--light-intensity` o con `lamp_energy` en el script.
+va en candelas (150 por omisión) y se ajusta con `--light-intensity` o con `lamp_energy` en el script.
+
+Los motores limitan cuántas luces alcanzan a una misma malla (8 en los renderizadores *Mobile* y
+*Compatibility* de Godot). Para que eso no deje las calles a oscuras, con luces de noche el suelo, las
+calles, los edificios y el mobiliario se parten en piezas de 40 m (`Roads_t<x>_<y>`, etc.). Aun así,
+*Compatibility* dibuja a lo más 32 luces a la vez: si necesitas más, sube
+`rendering/limits/opengl/max_renderable_lights` y `max_lights_per_object` en la configuración del
+proyecto, o usa *Forward+*, que no tiene ese tope.
 
 El **color de los faroles** se elige por temperatura con `--light-temperature` (en Kelvin) o con el
 slider «Color de los faroles» de la interfaz: 2000 K es el anaranjado del sodio, 3000 K un LED cálido
@@ -322,8 +335,7 @@ y rojo por cruce, con las calles que se cruzan en contrafase y cada cruce desfas
 
 ## Límites conocidos
 
-- **La iluminación de noche no está probada en Godot.** Se revisó en el visor web y con el validador de glTF;
-  la intensidad con que Godot importa las luces puede necesitar ajuste, y los scripts de ejemplo (noche y semáforos) no se han ejecutado.
+- **Godot se probó solo con el renderizador *Compatibility*** (4.5, sin tarjeta gráfica): la intensidad de las luces en *Forward+* y *Mobile* puede necesitar ajuste con `lamp_energy`.
 - **Los semáforos no distinguen giros ni peatones:** cada cruce tiene solo dos fases. Las ventanas encendidas se repiten con la textura de la fachada.
 
 - **Los puentes ferroviarios no se elevan** y los túneles no tienen boca: la vía simplemente desaparece.

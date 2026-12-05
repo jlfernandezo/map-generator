@@ -38,7 +38,7 @@ def _add_generate(sub) -> None:
     p.add_argument("--no-barriers", action="store_true", help="Sin rejas, muros ni setos")
     p.add_argument("--night-lights", action="store_true", help="Luces de farol dentro del modelo, y faroles y ventanas que brillan")
     p.add_argument("--max-lights", type=int, default=300, help="Tope de luces dentro del modelo (por omisión: 300)")
-    p.add_argument("--light-intensity", type=float, default=6.0, help="Intensidad de cada luz de farol (por omisión: 6)")
+    p.add_argument("--light-intensity", type=float, default=150.0, help="Intensidad de cada luz de farol, en candelas (por omisión: 150)")
     p.add_argument("--light-temperature", type=float, default=3000.0,
                    help="Temperatura de color de los faroles, en Kelvin: 2000 sodio, 3000 cálido, 4000 neutro, 5500 frío (por omisión: 3000)")
     p.add_argument("--no-photos", action="store_true", help="No usar fotos de calle para el color de las fachadas")
@@ -49,7 +49,9 @@ def _add_generate(sub) -> None:
     p.add_argument("--max-photos", type=int, default=400, help="Máximo de fotos de calle a analizar (400)")
     p.add_argument("--rules", help="Archivo JSON con reglas de calles (ver «mapgen rules»)")
     p.add_argument("--models", help="Carpeta con modelos .glb propios (tree_broadleaf.glb, lamp.glb, ...)")
-    p.add_argument("--no-instancing", action="store_true", help="Fundir árboles y mobiliario en mallas, sin MultiMesh")
+    p.add_argument("--instancing", action="store_true",
+                   help="Árboles y mobiliario como copias de un modelo (archivo mucho más liviano). Godot solo las importa con el complemento docs/godot/addons/mapgen")
+    p.add_argument("--no-instancing", action="store_true", help=argparse.SUPPRESS)  # era la opción anterior; hoy es el comportamiento normal
     p.add_argument("--no-collision", action="store_true", help="No marcar terreno y edificios para colisión en Godot")
     p.add_argument("--imagery-url", help="Plantilla XYZ de otro proveedor de imagen, con {z} {x} {y}")
     p.add_argument("--imagery-max-zoom", type=int, help="Zoom máximo de ese proveedor")
@@ -104,7 +106,7 @@ def options_from_args(args) -> Options:
         max_photos=args.max_photos,
         rules_path=args.rules,
         models_dir=args.models,
-        instancing=not args.no_instancing,
+        instancing=args.instancing and not args.no_instancing,
         cache_dir=args.cache_dir,
     )
     flatten = {}
