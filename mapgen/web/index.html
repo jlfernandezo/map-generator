@@ -72,6 +72,7 @@
     <label><input type="checkbox" id="collision" checked> Colisiones</label>
     <label><input type="checkbox" id="furniture" checked> Mobiliario</label>
     <label><input type="checkbox" id="barriers" checked> Rejas y muros</label>
+    <label><input type="checkbox" id="rails" checked> Ferrocarril</label>
     <label><input type="checkbox" id="photos" checked> Color por fotos</label>
     <label title="Agrega una luz por farol dentro del modelo, y faroles y ventanas que brillan. La vista previa se muestra de noche."><input type="checkbox" id="night_lights"> Luces de noche</label>
   </div>
@@ -277,7 +278,7 @@ $('go').onclick = async () => {
   try {
     const body = { lat: +$('lat').value, lon: +$('lon').value, radius: +$('radius').value,
       resolution: +$('resolution').value, flat: !$('relief').checked, light_temperature: +$('light_temperature').value };
-    ['buildings', 'roads', 'water', 'trees', 'collision', 'furniture', 'barriers', 'photos', 'night_lights'].forEach(k => body[k] = $(k).checked);
+    ['buildings', 'roads', 'water', 'trees', 'collision', 'furniture', 'barriers', 'rails', 'photos', 'night_lights'].forEach(k => body[k] = $(k).checked);
     body.ground = $('ground').value;
     const token = $('token').value.trim();
     if (token) body.mapillary_token = token;

@@ -23,7 +23,7 @@ STATIC_TYPES = {
     ".md": "text/markdown; charset=utf-8",
     "": "text/plain; charset=utf-8",  # LICENSE
 }
-BOOL_OPTIONS = ("buildings", "roads", "water", "trees", "flat", "collision", "furniture", "photos", "barriers", "night_lights", "offline", "instancing")
+BOOL_OPTIONS = ("buildings", "roads", "water", "trees", "flat", "collision", "furniture", "photos", "barriers", "rails", "night_lights", "offline", "instancing")
 GROUND_MODES = ("tiled", "catalog", "satellite")
 NUMBER_OPTIONS = {"resolution": (0.1, 20.0), "terrain_step": (1.0, 50.0), "light_temperature": (1800.0, 8000.0)}
 

@@ -67,6 +67,7 @@ class Options:
     trees: bool = True
     furniture: bool = True  # faroles, semáforos, bancas, paraderos, bolardos
     barriers: bool = True  # rejas, muros, setos y defensas camineras
+    rails: bool = True  # vías, andenes y viaductos ferroviarios; sin ellos su franja igual queda libre
     night_lights: bool = False  # una luz por farol dentro del modelo, y faroles y ventanas que brillan
     max_lights: int = 300  # tope de luces dentro del modelo; el .json las trae todas
     light_intensity: float = 150.0  # candelas, como pide glTF
@@ -800,10 +801,11 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                                 reserved=railways.corridor(tracks))  # fmt: skip
         stats["roads"] = streets.count
         railway = railways.build(tracks, features, hf, area, rules, drape_cell, streets, water_geom)
-        streets.meshes.update(railway.meshes)
+        if opts.rails:
+            streets.meshes.update(railway.meshes)
         # Sobre las vías y los andenes, igual que sobre un puente, no se planta ni se cierra nada.
         streets.decks = unary_union([streets.decks, railway.footprint])
-        stats["rail_m"], stats["platforms"] = int(round(railway.length)), railway.platforms
+        stats["rail_m"], stats["platforms"] = (int(round(railway.length)), railway.platforms) if opts.rails else (0, 0)
         asphalt = ("asphalt", lambda: dict(image=textures.asphalt(), repeat=True, roughness=0.9))
         paving = ("sidewalk", lambda: dict(image=textures.pavement(), repeat=True, roughness=0.9))
         concrete_spec = ("concrete", lambda: dict(image=textures.concrete(), repeat=True, roughness=0.9))
@@ -830,7 +832,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             "Platforms": ("Sidewalks", paving, True),
             "PlatformEdges": ("Markings", paint, False),
         }
-        stats["bridges"], stats["rail_bridges"] = len(streets.spans), len(railway.spans)
+        stats["bridges"], stats["rail_bridges"] = len(streets.spans), len(railway.spans) if opts.rails else 0
         for name, mesh in streets.meshes.items():
             if not mesh.empty:
                 mat_name, spec, solid = mat_args[name]
