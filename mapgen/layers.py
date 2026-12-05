@@ -784,6 +784,94 @@ def rooftop_units(poly: Polygon, osm_id: int, height: float, wanted: int) -> lis
     return out
 
 
+def add_cylinder(mesh: MeshBuilder, centre, radius: float, z0: float, z1: float, colour, sides: int = 10):
+    """Cilindro vertical con tapa (estanque, ducto)."""
+    ang = np.arange(sides + 1) * 2 * np.pi / sides
+    ring = np.column_stack([centre[0] + np.cos(ang) * radius, centre[1] + np.sin(ang) * radius])
+    normals = np.column_stack([np.cos(ang), np.sin(ang), np.zeros(sides + 1)])
+    shade = np.asarray(colour, dtype=np.float32)
+    idx = [v for k in range(sides) for v in (k, k + 1, sides + 1 + k + 1, k, sides + 1 + k + 1, sides + 1 + k)]
+    mesh.add(np.vstack([np.column_stack([ring, np.full(sides + 1, z0)]), np.column_stack([ring, np.full(sides + 1, z1)])]), np.vstack([normals, normals]), idx, None, shade)
+    top = np.vstack([np.column_stack([ring[:-1], np.full(sides, z1)]), [centre[0], centre[1], z1]])
+    mesh.add(top, UP, [v for k in range(sides) for v in (k, (k + 1) % sides, sides)], None, shade * 1.05)
+
+
+def add_roof_extras(mesh: MeshBuilder, poly: Polygon, osm_id: int, height: float, top: float, style: str, colour, taken: list | None = None) -> int:
+    """Lo que hay sobre un techo plano corriente: salida de escalera, estanque, equipos de aire, ductos o tragaluces.
+
+    Qué lleva cada edificio depende de su uso, su altura y su identificador. Devuelve cuántas cosas puso.
+    ``taken``: (centro, radio) de lo que ya ocupa el techo.
+    """
+    inner = poly.buffer(-1.4)
+    if inner.is_empty or poly.area < 70.0:
+        return 0
+    centre, long_axis, short_axis, half_long, half_short = _rectangle_axes(poly)
+    used = list(taken or [])
+    count, tries = 0, 0
+
+    def place(radius: float):
+        nonlocal tries
+        for _ in range(8):
+            tries += 1
+            u = (_hash01(osm_id, 80 + 2 * tries) * 2 - 1) * max(0.0, half_long - 1.4 - radius)
+            v = (_hash01(osm_id, 81 + 2 * tries) * 2 - 1) * max(0.0, half_short - 1.4 - radius)
+            c = centre + u * long_axis + v * short_axis
+            if inner.contains(shapely.Point(c).buffer(radius)) and all(np.linalg.norm(c - o) > radius + r + 0.4 for o, r in used):
+                used.append((c, radius))
+                return c
+        return None
+
+    wall = np.asarray(colour, dtype=np.float32)
+    if style in ("industrial", "retail") and poly.area >= 400.0:
+        # Tragaluces en fila, a lo largo del galpón.
+        rows = int(np.clip(half_long / 5.0, 2, 7))
+        for k in range(rows):
+            c = centre + long_axis * (k - (rows - 1) / 2) * (2 * half_long - 6.0) / rows
+            if inner.contains(shapely.Point(c).buffer(1.2)):
+                add_oriented_box(mesh, c, short_axis, min(half_short * 0.5, 2.5), 0.6, top, top + 0.3, (0.55, 0.66, 0.74))
+                used.append((c, 2.6))
+                count += 1
+    if style != "industrial" and height >= 8.5 and poly.area >= 110.0 and _hash01(osm_id, 71) < 0.75:
+        c = place(2.1)  # salida de la escalera a la azotea
+        if c is not None:
+            add_oriented_box(mesh, c, long_axis, 1.6, 1.25, top, top + 2.4, wall * 0.95)
+            door = c + short_axis * 1.26
+            add_oriented_box(mesh, door, long_axis, 0.45, 0.02, top + 0.05, top + 2.0, (0.3, 0.3, 0.32))
+            count += 1
+    if style in ("residential", "brick") and height >= 11.0 and _hash01(osm_id, 72) < 0.55:
+        c = place(1.0)  # estanque de agua sobre su base
+        if c is not None:
+            dark = _hash01(osm_id, 73) < 0.5
+            add_oriented_box(mesh, c, long_axis, 0.8, 0.8, top, top + 0.5, (0.5, 0.5, 0.5))
+            add_cylinder(mesh, c, 0.85, top + 0.5, top + 2.0, (0.16, 0.17, 0.2) if dark else (0.78, 0.8, 0.82))
+            count += 1
+    if style != "industrial":
+        for k in range(int(np.clip(poly.area / 150.0, 1, 5) * (0.4 + 1.2 * _hash01(osm_id, 74)))):
+            c = place(0.6)  # equipos de aire
+            if c is not None:
+                add_oriented_box(mesh, c, long_axis if k % 2 else short_axis, 0.45, 0.2, top, top + 0.75, (0.8, 0.8, 0.78))
+                count += 1
+    for k in range(1 + int(_hash01(osm_id, 75) * 3)):
+        c = place(0.25)  # ductos de ventilación
+        if c is not None:
+            add_cylinder(mesh, c, 0.14, top, top + 0.7 + 0.5 * _hash01(osm_id, 76 + k), (0.6, 0.6, 0.6), sides=6)
+            count += 1
+    return count
+
+
+def add_chimney(mesh: MeshBuilder, poly: Polygon, profile, eave: float, osm_id: int, colour) -> bool:
+    """Chimenea sobre un techo con pendiente: sale cerca de la cumbrera, a un tercio del largo."""
+    centre, long_axis, short_axis, half_long, half_short = _rectangle_axes(poly)
+    side = 1.0 if _hash01(osm_id, 91) < 0.5 else -1.0
+    c = centre + long_axis * half_long * side * (0.3 + 0.3 * _hash01(osm_id, 92)) + short_axis * half_short * 0.25 * (_hash01(osm_id, 93) - 0.5)
+    if not poly.buffer(-0.8).contains(shapely.Point(c)):
+        return False
+    roof = eave + float(profile(np.array([c]))[0])
+    add_oriented_box(mesh, c, long_axis, 0.32, 0.26, roof - 0.4, roof + 0.95, colour)
+    add_oriented_box(mesh, c, long_axis, 0.38, 0.32, roof + 0.95, roof + 1.05, np.asarray(colour) * 0.7)
+    return True
+
+
 def beacon_points(poly: Polygon, count: int = 4) -> np.ndarray:
     """Esquinas más salientes de la planta (hacia los cuatro lados), corridas un poco hacia adentro: para balizas."""
     centre, long_axis, short_axis, _, _ = _rectangle_axes(poly)

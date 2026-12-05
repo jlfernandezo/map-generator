@@ -202,6 +202,64 @@ def _add_flat(mesh: MeshBuilder, polys, hf: HeightField, offset: float, colour=N
                 mesh.add(np.column_stack([verts, z]), layers.UP, idx, verts / 2.0, colour)
 
 
+DECAL_SIZES = {"manhole": (0.75, 0.75), "grate": (0.7, 0.45), "patch": (3.2, 2.0), "cracks": (3.0, 3.0)}
+
+
+def _add_decals(mesh: MeshBuilder, roads: list, hf: HeightField, area, carriage, sidewalks, sidewalk_top: float):
+    """Reparte calcomanías a lo largo de las calles pavimentadas, siempre igual para la misma calle.
+
+    Cada una es un cuadrado apoyado en el pavimento, con un dibujo de ``textures.road_decals``.
+    """
+    from .textures import DECAL_CELLS
+
+    spots: list[tuple] = []  # (x, y, tx, ty, tipo, escala)
+    for w in roads:
+        if w.kind != "road" or w.unpaved or w.line.length < 25.0:
+            continue
+        seed = int(w.feature.osm_id)
+        length = w.line.length
+        half = w.width / 2
+
+        def at(distance: float, lateral: float):
+            p, q = w.line.interpolate(distance), w.line.interpolate(min(length, distance + 0.5))
+            tx, ty = q.x - p.x, q.y - p.y
+            norm = math.hypot(tx, ty) or 1.0
+            tx, ty = tx / norm, ty / norm
+            return p.x - ty * lateral, p.y + tx * lateral, tx, ty
+
+        k = 0
+        d = 12.0 + 30.0 * layers._hash01(seed, 60)
+        while d < length - 8.0:
+            k += 1
+            pick = layers._hash01(seed, 61 + 7 * k)
+            lateral = (layers._hash01(seed, 62 + 7 * k) - 0.5) * max(0.0, w.width - 2.4)
+            if pick < 0.3:
+                spots.append((*at(d, lateral), "manhole", 1.0))
+            elif pick < 0.62:
+                spots.append((*at(d, lateral), "cracks", 0.7 + 0.8 * layers._hash01(seed, 63 + 7 * k)))
+            elif pick < 0.85:
+                spots.append((*at(d, lateral * 0.7), "patch", 0.6 + 0.7 * layers._hash01(seed, 64 + 7 * k)))
+            for side, walk in ((1.0, w.sidewalk_left), (-1.0, w.sidewalk_right)):
+                if walk > 0 and k % 2 == 0:  # rejilla junto a la solera
+                    spots.append((*at(d + 6.0, side * (half - 0.32)), "grate", 1.0))
+            d += 16.0 + 26.0 * layers._hash01(seed, 65 + 7 * k)
+    if not spots:
+        return
+    xy = np.array([[s[0], s[1]] for s in spots])
+    inside = shapely.contains_xy(carriage.buffer(-0.45), xy[:, 0], xy[:, 1]) & shapely.contains_xy(area, xy[:, 0], xy[:, 1])
+    pad = 0.006
+    for (x, y, tx, ty, kind, scale), ok in zip(spots, inside):
+        if not ok:
+            continue
+        along, across = DECAL_SIZES[kind][0] * scale / 2, DECAL_SIZES[kind][1] * scale / 2
+        corners = np.array([[x - tx * along + ty * across, y - ty * along - tx * across], [x + tx * along + ty * across, y + ty * along - tx * across],
+                            [x + tx * along - ty * across, y + ty * along + tx * across], [x - tx * along - ty * across, y - ty * along + tx * across]])  # fmt: skip
+        z = hf.sample(corners[:, 0], corners[:, 1]) + ROAD_OFFSET + 0.012
+        u0, v0 = DECAL_CELLS[kind][0] * 0.5, DECAL_CELLS[kind][1] * 0.5
+        uv = [[u0 + pad, v0 + 0.5 - pad], [u0 + 0.5 - pad, v0 + 0.5 - pad], [u0 + 0.5 - pad, v0 + pad], [u0 + pad, v0 + pad]]
+        mesh.add(np.column_stack([corners, z]), layers.UP, [0, 1, 2, 0, 2, 3], uv, None)
+
+
 def _add_curb(mesh: MeshBuilder, geom, hf: HeightField, top: float, bottom: float, cell: float):
     """Cara vertical de la solera alrededor de cada vereda."""
     for poly in layers.polygons_of(geom):
@@ -857,7 +915,13 @@ def build_streets(
                     strokes += stripe_pieces(shifted, float(marks["dash"]), 0.0 if solid else float(marks["gap"]), line_width, phase=1.0)
         _add_flat(mark_mesh, [p for p in strokes if area.contains(p)], hf, 0.02, height=span.height)
 
+    # ---- calcomanías: tapas, rejillas, parches y grietas selladas, para que el pavimento no sea parejo de cerca
+    decal_mesh = MeshBuilder()
+    if rules.get("decals", {}).get("enabled", True) and not carriage.is_empty:
+        _add_decals(decal_mesh, roads, hf, area, carriage, sidewalks, sidewalk_top)
+
     result.meshes = {
+        "Decals": decal_mesh,
         "Roads": road_mesh, "RoadsUnpaved": gravel_mesh, "Sidewalks": walk_mesh, "Paths": path_mesh, "Markings": mark_mesh,
         "ColouredLanes": colour_mesh, "Medians": median_mesh, "Bridges": bridge_mesh,
     }  # fmt: skip

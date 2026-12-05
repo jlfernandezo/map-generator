@@ -235,7 +235,7 @@ Los durmientes son piezas con relieve mientras no pasen de 3.000 (`rails.max_sle
 estación grande pasan a ser una textura calada, que cuesta dos triángulos por tramo de vía. En la
 estación de Tokio (10,5 km de vía en 500 × 500 m) el ferrocarril completo suma unos 60.000 triángulos; con una pieza por durmiente serían 162.000.
 
-## Fachadas y árboles con más detalle
+## Fachadas, árboles, techos y pavimento con más detalle
 
 ![La misma calle y la misma plaza, antes y ahora](docs/realismo.jpg)
 
@@ -261,8 +261,17 @@ palmeras llevan hojas de folíolos y las coníferas, pisos de ramas con agujas. 
 que se alivianan solos (ver [Archivos livianos](#archivos-livianos)), de la copa se quitan ramilletes
 enteros y los que quedan crecen, en vez de deformarla.
 
-Lo que cuesta, medido con los mismos datos: Santiago centro (radio 250 m) pasa de 14,1 a 19,9 MB y de
-186 a 262 mil triángulos; Ámsterdam (radio 300 m) de 20,8 a 32 MB. De ese aumento, unos 4 MB son
+**Techos.** Sobre los techos planos va lo que suele haber: salida de la escalera, estanque de agua en
+los edificios de vivienda, equipos de aire, ductos, y tragaluces en fila en galpones y grandes
+tiendas. Las casas con techo inclinado llevan chimenea, salvo en climas cálidos. Todo depende del
+uso, la altura y el identificador del edificio, y `--no-roof-details` lo quita.
+
+**Pavimento.** A lo largo de las calles pavimentadas se reparten tapas de cámara, rejillas junto a la
+solera, parches de asfalto y grietas selladas (nodo `Decals`, una textura con transparencia). Se
+apagan con la regla `"decals": {"enabled": false}`.
+
+Lo que cuesta, medido con los mismos datos: Santiago centro (radio 250 m) pasa de 14,1 a 20,6 MB y de
+186 a 273 mil triángulos; Ámsterdam (radio 300 m) de 20,8 a 33,8 MB. De ese aumento, unos 4 MB son
 texturas, que en un mapa por partes se guardan una sola vez.
 
 ## Color de fachadas desde fotos

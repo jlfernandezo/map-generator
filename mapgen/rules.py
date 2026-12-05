@@ -58,6 +58,8 @@ DEFAULT_RULES: dict = {
         "curb_height": 0.15,       # altura de la solera sobre la calzada
         "building_gap": 0.0,       # espacio que se deja entre vereda y fachada
     },
+    # Tapas, rejillas, parches y grietas selladas sobre el asfalto.
+    "decals": {"enabled": True},
     "markings": {
         "line_width": 0.12,
         "dash": 3.0,               # largo del trazo de las líneas segmentadas

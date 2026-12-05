@@ -128,6 +128,9 @@ def _godot(x: float, y: float, z: float) -> list[float]:
     return [round(float(x), 2), round(float(z), 2), round(float(-y), 2)]
 
 
+WARM_CLIMATES = {"tropical_wet", "tropical_dry", "arid_hot"}  # sin chimeneas
+
+
 def _hash(value: int, salt: int) -> float:
     return (zlib.crc32(f"{value}:{salt}".encode()) & 0xFFFFFF) / 0xFFFFFF
 
@@ -625,7 +628,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             with_shop.update(int(i) for i in hit_rec)
         footprint_tree = shapely.STRtree(footprints)
         details = {"shopfronts": 0, "parapets": 0, "rooftop_units": 0, "beacons": 0, "floodlit": 0, "pitched_roofs": 0,
-                   "ground_floors": 0, "cornices": 0, "balconies": 0}  # fmt: skip
+                   "ground_floors": 0, "cornices": 0, "balconies": 0, "roof_extras": 0, "chimneys": 0}  # fmt: skip
 
         builders: dict[tuple[int, int], MeshBuilder] = {}
         trims: dict[tuple[int, int], MeshBuilder] = {}  # molduras y balcones: sin colisión y fuera de la vista lejana
@@ -753,6 +756,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                 if len(idx):
                     walls.add(np.column_stack([verts, np.full(len(verts), base)]), -layers.UP, idx.reshape(-1, 3)[:, ::-1].ravel(), np.full((len(verts), 2), 0.004), colour * 0.6)
             roof_cell = float(np.clip(math.sqrt(poly.area) / 10.0, 0.8, 3.0))
+            units: list = []
             if rise > 0:
                 layers.add_roof_gables(walls, poly, profile, eave, colour, roof_cell, faces)
                 rec["roof"] = shape
@@ -770,6 +774,13 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                             tone = 0.42 + 0.3 * _hash(feat.osm_id, int(c[0] * 7 + c[1] * 13))
                             layers.add_oriented_box(gear, c, axis, hu, hv, top, top + tall, (tone, tone, tone * 1.03))
                         details["rooftop_units"] += len(units)
+            if opts.roof_details and opts.facade_details and not lm and min_height <= 0:
+                extras = trim(home, material("BuildingTrim", roughness=0.85))
+                if rise <= 0:
+                    occupied = [(np.asarray(c), float(max(hu, hv))) for c, _, hu, hv, _ in units]
+                    details["roof_extras"] += layers.add_roof_extras(extras, poly, feat.osm_id, height, top, style, colour, occupied)
+                elif homely and house_roof != "flat" and veg.summary().get("climate") not in WARM_CLIMATES and shape in ("gabled", "hipped") and _hash(feat.osm_id, 90) < 0.6:
+                    details["chimneys"] += int(layers.add_chimney(extras, poly, profile, eave, feat.osm_id, colour * 0.85))
             crown = opts.roof_details and opts.night_lights and height >= 45.0
             if crown:
                 # Solo en lo más alto de cada conjunto: una torre dibujada por partes lleva balizas en su punta, no en cada escalón.
@@ -905,6 +916,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             "Sidewalks": ("Sidewalks", paving, True),
             "Paths": ("Sidewalks", paving, False),
             "Markings": ("Markings", paint, False),
+            "Decals": ("RoadDecals", dict(image=textures.road_decals(), image_mime="image/png", roughness=0.8, alpha_cutoff=0.5), False),
             "ColouredLanes": ("ColouredLanes", dict(roughness=0.85), True),
             "Medians": ("Medians", None, True),
             "Bridges": ("Concrete", concrete_spec, True),

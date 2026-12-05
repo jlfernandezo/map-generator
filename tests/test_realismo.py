@@ -466,3 +466,35 @@ def test_trees_have_branches_and_cut_out_leaves(tmp_path, monkeypatch):
     materials = {m["name"]: m for m in read_glb(out)["materials"]}
     assert materials["LeafCards"]["alphaMode"] == "MASK" and not materials["LeafCards"]["doubleSided"]
     assert "normalTexture" in materials["Bark"]
+
+
+def test_roofs_and_pavement_get_small_things(tmp_path, monkeypatch):
+    from mapgen import layers
+    from mapgen.gltf import MeshBuilder
+
+    # Un bloque de vivienda de 15 m: salida de escalera, estanque, equipos o ductos, todo dentro del techo.
+    block = box(0, 0, 30, 14)
+    mesh = MeshBuilder()
+    counts = [layers.add_roof_extras(mesh, block, osm_id, 15.0, 15.0, "residential", (0.8, 0.8, 0.8)) for osm_id in range(1, 9)]
+    assert min(counts) >= 1 and len(set(counts)) > 1
+    pos = mesh.arrays()[0]
+    assert pos[:, 2].min() >= 15.0 and pos[:, 2].max() <= 18.0 and block.contains(box(*pos[:, :2].min(axis=0), *pos[:, :2].max(axis=0)))
+    assert layers.add_roof_extras(MeshBuilder(), box(0, 0, 6, 6), 1, 15.0, 15.0, "residential", (1, 1, 1)) == 0  # techo chico: nada
+    hall = MeshBuilder()
+    assert layers.add_roof_extras(hall, box(0, 0, 60, 30), 3, 8.0, 8.0, "industrial", (1, 1, 1)) >= 2  # tragaluces
+    # Chimenea: nace bajo el techo y lo sobrepasa.
+    stack = MeshBuilder()
+    assert layers.add_chimney(stack, box(0, 0, 12, 8), lambda xy: np.full(len(xy), 2.0), 3.0, 5, (0.6, 0.3, 0.2))
+    z = stack.arrays()[0][:, 2]
+    assert z.min() < 5.0 < z.max() <= 6.1
+
+    monkeypatch.setattr(scene, "Fetcher", BlockFetcher)
+    out = tmp_path / "map.glb"
+    base = dict(lat=LAT, lon=LON, radius=200, output=str(out), resolution=2.0, chunk_size=200, rules={"context": "urban"})
+    rich = scene.generate(scene.Options(**base))
+    assert rich["stats"]["building_details"]["roof_extras"] >= 4
+    doc = read_glb(out)
+    materials = {m["name"]: m for m in doc["materials"]}
+    assert "Decals" in [n["name"] for n in doc["nodes"]] and materials["RoadDecals"]["alphaMode"] == "MASK"
+    scene.generate(scene.Options(**{**base, "rules": {"context": "urban", "decals": {"enabled": False}}}))
+    assert "Decals" not in [n["name"] for n in read_glb(out)["nodes"]]
