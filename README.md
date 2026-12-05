@@ -351,6 +351,18 @@ Todo sale de lo que OpenStreetMap ya sabe del lugar, con reglas que valen en cua
   Los datos vienen en una consulta aparte y opcional: si no responde, el mapa se hace igual, sin cables.
   En las ciudades el tendido rara vez está en OSM; se nota sobre todo en zonas rurales y suburbanas.
 
+- **Mobiliario menor.** Basureros (`amenity=waste_basket`), estacionamientos de bicicletas
+  (`amenity=bicycle_parking`, con algunas bicicletas según su `capacity`), buzones (`amenity=post_box`,
+  del color del correo del país; rojo si no se conoce) y bebederos (`amenity=drinking_water`), donde OSM
+  los tiene. Como en casi ninguna ciudad están todos los basureros dibujados, se agrega uno junto a cada
+  paradero y a uno de cada dos bancos que no tengan uno a menos de 15 m (`"street_items":
+  {"generated_bins": false}` lo apaga). Consulta aparte y opcional; topes `street_items.max` (600) y
+  `max_bikes` (200). Nodos `WasteBins`, `BikeParking_*`, `PostBoxes` y `DrinkingFountains`.
+  Nada cae sobre un tronco ni dentro de un muro: un bicicletero se corre a lo largo de la vereda hasta
+  caber, o lleva menos bicicletas.
+
+  ![Bicicleteros de Ámsterdam junto a los árboles del canal](docs/mobiliario.jpg)
+
 Los letreros y toldos van en los nodos `Details_*` (sin colisión, fuera de la vista lejana de los mapas
 por partes), con los materiales `ShopSigns` y `Awnings`; los autos en `ParkedCars_<modelo>_<color>`.
 
@@ -529,7 +541,15 @@ subtropical, templado, frío de coníferas, cerca del límite de los árboles, a
 Cada clase define dos mezclas: lo que crece solo (bosques, árboles vistos en la imagen fuera de la ciudad)
 y lo plantado (calles, parques, árboles sueltos). Además de hoja ancha, conífera y palmera hay tres
 formas nuevas de pocos triángulos: **ciprés o álamo** (angosto y alto), **acacia** (copa ancha y plana, de
-clima seco) y **matorral**, que también llena las áreas `natural=scrub` y `natural=heath`.
+clima seco) y **matorral**, que también llena las áreas `natural=scrub`, `natural=heath` y
+`natural=shrubbery`. El matorral lleva ramilletes de hojas caladas sobre un relleno oscuro, como las copas.
+
+![Cantero de flores y arbustos en el borde de un jardín, en Londres](docs/jardines.jpg)
+
+**Jardines y canteros.** En el borde interior de cada parque y jardín (`leisure=park`, `leisure=garden`)
+van grupos de arbustos, con tramos vacíos que cambian a lo largo del borde (más tupidos en los jardines);
+nunca sobre senderos, calles ni edificios. Los canteros (`landuse=flowerbed`) son tierra con flores de
+varios colores.
 
 El resumen explica la decisión:
 

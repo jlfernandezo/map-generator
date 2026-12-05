@@ -667,20 +667,22 @@ def leaf_cards(size: int = 768) -> bytes:
     return out.getvalue()
 
 
-GRASS_CELLS = {"lawn": 0.0, "wild": 0.5}  # u de la mitad izquierda de cada casillero (la lámina es de 2 x 1)
+GRASS_CELL_W = 1.0 / 3.0  # ancho de cada casillero en u (la lámina es de 3 x 1)
+GRASS_CELLS = {"lawn": 0.0, "wild": GRASS_CELL_W, "flowers": 2 * GRASS_CELL_W}  # u del borde izquierdo de cada casillero
 
 
 @functools.lru_cache(maxsize=None)
 def grass_cards(width: int = 512) -> bytes:
     """Lámina de matas de pasto caladas (PNG con transparencia), en gris verdoso claro: el tono lo da el color por vértice.
 
-    Izquierda: pasto corto de prado, tupido. Derecha: pasto silvestre, más alto y suelto, con alguna espiga.
+    Izquierda: pasto corto de prado, tupido. Al medio: pasto silvestre, más alto y suelto, con alguna espiga.
+    Derecha: flores de cantero, con su color propio (en esa mata el color por vértice es casi blanco).
     La base de cada mata está en el borde de abajo."""
     rng = np.random.default_rng(149)
     scale = 2
     cell_w, cell_h = width * scale // 2, width * scale // 2
-    rgb = Image.new("RGB", (cell_w * 2, cell_h), (160, 205, 100))
-    alpha = Image.new("L", (cell_w * 2, cell_h), 0)
+    rgb = Image.new("RGB", (cell_w * 3, cell_h), (160, 205, 100))
+    alpha = Image.new("L", (cell_w * 3, cell_h), 0)
     d_rgb, d_a = ImageDraw.Draw(rgb), ImageDraw.Draw(alpha)
 
     def blade(x: float, length: float, lean: float, width_px: float, tone: float, ox: int):
@@ -714,8 +716,24 @@ def grass_cards(width: int = 512) -> bytes:
                 d_a.line([(x, cell_h - 1), (x, top)], fill=255, width=3)
                 d_rgb.ellipse([x - 5, top - 2, x + 5, top + cell_h * 0.07], fill=(214, 200, 150))
                 d_a.ellipse([x - 5, top - 2, x + 5, top + cell_h * 0.07], fill=255)
-    rgb = rgb.resize((width, width // 2), Image.LANCZOS)
-    alpha = alpha.resize((width, width // 2), Image.LANCZOS)
+    # Flores: hojas cortas y oscuras y, encima, flores de varios colores.
+    ox = cell_w * 2
+    for _ in range(80):
+        x = float(np.clip(cell_w * (0.5 + rng.normal(0.0, 0.2)), cell_w * 0.05, cell_w * 0.95))
+        blade(x, cell_h * 0.42 * rng.uniform(0.4, 1.0), rng.uniform(-0.4, 0.4), cell_w * rng.uniform(0.02, 0.035), rng.uniform(0.0, 0.5), ox)
+    palette = [(214, 48, 52), (240, 196, 40), (244, 240, 232), (150, 84, 190), (236, 120, 40), (232, 110, 160)]
+    for _ in range(34):
+        x = ox + float(np.clip(cell_w * (0.5 + rng.normal(0.0, 0.2)), cell_w * 0.08, cell_w * 0.92))
+        y = cell_h * (1.0 - rng.uniform(0.3, 0.62))
+        r = cell_w * rng.uniform(0.025, 0.045)
+        tone = palette[int(rng.integers(len(palette)))]
+        d_rgb.line([(x, cell_h - 1), (x, y)], fill=(70, 110, 50), width=3)
+        d_a.line([(x, cell_h - 1), (x, y)], fill=255, width=3)
+        d_rgb.ellipse([x - r, y - r, x + r, y + r], fill=tone)
+        d_a.ellipse([x - r, y - r, x + r, y + r], fill=255)
+        d_rgb.ellipse([x - r * 0.3, y - r * 0.3, x + r * 0.3, y + r * 0.3], fill=(250, 210, 80))
+    rgb = rgb.resize((width * 3 // 2, width // 2), Image.LANCZOS)
+    alpha = alpha.resize((width * 3 // 2, width // 2), Image.LANCZOS)
     out = io.BytesIO()
     Image.merge("RGBA", (*rgb.split(), alpha)).save(out, format="PNG", optimize=True)
     return out.getvalue()

@@ -359,16 +359,23 @@ def tree_acacia(seed: int, height: float = 7.0) -> Model:
 
 
 def shrub(seed: int, height: float = 1.5) -> Model:
-    """Matorral bajo: dos o tres masas irregulares pegadas al suelo, de pocas caras."""
+    """Matorral bajo: dos o tres masas pegadas al suelo, cada una con un relleno oscuro y ramilletes de hojas
+    caladas por encima, como la copa de un árbol en chico: de cerca tiene contorno de hojas, no de caras."""
     rng = np.random.default_rng(seed)
-    leaves = MeshBuilder()
+    leaves, cards = MeshBuilder(), MeshBuilder()
     tint = np.array([0.80, 0.84, 0.62]) * rng.uniform(0.8, 1.05)
     for k in range(2 + seed % 2):
         ang = rng.uniform(0, 2 * np.pi)
         off = height * rng.uniform(0.0, 0.55) * (k > 0)
         size = height * rng.uniform(0.7, 0.85) * (1.0 if k == 0 else 0.7)
-        blob(leaves, [math.cos(ang) * off, math.sin(ang) * off, size * 0.45], [size * 0.95, size * 0.95, size * 0.62], rng, tint * rng.uniform(0.85, 1.1), lump=0.25, shade_from=0.5, sphere=_COARSE)
-    return {"leaves": leaves}
+        centre = np.array([math.cos(ang) * off, math.sin(ang) * off, size * 0.45])
+        radii = np.array([size * 0.95, size * 0.95, size * 0.62])
+        blob(leaves, centre, radii * 0.72, rng, tint * 0.66 * rng.uniform(0.85, 1.1), lump=0.25, shade_from=0.5, sphere=_COARSE)
+        for _ in range(5):
+            d = _unit(rng.normal(0, 1, 3) * [1.0, 1.0, 0.6] + [0, 0, 0.45])
+            leaf_cluster(cards, centre + d * radii * rng.uniform(0.6, 0.85), size * rng.uniform(0.75, 1.0), centre, radii, rng,
+                         tint * rng.uniform(0.9, 1.1), "broad")  # fmt: skip
+    return {"leaves": leaves, "cards": cards}
 
 
 # ------------------------------------------------------------- mobiliario urbano
@@ -509,13 +516,13 @@ def species_for(tags: dict, pick: float, lat: float | None = None, mix: dict | N
 
 # --------------------------------------------------------------------- pasto
 
-GRASS_SIZES = {"lawn": (0.75, 0.3), "wild": (0.9, 0.6)}  # ancho y alto de una mata, en metros
+GRASS_SIZES = {"lawn": (0.75, 0.3), "wild": (0.9, 0.6), "flowers": (0.6, 0.45)}  # ancho y alto de una mata, en metros
 
 
 def grass_tuft(kind: str, colour) -> Model:
     """Mata de pasto: dos láminas cruzadas con su base en el suelo. Las normales miran hacia arriba, como el suelo,
     para que la mata tome la misma luz que el pasto que la rodea y no se recorte contra él."""
-    from .textures import GRASS_CELLS
+    from .textures import GRASS_CELL_W, GRASS_CELLS
 
     width, height = GRASS_SIZES[kind]
     u0 = GRASS_CELLS[kind]
@@ -526,6 +533,7 @@ def grass_tuft(kind: str, colour) -> Model:
     for ang in (0.3, 0.3 + np.pi / 2):
         dx, dy = math.cos(ang) * width / 2, math.sin(ang) * width / 2
         corners = [[-dx, -dy, -0.02], [dx, dy, -0.02], [dx, dy, height], [-dx, -dy, height]]
-        uv = [[u0 + 0.004, 0.996], [u0 + 0.496, 0.996], [u0 + 0.496, 0.004], [u0 + 0.004, 0.004]]
+        u1 = u0 + GRASS_CELL_W - 0.004
+        uv = [[u0 + 0.004, 0.996], [u1, 0.996], [u1, 0.004], [u0 + 0.004, 0.004]]
         m.add(corners, up, [0, 1, 2, 0, 2, 3, 0, 2, 1, 0, 3, 2], uv, colours)
     return {"grass": m}

@@ -66,6 +66,9 @@ DEFAULT_RULES: dict = {
     "shop_signs": {"max": 160, "awnings": True},
     # Autos estacionados (solo con --parked-cars): cuántos como máximo y qué fracción de los puestos se ocupa.
     "parked_cars": {"max": 500, "occupancy": 0.6},
+    # Mobiliario menor: basureros, bicicleteros, buzones y bebederos de OSM; y un basurero junto a los
+    # paraderos y a parte de las bancas cuando OSM no trae ninguno cerca.
+    "street_items": {"enabled": True, "generated_bins": True, "max": 600, "max_bikes": 200},
     "markings": {
         "line_width": 0.12,
         "dash": 3.0,               # largo del trazo de las líneas segmentadas

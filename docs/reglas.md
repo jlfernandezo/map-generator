@@ -153,6 +153,7 @@ tendido en el trópico. Con `false` la tabla se usa tal cual en todo el mundo:
 | `shop_signs.max`, `awnings` | Tope de letreros con el nombre de los locales (0 los apaga) y si algunos llevan toldo | 160, sí |
 | `grass.enabled`, `spacing`, `max` | Matas de pasto en prados del campo y en los bordes de los céspedes; distancia entre matas y tope | sí, 1,2 m, 12 000 |
 | `parked_cars.max`, `occupancy` | Con `--parked-cars`: tope de autos y fracción de los puestos que se ocupa | 500, 0,6 |
+| `street_items.enabled`, `generated_bins`, `max`, `max_bikes` | Basureros, bicicleteros, buzones y bebederos de OSM; si se agregan basureros junto a bancos y paraderos; topes de objetos y de bicicletas | sí, sí, 600, 200 |
 
 Dónde va cada cosa:
 

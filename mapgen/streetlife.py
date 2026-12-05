@@ -457,3 +457,141 @@ def power_layout(lines: list[tuple[str, LineString]], poles: list[tuple[Point, s
                     b_across = -b_across
                 spans.append((q, lone[j], a_across, b_across, "pole", "pole"))
     return [s for s in supports.values() if own.contains(Point(s[0], s[1]))], spans
+
+
+# ------------------------------------------------------------------ mobiliario menor
+
+POST_BOX_COLOURS = {  # color de los buzones por país; el resto, rojo
+    "US": (0.12, 0.2, 0.5), "DE": (0.95, 0.75, 0.05), "AT": (0.95, 0.75, 0.05), "CH": (0.95, 0.75, 0.05), "FR": (0.95, 0.78, 0.1),
+    "ES": (0.95, 0.78, 0.1), "NL": (0.95, 0.45, 0.05), "IE": (0.1, 0.4, 0.2), "BR": (0.95, 0.78, 0.1), "SE": (0.95, 0.75, 0.05),
+}  # fmt: skip
+
+
+def waste_bin() -> dict:
+    """Basurero de calle: un cilindro en un poste, con tapa."""
+    from .props import STEEL, tube
+
+    m = MeshBuilder()
+    tube(m, [[0, 0, -0.2], [0, 0, 0.95]], 0.035, 6, STEEL)
+    tube(m, [[0.0, -0.22, 0.38], [0.0, -0.22, 0.92]], [0.2, 0.22], 10, (0.16, 0.24, 0.18), cap=True)
+    tube(m, [[0.0, -0.22, 0.92], [0.0, -0.22, 0.97]], [0.23, 0.17], 10, (0.12, 0.13, 0.13), cap=True)
+    return {"props": m}
+
+
+def bicycle(m: MeshBuilder, x: float, tone) -> None:
+    """Bicicleta de perfil a lo largo de +y, con la rueda de adelante en +y, centrada en ``x``."""
+    from .props import tube
+
+    r = 0.34
+    ring = [[x, math.sin(a) * r, r + math.cos(a) * r] for a in np.linspace(0, 2 * np.pi, 11)]
+    for oy in (-0.52, 0.52):
+        tube(m, [[p[0], p[1] + oy, p[2]] for p in ring], 0.02, 4, (0.08, 0.08, 0.08))
+    rear, front, seat, bar, crank = [x, -0.52, r], [x, 0.52, r], [x, -0.2, 0.86], [x, 0.4, 0.98], [x, -0.05, 0.3]
+    for a, b in ((rear, seat), (seat, crank), (crank, rear), (seat, [x, 0.32, 0.85]), ([x, 0.32, 0.85], crank), ([x, 0.32, 0.85], front), ([x, 0.32, 0.85], bar)):
+        tube(m, [a, b], 0.018, 4, tone)
+    tube(m, [[x - 0.25, 0.4, 0.98], [x + 0.25, 0.4, 0.98]], 0.015, 4, (0.1, 0.1, 0.1))
+    tube(m, [[x, -0.28, 0.88], [x, -0.12, 0.88]], 0.035, 4, (0.08, 0.08, 0.08))
+
+
+BIKE_TONES = [(0.08, 0.08, 0.09), (0.55, 0.06, 0.05), (0.1, 0.2, 0.45), (0.7, 0.7, 0.72), (0.12, 0.3, 0.16)]
+
+
+def bike_rack(bikes: int, seed: int) -> dict:
+    """Bicicletero de arcos con ``bikes`` bicicletas, una por arco; los arcos van a lo largo de +x."""
+    from .props import STEEL, tube
+
+    m = MeshBuilder()
+    rng = np.random.default_rng(seed)
+    slots = max(2, bikes)
+    for k in range(slots):
+        x = (k - (slots - 1) / 2) * 0.75
+        arc = [[x, -0.3, -0.1], [x, -0.3, 0.6], [x, -0.18, 0.78], [x, 0.18, 0.78], [x, 0.3, 0.6], [x, 0.3, -0.1]]
+        tube(m, arc, 0.025, 5, STEEL)
+        if k < bikes:
+            bicycle(m, x + 0.12, BIKE_TONES[int(rng.integers(len(BIKE_TONES)))])
+    return {"props": m}
+
+
+RACK_SLOT = 0.75
+RACK_DEPTH = 0.9  # media bicicleta a cada lado de los arcos
+TRUNK_CLEARANCE = 0.45
+
+
+def rack_half_length(bikes: int) -> float:
+    """Medio largo de un bicicletero de ``bikes`` bicicletas, a lo largo de su eje x."""
+    return (max(2, bikes) - 1) / 2 * RACK_SLOT + 0.3
+
+
+def footprint(x: float, y: float, yaw: float, half: float, depth: float) -> np.ndarray:
+    """Las cuatro esquinas del rectángulo que ocupa un objeto de largo ``2·half`` en x y ``2·depth`` en y."""
+    c, s = math.cos(yaw), math.sin(yaw)
+    return np.array([[x + c * u - s * v, y + s * u + c * v] for u, v in ((-half, -depth), (half, -depth), (half, depth), (-half, depth))])
+
+
+def hits_trunk(x: float, y: float, yaw: float, half: float, depth: float, trunks: np.ndarray) -> bool:
+    """Si algún tronco queda dentro del rectángulo del objeto (con holgura para el grosor del tronco)."""
+    if not len(trunks):
+        return False
+    d = np.asarray(trunks, float) - (x, y)
+    c, s = math.cos(yaw), math.sin(yaw)
+    u, v = d[:, 0] * c + d[:, 1] * s, -d[:, 0] * s + d[:, 1] * c
+    return bool(np.any((np.abs(u) < half + TRUNK_CLEARANCE) & (np.abs(v) < depth + TRUNK_CLEARANCE)))
+
+
+def fit_along(x: float, y: float, yaw: float, half: float, clear) -> tuple[float, float] | None:
+    """Corre el objeto a lo largo de su eje (de la vereda) hasta que ``clear(x, y)`` lo acepte; None si no cabe cerca."""
+    c, s = math.cos(yaw), math.sin(yaw)
+    for shift in (0.0, 0.75, -0.75, 1.5, -1.5, 2.25, -2.25, 3.0, -3.0):
+        px, py = x + c * shift, y + s * shift
+        if clear(px, py):
+            return px, py
+    return None
+
+
+def post_box(colour) -> dict:
+    """Buzón de columna con boca y tapa redonda."""
+    from .props import box_mesh, tube
+
+    m = MeshBuilder()
+    tube(m, [[0, 0, 0.0], [0, 0, 1.25]], 0.24, 12, colour, cap=True)
+    tube(m, [[0, 0, 1.25], [0, 0, 1.33]], [0.26, 0.2], 12, tuple(c * 0.8 for c in colour), cap=True)
+    box_mesh(m, [-0.12, -0.25, 1.0], [0.12, -0.22, 1.05], (0.05, 0.05, 0.05))
+    return {"props": m}
+
+
+def drinking_fountain() -> dict:
+    """Bebedero: columna con un pequeño lavabo arriba."""
+    from .props import tube
+
+    m = MeshBuilder()
+    stone = (0.55, 0.55, 0.53)
+    tube(m, [[0, 0, -0.1], [0, 0, 0.85]], [0.13, 0.11], 8, stone)
+    tube(m, [[0, 0, 0.85], [0, 0, 0.97]], [0.22, 0.24], 10, stone, cap=True)
+    tube(m, [[0, 0.05, 0.97], [0, 0.05, 1.07], [0, -0.06, 1.07]], 0.015, 4, (0.6, 0.62, 0.64))
+    return {"props": m}
+
+
+def place_street_items(items: list, benches: list, shelters: list, generated_bins: bool, near_road, free, max_items: int) -> list[tuple]:
+    """Dónde va cada cosa: [(tipo, x, y, rumbo, etiquetas)].
+
+    Lo de OSM va donde está, mirando a la calle más cercana (``near_road(x, y)`` da el rumbo, o None). Con
+    ``generated_bins``, junto a cada paradero y a una de cada dos bancas va un basurero si OSM no trae uno a
+    menos de 15 m. ``free(x, y)`` dice si el lugar no está dentro de un edificio."""
+    out = []
+    for kind, point, tags in items:
+        x, y = point.x, point.y
+        if not free(x, y):
+            continue
+        yaw = near_road(x, y)
+        out.append((kind, x, y, 0.0 if yaw is None else yaw, tags))
+    if generated_bins:
+        bins = [(x, y) for kind, x, y, _, _ in out if kind == "waste_basket"]
+        spots = [(x, y, yaw, 2.6) for x, y, yaw in shelters] + [(x, y, yaw, 1.3) for k, (x, y, yaw) in enumerate(benches) if k % 2 == 0]
+        for x, y, yaw, reach in spots:
+            # Al lado, a lo largo del frente: el modelo de banca y de paradero tiene su largo en x.
+            bx, by = x + math.cos(yaw) * reach, y + math.sin(yaw) * reach
+            if any(math.hypot(bx - px, by - py) < 15.0 for px, py in bins) or not free(bx, by):
+                continue
+            bins.append((bx, by))
+            out.append(("waste_basket", bx, by, yaw, {"generated": "yes"}))
+    return out[:max_items]

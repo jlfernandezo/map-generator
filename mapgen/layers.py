@@ -141,6 +141,20 @@ def _lattice(ix: np.ndarray, iy: np.ndarray, salt: int) -> np.ndarray:
     return ((h ^ (h >> 16)) & 0xFFFFFF) / float(0x1000000)
 
 
+def border_points(line, spacing: float, threshold: float, scale: float = 14.0, salt: int = 21) -> np.ndarray:
+    """Puntos cada ``spacing`` metros a lo largo de ``line``, solo donde el ruido del mundo pasa ``threshold``:
+    tramos plantados y tramos vacíos, como los grupos de arbustos en el borde de un parque."""
+    pts = []
+    for g in getattr(line, "geoms", [line]):
+        if g.is_empty or g.length < spacing:
+            continue
+        pts += [g.interpolate(d).coords[0] for d in np.arange(spacing / 2, g.length, spacing)]
+    if not pts:
+        return np.zeros((0, 2))
+    xy = np.asarray(pts, dtype=np.float64)
+    return xy[world_noise(xy[:, 0], xy[:, 1], scale, salt) > threshold]
+
+
 def world_noise(x, y, scale: float, salt: int = 0) -> np.ndarray:
     """Ruido suave en [-1, 1] según la posición en el mundo, de grano ``scale`` metros. No tiene costuras entre partes."""
     gx, gy = np.asarray(x, dtype=np.float64) / scale, np.asarray(y, dtype=np.float64) / scale

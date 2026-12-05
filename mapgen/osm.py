@@ -42,9 +42,9 @@ out tags;
   relation["landuse"="forest"]["type"="multipolygon"];
   way["leisure"~"^(park|garden|pitch|golf_course|playground|common)$"];
   relation["leisure"~"^(park|garden|golf_course)$"]["type"="multipolygon"];
-  way["landuse"~"^(grass|meadow|village_green|recreation_ground|cemetery|farmland|orchard|vineyard|allotments|construction|brownfield|quarry|railway)$"];
+  way["landuse"~"^(grass|meadow|village_green|recreation_ground|cemetery|farmland|orchard|vineyard|allotments|construction|brownfield|quarry|railway|flowerbed)$"];
   relation["landuse"~"^(grass|meadow|farmland|orchard|vineyard|cemetery)$"]["type"="multipolygon"];
-  way["natural"~"^(beach|sand|dune|bare_rock|scree|shingle|scrub|heath|grassland|wetland|glacier)$"];
+  way["natural"~"^(beach|sand|dune|bare_rock|scree|shingle|scrub|heath|grassland|wetland|glacier|shrubbery)$"];
   relation["natural"~"^(beach|sand|bare_rock|scree|scrub|heath|grassland|wetland|glacier)$"]["type"="multipolygon"];
   way["amenity"="parking"]["parking"!~"^(underground|multi-storey)$"];
   way["place"="square"];
@@ -110,6 +110,35 @@ def _complete(raw: bytes) -> bool:
 def _query(fetcher: Fetcher, south: float, west: float, north: float, east: float, lat: float, lon: float, rounds: int) -> dict:
     query = QUERY.format(s=f"{south:.6f}", w=f"{west:.6f}", n=f"{north:.6f}", e=f"{east:.6f}", lat=f"{lat:.6f}", lon=f"{lon:.6f}")
     return json.loads(fetcher.post_form(OVERPASS_URLS, {"data": query}, cache_key="overpass:" + query, rounds=rounds, check=_complete))
+
+
+STREET_ITEMS_QUERY = """[out:json][timeout:40][bbox:{s},{w},{n},{e}];
+(
+  node["amenity"~"^(waste_basket|bicycle_parking|post_box|drinking_water)$"];
+);
+out;"""
+STREET_ITEMS = ("waste_basket", "bicycle_parking", "post_box", "drinking_water")
+
+
+def fetch_street_items(fetcher: Fetcher, south: float, west: float, north: float, east: float, proj: Projection) -> list[tuple]:
+    """Mobiliario menor de OSM: [(tipo, Point, etiquetas)] para basureros, bicicleteros, buzones y bebederos.
+
+    Va en una consulta aparte y opcional, como el tendido eléctrico: si no sale, el mapa se hace igual."""
+    query = STREET_ITEMS_QUERY.format(s=f"{south:.6f}", w=f"{west:.6f}", n=f"{north:.6f}", e=f"{east:.6f}")
+    key = "overpass:" + query
+    try:
+        if getattr(fetcher, "offline", False) and fetcher._read_cache(key, _complete) is None:
+            return []
+        data = json.loads(fetcher.post_form(OVERPASS_URLS, {"data": query}, cache_key=key, rounds=1, timeout=45.0, check=_complete))
+    except (FetchError, ValueError, AttributeError):
+        return []
+    out = []
+    for el in data.get("elements", []):
+        tags = el.get("tags") or {}
+        if el.get("type") == "node" and tags.get("amenity") in STREET_ITEMS and "lat" in el:
+            x, y = proj.to_local(el["lat"], el["lon"])
+            out.append((tags["amenity"], Point(float(x), float(y)), tags))
+    return out
 
 
 POWER_QUERY = """[out:json][timeout:40][bbox:{s},{w},{n},{e}];
@@ -236,11 +265,11 @@ _GROUND_TAGS = {
     "landuse": {
         "grass": "grass", "meadow": "grass", "village_green": "grass", "recreation_ground": "grass", "cemetery": "grass",
         "farmland": "farmland", "orchard": "farmland", "vineyard": "farmland", "allotments": "farmland",
-        "construction": "dirt", "brownfield": "dirt", "quarry": "rock", "railway": "gravel", "forest": "forest",
+        "construction": "dirt", "brownfield": "dirt", "quarry": "rock", "railway": "gravel", "forest": "forest", "flowerbed": "dirt",
     },
     "natural": {
         "beach": "sand", "sand": "sand", "dune": "sand", "bare_rock": "rock", "scree": "rock", "shingle": "gravel",
-        "scrub": "scrub", "heath": "scrub", "grassland": "grass", "wetland": "scrub", "glacier": "snow", "wood": "forest",
+        "scrub": "scrub", "heath": "scrub", "shrubbery": "scrub", "grassland": "grass", "wetland": "scrub", "glacier": "snow", "wood": "forest",
     },
     "leisure": {"park": "grass", "garden": "grass", "pitch": "grass", "golf_course": "grass", "playground": "dirt", "common": "grass"},
     "amenity": {"parking": "paved"},

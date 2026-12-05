@@ -959,7 +959,8 @@ def test_scene_reports_bridges_and_barriers(tmp_path, monkeypatch):
     class WithExtras(FakeFetcher):
         def post_form(self, urls, data, **kwargs):
             osm = fake_osm()
-            assert "barrier" in data["data"] or '"power"' in data["data"]  # la segunda consulta es la del tendido eléctrico
+            # Además de la principal: las consultas opcionales del tendido eléctrico y del mobiliario menor.
+            assert "barrier" in data["data"] or '"power"' in data["data"] or "waste_basket" in data["data"]
             osm["elements"] += [
                 {"type": "way", "id": 50, "tags": {"barrier": "fence"}, "geometry": [_node(LAT + 0.0015, LON + 0.0005), _node(LAT + 0.0015, LON + 0.0015)]},
                 {"type": "way", "id": 51, "tags": {"highway": "tertiary", "bridge": "yes"}, "geometry": [_node(LAT + 0.0008, LON - 0.0008), _node(LAT + 0.0008, LON + 0.0002)]},

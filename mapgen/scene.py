@@ -30,7 +30,7 @@ from .fetch import FetchError, Fetcher
 from .geo import Projection, meters_per_pixel
 from .gltf import Material, MeshBuilder, Node, bake_instances, load_glb, split_node, write_glb
 from .imagery import PROVIDERS, Imagery
-from .osm import Feature, LEFT_HAND_TRAFFIC, country_of, fetch_osm, fetch_power, ground_class, parse_osm, sea_polygons
+from .osm import Feature, LEFT_HAND_TRAFFIC, country_of, fetch_osm, fetch_power, fetch_street_items, ground_class, parse_osm, sea_polygons
 from .rules import load_rules
 from .streets import signal_phases, _add_curb, _add_flat, build_streets, stripe_pieces
 from .terrain import HeightField, fetch_heightfield, flat_heightfield
@@ -1187,13 +1187,33 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
         # Matorral y brezal de OSM: arbustos bajos, que cuestan muy pocos triángulos.
         scrub_budget = min(budget, opts.max_trees // 3)
         for f in features:
-            if f.kind != "ground" or f.tags.get("natural") not in ("scrub", "heath") or scrub_budget <= 0:
+            if f.kind != "ground" or f.tags.get("natural") not in ("scrub", "heath", "shrubbery") or scrub_budget <= 0:
                 continue
             zone = f.geom.intersection(own_area).difference(blocked.buffer(1.0))
             found = layers.scatter_points(zone, 6.0, rng, scrub_budget)
             scrub_budget -= len(found)
             budget -= len(found)
             planted += [(px, py, f.tags, "scrub", None) for px, py in found]
+        # Arbustos en el borde de parques y jardines, en grupos con huecos: en los jardines, más tupidos.
+        border_budget = min(budget, opts.max_trees // 4)
+        paths_zone = streets.paths.buffer(0.8) if streets and streets.paths is not None else None
+        for f in features:
+            if f.kind != "park" or border_budget <= 0 or f.geom.area < 150.0:
+                continue
+            garden = f.tags.get("leisure") == "garden"
+            line = f.geom.intersection(own_area).buffer(-1.2, join_style="mitre")
+            if line.is_empty:
+                continue
+            found = layers.border_points(line.boundary, 2.2 if garden else 3.5, -0.15 if garden else 0.25)
+            if len(found):
+                keep = ~shapely.contains_xy(blocked.buffer(1.0), found[:, 0], found[:, 1])
+                if paths_zone is not None and not paths_zone.is_empty:
+                    keep &= ~shapely.contains_xy(paths_zone, found[:, 0], found[:, 1])
+                found = found[keep][:border_budget]
+            border_budget -= len(found)
+            budget -= len(found)
+            planted += [(float(px), float(py), {}, "border", None) for px, py in found]
+            stats["border_shrubs"] = stats.get("border_shrubs", 0) + len(found)
         if seen_trees and budget > 0:
             # Árboles que se ven en la imagen: no dentro de un bosque o parque ya plantado, ni pegados a un árbol de OSM.
             spots = np.concatenate(seen_trees)
@@ -1222,10 +1242,10 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                 mix = veg.mix if wild else planted_mix
                 chance = _hash(key, 7) if key is not None else _hash(index, 7)
                 species = props.species_for(tags, chance, opts.lat, mix)
-                if origin == "scrub" and species != "shrub" and _hash(index, 11) < 0.85:
+                if (origin == "scrub" and species != "shrub" and _hash(index, 11) < 0.85) or origin == "border":
                     species = "shrub"
                 low, high = veg.heights(species)
-                height = (layers.parse_length(tags.get("height")) if origin != "scrub" else None) or float(rng.uniform(low, high))
+                height = (layers.parse_length(tags.get("height")) if origin not in ("scrub", "border") else None) or float(rng.uniform(low, high))
                 height = min(max(height, 0.6 if species == "shrub" else 2.5), 45.0)
                 variant = int(_hash(index, 9) * props.TREE_SPECIES[species][2])
                 groups.setdefault((species, variant), []).append((px, py, pz, rng.uniform(0, 2 * np.pi), rng.uniform(0.85, 1.15), height))
@@ -1256,7 +1276,8 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             covered = unary_union([g for name, parts in ground_cover.items() if name not in ("base", "grass") for g in parts])
             seen_grass.append(own_area.difference(covered) if not covered.is_empty else own_area)
         (lawns if urban else meadows).extend(seen_grass)
-        if lawns or meadows:
+        beds = [f.geom for f in features if f.kind == "ground" and f.tags.get("landuse") == "flowerbed"]
+        if lawns or meadows or beds:
             say(0.89, "Sembrando pasto")
             keep_out = [*footprints, water_geom, airfield_geom]
             if streets:
@@ -1267,7 +1288,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             rng = np.random.default_rng(opts.seed + 17)
             budget, spacing = int(grass_rule["max"]), float(grass_rule["spacing"])
             zones = {kind: unary_union(layers.polygons_of(unary_union(geoms).intersection(own_area).difference(keep_out)))
-                     for kind, geoms in (("lawn", lawns), ("wild", meadows)) if geoms}  # fmt: skip
+                     for kind, geoms in (("lawn", lawns), ("wild", meadows), ("flowers", beds)) if geoms}  # fmt: skip
             zones = {kind: z for kind, z in zones.items() if not z.is_empty}
             total = sum(z.area for kind, z in zones.items() if kind == "wild")
             # Con poco espacio, una mata cada ``spacing`` metros; si no alcanza el tope, se ralean parejo.
@@ -1289,6 +1310,8 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                         reach = rng.uniform(0.25, 0.7, (len(inside), 6))
                         ring = np.stack([inside[:, None, 0] + np.cos(ang) * reach, inside[:, None, 1] + np.sin(ang) * reach], axis=-1).reshape(-1, 2)
                         pts = np.vstack([pts, ring[: max(0, budget - planted_grass - len(pts))]])
+                elif kind == "flowers":  # un cantero va tupido: es poca superficie
+                    pts = layers.scatter_points(zone, 0.45, rng, budget - planted_grass)
                 else:
                     pts = layers.scatter_points(zone, spacing, rng, budget - planted_grass)
                 if not len(pts):
@@ -1301,7 +1324,8 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                     pick = level == tone
                     if not pick.any():
                         continue
-                    colour = np.clip(base * shade[pick].mean(axis=0) / max(1e-6, float(shade.mean())), 0.0, 1.0)
+                    tone_base = np.full(3, 0.85, dtype=np.float32) if kind == "flowers" else base  # las flores traen su color
+                    colour = np.clip(tone_base * shade[pick].mean(axis=0) / max(1e-6, float(shade.mean())), 0.0, 1.0)
                     prims, _ = model_prims(f"grass_{kind}_{tone + 1}", lambda: props.grass_tuft(kind, colour))
                     size = rng.uniform(0.75, 1.3, int(pick.sum()))
                     inst = np.column_stack([pts[pick], z[pick], rng.uniform(0, 2 * np.pi, int(pick.sum())), size, size])
@@ -1416,6 +1440,83 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                 nodes.append(Node(f"ParkedCars_{shape}_{tone + 1}", prims, np.array(rows)))
             furniture["parked_cars"] = [_godot(x, y, h) + [round(float(yaw), 3)] for (x, y, yaw), h in zip(kept, z)]
             stats["parked_cars"] = len(kept)
+
+    # ---- mobiliario menor: basureros, bicicleteros, buzones y bebederos
+    item_rule = rules["street_items"]
+    if opts.urban_details and opts.furniture and item_rule["enabled"]:
+        found_items = fetch_street_items(fetcher, *geo_box, proj)
+        found_items = [(k, p, t) for k, p, t in found_items if own_area.contains(p)]
+        lines = [f.geom for f in features if f.kind == "road" and f.geom.geom_type == "LineString"]
+        road_tree = shapely.STRtree(lines) if lines else None
+        walls_tree = shapely.STRtree(footprints) if footprints else None
+
+        def near_road(x: float, y: float):
+            if road_tree is None:
+                return None
+            line = lines[int(road_tree.nearest(Point(x, y)))]
+            q = line.interpolate(line.project(Point(x, y)))
+            return math.atan2(q.y - y, q.x - x) + math.pi / 2 if q.distance(Point(x, y)) > 0.05 else None
+
+        def free_spot(x: float, y: float) -> bool:
+            return own_area.contains(Point(x, y)) and (walls_tree is None or not len(walls_tree.query(Point(x, y), predicate="intersects")))
+
+        placed = streetlife.place_street_items(found_items, streets.props.get("benches", []) if streets else [], streets.props.get("bus_shelters", []) if streets else [],
+                                               bool(item_rule["generated_bins"]), near_road, free_spot, int(item_rule["max"]))  # fmt: skip
+        if placed:
+            say(0.935, "Poniendo basureros y bicicleteros")
+            # Nada sobre un tronco ni metido en un muro: el bicicletero ocupa todo su largo, y si no cabe donde
+            # OSM lo pone se corre a lo largo de la vereda o lleva menos bicicletas.
+            fitted, keys = [], []
+            bikes_left = int(item_rule["max_bikes"])
+            for kind, x, y, yaw, tags in placed:
+                key, half, depth = kind, 0.3, 0.3
+                if kind == "bicycle_parking":
+                    capacity = int(layers.parse_length(tags.get("capacity")) or 4)
+                    want = min(bikes_left, int(np.clip(round(min(capacity, 6) * (0.4 + 0.6 * _hash(int(x * 13) + int(y * 7), 71))), 1, 6)))
+                    choices = [(n, streetlife.rack_half_length(n), streetlife.RACK_DEPTH if n else 0.35) for n in range(want, -1, -1)]
+                else:
+                    choices = [(None, half, depth)]
+                spot = None
+                for bikes, half, depth in choices:
+
+                    def clear(px, py, half=half, depth=depth):
+                        if streetlife.hits_trunk(px, py, yaw, half, depth, trunk_xy) or not own_area.contains(Point(px, py)):
+                            return False
+                        box = shapely.Polygon(streetlife.footprint(px, py, yaw, half, depth))
+                        return walls_tree is None or not len(walls_tree.query(box, predicate="intersects"))
+
+                    spot = streetlife.fit_along(x, y, yaw, half, clear)
+                    if spot is not None:
+                        if kind == "bicycle_parking":
+                            key = f"bicycle_parking_{bikes}"
+                            bikes_left -= bikes
+                        break
+                if spot is not None:
+                    fitted.append((kind, spot[0], spot[1], yaw, tags))
+                    keys.append(key)
+            placed = fitted
+        if placed:
+            z = ground_z(np.array([[x, y] for _, x, y, _, _ in placed]))
+            groups: dict[str, list] = {}
+            for (kind, x, y, yaw, tags), key, h in zip(placed, keys, z):
+                groups.setdefault(key, []).append([x, y, float(h), yaw, 1.0, 1.0])
+            colour = streetlife.POST_BOX_COLOURS.get(country, (0.7, 0.08, 0.06))
+            builders = {"waste_basket": ("WasteBins", "waste_bin", streetlife.waste_bin), "post_box": ("PostBoxes", "post_box", lambda: streetlife.post_box(colour)),
+                        "drinking_water": ("DrinkingFountains", "drinking_fountain", streetlife.drinking_fountain)}  # fmt: skip
+            for key, rows in sorted(groups.items()):
+                if key.startswith("bicycle_parking_"):
+                    bikes = int(key.rsplit("_", 1)[1])
+                    name, model, build = f"BikeParking_{bikes}", f"bike_rack_{bikes}", (lambda n=bikes: streetlife.bike_rack(n, n))
+                else:
+                    name, model, build = builders[key]
+                prims, _ = model_prims(model, build)
+                nodes.append(Node(name, prims, np.array(rows)))
+            for kind in ("waste_basket", "bicycle_parking", "post_box", "drinking_water"):
+                rows = [(x, y, h, yaw) for (k, x, y, yaw, _), h in zip(placed, z) if k == kind]
+                if rows:
+                    furniture[kind + "s"] = [_godot(x, y, h) + [round(float(yaw), 3)] for x, y, h, yaw in rows]
+                    stats[kind + "s"] = len(rows)
+            stats["furniture"] += len(placed)
 
     # ---- tendido eléctrico: postes, torres y cables de las líneas que OSM tiene dibujadas
     if opts.power_lines:

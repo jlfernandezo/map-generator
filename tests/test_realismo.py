@@ -3,8 +3,10 @@
 import io
 import json
 
+import math
 import numpy as np
 import pytest
+import shapely
 from shapely.geometry import LineString, Point, Polygon, box
 
 from mapgen import scene, water
@@ -200,7 +202,7 @@ def test_new_species_from_tags_and_models_stay_low_poly():
     assert {props.species_for({}, v / 20, 10.0, mix) for v in range(20)} == {"acacia", "shrub"}
     assert props.species_for({"leaf_type": "needleleaved"}, 0.1, 10.0, mix) == "conifer"
     triangles = {name: sum(mesh.triangle_count for mesh in build(1).values()) for name, (build, _, _) in props.TREE_SPECIES.items()}
-    assert triangles["shrub"] <= 60 and triangles["cypress"] < 450 and triangles["acacia"] <= triangles["broadleaf"] <= 900
+    assert triangles["shrub"] <= 200 and triangles["cypress"] < 450 and triangles["acacia"] <= triangles["broadleaf"] <= 900
     for name in ("cypress", "acacia"):
         build, height, _ = props.TREE_SPECIES[name]
         xyz = np.concatenate([mesh.arrays()[0] for mesh in build(2).values()])
@@ -705,10 +707,10 @@ def test_grass_cards_and_tufts():
     from mapgen import props, textures
 
     img = Image.open(io.BytesIO(textures.grass_cards()))
-    assert img.mode == "RGBA" and img.width == 2 * img.height
+    assert img.mode == "RGBA" and img.width == 3 * img.height
     alpha = np.asarray(img)[..., 3]
     assert 0.03 < (alpha > 100).mean() < 0.7
-    for kind in ("lawn", "wild"):
+    for kind in ("lawn", "wild", "flowers"):
         model = props.grass_tuft(kind, [0.3, 0.5, 0.15])
         assert model
 
@@ -842,3 +844,64 @@ def test_flat_roof_finishes_follow_tags_use_and_climate():
     assert ground.flat_finish({"roof:garden": "yes"}, 400.0, "office", False, 0.9) == "green"
     for kind in ground.FLAT_FINISHES:
         assert textures.roof_texture(kind) and ground.roof_tint(None, kind).shape == (3,)
+
+
+def test_flowerbeds_shrubberies_and_garden_borders():
+    from mapgen import layers, osm, props, textures
+
+    assert "flowerbed" in osm.QUERY and "shrubbery" in osm.QUERY
+    assert osm.ground_class({"landuse": "flowerbed"}) == "dirt" and osm.ground_class({"natural": "shrubbery"}) == "scrub"
+    # Las flores traen su color en la lámina: en su casillero hay rojos y amarillos, no solo verde.
+    from PIL import Image
+
+    img = np.asarray(Image.open(io.BytesIO(textures.grass_cards())).convert("RGBA")).astype(float)
+    cell = img[:, int(img.shape[1] * textures.GRASS_CELLS["flowers"]) :]
+    solid = cell[cell[..., 3] > 200]
+    assert ((solid[:, 0] > solid[:, 1] * 1.4) & (solid[:, 0] > 150)).mean() > 0.02
+    # Arbustos de borde: puntos a lo largo del borde, en tramos con huecos, siempre los mismos.
+    ring = box(0, 0, 200, 100).boundary
+    a, b = layers.border_points(ring, 3.0, 0.2), layers.border_points(ring, 3.0, 0.2)
+    every = layers.border_points(ring, 3.0, -2.0)
+    assert np.array_equal(a, b) and 0 < len(a) < len(every) == pytest.approx(200, abs=2)
+    assert np.allclose(shapely.distance(shapely.points(a), ring), 0.0, atol=1e-6)
+    model = props.shrub(3)
+    assert not model["cards"].empty and not model["leaves"].empty  # ramilletes de hojas sobre un relleno
+
+
+def test_street_items_models_and_generated_bins():
+    from mapgen import streetlife
+
+    for model in (streetlife.waste_bin(), streetlife.post_box((0.7, 0.1, 0.1)), streetlife.drinking_fountain(), streetlife.bike_rack(3, 1)):
+        assert not model["props"].empty
+    assert streetlife.bike_rack(4, 1)["props"].triangle_count < 1300  # unas 250 caras por bicicleta
+    items = [("waste_basket", Point(0, 0), {}), ("bicycle_parking", Point(50, 0), {"capacity": "8"}), ("post_box", Point(500, 0), {})]
+    free = lambda x, y: x < 400  # noqa: E731  (el buzón cae "dentro de un edificio")
+    shelters, benches = [(5.0, 0.0, 0.0), (100.0, 0.0, 0.0)], [(200.0, 0.0, 0.0), (210.0, 0.0, 0.0), (220.0, 0.0, 0.0)]
+    placed = streetlife.place_street_items(items, benches, shelters, True, lambda x, y: 0.3, free, 50)
+    kinds = [p[0] for p in placed]
+    assert "post_box" not in kinds and kinds.count("bicycle_parking") == 1
+    generated = [p for p in placed if p[4].get("generated")]
+    # El paradero a 5 m del basurero de OSM no recibe otro; el de 100 m sí; de las bancas, una de cada dos.
+    assert len(generated) == 1 + 2 and all(abs(p[3] - 0.0) < 1e-9 for p in generated)
+    assert len(streetlife.place_street_items(items, benches, shelters, False, lambda x, y: None, free, 50)) == 2
+
+
+def test_street_items_are_optional_offline(tmp_path):
+    from mapgen import osm
+    from mapgen.fetch import Fetcher
+    from mapgen.geo import Projection
+
+    assert osm.fetch_street_items(Fetcher(str(tmp_path), offline=True), -33.44, -70.66, -33.43, -70.64, Projection(-33.437, -70.65)) == []
+
+
+def test_street_items_keep_clear_of_tree_trunks():
+    """Un bicicletero no atraviesa un tronco: se corre a lo largo de la vereda hasta que cabe."""
+    from mapgen import streetlife
+
+    trunks = np.array([[0.4, 0.0]])
+    half = streetlife.rack_half_length(4)
+    assert streetlife.hits_trunk(0.0, 0.0, 0.0, half, streetlife.RACK_DEPTH, trunks)
+    spot = streetlife.fit_along(0.0, 0.0, 0.0, half, lambda x, y: not streetlife.hits_trunk(x, y, 0.0, half, streetlife.RACK_DEPTH, trunks))
+    assert spot is not None and abs(spot[1]) < 1e-9 and abs(spot[0] - 0.4) >= half + streetlife.TRUNK_CLEARANCE
+    # Girado 90°, el tronco al costado de la vereda no estorba si queda fuera de las bicicletas.
+    assert not streetlife.hits_trunk(0.0, 0.0, math.pi / 2, 0.3, 0.3, np.array([[1.5, 0.0]]))
