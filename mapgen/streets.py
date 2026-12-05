@@ -945,7 +945,7 @@ def build_streets(
 
     # ---- velocidad máxima: una señal al entrar a cada tramo que la trae, sin repetir la misma de cerca
     if sign_rule["enabled"] and sign_rule["speed_limits"]:
-        posted: list[tuple[float, float, str]] = []
+        posted: list[tuple[float, float, float, float, str]] = []
         spacing = float(sign_rule["speed_spacing"])
         for w in sorted(roads, key=lambda w: -w.line.length):
             limit = roadmarks.max_speed(w.feature.tags)
@@ -955,9 +955,10 @@ def build_streets(
             for direction in (1,) if w.oneway else (1, -1):
                 side = right_side * direction
                 x, y, tx, ty = spot(w, 12.0 if direction > 0 else length - 12.0, side * (w.edge(side) + float(sign_rule["offset"])), direction)
-                if not free(x, y) or any(text == limit and math.hypot(x - px, y - py) < spacing for px, py, text in posted):
+                # Una señal igual, cerca y mirando al mismo sentido, sobra.
+                if not free(x, y) or any(text == limit and math.hypot(x - px, y - py) < spacing and tx * qx + ty * qy > 0 for px, py, qx, qy, text in posted):
                     continue
-                posted.append((x, y, limit))
+                posted.append((x, y, tx, ty, limit))
                 result.signs.append((x, y, math.atan2(ty, tx), "speed", limit))
     result.signs = result.signs[: int(sign_rule["max"])]
 

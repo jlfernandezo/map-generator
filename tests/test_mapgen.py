@@ -1203,3 +1203,311 @@ def test_generate_survives_without_elevation(tmp_path, monkeypatch):
     meta = scene.generate(scene.Options(lat=-33.45, lon=-70.66, radius=120, output=str(tmp_path / "m.glb"), cache_dir="", photos=False, landmarks=False))
     assert any("plano" in note for note in meta["notes"])
     assert meta["terrain"]["max_y"] == meta["terrain"]["min_y"] == 0
+
+
+# ---------------------------------------------------------------- detalles de calle
+
+
+def test_lane_tags_are_read_per_side_and_direction():
+    from mapgen import roadmarks
+
+    assert roadmarks.turn_lanes({"turn:lanes": "left|through;right"}, 1, True) == [frozenset({"left"}), frozenset({"through", "right"})]
+    assert roadmarks.turn_lanes({"turn:lanes:backward": "slight_left|none"}, -1, False) == [frozenset({"left"}), frozenset()]
+    assert roadmarks.turn_lanes({"turn:lanes": "none|none"}, 1, True) == [] and roadmarks.turn_lanes({}, 1, False) == []
+    assert roadmarks.cycle_sides({"cycleway:both": "lane"}, False, True) == {"left": "lane", "right": "lane"}
+    # En una vía de un sentido la ciclovía va al lado por el que se conduce; a contramano, al otro.
+    assert roadmarks.cycle_sides({"cycleway": "lane"}, True, True) == {"left": "", "right": "lane"}
+    assert roadmarks.cycle_sides({"cycleway": "lane"}, True, False) == {"left": "lane", "right": ""}
+    assert roadmarks.cycle_sides({"cycleway": "opposite_lane", "cycleway:right": "track"}, True, True) == {"left": "lane", "right": "track"}
+    assert roadmarks.cycle_sides({"cycleway:left": "separate", "cycleway": "shared_lane"}, False, True) == {"left": "", "right": ""}
+    assert roadmarks.parking_sides({"parking:lane:both": "parallel"}) == {"left": "parallel", "right": "parallel"}
+    assert roadmarks.parking_sides({"parking:left": "lane", "parking:left:orientation": "diagonal", "parking:right": "no"}) == {"left": "diagonal", "right": ""}
+    assert roadmarks.bus_lanes({"bus:lanes": "yes|yes|designated"}, 1, True, 3, True) == [2]
+    assert roadmarks.bus_lanes({"lanes:bus": "1"}, 1, True, 3, True) == [2] and roadmarks.bus_lanes({"lanes:bus": "1"}, 1, True, 3, False) == [0]
+    assert roadmarks.bus_lanes({"busway:left": "lane"}, 1, True, 2, False) == [0] and roadmarks.bus_lanes({}, 1, True, 3, True) == []
+    assert [roadmarks.max_speed({"maxspeed": v}) for v in ("50", "30 mph", "walk", "RU:urban", "")] == ["50", "30", "", "", ""]
+
+
+def test_painted_figures_have_the_right_size_and_direction():
+    from mapgen import roadmarks
+
+    ahead = roadmarks.arrow({"through"}, 4.0)
+    assert ahead.bounds[3] == pytest.approx(4.0) and abs(ahead.centroid.x) < 1e-6
+    assert roadmarks.arrow({"left"}).bounds[0] < -1.0 < roadmarks.arrow({"left"}).bounds[2] < 0.2
+    assert roadmarks.arrow({"right", "through"}).bounds[2] > 1.0 and roadmarks.arrow(set()).is_empty
+    word = roadmarks.text("BUS")
+    assert word.bounds[3] == pytest.approx(2.4, abs=0.05) and word.bounds[2] - word.bounds[0] == pytest.approx(3 * 0.5 + 2 * 0.22, abs=0.05)
+    assert roadmarks.bicycle(1.3).bounds[2] - roadmarks.bicycle(1.3).bounds[0] == pytest.approx(1.3, abs=0.1)
+    # ``place`` gira la figura al rumbo de quien avanza: hacia el este, la derecha queda al sur.
+    moved = roadmarks.place(Point(1.0, 2.0), 10.0, 20.0, 1.0, 0.0)
+    assert (moved.x, moved.y) == pytest.approx((12.0, 19.0))
+
+
+def _street_scene(extra=(), rules=None, **avenue_tags):
+    feats = [
+        Feature("road", LineString([(-120, 0), (0, 0)]), {"highway": "primary", "lanes": "4", **avenue_tags}, 1),
+        Feature("road", LineString([(0, 0), (120, 0)]), {"highway": "primary", "lanes": "4"}, 2),
+        Feature("road", LineString([(0, -120), (0, 0)]), {"highway": "residential"}, 3),
+        Feature("road", LineString([(0, 0), (0, 120)]), {"highway": "residential"}, 4),
+        *extra,
+    ]
+    area = box(-130, -130, 130, 130)
+    return streets.build_streets(feats, _flat(140.0), area, load_rules(overrides=rules), [], Polygon(), 8.0)
+
+
+def _painted_area(out, colour=None):
+    """Metros cuadrados de pintura (de un color, si se pide)."""
+    pos, _, _, col, idx = out.meshes["Markings"].arrays()
+    tri = pos[idx.reshape(-1, 3)]
+    u, v = tri[:, 1, :2] - tri[:, 0, :2], tri[:, 2, :2] - tri[:, 0, :2]
+    area = np.abs(u[:, 0] * v[:, 1] - u[:, 1] * v[:, 0]) / 2
+    if colour is not None:
+        area = area[np.abs(col[idx.reshape(-1, 3)[:, 0]] - colour).max(axis=1) < 0.02]
+    return float(area.sum())
+
+
+def test_turn_arrows_stop_lines_and_signs_follow_tags_and_driving_side():
+    from mapgen import roadmarks
+
+    plain = _street_scene()
+    arrows = _street_scene(**{"turn:lanes:forward": "left|through;right"})
+    want = roadmarks.arrow({"left"}).area + roadmarks.arrow({"through", "right"}).area
+    assert _painted_area(arrows) - _painted_area(plain) == pytest.approx(2 * want, rel=0.02)  # dos tandas: el tramo mide más de 70 m
+    # PARE en la calle lateral: línea de detención en la mitad de quien llega y señal a su derecha, mirándolo.
+    stop = [Feature("stop", Point(0, -14), {"highway": "stop"}, 9)]
+    right = _street_scene(stop)
+    line = load_rules()["markings"]["stop_line_width"] * (6.5 / 2 - 0.25)
+    assert _painted_area(right) - _painted_area(plain) == pytest.approx(line, rel=0.05)
+    (x, y, yaw, kind, _), = right.signs
+    assert kind == "stop" and x > 3.0 and y == pytest.approx(-14.0) and yaw == pytest.approx(np.pi / 2)
+    left = _street_scene(stop, {"driving_side": "left"})
+    assert left.signs[0][0] < -3.0
+    # CEDA EL PASO: línea segmentada; con ``signs.enabled`` en falso no hay señal.
+    give = _street_scene([Feature("give_way", Point(0, -14), {"highway": "give_way"}, 9)], {"signs": {"enabled": False}})
+    assert 0 < _painted_area(give) - _painted_area(plain) < line * 0.7 and give.signs == []
+    # Velocidad máxima: una señal por sentido al entrar al tramo, sin repetirla cerca.
+    speed = _street_scene(maxspeed="50")
+    assert [(s[3], s[4]) for s in speed.signs] == [("speed", "50")] * 2
+    assert speed.signs[0][1] < -7.0 < 7.0 < speed.signs[1][1]
+
+
+def test_crosswalk_and_centre_line_styles_depend_on_the_country():
+    rules = load_rules()
+    crossing = [Feature("crossing", Point(-60, 0), {"highway": "crossing"}, 9)]
+    signal = [Feature("crossing", Point(-60, 0), {"highway": "crossing", "crossing": "traffic_signals"}, 9)]
+    assert streets.crosswalk_style({}, rules["markings"], {"crosswalk": "zebra", "crosswalk_signals": "lines"}, True) == "lines"
+    assert streets.crosswalk_style({"crossing:markings": "ladder:skewed"}, rules["markings"], {}, False) == "ladder"
+    assert streets.crosswalk_style({"crossing:markings": "dots"}, rules["markings"], {}, False) == "dashes"
+    assert len(streets.crosswalk("zebra", 10.0, 3.0, 0.5, 0.5)) == 9 and len(streets.crosswalk("lines", 10.0, 3.0, 0.5, 0.5)) == 2
+    yellow = np.array(rules["markings"]["yellow"])
+    chile, usa = _street_scene(crossing, {"country": "CL"}), _street_scene(crossing, {"country": "US"})
+    assert _painted_area(chile, yellow) == 0.0 and _painted_area(usa, yellow) > 20.0  # eje amarillo en Estados Unidos
+    assert _painted_area(usa) > _painted_area(chile)  # la escalera suma dos líneas a las franjas
+    assert _painted_area(_street_scene(signal, {"country": "US"})) < _painted_area(chile)  # con semáforo, solo dos líneas y la detención
+    assert _painted_area(_street_scene(crossing, {"country": "US", "markings": {"centre_colour": "white"}}), yellow) == 0.0
+    # El rebaje de solera abre la vereda frente al paso.
+    assert not chile.sidewalks.contains(Point(-60, 7.9)) and chile.sidewalks.contains(Point(-50, 7.9))
+    assert _street_scene(crossing, {"kerb_ramps": {"enabled": False}}).sidewalks.contains(Point(-60, 7.9))
+
+
+def test_cycle_bus_and_parking_lanes_widen_and_colour_the_road():
+    plain = _street_scene()
+    tags = {"cycleway:both": "lane", "parking:right": "lane", "lanes:bus": "2"}
+    out = _street_scene(rules={"country": "NL", "bus_lanes": {"colour": "red"}}, **tags)
+    # Calzada: 13,8 m de pistas + 1,5 de ciclovía por lado + 2,2 de estacionamiento a la derecha.
+    assert out.carriage.contains(Point(-60, 8.2)) and not out.carriage.contains(Point(-60, 8.6))
+    assert out.carriage.contains(Point(-60, -10.4)) and not out.carriage.contains(Point(-60, -10.8))
+    assert not plain.carriage.contains(Point(-60, 7.2)) and plain.meshes["ColouredLanes"].empty
+    assert out.sidewalks.contains(Point(-60, -12.0)) and out.ground_offset([-60.0], [-9.0])[0] == 0.0
+    pos, _, _, col, _ = out.meshes["ColouredLanes"].arrays()
+    red = np.array(load_rules()["cycleways"]["colours"]["red"])
+    assert np.abs(col - red).max() < 0.01 and pos[:, 1].max() == pytest.approx(8.4, abs=0.1) and pos[:, 1].min() == pytest.approx(-8.4, abs=0.1)
+    # El asfalto deja libre lo que va de color: no hay dos superficies a la misma altura.
+    road = out.meshes["Roads"].arrays()[0]
+    assert not ((np.abs(road[:, 1]) > 7.2) & (np.abs(road[:, 1]) < 8.2) & (road[:, 0] < -20) & (road[:, 0] > -100)).any()
+    assert _painted_area(out) > _painted_area(plain) + 30.0  # líneas, bicicletas, cajones y BUS
+    # Contra una fachada no se ensancha.
+    feats = [Feature("road", LineString([(-90, 0), (90, 0)]), {"highway": "residential", "parking:both": "lane"}, 1)]
+    tight = streets.build_streets(feats, _flat(100.0), box(-95, -95, 95, 95), load_rules(), [box(-20, 4, 20, 30)], Polygon(), 8.0)
+    assert tight.carriage.contains(Point(50, -5.0)) and not tight.carriage.contains(Point(50, 5.0))
+
+
+def test_median_fills_the_gap_between_parallel_carriageways():
+    feats = [
+        Feature("road", LineString([(-120, -8), (120, -8)]), {"highway": "primary", "oneway": "yes", "lanes": "2"}, 1),
+        Feature("road", LineString([(120, 8), (-120, 8)]), {"highway": "primary", "oneway": "yes", "lanes": "2"}, 2),
+        Feature("road", LineString([(-120, 60), (120, 60)]), {"highway": "residential", "oneway": "yes"}, 3),  # lejos: no forma bandejón
+    ]
+    area = box(-130, -130, 130, 130)
+    out = streets.build_streets(feats, _flat(140.0), area, load_rules(), [], Polygon(), 8.0)
+    assert out.medians.area == pytest.approx(240 * (16 - 7.2), rel=0.05)
+    assert out.medians.contains(Point(0, 0)) and not out.medians.intersects(out.carriage.buffer(-0.1)) and not out.medians.contains(Point(0, 30))
+    assert not out.meshes["Medians"].empty and out.ground_offset([0.0], [0.0])[0] == pytest.approx(0.2)  # pasto, a la altura de la solera
+    assert not out.sidewalks.contains(Point(0, 0))
+    # Un edificio en medio: no es un bandejón. Y la regla se puede apagar.
+    built = streets.build_streets(feats, _flat(140.0), area, load_rules(), [box(-10, -2, 10, 2)], Polygon(), 8.0)
+    off = streets.build_streets(feats, _flat(140.0), area, load_rules(overrides={"medians": {"enabled": False}}), [], Polygon(), 8.0)
+    assert built.medians.is_empty and off.medians.is_empty
+    narrow = streets.build_streets(feats[:2], _flat(140.0), area, load_rules(overrides={"medians": {"grass_from": 20.0}}), [], Polygon(), 8.0)
+    assert narrow.meshes["Medians"].empty and narrow.sidewalks.contains(Point(0, 0))  # angosto: de hormigón
+
+
+def test_signs_share_one_atlas_and_face_the_driver():
+    from mapgen import signs
+
+    rows = [(10.0, 0.0, 0.0, "stop", ""), (20.0, 0.0, np.pi / 2, "give_way", ""), (30.0, 0.0, 0.0, "speed", "50"), (40.0, 0.0, 0.0, "speed", "50")]
+    poles, plates, atlas = signs.build(rows, np.zeros(4), load_rules(overrides={"country": "CL"}))
+    image = Image.open(io.BytesIO(atlas))
+    assert image.mode == "RGBA" and image.size == (3 * signs.TILE, 2 * signs.TILE)  # tres dibujos y sus reversos
+    assert plates.triangle_count == 4 * 4 and poles.triangle_count == 4 * 8
+    pos, nrm, uv, _, _ = plates.arrays()
+    assert nrm[0] == pytest.approx([-1, 0, 0]) and nrm[4] == pytest.approx([1, 0, 0])  # frente contra el avance, reverso a favor
+    assert pos[:4, 2].mean() == pytest.approx(2.2) and 0 <= uv.min() and uv.max() <= 1
+    assert np.array(signs.draw_tile("stop", "PARE"))[20, 64, :3] == pytest.approx([200, 30, 35], abs=12)
+    # Estados Unidos: rectángulo blanco en vez de disco rojo.
+    assert np.array(signs.draw_tile("speed_mutcd", "25"))[4, 64, 3] > 200 and np.array(signs.draw_tile("speed_vienna", "50"))[4, 4, 3] == 0
+
+
+# ---------------------------------------------------------------- ferrocarril
+
+
+def _rail_scene(feats, rules=None, with_streets=True):
+    from mapgen import rails
+
+    area = box(-130, -130, 130, 130)
+    hf = _flat(140.0)
+    rules = load_rules(overrides=rules)
+    tracks = rails.plan(feats, rules)
+    built = streets.build_streets(feats, hf, area, rules, [], Polygon(), 8.0, reserved=rails.corridor(tracks)) if with_streets else None
+    return rails.build(tracks, feats, hf, area, rules, 8.0, built), built
+
+
+def test_track_has_two_rails_at_its_gauge_on_ballast_and_sleepers():
+    from mapgen import rails
+
+    feats = [
+        Feature("rail", LineString([(-120, 0), (120, 0)]), {"railway": "rail", "gauge": "1067"}, 1),
+        Feature("rail", LineString([(-120, 30), (120, 30)]), {"railway": "rail", "tracks": "2"}, 2),
+        Feature("rail", LineString([(-120, 60), (120, 60)]), {"railway": "subway", "tunnel": "yes"}, 3),
+        Feature("rail", LineString([(-120, 80), (120, 80)]), {"railway": "abandoned"}, 4),
+    ]
+    tracks = rails.plan(feats, load_rules())
+    assert sorted((t.gauge, round(t.line.coords[0][1], 1)) for t in tracks) == [(1.067, 0.0), (1.435, 28.0), (1.435, 32.0)]
+    out, _ = _rail_scene(feats, with_streets=False)
+    assert out.length == pytest.approx(3 * 240, abs=1) and out.sleepers == pytest.approx(3 * 240 / 0.6, abs=3)
+    steel = out.meshes["RailSteel"].arrays()[0]
+    narrow = steel[(np.abs(steel[:, 1]) < 5) & (steel[:, 2] > steel[:, 2].max() - 0.01)]
+    # Caras internas de los rieles a media trocha del eje; las cabezas, 7 cm más afuera.
+    assert np.abs(narrow[:, 1]).min() == pytest.approx(1.067 / 2, abs=0.005) and np.abs(narrow[:, 1]).max() == pytest.approx(1.067 / 2 + 0.07, abs=0.005)
+    top = rails.BASE + 0.3 + rails.SLEEPER_TOP + rails.RAIL_HEIGHT
+    assert steel[:, 2].max() == pytest.approx(top, abs=0.01) and out.tracks[0].height([0.0], [0.0])[0] == pytest.approx(top, abs=0.01)
+    ballast = out.meshes["Ballast"].arrays()[0]
+    assert ballast[:, 2].max() == pytest.approx(rails.BASE + 0.3, abs=0.01) and ballast[:, 2].min() < 0.0  # el talud baja hasta el terreno
+    assert not out.textured_sleepers and out.meshes["Sleepers"].triangle_count == out.sleepers * 6
+    assert out.footprint.contains(Point(0, 0)) and not out.footprint.contains(Point(0, 15))
+    # Muchos durmientes: pasan a ser una textura calada, dos triángulos por tramo.
+    painted, _ = _rail_scene(feats, {"rails": {"max_sleeper_meshes": 100}}, with_streets=False)
+    assert painted.textured_sleepers and painted.meshes["Sleepers"].triangle_count < 300
+    assert Image.open(io.BytesIO(rails.sleeper_texture([0.6, 0.6, 0.6]))).mode == "RGBA"
+
+
+def test_level_crossing_and_tram_run_flush_with_the_road():
+    from mapgen import rails
+
+    feats = [
+        Feature("rail", LineString([(-120, 0), (120, 0)]), {"railway": "rail"}, 1),
+        Feature("road", LineString([(0, -120), (0, 120)]), {"highway": "secondary", "sidewalk": "both"}, 2),
+        Feature("rail", LineString([(1.5, -120), (1.5, 0), (60, 60), (120, 60)]), {"railway": "tram"}, 3),
+    ]
+    out, built = _rail_scene(feats)
+    train, tram = out.tracks
+    flush = rails.BASE + rails.FLUSH
+    assert train.height([0.0], [0.0])[0] == pytest.approx(flush, abs=0.01)  # paso a nivel: a ras, sobre la pintura
+    assert train.height([60.0], [0.0])[0] == pytest.approx(rails.BASE + 0.3 + rails.SLEEPER_TOP + rails.RAIL_HEIGHT, abs=0.01)
+    assert tram.rail_top.max() == pytest.approx(flush, abs=0.01)
+    ballast = out.meshes["Ballast"].arrays()[0]
+    assert np.abs(ballast[:, 0]).min() > 4.0  # nada de balasto sobre la calzada
+    # El tranvía corre sobre la calzada sin losa, y fuera de ella sobre la suya; la vereda le deja el paso.
+    slab = out.meshes["TramBed"].arrays()[0]
+    assert slab[:, 0].min() > 4.0 and slab[:, 2].max() < flush
+    assert not built.sidewalks.intersects(train.line.buffer(1.0)) and built.sidewalks.contains(Point(6.5, 30))
+
+
+def test_rail_bridge_rises_over_the_road_and_the_embankment_spreads_the_climb():
+    feats = [
+        Feature("rail", LineString([(-120, 0), (-20, 0)]), {"railway": "rail"}, 1),
+        Feature("rail", LineString([(-20, 0), (20, 0)]), {"railway": "rail", "bridge": "yes", "layer": "1"}, 2),
+        Feature("rail", LineString([(20, 0), (120, 0)]), {"railway": "rail"}, 3),
+        Feature("rail", LineString([(-120, 5), (120, 5)]), {"railway": "rail", "bridge": "viaduct"}, 4),  # paralela: mismo viaducto
+        Feature("road", LineString([(0, -40), (0, 120)]), {"highway": "secondary"}, 5),
+        Feature("rail", LineString([(-120, -60), (120, -60)]), {"railway": "rail", "bridge": "yes"}, 6),  # no cruza nada: a nivel
+    ]
+    out, _ = _rail_scene(feats)
+    before, bridge, after, beside, low = out.tracks
+    base = bridge.height([0.0], [0.0])[0]
+    assert base == pytest.approx(bridges.CLEARANCE + 0.55, abs=0.1)
+    # Baja al 3 %: a 100 m del puente todavía va 2,5 m arriba.
+    assert after.height([120.0], [0.0])[0] == pytest.approx(base - 3.0, abs=0.15) and before.height([-70.0], [0.0])[0] == pytest.approx(base - 1.5, abs=0.15)
+    assert low.rail_top.max() < 0.6 and beside.rail_top.min() == pytest.approx(base, abs=0.05)
+    assert len(out.spans) == 5
+    structure = out.meshes["RailBridges"].arrays()[0]
+    assert structure[:, 2].max() == pytest.approx(bridges.CLEARANCE + bridges.PARAPET, abs=0.2)
+    # Entre las dos vías del viaducto no hay baranda.
+    assert out.spans[1].open_left.all() and not out.spans[1].open_right.any()
+    flat, _ = _rail_scene(feats, {"rails": {"max_grade": 0.1}})
+    assert flat.tracks[2].height([120.0], [0.0])[0] < 0.6
+
+
+def test_platforms_stand_above_the_nearest_rail_with_an_edge_line():
+    from mapgen import rails
+
+    feats = [
+        Feature("rail", LineString([(-120, 0), (120, 0)]), {"railway": "rail"}, 1),
+        Feature("platform", box(-50, 2, 50, 6), {"railway": "platform"}, 2),
+        Feature("platform", LineString([(-50, 40), (50, 40)]), {"public_transport": "platform", "bus": "yes"}, 3),  # parada de bus
+        Feature("platform", box(-50, -8, 50, -4), {"railway": "platform", "level": "-1"}, 4),  # subterráneo
+        Feature("rail", LineString([(-120, 80), (120, 80)]), {"railway": "tram"}, 5),
+        Feature("platform", LineString([(-30, 82.5), (30, 82.5)]), {"public_transport": "platform"}, 6),
+    ]
+    out, _ = _rail_scene(feats, with_streets=False)
+    assert out.platforms == 2
+    pos = out.meshes["Platforms"].arrays()[0]
+    rail_top = rails.BASE + 0.3 + rails.SLEEPER_TOP + rails.RAIL_HEIGHT
+    assert pos[pos[:, 1] < 20][:, 2].max() == pytest.approx(rail_top + 0.9, abs=0.01)
+    assert pos[pos[:, 1] > 20][:, 2].max() == pytest.approx(rails.BASE + rails.FLUSH + 0.3, abs=0.01)  # andén bajo del tranvía
+    assert pos[:, 1].min() == pytest.approx(2.0) and pos[:, 1].max() == pytest.approx(84.0)
+    edge = out.meshes["PlatformEdges"].arrays()
+    assert edge[0][edge[0][:, 1] < 20][:, 1].max() < 3.5 and edge[3][0] == pytest.approx([0.95, 0.72, 0.10])  # solo del lado de la vía
+    none, _ = _rail_scene(feats, {"rails": {"platform_edge": "none", "platform_height": 0.5}}, with_streets=False)
+    assert none.meshes["PlatformEdges"].empty and none.meshes["Platforms"].arrays()[0][:, 2].max() == pytest.approx(rail_top + 0.5, abs=0.01)
+
+
+def test_generate_with_rails_signs_and_country_style(tmp_path, monkeypatch):
+    def with_rail(self, urls, data, **kwargs):
+        osm = fake_osm()
+        osm["elements"] += [
+            {"type": "area", "id": 90, "tags": {"ISO3166-1": "US"}},
+            {"type": "way", "id": 91, "tags": {"railway": "rail", "gauge": "1435"}, "geometry": [_node(LAT - 0.0015, LON - 0.002), _node(LAT - 0.0015, LON + 0.002)]},
+            {"type": "way", "id": 92, "tags": {"railway": "platform"}, "geometry": _square(LAT - 0.00148, LON + 0.0002, 0.0001)},
+            {"type": "node", "id": 93, "lat": LAT + 0.0005, "lon": LON - 0.0003, "tags": {"highway": "stop", "direction": "forward"}},
+            {"type": "way", "id": 94, "tags": {"highway": "secondary", "maxspeed": "25 mph", "cycleway:both": "lane"},
+             "geometry": [_node(LAT + 0.0016, LON - 0.002), _node(LAT + 0.0016, LON - 0.0003), _node(LAT + 0.0016, LON + 0.002)]},
+        ]
+        return json.dumps(osm).encode()
+
+    monkeypatch.setattr(FakeFetcher, "post_form", with_rail)
+    monkeypatch.setattr(scene, "Fetcher", FakeFetcher)
+    out = tmp_path / "map.glb"
+    summary = scene.generate(scene.Options(lat=LAT, lon=LON, radius=200, output=str(out), resolution=2.0, chunk_size=400, rules={"context": "urban"}))
+    stats = summary["stats"]
+    assert stats["rail_m"] == pytest.approx(374, abs=6) and stats["platforms"] == 1 and stats["signs"] == 3 and stats["rail_bridges"] == 0
+    doc = read_glb(out)
+    names = {n["name"] for n in doc["nodes"]}
+    assert {"Ballast-col", "Sleepers", "RailSteel", "Platforms-col", "PlatformEdges", "Signs", "ColouredLanes-col"} <= names and "Rails" not in names
+    materials = {m["name"]: m for m in doc["materials"]}
+    assert materials["Signs"]["alphaMode"] == "MASK" and materials["RailSteel"]["pbrMetallicRoughness"]["metallicFactor"] > 0.5
+    meta = json.loads(out.with_suffix(".json").read_text(encoding="utf-8"))
+    kinds = sorted((row[4], row[5]) for row in meta["furniture"]["signs"])
+    assert kinds == [("speed", "25"), ("speed", "25"), ("stop", "")]
+    feats = parse_osm(with_rail(None, None, None) and json.loads(with_rail(None, None, None)), Projection(LAT, LON))
+    assert {"platform", "stop", "rail"} <= {f.kind for f in feats}

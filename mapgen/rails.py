@@ -306,7 +306,7 @@ def build(tracks: list[Track], features: list[Feature], hf: HeightField, area, r
             proud = np.ones(n)
             if not carriage.is_empty and not own_deck:
                 near = shapely.distance(carriage, shapely.points(xy))
-                t = np.clip(near / 6.0, 0.0, 1.0)
+                t = np.clip((near - 0.5) / 6.0, 0.0, 1.0)
                 proud = np.where(lift > 0.3, 1.0, t * t * (3.0 - 2.0 * t))
         bed_top = base + proud * bed_height
         rail_top = bed_top + FLUSH + proud * (SLEEPER_TOP + RAIL_HEIGHT - FLUSH)
@@ -333,7 +333,7 @@ def build(tracks: list[Track], features: list[Feature], hf: HeightField, area, r
             a, b = _edge(xy, left, -(half + 0.8), base + 0.02), _edge(xy, left, half + 0.8, base + 0.02)
             _strip(slab, a, b, show, a[:, :2] / 4.0, b[:, :2] / 4.0)
         else:
-            show = keep & ((proud[:-1] > 0.05) | (proud[1:] > 0.05))
+            show = keep & (proud[:-1] > 0.05) & (proud[1:] > 0.05)
             a, b = _edge(xy, left, -top_half, bed_top), _edge(xy, left, top_half, bed_top)
             _strip(ballast, a, b, show, plan_uv(a), plan_uv(b), BALLAST)
             for side, top_edge in ((-1.0, a), (1.0, b)):
