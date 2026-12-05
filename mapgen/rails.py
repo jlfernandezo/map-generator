@@ -295,10 +295,12 @@ def build(tracks: list[Track], features: list[Feature], hf: HeightField, area, r
             base = np.maximum(straight, terrain) + lift + BASE + 0.01
         else:
             base = terrain + lift + BASE
+            riding = np.zeros(n, bool)  # muestras sobre el tablero de un puente de calle
             if tram and streets is not None:
                 # Sobre el tablero de un puente de calle, a la altura del tablero.
                 offset = streets.ground_offset(xy[:, 0], xy[:, 1])
-                base = np.where(offset > 0.5, hf.sample(xy[:, 0], xy[:, 1]) + offset, base)
+                riding = offset > 0.5
+                base = np.where(riding, hf.sample(xy[:, 0], xy[:, 1]) + offset, base)
         # ---- cuánto sobresale la vía: 0 a ras (tranvía, paso a nivel), 1 con balasto completo
         if tram:
             proud = np.zeros(n)
@@ -329,6 +331,7 @@ def build(tracks: list[Track], features: list[Feature], hf: HeightField, area, r
         # ---- balasto, o la losa del tranvía fuera de la calzada
         if tram:
             off_road = ~shapely.contains_xy(carriage, xy[:, 0], xy[:, 1]) if not carriage.is_empty else np.ones(n, bool)
+            off_road &= ~riding if not own_deck else True
             show = keep & off_road[:-1] & off_road[1:]
             a, b = _edge(xy, left, -(half + 0.8), base + 0.02), _edge(xy, left, half + 0.8, base + 0.02)
             _strip(slab, a, b, show, a[:, :2] / 4.0, b[:, :2] / 4.0)

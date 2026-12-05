@@ -1511,3 +1511,23 @@ def test_generate_with_rails_signs_and_country_style(tmp_path, monkeypatch):
     assert kinds == [("speed", "25"), ("speed", "25"), ("stop", "")]
     feats = parse_osm(with_rail(None, None, None) and json.loads(with_rail(None, None, None)), Projection(LAT, LON))
     assert {"platform", "stop", "rail"} <= {f.kind for f in feats}
+
+
+def test_tram_on_a_road_bridge_rides_on_its_deck():
+    from mapgen import rails
+
+    river = box(-10, -130, 10, 130)
+    feats = []
+    for number, (x0, x1, extra) in enumerate(((-120, -20, {}), (-20, 20, {"bridge": "yes", "layer": "1"}), (20, 120, {}))):
+        feats.append(Feature("road", LineString([(x0, 0), (x1, 0)]), {"highway": "secondary", **extra}, number))
+        feats.append(Feature("rail", LineString([(x0, 0), (x1, 0)]), {"railway": "tram", **extra}, 10 + number))
+    area = box(-130, -130, 130, 130)
+    rules = load_rules()
+    tracks = rails.plan(feats, rules)
+    built = streets.build_streets(feats, _flat(140.0), area, rules, [], river, 8.0, reserved=rails.corridor(tracks))
+    out = rails.build(tracks, feats, _flat(140.0), area, rules, 8.0, built, river)
+    deck = built.spans[0].height([0.0], [0.0])[0]
+    assert deck > 1.5 and out.spans == [] and out.meshes["RailBridges"].empty  # usa el puente de la calle, no uno propio
+    assert out.tracks[1].height([0.0], [0.0])[0] == pytest.approx(deck + rails.FLUSH, abs=0.03)
+    assert out.tracks[0].height([-110.0], [0.0])[0] == pytest.approx(rails.BASE + rails.FLUSH, abs=0.03)
+    assert out.meshes["TramBed"].empty  # todo el recorrido va sobre calzada
