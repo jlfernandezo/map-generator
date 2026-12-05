@@ -215,7 +215,13 @@ def roof_kind(tags: dict, seen: np.ndarray | None, pitched: bool) -> str:
     for word, kind in (("tile", "tiles"), ("metal", "metal"), ("tin", "metal"), ("zinc", "metal"), ("copper", "metal"), ("slate", "slate"), ("stone", "slate")):
         if word in material:
             return kind
-    if material in ("concrete", "tar_paper", "gravel", "asphalt", "bitumen"):
+    if any(word in material for word in ("grass", "plant", "sedum", "green", "vegetat")):
+        return "green"
+    if material in ("tar_paper", "asphalt", "bitumen", "roofing_felt", "membrane", "pvc", "plastic", "epdm"):
+        return "membrane"
+    if material in ("concrete", "paving_stones", "concrete_tiles"):
+        return "pavers"
+    if material == "gravel":
         return "flat"
     if seen is not None:
         r, g, b = (float(v) for v in seen)
@@ -227,9 +233,29 @@ def roof_kind(tags: dict, seen: np.ndarray | None, pitched: bool) -> str:
     return "tiles" if pitched else "flat"
 
 
+FLAT_FINISHES = ("flat", "membrane", "cool", "pavers", "green")  # grava, membrana, membrana blanca, baldosas, techo verde
+
+
+def flat_finish(tags: dict, area: float, style: str, warm: bool, pick: float) -> str:
+    """Acabado de un techo plano sin ``roof:material``: según el uso, el tamaño y el clima.
+
+    Las naves, el comercio y las oficinas grandes llevan membrana (blanca en clima cálido, para el calor);
+    la vivienda baja, a veces, una terraza de baldosas; el resto, grava."""
+    if tags.get("roof:garden") == "yes" or tags.get("roof:green") == "yes":
+        return "green"
+    if area >= 1200.0 and style in ("industrial", "retail", "office", "institutional"):
+        return "cool" if warm else "membrane"
+    if style in ("residential", "brick") and area < 1500.0 and pick < 0.45:
+        return "pavers"
+    if area >= 600.0 and pick < 0.35:
+        return "cool" if warm else "membrane"
+    return "flat"
+
+
 def roof_tint(seen: np.ndarray | None, kind: str) -> np.ndarray:
     """Color del techo (lineal, para COLOR_0), a partir del que se ve en la imagen."""
-    fallback = {"tiles": (176, 96, 70), "metal": (168, 172, 176), "slate": (92, 96, 104), "flat": (150, 150, 148)}[kind]
+    fallback = {"tiles": (176, 96, 70), "metal": (168, 172, 176), "slate": (92, 96, 104), "flat": (150, 150, 148), "membrane": (118, 120, 124),
+                "cool": (222, 222, 216), "pavers": (176, 170, 160), "green": (104, 128, 70)}[kind]  # fmt: skip
     colour = np.asarray(fallback, dtype=np.float32)
     if seen is not None:
         # Lo que se ve trae sombras y suciedad: se mezcla con el color típico del material y se aclara si quedó muy oscuro.

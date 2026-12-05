@@ -479,12 +479,39 @@ def _roof(kind: str, size: int = 512) -> bytes:
         cols = (rows[None, :] + offset[:, None]) % 32 < 2
         arr -= cols[..., None] * 26.0
         arr += rng.normal(0, 7, (size // 16, size // 8)).repeat(16, 0).repeat(8, 1)[..., None]
-    else:  # flat: grava o membrana
+    elif kind in ("membrane", "cool"):
+        # Membrana en rollos de 1 m (64 px con 8 m por lámina): traslapes, parches y marcas de agua.
+        arr += _noise(rng, size, 40.0)[..., None] * 0.8
+        lap = (rows % 64) < 3
+        arr -= lap[None, :, None] * 22.0
+        arr += ((rows % 64) == 3)[None, :, None] * 10.0
+        for _ in range(9):
+            x, y, w, h = (int(v) for v in rng.integers([0, 0, 24, 24], [size, size, 90, 70]))
+            arr[y : y + h, x : x + w] += rng.uniform(-18, 10)
+        if kind == "membrane":
+            arr -= 10.0
+    elif kind == "pavers":
+        # Baldosas de 50 cm (64 px con 4 m por lámina), cada una de un tono, con su junta.
+        tone = rng.normal(0, 9, (size // 64, size // 64)).repeat(64, 0).repeat(64, 1)
+        arr += tone[..., None]
+        joint = ((rows % 64) < 3)[:, None] | ((rows % 64) < 3)[None, :]
+        arr -= joint[..., None] * 48.0
+        arr += rng.normal(0, 4, (size, size))[..., None]
+    elif kind == "green":
+        # Sedum: matas verdes con manchas rojizas y secas; el tono lo pone el color del edificio.
+        patch = _noise(rng, size, 14.0)
+        arr += patch[..., None] * 1.6
+        dry = np.clip(_noise(rng, size, 30.0) / 12.0, 0, 1)
+        arr[..., 0] += dry * 40.0
+        arr[..., 2] -= dry * 20.0
+        arr += rng.normal(0, 14, (size, size))[..., None]
+    else:  # flat: grava
         arr += rng.normal(0, 8, (size, size))[..., None]
     return _encode(arr)
 
 
-ROOF_KINDS = ("flat", "tiles", "metal", "slate")
+ROOF_KINDS = ("flat", "tiles", "metal", "slate", "membrane", "cool", "pavers", "green")
+ROOF_SIZES = {"membrane": 8.0, "cool": 8.0, "pavers": 4.0, "green": 6.0}  # metros por lámina (las demás: 4 m)
 ROOF_BRIGHTNESS = 0.76  # brillo medio (lineal) de estas texturas: el color del edificio se divide por él
 
 

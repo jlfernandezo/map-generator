@@ -933,10 +933,15 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                 # Techo de catálogo: el tipo y el color salen de OSM o de lo que se ve desde arriba.
                 seen = seen_roof
                 kind = ground.roof_kind(feat.tags, seen, rise > 0)
+                if kind == "flat" and not feat.tags.get("roof:material"):
+                    warm = veg.summary().get("climate") in WARM_CLIMATES or veg.summary().get("climate") in ("mediterranean", "subtropical")
+                    kind = ground.flat_finish(feat.tags, poly.area, style, warm, _hash(feat.osm_id, 97))
                 rec["roof_material"] = kind
+                details["roof_" + kind] = details.get("roof_" + kind, 0) + 1
                 roof_material, roof_size, roof_mean = pbr(
                     "Roof_" + kind.capitalize(), "roof_" + kind,
-                    lambda: dict(image=textures.roof_texture(kind), repeat=True, roughness=0.45 if kind == "metal" else 0.9, metallic=0.35 if kind == "metal" else 0.0, size_m=4.0),
+                    lambda: dict(image=textures.roof_texture(kind), repeat=True, roughness=0.45 if kind == "metal" else 0.75 if kind == "cool" else 0.9,
+                                 metallic=0.35 if kind == "metal" else 0.0, size_m=textures.ROOF_SIZES.get(kind, 4.0)),
                 )  # fmt: skip
                 if roof_tint is not None:
                     tint = roof_tint

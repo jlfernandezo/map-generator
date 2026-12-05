@@ -287,7 +287,10 @@ enteros y los que quedan crecen, en vez de deformarla.
 parte baja más oscura junto al alero en los inclinados. Los inclinados llevan caballete sobre la
 cumbrera y las limatesas y, si el edificio no está pegado a otro, alero: el techo sobresale 30–45 cm
 con su plafón y una tabla en el borde. El hastial bajo un techo a dos aguas es muro liso del mismo color
-que la fachada. Sobre los techos planos va lo que suele haber: salida de la escalera, estanque de agua en
+que la fachada. Los techos planos tienen acabado según `roof:material` de OSM (grava, membrana,
+baldosas o techo verde); si no lo dice, según uso, tamaño y clima: membrana en naves, comercio y
+oficinas grandes (blanca en clima cálido o mediterráneo), a veces terraza de baldosas en la vivienda
+baja, y grava en el resto. El color sigue saliendo de lo que se ve desde arriba. Sobre los techos planos va lo que suele haber: salida de la escalera, estanque de agua en
 los edificios de vivienda, equipos de aire, ductos, y tragaluces en fila en galpones y grandes
 tiendas. Las casas con techo inclinado llevan chimenea, salvo en climas cálidos. Todo depende del
 uso, la altura y el identificador del edificio, y `--no-roof-details` lo quita.
@@ -886,7 +889,7 @@ Detalles de cómo viene el modelo:
   Importa con el editor abierto; la importación sin ventana (`--headless`) no guarda las posiciones.
 - **Probado en Godot 4.5:** importación sin errores, colisiones, luces, materiales que brillan, los dos
   scripts de ejemplo y el complemento.
-- **Materiales:** `Ground_<suelo>` (`Ground_Grass`, `Ground_Paved`…), `RoadsUnpaved`, `Concrete`, `Facade_*`, `Roof_Tiles`, `Roof_Metal`, `Roof_Slate`, `Roof_Flat`, `Roads`, `Sidewalks`, `Markings`, `Water`,
+- **Materiales:** `Ground_<suelo>` (`Ground_Grass`, `Ground_Paved`…), `RoadsUnpaved`, `Concrete`, `Facade_*`, `Roof_Tiles`, `Roof_Metal`, `Roof_Slate`, `Roof_Flat`, `Roof_Membrane`, `Roof_Cool`, `Roof_Pavers`, `Roof_Green`, `Roads`, `Sidewalks`, `Markings`, `Water`,
   `Leaves`, `Bark` y `Props`. El color de cada edificio, árbol y mueble va en el color por vértice.
 - **El `.glb.import` que va al lado:** al importar, Godot simplifica cada malla para verla de lejos (LOD).
   Con las copas y el pasto, hechos de láminas caladas, esa simplificación las borra: a 150 m las palmeras

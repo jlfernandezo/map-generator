@@ -826,3 +826,19 @@ def test_floor_level_keeps_uphill_windows_above_ground():
     # Cuesta muy fuerte: no queda colgando más de 3 m sobre el punto más bajo (se mete en el cerro).
     assert layers.floor_level(np.array([10.0, 20.0])) == pytest.approx(15.0)
     assert layers.floor_level(np.array([10.0, 14.0])) == pytest.approx(13.0)
+
+
+def test_flat_roof_finishes_follow_tags_use_and_climate():
+    from mapgen import ground, textures
+
+    assert ground.roof_kind({"roof:material": "grass"}, None, False) == "green"
+    assert ground.roof_kind({"roof:material": "tar_paper"}, None, False) == "membrane"
+    assert ground.roof_kind({"roof:material": "concrete"}, None, False) == "pavers"
+    assert ground.roof_kind({"roof:material": "gravel"}, None, False) == "flat"
+    assert ground.flat_finish({}, 5000.0, "industrial", True, 0.9) == "cool"  # nave en clima cálido: membrana blanca
+    assert ground.flat_finish({}, 5000.0, "retail", False, 0.9) == "membrane"
+    assert ground.flat_finish({}, 400.0, "residential", False, 0.2) == "pavers"
+    assert ground.flat_finish({}, 400.0, "residential", False, 0.9) == "flat"
+    assert ground.flat_finish({"roof:garden": "yes"}, 400.0, "office", False, 0.9) == "green"
+    for kind in ground.FLAT_FINISHES:
+        assert textures.roof_texture(kind) and ground.roof_tint(None, kind).shape == (3,)
