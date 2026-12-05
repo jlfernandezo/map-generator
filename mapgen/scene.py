@@ -16,12 +16,12 @@ import numpy as np
 from PIL import Image
 import shapely
 from shapely.geometry import LineString, Point, box
-from shapely.ops import unary_union
+from shapely.ops import nearest_points, unary_union
 
 from . import footprints as ml_footprints
 from . import catalog as material_catalog
 from . import barriers, climate, facades, ground, landmarks, layers, lod, photos, props, textures
-from . import places, roadgraph
+from . import places, roadgraph, streetlife
 from . import tiles as tile_export
 from . import water as water_levels
 from . import rails as railways
@@ -30,7 +30,7 @@ from .fetch import FetchError, Fetcher
 from .geo import Projection, meters_per_pixel
 from .gltf import Material, MeshBuilder, Node, bake_instances, load_glb, split_node, write_glb
 from .imagery import PROVIDERS, Imagery
-from .osm import Feature, LEFT_HAND_TRAFFIC, country_of, fetch_osm, ground_class, parse_osm, sea_polygons
+from .osm import Feature, LEFT_HAND_TRAFFIC, country_of, fetch_osm, fetch_power, ground_class, parse_osm, sea_polygons
 from .rules import load_rules
 from .streets import signal_phases, _add_curb, _add_flat, build_streets, stripe_pieces
 from .terrain import HeightField, fetch_heightfield, flat_heightfield
@@ -78,8 +78,11 @@ class Options:
     roof_satellite_max_height: float = 30.0  # sobre esta altura el techo usa textura genérica
     collision: bool = True  # sufijo -col: Godot genera la colisión al importar
     photos: bool = True  # color de fachadas desde fotos a nivel de calle
-    roof_details: bool = True
-    facade_details: bool = True  # fachadas con relieve, variantes, planta baja propia, cornisas y balcones  # pretiles, equipos sobre techos planos grandes, zócalo comercial y balizas
+    roof_details: bool = True  # pretiles, equipos sobre techos planos grandes, zócalo comercial y balizas
+    facade_details: bool = True  # fachadas con relieve, variantes, planta baja propia, cornisas y balcones
+    urban_details: bool = True  # letreros con el nombre de cada local y toldos
+    parked_cars: bool = False  # autos estacionados donde OSM dice que se estaciona
+    power_lines: bool = True  # postes, torres y cables de las líneas eléctricas de OSM
     ml_buildings: bool = True  # completar con huellas detectadas en imágenes los edificios que OSM no tiene
     landmarks: bool = True  # edificios emblemáticos: tipo, foto de referencia y datos de Wikidata
     save_references: bool = False  # guardar las fotos de referencia junto al modelo
@@ -621,14 +624,52 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             return material("Facade_Shopfront", image=textures.facade_shopfront(), repeat=True, roughness=0.5, **glow)
 
         # Comercio a la calle: lo dice el edificio, o un punto de comercio dibujado dentro de él.
-        shop_points = [f.geom for f in features if f.geom.geom_type == "Point" and layers.is_retail(f.tags)]
+        # Los puntos con nombre no pasan por ``parse_osm`` (no son geometría del mapa): se leen de la respuesta misma.
+        shop_nodes = []
+        for el in osm.get("elements", []):
+            if el.get("type") == "node" and "lat" in el and layers.is_retail(el.get("tags") or {}):
+                px, py = proj.to_local(el["lat"], el["lon"])
+                shop_nodes.append(Feature("shop", Point(float(px), float(py)), el["tags"], int(el.get("id", 0))))
+        shop_points = [f.geom for f in shop_nodes]
         with_shop = {i for i, rec in enumerate(records) if layers.is_retail(rec["feat"].tags)}
         if shop_points and opts.roof_details:
             hit_pt, hit_rec = shapely.STRtree(footprints).query(shop_points, predicate="dwithin", distance=1.5)
             with_shop.update(int(i) for i in hit_rec)
         footprint_tree = shapely.STRtree(footprints)
+
+        # Letreros: un local con nombre (punto dentro del edificio, o el edificio mismo) lleva el suyo sobre la vitrina.
+        shop_signs: dict[int, list] = {}
+        sign_material = None
+        sign_area = opts.piece.clip if opts.piece else area
+        if opts.urban_details and int(rules["shop_signs"]["max"]) > 0:
+            wanted = []
+            named_points = shop_nodes
+            if named_points:
+                hit_pt, hit_rec = footprint_tree.query([f.geom for f in named_points], predicate="dwithin", distance=1.5)
+                for i, j in zip(hit_pt, hit_rec):
+                    f = named_points[int(i)]
+                    # Un local al fondo de una galería no tiene letrero a la calle.
+                    if footprints[int(j)].exterior.distance(f.geom) <= 8.0:
+                        wanted.append((int(j), f.geom, f.tags, f.osm_id))
+            with_point = {j for j, _, _, _ in wanted}
+            wanted += [(i, None, rec["feat"].tags, rec["feat"].osm_id) for i, rec in enumerate(records)
+                       if i not in with_point and layers.is_retail(rec["feat"].tags)]  # fmt: skip
+            texts, seeds = [], []
+            for j, point, tags, osm_id in sorted(wanted, key=lambda w: _hash(w[3], 41)):
+                text = streetlife.sign_text(tags)
+                if text is None or len(texts) >= int(rules["shop_signs"]["max"]):
+                    continue
+                trade = tags.get("shop") or tags.get("amenity") or ""
+                shop_signs.setdefault(j, []).append((point, len(texts), osm_id, trade))
+                texts.append(text)
+                seeds.append(int(_hash(osm_id, 43) * 1000))
+            if texts:
+                sheet, sheet_glow = streetlife.sign_atlas(texts, seeds)
+                glow = dict(emissive=(1.0, 1.0, 1.0), emissive_image=sheet_glow, emissive_strength=0.9) if opts.night_lights else {}
+                sign_material = material("ShopSigns", image=sheet, image_mime="image/png", roughness=0.6, **glow)
+            road_lines = unary_union([f.geom for f in features if f.kind == "road"]) if shop_signs else None
         details = {"shopfronts": 0, "parapets": 0, "rooftop_units": 0, "beacons": 0, "floodlit": 0, "pitched_roofs": 0,
-                   "ground_floors": 0, "cornices": 0, "balconies": 0, "roof_extras": 0, "chimneys": 0}  # fmt: skip
+                   "ground_floors": 0, "cornices": 0, "balconies": 0, "roof_extras": 0, "chimneys": 0, "shop_signs": 0, "awnings": 0}  # fmt: skip
 
         builders: dict[tuple[int, int], MeshBuilder] = {}
         trims: dict[tuple[int, int], MeshBuilder] = {}  # molduras y balcones: sin colisión y fuera de la vista lejana
@@ -735,6 +776,27 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                 details["ground_floors"] += 1
             if wall_base < eave - 0.05:
                 layers.add_walls(walls, poly, wall_base, eave, ref, colour, feat.osm_id, style, bay_width, level_height)
+            if number in shop_signs and min_height <= 0 and eave - ref >= streetlife.SIGN_BASE + 0.9:
+                taken: list = []
+                for point, cell, shop_id, trade in shop_signs[number]:
+                    if point is None:  # el nombre es del edificio: el letrero va en el muro que da a la calle
+                        if road_lines is None or road_lines.is_empty:
+                            continue
+                        point = nearest_points(poly.exterior, road_lines)[0]
+                    if not sign_area.contains(point):
+                        continue
+                    found = streetlife.wall_spot(poly, point, streetlife.SIGN_SIZE[0], clear_of_buildings(-1), taken)
+                    if found is None:
+                        continue
+                    centre, along, out, wide = found
+                    streetlife.add_sign(trim(home, sign_material), centre, along, out, wide, ref + streetlife.SIGN_BASE, streetlife.sign_uv(cell, len(texts)))
+                    details["shop_signs"] += 1
+                    chance = 0.7 if trade in streetlife.AWNING_TRADES else 0.25
+                    if rules["shop_signs"]["awnings"] and _hash(shop_id, 47) < chance:
+                        tone = streetlife.AWNING_COLOURS[int(_hash(shop_id, 53) * len(streetlife.AWNING_COLOURS))]
+                        cloth = trim(home, material("Awnings", roughness=0.9, double_sided=True))
+                        streetlife.add_awning(cloth, centre, along, out, wide + 0.3, ref + streetlife.SIGN_BASE - 0.06, tone, _hash(shop_id, 59) < 0.5)
+                        details["awnings"] += 1
             if opts.facade_details and not lm and min_height <= 0 and poly.area >= 30.0:
                 plain = trim(home, material("BuildingTrim", roughness=0.85))
                 classic = style in ("residential", "brick", "institutional") and variant != 2
@@ -1005,6 +1067,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                 "cards": lambda: material("LeafCards", image=textures.leaf_cards(), image_mime="image/png", roughness=0.85, alpha_cutoff=0.45),
                 "bark": lambda: material("Bark", image=textures.bark(), normal_image=textures.bark_relief(), repeat=True, roughness=0.95),
                 "props": lambda: material("Props", roughness=0.55, metallic=0.3),
+                "paint": lambda: material("CarPaint", roughness=0.35, metallic=0.35),
                 "glow": lambda: material("LampGlow", roughness=0.4, emissive=LAMP_COLOUR, emissive_strength=3.0) if opts.night_lights
                 else material("Props", roughness=0.55, metallic=0.3),
             }
@@ -1164,6 +1227,66 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                                     (plates, material("Signs", image=atlas, image_mime="image/png", alpha_cutoff=0.5, roughness=0.6))]))  # fmt: skip
         furniture["signs"] = [_godot(px, py, pz) + [round(float(row[2]), 3), row[3], row[4]] for (px, py), pz, row in zip(xy, z, streets.signs)]
         stats["signs"] = len(streets.signs)
+
+    # ---- autos estacionados: en las franjas de estacionamiento de las calles y en las playas
+    if opts.parked_cars:
+        car_rule = rules["parked_cars"]
+        spots = list(streets.parking_spots) if streets else []
+        for f in features:
+            if f.tags.get("amenity") == "parking" and f.geom.geom_type == "Polygon" and "building" not in f.tags:
+                spots += streetlife.lot_spots(f.geom)
+        built = shapely.STRtree(footprints) if footprints else None
+        kept, cells = [], set()
+        for x, y, yaw in spots:
+            here = Point(x, y)
+            cell = (int(x // 2.5), int(y // 2.5))
+            if any((cell[0] + i, cell[1] + j) in cells for i in (-1, 0, 1) for j in (-1, 0, 1)):
+                continue  # dos playas dibujadas una sobre otra, o una playa y la franja de la calle: un solo auto
+            if _hash(int(x * 7.0) * 100_003 + int(y * 7.0), 61) >= float(car_rule["occupancy"]) or not own_area.contains(here):
+                continue
+            if built is not None and len(built.query(here.buffer(2.0), predicate="intersects")):
+                continue
+            kept.append((x, y, yaw))
+            cells.add(cell)
+        if len(kept) > int(car_rule["max"]):
+            kept = kept[:: int(np.ceil(len(kept) / max(1, int(car_rule["max"]))))]
+        if kept:
+            say(0.93, "Estacionando autos")
+            xy = np.array([[x, y] for x, y, _ in kept])
+            z = ground_z(xy)
+            groups: dict[int, list] = {}
+            for (x, y, yaw), h in zip(kept, z):
+                groups.setdefault(int(_hash(int(x * 7.0) * 100_003 + int(y * 7.0), 67) * len(streetlife.CAR_KINDS)), []).append([x, y, float(h), yaw, 1.0, 1.0])
+            for kind, rows in sorted(groups.items()):
+                shape, tone = streetlife.CAR_KINDS[kind]
+                prims, _ = model_prims(f"car_{shape}_{tone + 1}", lambda: streetlife.car(shape, tone))
+                nodes.append(Node(f"ParkedCars_{shape}_{tone + 1}", prims, np.array(rows)))
+            furniture["parked_cars"] = [_godot(x, y, h) + [round(float(yaw), 3)] for (x, y, yaw), h in zip(kept, z)]
+            stats["parked_cars"] = len(kept)
+
+    # ---- tendido eléctrico: postes, torres y cables de las líneas que OSM tiene dibujadas
+    if opts.power_lines:
+        power_lines, power_poles = fetch_power(fetcher, *geo_box, proj)
+        supports, spans = [], []
+        if power_lines or power_poles:
+            walls = shapely.STRtree(footprints) if footprints else None
+            supports, spans = streetlife.power_layout(power_lines, power_poles, area, own_area,
+                                                      None if walls is None else lambda line: len(walls.query(line, predicate="intersects")) > 0)
+        if supports or spans:
+            say(0.94, "Tendiendo cables")
+            masts, cables = MeshBuilder(), MeshBuilder()
+            for x, y, across, kind in supports:
+                streetlife.add_power_support(masts, x, y, float(ground_z(np.array([[x, y]]))[0]), across, kind)
+            for a, b, across_a, across_b, style_a, style_b in spans:
+                inside = [area.contains(Point(a)), area.contains(Point(b))]
+                za, zb = ground_z(np.array([a if inside[0] else b, b if inside[1] else a]))  # fuera del mapa no hay terreno
+                streetlife.add_span(cables, (a[0], a[1], float(za)), (b[0], b[1], float(zb)), across_a, across_b, style_a, style_b,
+                                    steps=8 if all(inside) else 24, inside=None if all(inside) else lambda x, y: area.contains(Point(x, y)))
+            prims = [(masts, material("PowerPoles", roughness=0.85))]
+            if not cables.empty:
+                prims.append((cables, material("Cables", roughness=0.6)))
+            nodes.append(Node("PowerLines", [p for p in prims if not p[0].empty]))
+            stats["power_supports"], stats["power_spans"] = len(supports), len(spans)
 
     # ---- exportación
     say(0.95, "Escribiendo el modelo")

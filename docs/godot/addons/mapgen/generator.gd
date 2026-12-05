@@ -16,6 +16,7 @@ var on_progress := Callable()
 const FLAGS := {
 	"night_lights": "--night-lights",
 	"instancing": "--instancing",
+	"parked_cars": "--parked-cars",
 	"offline": "--offline",
 	"flat": "--flat",
 }

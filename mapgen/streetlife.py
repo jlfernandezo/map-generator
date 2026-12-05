@@ -1,0 +1,459 @@
+"""Detalle urbano: letreros de locales con su nombre, toldos, autos estacionados y tendido eléctrico.
+
+Todo sale de reglas generales sobre los datos de OpenStreetMap: el nombre del letrero es el del local,
+los autos van donde el mapa dice que se estaciona y los cables donde hay líneas dibujadas.
+"""
+
+from __future__ import annotations
+
+import io
+import math
+import unicodedata
+from functools import lru_cache
+
+import numpy as np
+from PIL import Image, ImageDraw, ImageFont
+from shapely.geometry import LineString, Point, Polygon
+from shapely.geometry.polygon import orient
+
+from .gltf import MeshBuilder
+
+# ------------------------------------------------------------------ letreros
+
+SIGN_CELL = (256, 48)  # píxeles de cada letrero en el atlas
+SIGN_COLS = 4
+SIGN_SIZE = (3.2, 0.6)  # metros: misma proporción que el casillero
+SIGN_DEPTH = 0.1
+SIGN_BASE = 2.9  # alto del borde inferior sobre el piso
+MAX_TEXT = 24
+
+# Fondo y letra: colores de letrero corrientes en cualquier parte.
+SIGN_PALETTE = [
+    ((28, 60, 46), (240, 232, 205)),
+    ((24, 38, 74), (245, 245, 245)),
+    ((112, 26, 30), (250, 240, 215)),
+    ((38, 38, 40), (245, 205, 80)),
+    ((238, 232, 214), (40, 40, 44)),
+    ((214, 164, 40), (30, 30, 30)),
+    ((246, 246, 244), (170, 30, 34)),
+    ((30, 96, 120), (250, 250, 250)),
+    ((84, 52, 30), (244, 226, 190)),
+    ((200, 60, 40), (255, 255, 255)),
+]
+AWNING_COLOURS = [(0.55, 0.12, 0.12), (0.12, 0.3, 0.2), (0.14, 0.2, 0.42), (0.75, 0.55, 0.15), (0.2, 0.2, 0.22), (0.72, 0.68, 0.6), (0.6, 0.3, 0.12)]
+# Rubros que casi siempre tienen toldo; el resto, a veces.
+AWNING_TRADES = {"cafe", "restaurant", "bar", "pub", "fast_food", "ice_cream", "bakery", "greengrocer", "florist", "butcher", "pastry", "deli", "confectionery", "cheese", "seafood"}
+FONT_FILES = ("DejaVuSans-Bold.ttf", "DejaVuSans.ttf", "NotoSans-Bold.ttf", "Arial Bold.ttf", "arialbd.ttf", "Arial.ttf", "arial.ttf", "Helvetica.ttc", "LiberationSans-Bold.ttf")
+
+
+@lru_cache(maxsize=None)
+def _font(size: int):
+    """Una letra del sistema si hay (dibuja tildes y cirílico); si no, la que trae Pillow (solo ASCII)."""
+    for name in FONT_FILES:
+        try:
+            return ImageFont.truetype(name, size)
+        except OSError:
+            continue
+    try:
+        return ImageFont.load_default(size)
+    except (TypeError, OSError):
+        return ImageFont.load_default()
+
+
+@lru_cache(maxsize=None)
+def _missing_glyph() -> tuple:
+    mask = _font(24).getmask("￿")
+    return mask.size, bytes(mask)
+
+
+@lru_cache(maxsize=4096)
+def _drawable(ch: str) -> bool:
+    if ch == " ":
+        return True
+    code = ord(ch)
+    # Escrituras que necesitan unir o reordenar letras (árabe, hebreo, índicas, tailandés…) no se dibujan bien sin
+    # un motor de composición: mejor sin letrero que con uno mal escrito.
+    if 0x0590 <= code < 0x1100 or 0x1780 <= code < 0x1E00 or 0xFB1D <= code < 0xFE00:
+        return False
+    if unicodedata.category(ch)[0] in "CM":
+        return False
+    mask = _font(24).getmask(ch)
+    return (mask.size, bytes(mask)) != _missing_glyph()
+
+
+def _fold(text: str) -> str:
+    """Sin tildes ni diacríticos, para una letra que no los trae: «Café» -> «Cafe»."""
+    return "".join(ch for ch in unicodedata.normalize("NFKD", text) if not unicodedata.combining(ch))
+
+
+def sign_text(tags: dict) -> str | None:
+    """El texto del letrero de un local, o None si su nombre no se puede escribir con la letra disponible."""
+    for key in ("name", "brand", "int_name", "name:en", "operator"):
+        raw = " ".join(str(tags.get(key) or "").split())
+        if not raw:
+            continue
+        for text in (raw, _fold(raw)):
+            if len(text) > MAX_TEXT:
+                cut = text[: MAX_TEXT + 1].rsplit(" ", 1)[0]
+                text = cut if len(cut) >= 6 else text[:MAX_TEXT]
+            text = text.strip(" -,;:/")
+            if len(text) >= 2 and all(_drawable(ch) for ch in text):
+                return text
+    return None
+
+
+def sign_rows(count: int) -> int:
+    return max(1, -(-count // SIGN_COLS))
+
+
+def sign_uv(index: int, count: int) -> tuple[float, float, float, float]:
+    """(u0, v0, u1, v1) del letrero ``index`` en un atlas de ``count`` letreros; v0 es el borde de arriba."""
+    rows = sign_rows(count)
+    col, row = index % SIGN_COLS, index // SIGN_COLS
+    return col / SIGN_COLS, row / rows, (col + 1) / SIGN_COLS, (row + 1) / rows
+
+
+def sign_atlas(texts: list[str], seeds: list[int]) -> tuple[bytes, bytes]:
+    """Atlas con un letrero por casillero (fondo de color, filete y el nombre centrado), en PNG y en JPEG."""
+    cw, ch = SIGN_CELL
+    sheet = Image.new("RGB", (cw * SIGN_COLS, ch * sign_rows(len(texts))), (40, 40, 40))
+    draw = ImageDraw.Draw(sheet)
+    for i, (text, seed) in enumerate(zip(texts, seeds)):
+        back, ink = SIGN_PALETTE[seed % len(SIGN_PALETTE)]
+        x0, y0 = (i % SIGN_COLS) * cw, (i // SIGN_COLS) * ch
+        draw.rectangle([x0, y0, x0 + cw - 1, y0 + ch - 1], fill=back)
+        draw.rectangle([x0 + 3, y0 + 3, x0 + cw - 4, y0 + ch - 4], outline=ink)
+        size = 30
+        while True:
+            font = _font(size)
+            left, top, right, bottom = draw.textbbox((0, 0), text, font=font)
+            if size <= 10 or (right - left <= cw - 20 and bottom - top <= ch - 14):
+                break
+            size -= 2
+        draw.text((x0 + cw / 2 - (left + right) / 2, y0 + ch / 2 - (top + bottom) / 2), text, fill=ink, font=font)
+    out, glow = io.BytesIO(), io.BytesIO()
+    sheet.save(out, "PNG", optimize=True)
+    sheet.save(glow, "JPEG", quality=80)  # de noche el letrero brilla con su mismo dibujo
+    return out.getvalue(), glow.getvalue()
+
+
+def wall_spot(poly: Polygon, point: Point, width: float, free=None, taken: list | None = None):
+    """Dónde va un letrero de ``width`` metros en el muro más cercano a ``point``.
+
+    Devuelve (centro, a lo largo, hacia afuera, ancho) o None. ``free(x, y)`` dice si un punto de la vereda está libre
+    de otros edificios; ``taken`` junta los tramos ya ocupados para que dos letreros no se monten.
+    """
+    ring = np.asarray(orient(poly, 1.0).exterior.coords)
+    a, b = ring[:-1], ring[1:]
+    seg = b - a
+    lengths = np.linalg.norm(seg, axis=1)
+    p = np.array([point.x, point.y])
+    choices = []
+    for i in np.nonzero(lengths >= 1.8)[0]:
+        along = seg[i] / lengths[i]
+        t = float(np.clip((p - a[i]) @ along, 0.0, lengths[i]))
+        choices.append((float(np.linalg.norm(a[i] + along * t - p)), int(i), t))
+    choices.sort()
+    for dist, i, t in choices[:3]:
+        if dist > choices[0][0] + 3.0:
+            break  # un muro bastante más lejos ya no es el frente de este local
+        along = seg[i] / lengths[i]
+        wide = min(width, float(lengths[i]) - 0.5)
+        low, high = wide / 2 + 0.25, float(lengths[i]) - wide / 2 - 0.25
+        out = np.array([along[1], -along[0]])
+        # Si el lugar está tomado por el local vecino, el letrero se corre al lado, sobre el mismo frente.
+        for shift in (0.0, 1.0, -1.0, 2.0, -2.0, 3.0, -3.0):
+            at = float(np.clip(t, low, high)) + shift * (wide + 0.4)
+            if not low - 1e-6 <= at <= high + 1e-6:
+                continue
+            if taken is not None and any(j == i and abs(at - other) < (wide + w) / 2 + 0.3 for j, other, w in taken):
+                continue
+            centre = a[i] + along * at
+            if free is not None and not all(free(*(centre + along * k * wide / 2 + out * 0.7)) for k in (-1.0, 0.0, 1.0)):
+                continue  # medianero, o pegado al edificio de al lado
+            if taken is not None:
+                taken.append((i, at, wide))
+            return centre, along, out, wide
+    return None
+
+
+def add_sign(mesh: MeshBuilder, centre, along, out, wide: float, z0: float, uv: tuple[float, float, float, float]) -> None:
+    """Letrero: una caja delgada contra el muro, con el nombre en la cara de frente."""
+    u0, v0, u1, v1 = uv
+    z1 = z0 + wide * SIGN_SIZE[1] / SIGN_SIZE[0]
+    half = along * wide / 2
+    back0, back1 = centre - half + out * 0.01, centre + half + out * 0.01
+    front0, front1 = back0 + out * SIGN_DEPTH, back1 + out * SIGN_DEPTH
+    n = np.array([out[0], out[1], 0.0], dtype=np.float32)
+    t = np.array([along[0], along[1], 0.0], dtype=np.float32)
+
+    def quad(c0, c1, c2, c3, normal, uvs):
+        mesh.add([[*c0[0], c0[1]], [*c1[0], c1[1]], [*c2[0], c2[1]], [*c3[0], c3[1]]], normal, [0, 2, 1, 0, 3, 2], uvs)
+
+    # Visto de frente, el muro avanza de izquierda a derecha: el texto parte en front0.
+    quad((front1, z0), (front0, z0), (front0, z1), (front1, z1), n, [[u1, v1], [u0, v1], [u0, v0], [u1, v0]])
+    # Los cantos toman el color del filete del casillero.
+    du, dv = (u1 - u0) * 0.004, (v1 - v0) * 0.02
+    edge = [[u0 + du, v0 + dv]] * 4
+    quad((front0, z1), (back0, z1), (back1, z1), (front1, z1), np.array([0, 0, 1], dtype=np.float32), edge)
+    quad((front1, z0), (back1, z0), (back0, z0), (front0, z0), np.array([0, 0, -1], dtype=np.float32), edge)
+    quad((front0, z0), (back0, z0), (back0, z1), (front0, z1), -t, edge)
+    quad((back1, z0), (front1, z0), (front1, z1), (back1, z1), t, edge)
+
+
+def add_awning(mesh: MeshBuilder, centre, along, out, wide: float, z_top: float, colour, striped: bool, reach: float = 1.0, drop: float = 0.45) -> None:
+    """Toldo inclinado con faldón al frente; ``striped`` lo hace a franjas con blanco."""
+    strips = max(2, round(wide / 0.45)) if striped else 1
+    slope = np.array([out[0] * drop, out[1] * drop, reach], dtype=np.float32)
+    slope /= np.linalg.norm(slope)
+    front = np.array([out[0], out[1], 0.0], dtype=np.float32)
+    for k in range(strips):
+        s0, s1 = -wide / 2 + wide * k / strips, -wide / 2 + wide * (k + 1) / strips
+        tone = colour if k % 2 == 0 else (0.9, 0.88, 0.82)
+        w0, w1 = centre + along * s0, centre + along * s1
+        e0, e1 = w0 + out * reach, w1 + out * reach
+        zl = z_top - drop
+        mesh.add([[*w1, z_top], [*w0, z_top], [*e0, zl], [*e1, zl]], slope, [0, 1, 2, 0, 2, 3], None, tone)
+        mesh.add([[*e1, zl], [*e0, zl], [*e0, zl - 0.2], [*e1, zl - 0.2]], front, [0, 1, 2, 0, 2, 3], None, tuple(c * 0.9 for c in tone))
+
+
+# ------------------------------------------------------------------ autos
+
+CAR_COLOURS = [(0.86, 0.86, 0.84), (0.55, 0.57, 0.6), (0.08, 0.08, 0.09), (0.5, 0.07, 0.08), (0.1, 0.18, 0.36), (0.3, 0.31, 0.33)]
+GLASS = (0.06, 0.08, 0.1)
+TYRE = (0.04, 0.04, 0.045)
+# Forma -> (largo, ancho, perfil de la carrocería, perfil de la cabina, ruedas en x). Perfiles en (x, z), antihorario
+# mirando desde el lado derecho; el auto mira hacia +x.
+CAR_SHAPES = {
+    "sedan": (4.4, 1.76, [(-2.2, 0.3), (2.2, 0.3), (2.2, 0.62), (2.05, 0.8), (0.95, 0.9), (-1.6, 0.92), (-2.15, 0.84)],
+              [(-1.55, 0.9), (0.9, 0.88), (0.3, 1.42), (-0.95, 1.42)], (-1.35, 1.38)),  # fmt: skip
+    "hatch": (3.9, 1.72, [(-1.95, 0.3), (1.95, 0.3), (1.95, 0.64), (1.8, 0.82), (0.85, 0.92), (-1.9, 0.94)],
+              [(-1.9, 0.92), (0.8, 0.9), (0.2, 1.46), (-1.6, 1.46)], (-1.25, 1.25)),  # fmt: skip
+    "van": (4.8, 1.9, [(-2.4, 0.32), (2.4, 0.32), (2.4, 0.7), (2.2, 1.0), (1.5, 1.05), (-2.4, 1.05)],
+            [(-2.4, 1.03), (1.5, 1.03), (1.0, 1.9), (-2.35, 1.9)], (-1.5, 1.55)),  # fmt: skip
+}
+CAR_KINDS = [(shape, c) for shape in CAR_SHAPES for c in range(len(CAR_COLOURS))]
+
+
+def _prism(mesh: MeshBuilder, profile, y0: float, y1: float, colour, side_colour=None) -> None:
+    """Extruye un perfil convexo (x, z) entre ``y0`` e ``y1`` (y1 > y0), con tapas."""
+    pts = np.asarray(profile, dtype=np.float64)
+    n = len(pts)
+    fan = [v for k in range(1, n - 1) for v in (0, k, k + 1)]
+    right = np.column_stack([pts[:, 0], np.full(n, y0), pts[:, 1]])
+    left = np.column_stack([pts[:, 0], np.full(n, y1), pts[:, 1]])
+    mesh.add(right, np.array([0, -1, 0], dtype=np.float32), fan, None, side_colour or colour)
+    mesh.add(left[::-1], np.array([0, 1, 0], dtype=np.float32), fan, None, side_colour or colour)
+    for k in range(n):
+        a, b = pts[k], pts[(k + 1) % n]
+        normal = np.array([b[1] - a[1], 0.0, -(b[0] - a[0])], dtype=np.float32)
+        normal /= max(float(np.linalg.norm(normal)), 1e-9)
+        mesh.add([[a[0], y1, a[1]], [a[0], y0, a[1]], [b[0], y0, b[1]], [b[0], y1, b[1]]], normal, [0, 2, 1, 0, 3, 2], None, colour)
+
+
+def car(shape: str, colour_index: int) -> dict:
+    """Auto estacionado, liviano: carrocería, cabina de vidrio oscuro con techo y cuatro ruedas. Mira hacia +x."""
+    length, width, body, cabin, wheels = CAR_SHAPES[shape]
+    paint = CAR_COLOURS[colour_index % len(CAR_COLOURS)]
+    m = MeshBuilder()
+    _prism(m, body, -width / 2, width / 2, paint)
+    inset = 0.1
+    _prism(m, cabin, -width / 2 + inset, width / 2 - inset, GLASS)
+    roof = sorted(cabin, key=lambda p: -p[1])[:2]
+    x0, x1, z = min(p[0] for p in roof), max(p[0] for p in roof), roof[0][1]
+    _prism(m, [(x0 - 0.05, z - 0.02), (x1 + 0.05, z - 0.02), (x1, z + 0.04), (x0, z + 0.04)], -width / 2 + inset - 0.02, width / 2 - inset + 0.02, paint)
+    radius = 0.33
+    ring = [(radius * math.cos(a), radius + radius * math.sin(a)) for a in np.arange(8) * math.pi / 4 + math.pi / 8]
+    for x in wheels:
+        for side in (-1, 1):
+            y = side * (width / 2 - 0.1)
+            _prism(m, [(x + px, pz) for px, pz in ring], y - 0.11, y + 0.11, TYRE)
+    return {"paint": m}
+
+
+def lot_spots(poly: Polygon, bay: float = 2.6, deep: float = 5.0, aisle: float = 6.0) -> list[tuple[float, float, float]]:
+    """Puestos (x, y, giro) dentro de una playa de estacionamiento: filas dobles separadas por un pasillo."""
+    if poly.area < 120.0:
+        return []
+    box = poly.minimum_rotated_rectangle
+    if box.geom_type != "Polygon":
+        return []
+    c = np.asarray(box.exterior.coords)[:4]
+    e0, e1 = c[1] - c[0], c[3] - c[0]
+    if np.linalg.norm(e0) < np.linalg.norm(e1):
+        e0, e1 = e1, e0
+    long_side, short_side = float(np.linalg.norm(e0)), float(np.linalg.norm(e1))
+    if short_side < deep + 1.0 or long_side < 2 * bay:
+        return []
+    u, v = e0 / long_side, e1 / short_side
+    inner = poly.buffer(-1.0)
+    yaw = math.atan2(v[1], v[0])
+    spots = []
+    across, row = 0.6 + deep / 2, 0
+    while across + deep / 2 <= short_side - 0.4:
+        for along in np.arange(0.8 + bay / 2, long_side - 0.6 - bay / 2, bay):
+            p = c[0] + u * along + v * across
+            if inner.contains(Point(p)):
+                spots.append((float(p[0]), float(p[1]), yaw + (math.pi if row % 2 else 0.0)))
+        # fila, pasillo, fila, fila (espalda con espalda), pasillo…
+        across += deep + (aisle if row % 2 == 0 else 0.3)
+        row += 1
+    return spots
+
+
+# ------------------------------------------------------------------ tendido eléctrico
+
+WOOD = (0.3, 0.22, 0.15)
+STEEL = (0.5, 0.52, 0.54)
+CABLE = (0.05, 0.05, 0.055)
+# Apoyo -> (alto, medio ancho de la cruceta, radio del cable)
+SUPPORTS = {"pole": (9.0, 0.7, 0.018), "tall_pole": (14.0, 1.2, 0.025), "tower": (26.0, 4.5, 0.035)}
+WIRES = 3
+SAG = 0.025  # flecha como fracción del vano
+MAX_SPAN = {"minor_line": 150.0, "line": 600.0}
+LONE_SPAN = (15.0, 70.0)  # entre postes sueltos, solo vanos de largo corriente
+
+
+def _box(mesh: MeshBuilder, centre, along, half_u: float, half_v: float, z0: float, z1: float, colour) -> None:
+    from .layers import add_oriented_box
+
+    add_oriented_box(mesh, centre, along, half_u, half_v, z0, z1, colour, bottom=True)
+
+
+def add_power_support(mesh: MeshBuilder, x: float, y: float, z: float, across, style: str) -> None:
+    """Poste con cruceta (de madera el corriente, de acero el alto) o torre de cuatro patas."""
+    from .props import tube
+
+    height, arm, _ = SUPPORTS[style]
+    across = np.asarray(across, dtype=np.float64)
+    if style != "tower":
+        colour = WOOD if style == "pole" else STEEL
+        tube(mesh, [[x, y, z - 0.3], [x, y, z + height + 0.4]], [0.14, 0.1] if style == "pole" else [0.2, 0.13], 6, colour, cap=True)
+        _box(mesh, (x, y), across, arm + 0.1, 0.05, z + height - 0.12, z + height, colour)
+        return
+    along = np.array([-across[1], across[0]])
+    spread, top = 2.6, 0.5
+    for sx in (-1, 1):
+        for sy in (-1, 1):
+            foot = np.array([x, y]) + across * sx * spread + along * sy * spread
+            head = np.array([x, y]) + across * sx * top + along * sy * top
+            tube(mesh, [[*foot, z - 0.3], [*head, z + height * 0.8], [*head, z + height + 1.5]], 0.09, 4, STEEL)
+    for level in (0.3, 0.55, 0.8):
+        half = spread + (top - spread) * level / 0.8 + 0.05
+        _box(mesh, (x, y), across, half, half, z + height * level - 0.05, z + height * level + 0.05, STEEL)
+    _box(mesh, (x, y), across, arm + 0.3, 0.12, z + height - 0.15, z + height + 0.05, STEEL)
+
+
+def add_span(mesh: MeshBuilder, a, b, across_a, across_b, style_a: str, style_b: str, steps: int = 8, inside=None) -> None:
+    """Los cables de un vano entre dos apoyos (x, y, z del suelo), colgando en catenaria.
+
+    ``inside(x, y)`` corta el cable donde sale del mapa."""
+    from .props import tube
+
+    (ha, arm_a, radius), (hb, arm_b, _) = SUPPORTS[style_a], SUPPORTS[style_b]
+    a, b = np.asarray(a, dtype=np.float64), np.asarray(b, dtype=np.float64)
+    span = float(np.linalg.norm(b[:2] - a[:2]))
+    t = np.linspace(0.0, 1.0, steps + 1)
+    for k in np.linspace(-1.0, 1.0, WIRES):
+        start = np.array([a[0] + across_a[0] * arm_a * k, a[1] + across_a[1] * arm_a * k, a[2] + ha + 0.06])
+        end = np.array([b[0] + across_b[0] * arm_b * k, b[1] + across_b[1] * arm_b * k, b[2] + hb + 0.06])
+        path = start + (end - start) * t[:, None]
+        path[:, 2] -= 4.0 * SAG * span * t * (1.0 - t)  # parábola: indistinguible de la catenaria con tan poca flecha
+        if inside is not None:
+            keep = np.array([bool(inside(x, y)) for x, y, _ in path])
+            if not keep.all():
+                # Un extremo queda fuera: se conserva el tramo que parte del apoyo que sí está.
+                path = path[: int(np.argmin(keep))] if keep[0] else path[len(keep) - int(np.argmin(keep[::-1])) :]
+        if len(path) >= 2:
+            tube(mesh, path, radius, 3, CABLE)
+
+
+def power_layout(lines: list[tuple[str, LineString]], poles: list[tuple[Point, str]], area, own, blocked=None) -> tuple[list, list]:
+    """Apoyos y vanos de las líneas eléctricas.
+
+    ``poles`` son los nodos de OSM: (punto, "pole" | "tower"). Devuelve (apoyos, vanos): cada apoyo es
+    (x, y, (ax, ay) de la cruceta, estilo) y cada vano (a, b, cruceta_a, cruceta_b, estilo_a, estilo_b).
+
+    Un vértice de una línea es un apoyo solo si ahí hay un poste o una torre dibujados: dentro de una subestación las
+    líneas tienen vértices cada pocos metros que no son torres. Si la línea no tiene ninguno dibujado, valen sus
+    vértices con vanos de largo creíble. Un vano es de la parte del mapa donde cae su punto medio y un apoyo de la que
+    lo contiene, para que los tramos de un corredor no los repitan. ``blocked(línea)`` dice si un vano entre postes
+    sueltos chocaría con algo.
+    """
+    supports: dict[tuple[int, int], tuple] = {}
+    spans = []
+
+    def key(p) -> tuple[int, int]:
+        return round(float(p[0]) * 2), round(float(p[1]) * 2)
+
+    tagged = {key((p.x, p.y)): kind for p, kind in poles}
+    for kind, line in lines:
+        pts = np.asarray(line.coords)[:, :2]
+        if len(pts) < 2:
+            continue
+        marked = [key(p) in tagged for p in pts]
+        if not any(marked):
+            gap = np.linalg.norm(np.diff(pts, axis=0), axis=1)
+            near = np.minimum(np.r_[np.inf, gap], np.r_[gap, np.inf])
+            marked = list(near >= 15.0)
+        chosen = [i for i, m in enumerate(marked) if m]
+        if len(chosen) < 2:
+            continue
+        stops = pts[chosen]
+        styles = []
+        for p in stops:
+            node = tagged.get(key(p))
+            styles.append("tower" if node == "tower" or (node is None and kind == "line") else "tall_pole" if kind == "line" else "pole")
+        seg = np.diff(stops, axis=0)
+        seg_len = np.linalg.norm(seg, axis=1)
+        # La cruceta de cada apoyo va perpendicular al rumbo medio de los dos vanos que sostiene.
+        unit = seg / np.maximum(seg_len, 1e-6)[:, None]
+        heading = np.zeros_like(stops)
+        heading[:-1] += unit
+        heading[1:] += unit
+        heading /= np.maximum(np.linalg.norm(heading, axis=1), 1e-6)[:, None]
+        across = np.column_stack([-heading[:, 1], heading[:, 0]])
+        for i, p in enumerate(stops):
+            if area.contains(Point(p)) and key(p) not in supports:
+                supports[key(p)] = (float(p[0]), float(p[1]), (float(across[i, 0]), float(across[i, 1])), styles[i])
+        for i in range(len(stops) - 1):
+            if not 8.0 <= seg_len[i] <= MAX_SPAN[kind]:
+                continue  # dato dudoso: un vano así no existe
+            # Basta un apoyo dentro del mapa: el cable sigue hasta el borde, hacia el apoyo que quedó fuera.
+            ends = [area.contains(Point(stops[i])), area.contains(Point(stops[i + 1]))]
+            anchor = Point((stops[i] + stops[i + 1]) / 2) if all(ends) else Point(stops[i] if ends[0] else stops[i + 1])
+            if any(ends) and own.contains(anchor):
+                spans.append((stops[i], stops[i + 1], across[i], across[i + 1], styles[i], styles[i + 1]))
+
+    # Postes dibujados sin su línea: se unen con sus vecinos como en una calle cualquiera, de poste en poste.
+    lone: list[np.ndarray] = []
+    for p, kind in poles:
+        q = np.array([p.x, p.y])
+        if kind == "pole" and area.contains(p) and key(q) not in supports and all(np.linalg.norm(q - o) > 4.0 for o in lone):
+            if all(math.hypot(q[0] - s[0], q[1] - s[1]) > 4.0 for s in supports.values()):
+                lone.append(q)
+    links: dict[int, list[int]] = {i: [] for i in range(len(lone))}
+    pairs = sorted((float(np.linalg.norm(lone[i] - lone[j])), i, j) for i in range(len(lone)) for j in range(i + 1, len(lone)))
+    for dist, i, j in pairs:
+        if not LONE_SPAN[0] <= dist <= LONE_SPAN[1] or len(links[i]) >= 2 or len(links[j]) >= 2:
+            continue
+        if blocked is not None and blocked(LineString([lone[i], lone[j]])):
+            continue  # un cable no atraviesa un edificio
+        links[i].append(j)
+        links[j].append(i)
+    for i, q in enumerate(lone):
+        across = (1.0, 0.0)
+        if links[i]:
+            heading = sum((lone[j] - q) / np.linalg.norm(lone[j] - q) * (1 if n == 0 else -1) for n, j in enumerate(links[i]))
+            norm = float(np.linalg.norm(heading))
+            heading = heading / norm if norm > 1e-6 else (lone[links[i][0]] - q) / np.linalg.norm(lone[links[i][0]] - q)
+            across = (float(-heading[1]), float(heading[0]))
+        supports[key(q)] = (float(q[0]), float(q[1]), across, "pole")
+    for i, q in enumerate(lone):
+        for j in links[i]:
+            if i < j and own.contains(Point((q + lone[j]) / 2)):
+                a_across, b_across = np.array(supports[key(q)][2]), np.array(supports[key(lone[j])][2])
+                if a_across @ b_across < 0:  # que los cables no se crucen entre un poste y el siguiente
+                    b_across = -b_across
+                spans.append((q, lone[j], a_across, b_across, "pole", "pole"))
+    return [s for s in supports.values() if own.contains(Point(s[0], s[1]))], spans

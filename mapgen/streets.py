@@ -58,6 +58,7 @@ class Streets:
     signs: list = field(default_factory=list)  # señales: (x, y, giro, tipo, texto)
     medians: object = None  # bandejones centrales
     decks: object = None  # planta de los puentes: nada crece ni se planta ahí
+    parking_spots: list = field(default_factory=list)  # puestos de estacionamiento en la calle: (x, y, giro)
 
     def ground_offset(self, x, y) -> np.ndarray:
         """Cuánto sobre el terreno queda el piso en cada punto (vereda o calzada)."""
@@ -801,6 +802,16 @@ def build_streets(
                     bx, by, _, _ = spot(w, float(at) + slant, sign * (inner + deep - 0.15), 1)
                     if paintable(ax, ay) and area.contains(Point(bx, by)):
                         white.append(LineString([(ax, ay), (bx, by)]).buffer(0.05, cap_style="flat"))
+                step = bay * (1.25 if slant else 1.0)
+                for at in np.arange(6.0 + step / 2, length - 6.0 - slant - step / 2, step):
+                    # Un auto por puesto: al medio de la franja, mirando como el tránsito de su lado (o hacia la vereda).
+                    cx, cy, tx, ty = spot(w, float(at) + slant / 2, sign * (inner + deep / 2), direction)
+                    if not paintable(cx, cy):
+                        continue
+                    yaw = float(np.arctan2(ty, tx))
+                    if kind != "parallel":
+                        yaw += sign * direction * (np.pi / 2 if kind == "perpendicular" else np.pi / 3)
+                    result.parking_spots.append((float(cx), float(cy), yaw))
         for direction in (1,) if w.oneway else (1, -1):
             layout = lane_layout(w, direction, driving_right, lane)
             for index in roadmarks.bus_lanes(w.feature.tags, direction, w.oneway, len(layout), driving_right):

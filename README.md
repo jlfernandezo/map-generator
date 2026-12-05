@@ -138,6 +138,9 @@ El mapa es un cuadrado de `2 × radio` de lado, centrado en el punto. Opciones m
 | `--radius` | Radio en metros (20 a 5000) | 300 |
 | `--resolution` | Metros por píxel de la textura del suelo | 0.3 |
 | `--no-facade-details` | Fachadas planas, sin relieve, planta baja propia, cornisas ni balcones (archivos más livianos) | con detalle |
+| `--no-urban-details` | Sin letreros con el nombre de los locales ni toldos | con ellos |
+| `--parked-cars` | Autos estacionados donde OpenStreetMap dice que se estaciona (franjas en la calle y playas) | sin autos |
+| `--no-power-lines` | Sin postes, torres ni cables de las líneas eléctricas | con ellos |
 | `--ground` | `tiled`: materiales que se repiten, nítidos de cerca. `catalog`: una imagen pintada por baldosa. `satellite`: la foto satelital pegada | `tiled` |
 | `--textures` | Carpeta con tus propias texturas (`grass.jpg`, `grass_normal.jpg`, `grass_orm.jpg`…) | — |
 | `--texture-size` | Lado en píxeles de cada textura de material | 1024 |
@@ -273,6 +276,37 @@ apagan con la regla `"decals": {"enabled": false}`.
 Lo que cuesta, medido con los mismos datos: Santiago centro (radio 250 m) pasa de 14,1 a 20,6 MB y de
 186 a 273 mil triángulos; Ámsterdam (radio 300 m) de 20,8 a 33,8 MB. De ese aumento, unos 4 MB son
 texturas, que en un mapa por partes se guardan una sola vez.
+
+## Detalle urbano: letreros, toldos, autos y cables
+
+![Letrero con el nombre del local y toldo; autos en una playa de estacionamiento; poste con sus cables](docs/detalle_urbano.jpg)
+
+Todo sale de lo que OpenStreetMap ya sabe del lugar, con reglas que valen en cualquier parte:
+
+- **Letreros.** Cada local con nombre (un punto de comercio dentro de un edificio, o el edificio mismo)
+  lleva un letrero con ese nombre sobre su vitrina, en el muro que da a la calle; varios locales de un
+  mismo frente se ordenan uno al lado del otro. Un edificio que tiene locales dentro recibe además su
+  zócalo de vitrinas. Con `--night-lights` los letreros brillan. El nombre se escribe con una letra del
+  sistema si la hay; si no, sin tildes. Los nombres en escrituras que necesitan componer las letras
+  (árabe, hebreo, devanagari, tailandés…) usan `name:en` o `int_name` si existen; si no, ese local queda
+  sin letrero antes que con uno mal escrito. Tope: regla `shop_signs.max` (160).
+- **Toldos.** Sobre algunos locales, más seguido en cafés, restaurantes, panaderías y verdulerías; lisos
+  o a franjas. Se apagan con `"shop_signs": {"awnings": false}`.
+- **Autos estacionados** (`--parked-cars`, apagado por omisión). Van en las franjas de estacionamiento
+  que la calle tiene anotadas (`parking:left`, `parking:both`…) y en las playas (`amenity=parking`),
+  ordenados en filas. Son tres modelos livianos en seis colores, sin colisión; la regla
+  `parked_cars.occupancy` (0,6) dice qué fracción de los puestos se ocupa y `parked_cars.max` (500) el
+  tope. Sus posiciones quedan en `furniture.parked_cars` del `.json`, y con `--models` se reemplazan
+  por modelos propios (`car_sedan_1.glb`, `car_hatch_3.glb`, `car_van_2.glb`…). Donde OSM no anota
+  estacionamiento no aparece ninguno: no se inventan.
+- **Tendido eléctrico.** Postes, torres y cables colgando de las líneas `power=line` y `power=minor_line`
+  (nodo `PowerLines`). Solo hay apoyo donde OSM tiene dibujado un poste o una torre; los postes sueltos
+  sin línea se unen con sus vecinos si están a una distancia corriente y el cable no cruza un edificio.
+  Los datos vienen en una consulta aparte y opcional: si no responde, el mapa se hace igual, sin cables.
+  En las ciudades el tendido rara vez está en OSM; se nota sobre todo en zonas rurales y suburbanas.
+
+Los letreros y toldos van en los nodos `Details_*` (sin colisión, fuera de la vista lejana de los mapas
+por partes), con los materiales `ShopSigns` y `Awnings`; los autos en `ParkedCars_<modelo>_<color>`.
 
 ## Color de fachadas desde fotos
 
@@ -780,6 +814,8 @@ El complemento trae además:
 - `gpu_instancing.gd`: hace que Godot lea los árboles y el mobiliario de `--instancing` como `MultiMeshInstance3D`.
 - `mapgen_night.gd` y `mapgen_traffic.gd`: los scripts de noche y de semáforos. Como hijos del mapa
   no necesitan configuración; en otro lugar, asígnales el mapa en `map`.
+- `mapgen_environment.gd`: sol con sombras, cielo, niebla de distancia y oclusión, según la hora.
+  Ver [Ambiente recomendado](#ambiente-recomendado).
 - `mapgen_streamer.gd`: carga y descarga las baldosas de un mapa hecho con `--tiles` alrededor del jugador.
 - `generator.gd`: para llamar a mapgen desde tu propio código (`run(opciones)` devuelve el resumen).
 - `mapgen_data.gd`: lee el `.json` y el grafo de calles, y responde el nodo más cercano, la ruta más
@@ -811,6 +847,31 @@ Detalles de cómo viene el modelo:
   `Leaves`, `Bark` y `Props`. El color de cada edificio, árbol y mueble va en el color por vértice.
 - **Texturas grandes:** para mapas extensos, en la pestaña *Import* del `.glb` conviene dejar las texturas
   en *VRAM Compressed*.
+
+### Ambiente recomendado
+
+![El mismo mapa recién importado (izquierda) y con mapgen_environment.gd (derecha)](docs/ambiente.jpg)
+
+Un `.glb` solo lleva geometría, materiales y luces puntuales: el sol, las sombras, el cielo y la niebla
+son de la escena. Por eso un mapa recién importado se ve plano. Para que se vea como en las capturas,
+agrega un `Node3D` con el script [`mapgen_environment.gd`](docs/godot/addons/mapgen/mapgen_environment.gd).
+No necesita configuración: crea su propio sol y su propio `WorldEnvironment`.
+
+| Propiedad | Qué hace | Por omisión |
+|---|---|---|
+| `hour` | Hora solar (0 a 24). El sol, el color del cielo y la niebla la siguen; de noche queda una luz de luna tenue | 10,5 |
+| `latitude`, `declination` | Latitud del mapa y época del año: deciden por dónde pasa el sol y qué tan alto llega | −33 y 0 (equinoccio) |
+| `sun_energy` | Energía del sol al mediodía | 1,0 |
+| `shadow_distance` | Hasta dónde llegan las sombras; más corto, más nítidas de cerca | 350 m |
+| `visibility` | Distancia a la que la niebla ya tapa casi todo; 0 la apaga | 6000 m |
+| `ambient_occlusion` | Oscurece rincones y encuentros entre edificios y suelo (SSAO) | sí |
+| `glow` | Resplandor de ventanas, faroles y semáforos | sí |
+
+Las sombras, el cielo, la niebla y el resplandor funcionan en los tres renderizadores de Godot. La
+oclusión ambiental solo existe en *Forward+*; en *Mobile* y *Compatibility* Godot la ignora con un aviso.
+Godot usa un solo ambiente a la vez: si tu escena ya tiene un `WorldEnvironment` o un sol, quítalos o no
+uses este script. Con `mapgen_night.gd`, apaga su `night_environment` y maneja la noche con `hour`.
+Probado en Godot 4.5 con el renderizador *Compatibility*; en *Forward+* no se pudo probar aquí.
 
 ## Puentes y cierres
 
@@ -1062,6 +1123,11 @@ de su entrada a su salida. `find_path` devuelve `found: false` en ese caso; para
 elegir un nodo de `entry_nodes("car")` como origen y uno de `exit_nodes("car")` como destino.
 
 ## Límites conocidos
+
+- **Detalle urbano:** los autos estacionados no siguen la pendiente de la calle (quedan horizontales) ni
+  tienen colisión, y en una playa se ordenan según el rectángulo que la contiene, no según sus pasillos
+  reales. Los letreros usan una sola letra y un tamaño; un local sin nombre en OSM no tiene letrero. Los
+  cables solo existen donde OSM tiene el tendido dibujado.
 
 - **Corredor:** el nivel de un lago o un río se calcula por tramo, así que un cuerpo de agua que cruza un
   corte puede quedar con unos centímetros de diferencia entre un lado y otro (el terreno y las calles sí

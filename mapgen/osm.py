@@ -112,6 +112,40 @@ def _query(fetcher: Fetcher, south: float, west: float, north: float, east: floa
     return json.loads(fetcher.post_form(OVERPASS_URLS, {"data": query}, cache_key="overpass:" + query, rounds=rounds, check=_complete))
 
 
+POWER_QUERY = """[out:json][timeout:40][bbox:{s},{w},{n},{e}];
+(
+  node["power"~"^(pole|tower)$"];
+  way["power"~"^(line|minor_line)$"];
+);
+out geom;"""
+
+
+def fetch_power(fetcher: Fetcher, south: float, west: float, north: float, east: float, proj: Projection) -> tuple[list, list]:
+    """Tendido eléctrico del rectángulo: (líneas como (tipo, LineString), apoyos como (Point, "pole" | "tower")).
+
+    Va en una consulta aparte y opcional: si no sale, el mapa se hace igual, sin cables.
+    """
+    query = POWER_QUERY.format(s=f"{south:.6f}", w=f"{west:.6f}", n=f"{north:.6f}", e=f"{east:.6f}")
+    key = "overpass:" + query
+    try:
+        if getattr(fetcher, "offline", False) and fetcher._read_cache(key, _complete) is None:
+            return [], []  # sin conexión y sin caché: no es una falla, solo no hay cables
+        data = json.loads(fetcher.post_form(OVERPASS_URLS, {"data": query}, cache_key=key, rounds=1, timeout=45.0, check=_complete))
+    except (FetchError, ValueError, AttributeError):
+        return [], []
+    lines, poles = [], []
+    for el in data.get("elements", []):
+        kind = (el.get("tags") or {}).get("power")
+        if el.get("type") == "node" and kind in ("pole", "tower") and "lat" in el:
+            x, y = proj.to_local(el["lat"], el["lon"])
+            poles.append((Point(float(x), float(y)), kind))
+        elif el.get("type") == "way" and kind in ("line", "minor_line"):
+            pts = _coords(el.get("geometry", []), proj)
+            if len(pts) >= 2 and (el.get("tags") or {}).get("location") not in ("underground", "underwater"):
+                lines.append((kind, LineString(pts)))
+    return lines, poles
+
+
 def fetch_osm(fetcher: Fetcher, south: float, west: float, north: float, east: float, depth: int = 0) -> dict:
     """Los datos de OpenStreetMap del rectángulo. Si la consulta entera no sale, se pide por cuartos y se une."""
     lat, lon = (south + north) / 2, (west + east) / 2

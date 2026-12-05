@@ -60,6 +60,10 @@ DEFAULT_RULES: dict = {
     },
     # Tapas, rejillas, parches y grietas selladas sobre el asfalto.
     "decals": {"enabled": True},
+    # Letreros con el nombre de cada local y toldos sobre algunas vitrinas.
+    "shop_signs": {"max": 160, "awnings": True},
+    # Autos estacionados (solo con --parked-cars): cuántos como máximo y qué fracción de los puestos se ocupa.
+    "parked_cars": {"max": 500, "occupancy": 0.6},
     "markings": {
         "line_width": 0.12,
         "dash": 3.0,               # largo del trazo de las líneas segmentadas

@@ -1,5 +1,6 @@
 """Pruebas de realismo: agua a nivel, vegetación según el clima, techos y detalles de edificios, extras de noche."""
 
+import io
 import json
 
 import numpy as np
@@ -498,3 +499,144 @@ def test_roofs_and_pavement_get_small_things(tmp_path, monkeypatch):
     assert "Decals" in [n["name"] for n in doc["nodes"]] and materials["RoadDecals"]["alphaMode"] == "MASK"
     scene.generate(scene.Options(**{**base, "rules": {"context": "urban", "decals": {"enabled": False}}}))
     assert "Decals" not in [n["name"] for n in read_glb(out)["nodes"]]
+
+
+def _winding_ok(mesh) -> bool:
+    """¿Todas las caras miran hacia donde dice su normal? (si no, Godot las descarta vistas de frente)"""
+    pos, nrm, _, _, idx = mesh.arrays()
+    tri = idx.reshape(-1, 3)
+    face = np.cross(pos[tri[:, 1]] - pos[tri[:, 0]], pos[tri[:, 2]] - pos[tri[:, 0]])
+    return bool(((face * nrm[tri[:, 0]]).sum(axis=1) > 0).all())
+
+
+def test_shop_sign_texts_atlas_and_geometry():
+    from PIL import Image
+
+    from mapgen import streetlife
+    from mapgen.gltf import MeshBuilder
+
+    assert streetlife.sign_text({"name": "Panaderia  La   Espiga"}) == "Panaderia La Espiga"
+    assert streetlife.sign_text({"shop": "bakery"}) is None
+    # Un nombre que no se puede escribir bien no se inventa: se usa el nombre latino si lo hay, o no hay letrero.
+    assert streetlife.sign_text({"name": "مخبز", "name:en": "Bakery"}) == "Bakery"
+    assert streetlife.sign_text({"name": "مخبز"}) is None
+    long = streetlife.sign_text({"name": "Sociedad Comercial e Industrial del Sur Limitada"})
+    assert long is not None and len(long) <= streetlife.MAX_TEXT
+    accented = streetlife.sign_text({"name": "Café Ñandú"})
+    assert accented in ("Café Ñandú", "Cafe Nandu")  # con tildes si la letra del sistema las trae
+
+    png, jpeg = streetlife.sign_atlas(["Uno", "Dos", "Tres", "Cuatro", "Cinco"], [1, 2, 3, 4, 5])
+    sheet = Image.open(io.BytesIO(png))
+    assert sheet.size == (streetlife.SIGN_CELL[0] * streetlife.SIGN_COLS, streetlife.SIGN_CELL[1] * 2)
+    assert Image.open(io.BytesIO(jpeg)).size == sheet.size
+    u0, v0, u1, v1 = streetlife.sign_uv(4, 5)
+    assert (u0, v0, u1, v1) == pytest.approx((0.0, 0.5, 0.25, 1.0))
+
+    block = box(0, 0, 20, 10)
+    taken: list = []
+    centre, along, out, wide = streetlife.wall_spot(block, Point(6, 1), 3.2, None, taken)
+    assert centre == pytest.approx((6, 0)) and out == pytest.approx((0, -1)) and wide == pytest.approx(3.2)
+    # El segundo local del mismo punto se corre al lado del primero; un muro medianero no lleva letrero.
+    beside = streetlife.wall_spot(block, Point(6.5, 1), 3.2, None, taken)
+    assert beside[0][1] == pytest.approx(0.0) and abs(beside[0][0] - 6.0) >= 3.5
+    assert streetlife.wall_spot(block, Point(6, 1), 3.2, lambda x, y: y > 0) is None
+    sign, cloth = MeshBuilder(), MeshBuilder()
+    streetlife.add_sign(sign, centre, along, out, wide, 2.9, (0.0, 0.0, 0.25, 0.5))
+    streetlife.add_awning(cloth, centre, along, out, wide, 2.8, (0.5, 0.1, 0.1), True)
+    assert _winding_ok(sign) and _winding_ok(cloth)
+    pos = sign.arrays()[0]
+    assert pos[:, 1].min() == pytest.approx(-0.11, abs=0.01) and pos[:, 2].min() == pytest.approx(2.9)
+    assert cloth.arrays()[0][:, 2].min() > 2.0  # se pasa por debajo sin agacharse
+
+
+def test_parked_cars_models_and_lots():
+    from mapgen import streetlife
+
+    for shape in streetlife.CAR_SHAPES:
+        mesh = streetlife.car(shape, 0)["paint"]
+        pos = mesh.arrays()[0]
+        assert _winding_ok(mesh) and len(mesh.arrays()[4]) // 3 <= 200
+        assert 3.5 < np.ptp(pos[:, 0]) < 5.2 and 1.6 < np.ptp(pos[:, 1]) < 2.0 and pos[:, 2].min() == pytest.approx(0.0, abs=0.03)
+    lot = box(0, 0, 40, 18)
+    spots = streetlife.lot_spots(lot)
+    assert len(spots) >= 20 and all(lot.contains(Point(x, y)) for x, y, _ in spots)
+    xy = np.array([[x, y] for x, y, _ in spots])
+    gaps = np.linalg.norm(xy[:, None] - xy[None], axis=2)[np.triu_indices(len(xy), 1)]
+    assert gaps.min() >= 2.5  # ningún auto encima de otro
+    assert streetlife.lot_spots(box(0, 0, 6, 6)) == []
+
+
+def test_power_lines_only_hang_from_real_supports():
+    from mapgen import streetlife
+    from mapgen.gltf import MeshBuilder
+
+    area = box(-200, -200, 200, 200)
+    # Una línea con tres torres dibujadas y, entre medio, vértices de subestación cada pocos metros.
+    line = LineString([(-150, 0), (-20, 0), (-12, 0), (-4, 0), (100, 0), (320, 0)])
+    towers = [(Point(-150, 0), "tower"), (Point(-20, 0), "tower"), (Point(100, 0), "tower"), (Point(320, 0), "tower")]
+    supports, spans = streetlife.power_layout([("line", line)], towers, area, area)
+    assert sorted(round(s[0]) for s in supports) == [-150, -20, 100] and {s[3] for s in supports} == {"tower"}
+    assert len(spans) == 3  # el último vano llega al borde del mapa, hacia la torre que quedó fuera
+    # Sin postes dibujados, valen los vértices de la línea separados por vanos creíbles.
+    supports, spans = streetlife.power_layout([("minor_line", LineString([(0, 0), (40, 0), (80, 5)]))], [], area, area)
+    assert len(supports) == 3 and len(spans) == 2 and {s[3] for s in supports} == {"pole"}
+    # Postes sueltos en fila se unen de uno en uno, salvo que el cable tuviera que cruzar un edificio.
+    row = [(Point(x, 50), "pole") for x in (0, 35, 70, 105)] + [(Point(70.5, 50.5), "pole")]
+    supports, spans = streetlife.power_layout([], row, area, area)
+    assert len(supports) == 4 and len(spans) == 3
+    wall = box(50, 40, 55, 60)
+    _, spans = streetlife.power_layout([], row, area, area, lambda cable: cable.intersects(wall))
+    assert len(spans) == 2
+    masts, cables = MeshBuilder(), MeshBuilder()
+    for style in streetlife.SUPPORTS:
+        streetlife.add_power_support(masts, 0.0, 0.0, 0.0, (1.0, 0.0), style)
+    streetlife.add_span(cables, (0, 0, 0), (40, 0, 0), (0, 1), (0, 1), "pole", "pole")
+    pos = cables.arrays()[0]
+    assert pos[:, 2].max() == pytest.approx(9.06, abs=0.05) and pos[:, 2].min() == pytest.approx(9.06 - 1.0, abs=0.1)  # flecha al medio
+    streetlife.add_span(cables := MeshBuilder(), (0, 0, 0), (40, 0, 0), (0, 1), (0, 1), "pole", "pole", steps=20, inside=lambda x, y: x <= 20)
+    assert cables.arrays()[0][:, 0].max() <= 20.5
+
+
+def _urban_osm():
+    data = _street_block_osm()
+    step = 0.00016
+    # Un café con nombre dentro del primer edificio, pegado a su muro sur; una playa de estacionamiento; una línea.
+    data["elements"].append({"type": "node", "id": 900, "lat": LAT + 0.0012 + step * 0.05, "lon": LON - 0.0012 + step * 0.5,
+                             "tags": {"amenity": "cafe", "name": "Café Central"}})  # fmt: skip
+    data["elements"].append({"type": "way", "id": 901, "tags": {"amenity": "parking"}, "geometry": _square(LAT - 0.0016, LON + 0.0008, 0.0005)})
+    return data
+
+
+def _power_osm():
+    nodes = [_node(LAT - 0.0015, LON - 0.0016 + k * 0.0004) for k in range(4)]
+    elements = [{"type": "node", "id": 950 + k, "tags": {"power": "pole"}, **n} for k, n in enumerate(nodes)]
+    elements.append({"type": "way", "id": 960, "tags": {"power": "minor_line"}, "geometry": nodes})
+    return {"elements": elements}
+
+
+class UrbanFetcher(FakeFetcher):
+    def post_form(self, urls, data, **kwargs):
+        return json.dumps(_power_osm() if '"power"' in data["data"] else _urban_osm()).encode()
+
+
+def test_scene_urban_details_cars_and_power_lines(tmp_path, monkeypatch):
+    monkeypatch.setattr(scene, "Fetcher", UrbanFetcher)
+    out = tmp_path / "map.glb"
+    base = dict(lat=LAT, lon=LON, radius=200, output=str(out), resolution=2.0, chunk_size=200, rules={"context": "urban"})
+    plain = scene.generate(scene.Options(**base, urban_details=False, power_lines=False))
+    doc = read_glb(out)
+    assert not {"ShopSigns", "Awnings", "CarPaint", "Cables"} & {m["name"] for m in doc["materials"]}
+    assert plain["stats"]["building_details"]["shop_signs"] == 0 and "parked_cars" not in plain["stats"]
+
+    rich = scene.generate(scene.Options(**base, parked_cars=True, night_lights=True))
+    stats = rich["stats"]
+    assert stats["building_details"]["shop_signs"] == 1 and stats["building_details"]["shopfronts"] >= 1
+    assert stats["parked_cars"] >= 10 and stats["power_supports"] == 4 and stats["power_spans"] == 3
+    doc = read_glb(out)
+    materials = {m["name"]: m for m in doc["materials"]}
+    assert {"ShopSigns", "CarPaint", "PowerPoles", "Cables"} <= set(materials)
+    assert "emissiveTexture" in materials["ShopSigns"]  # de noche el letrero se lee
+    names = [n["name"] for n in doc["nodes"]]
+    assert any(n.startswith("PowerLines") for n in names) and any(n.startswith("ParkedCars_") for n in names)
+    meta = json.loads(out.with_suffix(".json").read_text())
+    assert len(meta["furniture"]["parked_cars"]) == stats["parked_cars"]
