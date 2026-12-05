@@ -1,0 +1,397 @@
+{
+ "alps-zermatt-slope": {
+  "context": "rural",
+  "country": "CH",
+  "driving_side": "right",
+  "relief_m": 353.7,
+  "stats": {
+   "barriers": 0,
+   "bridges": 1,
+   "buildings": 0,
+   "buildings_from_ml": 0,
+   "furniture": 0,
+   "roads": 10,
+   "trees": 278,
+   "triangles": 168722
+  },
+  "surfaces": {
+   "grass": 0.993,
+   "rock": 0.007
+  }
+ },
+ "amsterdam-canals": {
+  "context": "urban",
+  "country": "NL",
+  "driving_side": "right",
+  "relief_m": 5.0,
+  "stats": {
+   "barriers": 22,
+   "bridges": 9,
+   "buildings": 782,
+   "buildings_from_ml": 1,
+   "furniture": 252,
+   "roads": 211,
+   "trees": 299,
+   "triangles": 282641
+  },
+  "surfaces": {
+   "dirt": 0.007,
+   "grass": 0.14,
+   "gravel": 0.0,
+   "paved": 0.853
+  }
+ },
+ "cairo-downtown": {
+  "context": "urban",
+  "country": "EG",
+  "driving_side": "right",
+  "relief_m": 47.2,
+  "stats": {
+   "barriers": 0,
+   "bridges": 0,
+   "buildings": 138,
+   "buildings_from_ml": 25,
+   "furniture": 117,
+   "roads": 115,
+   "trees": 96,
+   "triangles": 128891
+  },
+  "surfaces": {
+   "dirt": 0.017,
+   "grass": 0.411,
+   "paved": 0.572
+  }
+ },
+ "chiloe-rural": {
+  "context": "rural",
+  "country": "CL",
+  "driving_side": "right",
+  "relief_m": 22.0,
+  "stats": {
+   "barriers": 0,
+   "bridges": 0,
+   "buildings": 22,
+   "buildings_from_ml": 21,
+   "furniture": 0,
+   "roads": 3,
+   "trees": 2842,
+   "triangles": 1318589
+  },
+  "surfaces": {
+   "dirt": 0.051,
+   "forest": 0.429,
+   "grass": 0.402,
+   "rock": 0.003,
+   "scrub": 0.116
+  }
+ },
+ "dubai-desert": {
+  "context": "rural",
+  "country": "AE",
+  "driving_side": "right",
+  "relief_m": 41.7,
+  "stats": {
+   "barriers": 0,
+   "bridges": 0,
+   "buildings": 0,
+   "buildings_from_ml": 0,
+   "furniture": 0,
+   "roads": 1,
+   "trees": 0,
+   "triangles": 55466
+  },
+  "surfaces": {
+   "dirt": 0.442,
+   "grass": 0.0,
+   "sand": 0.558
+  }
+ },
+ "kenya-nyeri": {
+  "context": "urban",
+  "country": "KE",
+  "driving_side": "left",
+  "relief_m": 82.0,
+  "stats": {
+   "barriers": 3,
+   "bridges": 0,
+   "buildings": 667,
+   "buildings_from_ml": 17,
+   "furniture": 65,
+   "roads": 28,
+   "trees": 592,
+   "triangles": 419951
+  },
+  "surfaces": {
+   "dirt": 0.295,
+   "grass": 0.58,
+   "paved": 0.125
+  }
+ },
+ "lagos-island": {
+  "context": "urban",
+  "country": "NG",
+  "driving_side": "right",
+  "relief_m": 4.5,
+  "stats": {
+   "barriers": 0,
+   "bridges": 0,
+   "buildings": 600,
+   "buildings_from_ml": 141,
+   "furniture": 115,
+   "roads": 47,
+   "trees": 12,
+   "triangles": 111297
+  },
+  "surfaces": {
+   "dirt": 0.042,
+   "grass": 0.216,
+   "paved": 0.742
+  }
+ },
+ "london-westminster": {
+  "context": "urban",
+  "country": "GB",
+  "driving_side": "left",
+  "relief_m": 7.1,
+  "stats": {
+   "barriers": 82,
+   "bridges": 12,
+   "buildings": 495,
+   "buildings_from_ml": 0,
+   "furniture": 106,
+   "roads": 267,
+   "trees": 148,
+   "triangles": 175980
+  },
+  "surfaces": {
+   "dirt": 0.003,
+   "grass": 0.576,
+   "paved": 0.422
+  }
+ },
+ "los-angeles-interchange": {
+  "context": "urban",
+  "country": "US",
+  "driving_side": "right",
+  "relief_m": 14.5,
+  "stats": {
+   "barriers": 0,
+   "bridges": 40,
+   "buildings": 59,
+   "buildings_from_ml": 0,
+   "furniture": 107,
+   "roads": 188,
+   "trees": 285,
+   "triangles": 278238
+  },
+  "surfaces": {
+   "dirt": 0.073,
+   "grass": 0.492,
+   "paved": 0.433,
+   "sand": 0.001,
+   "scrub": 0.0
+  }
+ },
+ "mumbai-fort": {
+  "context": "urban",
+  "country": "IN",
+  "driving_side": "left",
+  "relief_m": 6.3,
+  "stats": {
+   "barriers": 1,
+   "bridges": 0,
+   "buildings": 131,
+   "buildings_from_ml": 0,
+   "furniture": 116,
+   "roads": 92,
+   "trees": 60,
+   "triangles": 106917
+  },
+  "surfaces": {
+   "dirt": 0.002,
+   "grass": 0.568,
+   "paved": 0.43
+  }
+ },
+ "new-york-midtown": {
+  "context": "urban",
+  "country": "US",
+  "driving_side": "right",
+  "relief_m": 4.7,
+  "stats": {
+   "barriers": 57,
+   "bridges": 0,
+   "buildings": 492,
+   "buildings_from_ml": 3,
+   "furniture": 96,
+   "roads": 174,
+   "trees": 611,
+   "triangles": 356245
+  },
+  "surfaces": {
+   "dirt": 0.002,
+   "grass": 0.369,
+   "paved": 0.617,
+   "sand": 0.012
+  }
+ },
+ "paris-pont-neuf": {
+  "context": "urban",
+  "country": "FR",
+  "driving_side": "right",
+  "relief_m": 24.7,
+  "stats": {
+   "barriers": 59,
+   "bridges": 7,
+   "buildings": 450,
+   "buildings_from_ml": 1,
+   "furniture": 511,
+   "roads": 261,
+   "trees": 346,
+   "triangles": 348511
+  },
+  "surfaces": {
+   "concrete": 0.002,
+   "dirt": 0.024,
+   "grass": 0.395,
+   "gravel": 0.142,
+   "paved": 0.433,
+   "scrub": 0.006
+  }
+ },
+ "reykjavik-centre": {
+  "context": "urban",
+  "country": "IS",
+  "driving_side": "right",
+  "relief_m": 15.1,
+  "stats": {
+   "barriers": 7,
+   "bridges": 2,
+   "buildings": 323,
+   "buildings_from_ml": 1,
+   "furniture": 439,
+   "roads": 193,
+   "trees": 98,
+   "triangles": 155639
+  },
+  "surfaces": {
+   "dirt": 0.042,
+   "forest": 0.001,
+   "grass": 0.657,
+   "paved": 0.294,
+   "scrub": 0.006
+  }
+ },
+ "santiago-plaza-de-armas": {
+  "context": "urban",
+  "country": "CL",
+  "driving_side": "right",
+  "relief_m": 5.0,
+  "stats": {
+   "barriers": 21,
+   "bridges": 0,
+   "buildings": 149,
+   "buildings_from_ml": 1,
+   "furniture": 116,
+   "roads": 108,
+   "trees": 167,
+   "triangles": 143628
+  },
+  "surfaces": {
+   "dirt": 0.03,
+   "grass": 0.625,
+   "paved": 0.344
+  }
+ },
+ "sydney-opera": {
+  "context": "urban",
+  "country": "AU",
+  "driving_side": "left",
+  "relief_m": 89.9,
+  "stats": {
+   "barriers": 27,
+   "bridges": 2,
+   "buildings": 119,
+   "buildings_from_ml": 0,
+   "furniture": 110,
+   "roads": 122,
+   "trees": 123,
+   "triangles": 166491
+  },
+  "surfaces": {
+   "forest": 0.018,
+   "grass": 0.541,
+   "paved": 0.429,
+   "rock": 0.005,
+   "scrub": 0.007
+  }
+ },
+ "tokyo-station": {
+  "context": "urban",
+  "country": "JP",
+  "driving_side": "left",
+  "relief_m": 14.6,
+  "stats": {
+   "barriers": 4,
+   "bridges": 5,
+   "buildings": 100,
+   "buildings_from_ml": 3,
+   "furniture": 87,
+   "roads": 508,
+   "trees": 113,
+   "triangles": 136199
+  },
+  "surfaces": {
+   "dirt": 0.045,
+   "grass": 0.252,
+   "paved": 0.703
+  }
+ },
+ "tuscany-farmland": {
+  "context": "rural",
+  "country": "IT",
+  "driving_side": "right",
+  "relief_m": 87.2,
+  "stats": {
+   "barriers": 1,
+   "bridges": 0,
+   "buildings": 5,
+   "buildings_from_ml": 1,
+   "furniture": 0,
+   "roads": 12,
+   "trees": 3824,
+   "triangles": 1743005
+  },
+  "surfaces": {
+   "dirt": 0.021,
+   "farmland": 0.124,
+   "forest": 0.651,
+   "grass": 0.14,
+   "scrub": 0.063
+  }
+ },
+ "valparaiso-cerros": {
+  "context": "urban",
+  "country": "CL",
+  "driving_side": "right",
+  "relief_m": 91.8,
+  "stats": {
+   "barriers": 5,
+   "bridges": 2,
+   "buildings": 382,
+   "buildings_from_ml": 73,
+   "furniture": 170,
+   "roads": 174,
+   "trees": 121,
+   "triangles": 184358
+  },
+  "surfaces": {
+   "concrete": 0.011,
+   "dirt": 0.016,
+   "forest": 0.058,
+   "grass": 0.081,
+   "paved": 0.823,
+   "scrub": 0.01
+  }
+ }
+}

@@ -330,3 +330,25 @@ pytest
 ```
 
 Las pruebas no usan la red.
+
+### Batería mundial
+
+Para comprobar que un cambio no rompe otros lugares del mundo hay una batería aparte, que sí usa la
+red y tarda varios minutos. Genera 18 lugares de todos los continentes (centros históricos, campo,
+desierto, montaña, canales, enlaces de autopista) y compara país, lado de conducción, tipo de entorno,
+relieve, cuentas de edificios, calles, árboles, puentes y cierres, y el reparto de suelos con una
+referencia guardada en `tests/world/expected.json`:
+
+```bash
+MAPGEN_WORLD=1 pytest tests/test_world.py
+```
+
+Como OpenStreetMap cambia con el tiempo, la comparación tiene holgura. Si un cambio mueve los
+números a propósito, esto muestra la tabla nueva y renueva la referencia:
+
+```bash
+python tests/world/snapshot.py --update
+```
+
+Los lugares están en `tests/world/places.json`; agregar uno es agregar una línea. La batería no guarda
+imágenes ni modelos en el repositorio.
