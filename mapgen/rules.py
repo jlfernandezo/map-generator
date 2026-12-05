@@ -2,7 +2,10 @@
 demarcación y mobiliario. Todo se puede cambiar con un archivo JSON (``--rules``).
 
 Las etiquetas de OSM mandan cuando existen (``lanes``, ``width``, ``sidewalk``, ``oneway``);
-estas reglas son lo que se asume cuando no dicen nada.
+estas reglas son lo que se asume cuando no dicen nada. Los detalles que dependen de datos que solo
+OSM puede dar (flechas de ``turn:lanes``, ciclovías, pistas de bus, estacionamientos, señales) aparecen
+solo donde están etiquetados; aquí se fija cómo se dibujan. Lo que cambia de un país a otro va en
+``country_styles``.
 """
 
 from __future__ import annotations
@@ -11,11 +14,13 @@ import copy
 import json
 
 DEFAULT_RULES: dict = {
-    # Lado por el que se conduce: decide dónde van los semáforos.
+    # Lado por el que se conduce: decide dónde van los semáforos, las señales y las pistas de cada sentido.
     # Entorno: "auto" lo deduce de cuánto hay construido; "urban" o "rural" lo fijan.
     # En entorno rural no hay veredas ni faroles (salvo que OSM los indique) y el suelo sin datos no es pavimento.
     "context": "auto",
     "driving_side": "auto",  # auto: según el país; o "right" / "left"
+    # País (código ISO de dos letras) del que salen los estilos de ``country_styles``. "auto": el del punto elegido.
+    "country": "auto",
     "lane_width": 3.3,
     # Velocidades máximas (km/h) que se asumen en el grafo de calles cuando OSM no trae ``maxspeed``.
     # Vacío: las generales del país. Claves: urban, rural, motorway, o un tipo de vía (living_street, service, track…).
@@ -62,6 +67,106 @@ DEFAULT_RULES: dict = {
         "crosswalk_stripe": 0.5,   # ancho de cada franja del paso de cebra
         "crosswalk_gap": 0.5,
         "crosswalk_depth": 3.0,    # largo del paso en el sentido de la calle
+        # Estilo del paso peatonal cuando OSM no trae ``crossing:markings``: "auto" (según el país),
+        # "zebra" (franjas a lo largo de la calle), "lines" (dos líneas atravesadas), "ladder" (escalera)
+        # o "dashes" (dos líneas segmentadas). El segundo vale para los pasos con semáforo.
+        "crosswalk_style": "auto",
+        "crosswalk_style_signals": "auto",
+        "centre_colour": "auto",   # color del eje central: "auto" (según el país), "white" o "yellow"
+        "yellow": [0.95, 0.72, 0.10],
+        "stop_line_width": 0.4,    # línea de detención ante semáforos y señales PARE
+        "stop_line_setback": 1.0,  # metros entre la línea de detención y el paso peatonal o el cruce
+        "arrows": True,            # flechas de viraje donde OSM trae ``turn:lanes``
+        "arrow_length": 4.0,
+        "arrow_setback": 6.0,      # metros entre la punta de la flecha y la línea de detención
+    },
+    # Pistas especiales, a partir de las etiquetas de OSM (``cycleway*``, ``busway*``, ``lanes:bus``, ``parking:*``).
+    "cycleways": {
+        "lane_width": 1.5,         # ciclovía pintada en la calzada (cycleway=lane)
+        "track_width": 2.0,        # ciclovía segregada junto a la vereda (cycleway=track)
+        "colour": "auto",          # "auto" (según el país), "red", "green", "blue" o "none" (solo líneas y símbolos)
+        "colour_paths": True,      # pintar también las ciclovías independientes (highway=cycleway)
+        "symbol_every": 40.0,      # metros entre símbolos de bicicleta
+        "colours": {"red": [0.55, 0.20, 0.16], "green": [0.16, 0.42, 0.24], "blue": [0.14, 0.32, 0.58]},
+    },
+    "bus_lanes": {
+        "text": "BUS",             # letras pintadas en la pista ("" = sin letras; solo A-Z)
+        "text_every": 60.0,
+        "line_width": 0.25,        # línea continua que separa la pista
+        "colour": "auto",          # "auto" (según el país), "red", "green", "blue" o "none"
+    },
+    "parking": {
+        "parallel": 2.2,           # ancho de la franja de estacionamiento según cómo se estaciona
+        "diagonal": 4.5,
+        "perpendicular": 5.0,
+        "bay_parallel": 5.5,       # largo de cada cajón en el sentido de la calle
+        "bay_other": 2.6,
+    },
+    # Bandejón central: el espacio entre las dos calzadas de una avenida (dos vías de un sentido, paralelas).
+    "medians": {
+        "enabled": True,
+        "max_width": 14.0,         # separación máxima entre los bordes de las calzadas
+        "grass_from": 2.0,         # desde este ancho lleva pasto; más angosto es de hormigón
+    },
+    "kerb_ramps": {"enabled": True, "width": 2.4, "depth": 1.2},  # rebaje de solera frente a cada paso peatonal
+    # Señales de tránsito: PARE y CEDA EL PASO donde OSM trae el nodo (highway=stop / give_way) y
+    # velocidad máxima donde la vía trae ``maxspeed``. Van al lado por el que se conduce, mirando a quien llega.
+    "signs": {
+        "enabled": True,
+        "style": "auto",           # "auto" (según el país), "vienna" (disco rojo) o "mutcd" (rectángulo blanco)
+        "stop_text": "auto",       # texto del octágono: "auto" (según el país) o el que se quiera
+        "speed_limits": True,
+        "speed_spacing": 150.0,    # no repetir la misma velocidad a menos de estos metros
+        "offset": 0.7,             # distancia desde el borde de la calzada
+        "height": 2.2,             # altura del centro de la placa
+        "max": 400,
+    },
+    # Estilos que cambian de un país a otro. ``default`` vale para todos; cada país solo anota lo distinto.
+    #   crosswalk / crosswalk_signals   estilo del paso peatonal sin y con semáforo
+    #   crosswalk_colour, centre        color de la pintura: "white" o "yellow"
+    #   cycle, bus                      color del pavimento de ciclovías y pistas de bus
+    #   signs, stop_text                forma de las señales y texto del PARE
+    "country_styles": {
+        "default": {"crosswalk": "zebra", "crosswalk_signals": "zebra", "crosswalk_colour": "white", "centre": "white",
+                    "cycle": "green", "bus": "none", "signs": "vienna", "stop_text": "STOP"},
+        "US": {"crosswalk": "ladder", "crosswalk_signals": "lines", "centre": "yellow", "signs": "mutcd"},
+        "CA": {"crosswalk": "ladder", "crosswalk_signals": "lines", "centre": "yellow", "signs": "mutcd"},
+        "DE": {"crosswalk_signals": "dashes", "cycle": "red"}, "AT": {"crosswalk_signals": "dashes", "cycle": "red"},
+        "GB": {"crosswalk_signals": "dashes", "cycle": "red", "bus": "red"}, "IE": {"crosswalk_signals": "dashes", "cycle": "red", "bus": "red"},
+        "CH": {"crosswalk_colour": "yellow", "cycle": "red"},
+        "NL": {"cycle": "red"}, "BE": {"cycle": "red"}, "LU": {"cycle": "red"}, "PL": {"cycle": "red"}, "CZ": {"cycle": "red"},
+        "HU": {"cycle": "red"}, "PT": {"cycle": "red"}, "DK": {"cycle": "blue"}, "JP": {"cycle": "blue"},
+        "NO": {"centre": "yellow", "cycle": "red"}, "KR": {"centre": "yellow"}, "CN": {"centre": "yellow"}, "TW": {"centre": "yellow"},
+        "TH": {"centre": "yellow"}, "PH": {"centre": "yellow"},
+        "MX": {"centre": "yellow", "stop_text": "ALTO"}, "GT": {"centre": "yellow", "stop_text": "ALTO"},
+        "SV": {"centre": "yellow", "stop_text": "ALTO"}, "HN": {"centre": "yellow", "stop_text": "ALTO"},
+        "NI": {"centre": "yellow", "stop_text": "ALTO"}, "CR": {"centre": "yellow", "stop_text": "ALTO"},
+        "PA": {"centre": "yellow", "stop_text": "ALTO"},
+        "BR": {"centre": "yellow", "stop_text": "PARE", "cycle": "red"}, "AR": {"centre": "yellow", "stop_text": "PARE"},
+        "CO": {"centre": "yellow", "stop_text": "PARE", "cycle": "red"}, "PE": {"centre": "yellow", "stop_text": "PARE"},
+        "VE": {"centre": "yellow", "stop_text": "PARE"}, "EC": {"centre": "yellow", "stop_text": "PARE"},
+        "BO": {"centre": "yellow", "stop_text": "PARE"}, "PY": {"centre": "yellow", "stop_text": "PARE"},
+        "UY": {"centre": "yellow", "stop_text": "PARE"}, "DO": {"centre": "yellow", "stop_text": "PARE"},
+        "CU": {"centre": "yellow", "stop_text": "PARE"}, "PR": {"centre": "yellow", "stop_text": "PARE", "signs": "mutcd"},
+        "CL": {"stop_text": "PARE"},
+    },
+    # Ferrocarril: cama de balasto, durmientes y dos rieles por vía, a la trocha de ``gauge`` (milímetros).
+    # El tranvía va a ras: sobre la calzada solo se ven los rieles; fuera de ella, sobre una losa.
+    "rails": {
+        "gauge": 1.435,            # trocha en metros si OSM no trae ``gauge``
+        "ballast_height": 0.3,
+        "ballast_shoulder": 0.8,   # balasto a cada lado de los durmientes
+        "track_spacing": 4.0,      # entre ejes cuando una sola línea de OSM representa varias vías (``tracks``)
+        "max_grade": 0.03,         # pendiente con que la vía baja de un puente por el terraplén
+        "tram_max_grade": 0.06,
+        "sleeper_spacing": 0.6,
+        "sleepers": "auto",        # "texture": pintados; "mesh": una pieza por durmiente; "auto": piezas mientras no pasen de max_sleeper_meshes
+        "max_sleeper_meshes": 3000,
+        "sleeper_colour": [0.62, 0.61, 0.58],  # hormigón; para madera, algo como [0.30, 0.22, 0.16]
+        "platform_height": 0.9,    # andén de tren o metro, sobre el riel
+        "tram_platform_height": 0.3,
+        "platform_width": 3.0,     # cuando OSM dibuja el andén como una línea
+        "platform_edge": "yellow", # franja de seguridad al borde del andén: "yellow", "white" o "none"
     },
     "lamps": {
         "offset": 0.6,             # distancia desde el borde de la calzada
@@ -101,7 +206,7 @@ def _merge(base: dict, extra: dict, where: str = "") -> dict:
     for key, value in extra.items():
         if isinstance(value, dict) and isinstance(base.get(key), dict):
             _merge(base[key], value, f"{where}{key}.")
-        elif key in base or where.startswith("roads.") or where in ("buildings.default_roofs.", "speeds."):
+        elif key in base or where.startswith(("roads.", "country_styles.")) or where in ("buildings.default_roofs.", "country_styles.", "speeds."):
             base[key] = value
         else:
             raise ValueError(f"Regla desconocida: {where}{key}")
@@ -125,3 +230,10 @@ def road_rule(rules: dict, highway: str) -> dict | None:
         return None
     # Un tipo definido a medias en el archivo del usuario hereda de «residential».
     return {**rules["roads"]["residential"], **rule}
+
+
+def country_style(rules: dict) -> dict:
+    """Estilos de pintura y señales del país en uso: los de ``default`` con lo que anote el país encima."""
+    styles = rules.get("country_styles", {})
+    code = str(rules.get("country", "")).upper()
+    return {**styles.get("default", {}), **(styles.get(code, {}) if code != "DEFAULT" else {})}

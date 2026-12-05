@@ -54,6 +54,9 @@ class Span:
     inside: np.ndarray  # tramos (entre muestras consecutivas) dentro del área
     ways: list = field(default_factory=list)  # vías de puente que lo forman
     rise: float = 0.0
+    # Tramos sin baranda por un lado (True por muestra): ahí sigue otro tablero pegado, como en un viaducto de varias vías.
+    open_left: np.ndarray | None = None
+    open_right: np.ndarray | None = None
 
     def height(self, x, y) -> np.ndarray:
         """Altura de la calzada en puntos cercanos al eje."""
@@ -274,6 +277,9 @@ def build(spans: list[Span], hf: HeightField, curb: float, deck: MeshBuilder, wa
             edge_xy = span.xy + ledge[:, None] * span.left
             below = np.where(span.on_bridge, bottom_bridge, np.minimum(hf.sample(edge_xy[:, 0], edge_xy[:, 1]), span.ground) - 0.3)
             raised = keep & ((span.on_bridge[:-1] | span.on_bridge[1:]) | (span.lift[:-1] > 0.05) | (span.lift[1:] > 0.05))
+            open_side = span.open_left if side > 0 else span.open_right
+            if open_side is not None:
+                raised = raised & ~(open_side[:-1] & open_side[1:])
             crown = top + rail_height
             _band(structure, _rail(span, outer, top), _rail(span, outer, crown), raised, -side * left3, "side", CONCRETE)
             _band(structure, _rail(span, outer, crown), _rail(span, ledge, crown), raised, up, "plan", CONCRETE)

@@ -1,0 +1,474 @@
+"""Ferrocarril: cama de balasto, durmientes, dos rieles por vía a su trocha, tranvías a ras y andenes.
+
+Cada vía de OSM (``railway=rail``, ``light_rail``, ``subway``, ``narrow_gauge`` o ``tram``) se recorre por su eje:
+
+* el tren va sobre balasto, con durmientes y rieles que sobresalen; al cruzar una calle (paso a nivel)
+  el balasto baja y los rieles quedan a ras del pavimento;
+* el tranvía va siempre a ras: sobre la calzada solo se ven los rieles y fuera de ella corre sobre una losa;
+* una vía con ``bridge=*`` que pasa sobre una calle, otra vía o agua sube como los puentes de calle
+  (5,5 m por nivel, 2 m sobre agua) y lleva tablero, barandas y pilares. Como un tren no sube rampas de 7 %,
+  la altura se reparte hacia las vías vecinas con la pendiente de ``rails.max_grade``: eso es el terraplén;
+* los andenes (``railway=platform``, ``public_transport=platform``) se levantan sobre el riel más cercano.
+"""
+
+from __future__ import annotations
+
+import heapq
+import io
+import math
+from dataclasses import dataclass, field
+
+import numpy as np
+import shapely
+from PIL import Image
+from shapely.geometry import LineString, Polygon
+from shapely.ops import unary_union
+
+from . import bridges, layers
+from .gltf import MeshBuilder
+from .osm import Feature, parse_length
+from .terrain import HeightField
+
+TRACK_KINDS = {"rail", "tram", "light_rail", "subway", "narrow_gauge"}
+BASE = 0.05  # la vía se apoya a la altura de la calzada
+FLUSH = 0.05  # el riel a ras asoma esto sobre la calzada: queda sobre la pintura sin tocarla
+RAIL_HEAD = 0.07  # ancho de la cabeza del riel
+RAIL_HEIGHT = 0.13  # cuánto sobresale el riel de los durmientes
+SLEEPER_TOP = 0.03  # los durmientes asoman del balasto
+STEP = 6.0  # metros entre cortes de la vía
+DECK_HALF = 2.3  # medio ancho del tablero de un puente ferroviario, por vía
+STEEL_TOP = [0.80, 0.80, 0.82]
+STEEL_SIDE = [0.40, 0.27, 0.20]
+BALLAST = [0.40, 0.38, 0.36]
+
+
+@dataclass
+class Track:
+    """Una vía (un par de rieles), con su perfil una vez construida."""
+
+    line: LineString
+    kind: str  # rail | tram | light_rail | subway | narrow_gauge
+    gauge: float  # trocha en metros
+    bridge: bool
+    layer: int
+    elevated: bool = False  # ``layer`` sobre cero sin ser puente: corre en alto (viaducto o terraplén) y conserva la altura
+    tags: dict = field(default_factory=dict)
+    osm_id: int = 0
+    # Perfil, por muestra a lo largo del eje:
+    s: np.ndarray | None = None
+    xy: np.ndarray | None = None
+    rail_top: np.ndarray | None = None
+    _sleepers: tuple | None = None
+
+    def height(self, x, y) -> np.ndarray:
+        """Altura de la cabeza del riel junto a los puntos dados."""
+        at = shapely.line_locate_point(self.line, shapely.points(np.asarray(x, dtype=np.float64), np.asarray(y, dtype=np.float64)))
+        return np.interp(at, self.s, self.rail_top)
+
+
+@dataclass
+class Rails:
+    meshes: dict[str, MeshBuilder] = field(default_factory=dict)
+    tracks: list[Track] = field(default_factory=list)
+    spans: list = field(default_factory=list)  # puentes ferroviarios
+    footprint: object = None  # todo lo que ocupan las vías y los andenes: ahí no se planta nada
+    textured_sleepers: bool = False  # True: la malla ``Sleepers`` lleva la textura calada de ``sleeper_texture``
+    length: float = 0.0  # metros de vía
+    platforms: int = 0
+    sleepers: int = 0
+
+
+def _gauge(tags: dict, default: float) -> float:
+    """Trocha en metros desde ``gauge`` (milímetros; si trae varias, la primera)."""
+    value = parse_length((tags.get("gauge") or "").split(";")[0])
+    if value is None:
+        return default
+    if value > 100.0:
+        value /= 1000.0
+    return value if 0.3 <= value <= 2.2 else default
+
+
+def _number(value: str | None, default: float = 0.0) -> float:
+    try:
+        return float((value or "").split(";")[0])
+    except ValueError:
+        return default
+
+
+def plan(features: list[Feature], rules: dict) -> list[Track]:
+    """Las vías que se dibujan. Una línea de OSM con ``tracks=2`` (o más) se abre en vías paralelas."""
+    rule = rules["rails"]
+    out = []
+    for f in features:
+        tags = f.tags
+        if f.kind != "rail" or tags.get("railway") not in TRACK_KINDS or not isinstance(f.geom, LineString) or f.geom.length < 1.0:
+            continue
+        if tags.get("tunnel") not in (None, "no") or tags.get("covered") == "yes" or tags.get("location") == "underground" or _number(tags.get("layer")) < 0:
+            continue
+        gauge = _gauge(tags, float(rule["gauge"]))
+        count = int(min(6, max(1, _number(tags.get("tracks"), 1.0))))
+        spacing = float(rule["track_spacing"])
+        for k in range(count):
+            shift = (k - (count - 1) / 2) * spacing
+            lines = [f.geom] if abs(shift) < 1e-6 else [g for g in getattr(f.geom.offset_curve(shift), "geoms", [f.geom.offset_curve(shift)]) if isinstance(g, LineString)]
+            for line in lines:
+                if line.length >= 1.0:
+                    out.append(Track(line, tags["railway"], gauge, bridges.is_bridge(tags), bridges._layer(tags), _number(tags.get("layer")) > 0, tags, f.osm_id))
+    return out
+
+
+def corridor(tracks: list[Track], margin: float = 0.8):
+    """Faja que ocupan las vías: ahí no van veredas ni bandejones."""
+    if not tracks:
+        return Polygon()
+    return unary_union([t.line.buffer(t.gauge / 2 + margin, cap_style="flat", quad_segs=2) for t in tracks])
+
+
+def sleeper_texture(colour, size: int = 64) -> bytes:
+    """Textura calada de un durmiente (PNG): se repite a lo largo de la vía, un durmiente por repetición."""
+    rng = np.random.default_rng(23)
+    arr = np.zeros((size, size, 4), np.float32)
+    base = np.asarray(colour, dtype=np.float32) * 255.0
+    arr[..., :3] = base + rng.normal(0, 6, (size, size, 1))
+    body = slice(int(size * 0.28), int(size * 0.72))  # el durmiente ocupa algo menos de la mitad del paso
+    arr[body, :, 3] = 255.0
+    arr[body.start : body.start + 2, :, :3] *= 0.7
+    arr[body.stop - 2 : body.stop, :, :3] *= 0.7
+    out = io.BytesIO()
+    Image.fromarray(np.clip(arr, 0, 255).astype(np.uint8), "RGBA").save(out, format="PNG")
+    return out.getvalue()
+
+
+def _strip(mesh: MeshBuilder, a: np.ndarray, b: np.ndarray, keep: np.ndarray, uv_a: np.ndarray, uv_b: np.ndarray, colour=None, up_hint=None) -> None:
+    """Banda de cuadriláteros entre dos bordes ``a`` y ``b`` (n × 3). La cara visible mira hacia ``up_hint`` (n × 3 o un vector)."""
+    index = np.flatnonzero(keep)
+    if not len(index):
+        return
+    p = np.stack([a[index], a[index + 1], b[index + 1], b[index]], axis=1)
+    uv = np.stack([uv_a[index], uv_a[index + 1], uv_b[index + 1], uv_b[index]], axis=1)
+    normal = np.cross(p[:, 1] - p[:, 0], p[:, 3] - p[:, 0])
+    size = np.linalg.norm(normal, axis=1)
+    good = size > 1e-9
+    if not good.any():
+        return
+    p, uv, normal, index = p[good], uv[good], normal[good] / size[good, None], index[good]
+    hint = np.array([0.0, 0.0, 1.0]) if up_hint is None else up_hint
+    hint = hint[index] if np.ndim(hint) == 2 else np.broadcast_to(hint, normal.shape)
+    flip = np.einsum("ij,ij->i", normal, hint) < 0
+    p[flip] = p[flip][:, [0, 3, 2, 1]]
+    uv[flip] = uv[flip][:, [0, 3, 2, 1]]
+    normal[flip] *= -1.0
+    base = np.arange(len(p)) * 4
+    idx = np.stack([base, base + 1, base + 2, base, base + 2, base + 3], axis=1).ravel()
+    mesh.add(p.reshape(-1, 3), np.repeat(normal, 4, axis=0), idx, uv.reshape(-1, 2), colour)
+
+
+def _edge(xy: np.ndarray, left: np.ndarray, across, z: np.ndarray) -> np.ndarray:
+    """Borde a ``across`` metros a la izquierda del eje (un número o uno por muestra), a la altura ``z``."""
+    across = np.broadcast_to(np.asarray(across, dtype=np.float64), (len(xy),))
+    return np.column_stack([xy + across[:, None] * left, z])
+
+
+def ballast_texture(size: int = 256) -> bytes:
+    """Piedra chancada clara (JPEG); el tono final lo da el color de la malla."""
+    rng = np.random.default_rng(57)
+    coarse = rng.normal(0, 1, (size // 4, size // 4))
+    stones = np.kron(coarse, np.ones((4, 4))) * 22 + rng.normal(0, 14, (size, size))
+    arr = np.clip(205 + stones, 0, 255).astype(np.uint8)
+    out = io.BytesIO()
+    Image.fromarray(np.dstack([arr, arr, arr]), "RGB").save(out, format="JPEG", quality=88)
+    return out.getvalue()
+
+
+def _lift_profile(tracks: list[Track], samples: list[np.ndarray], rises: list[float], grade: dict[str, float]) -> list[np.ndarray]:
+    """Cuánto sube cada muestra de cada vía sobre el terreno.
+
+    Los puentes que pasan sobre algo suben entero su ``rise``. Esa altura se propaga por la red de vías:
+    sin perder nada mientras siga el puente o una vía marcada en alto (``layer`` sobre cero) y bajando con la
+    pendiente máxima por las demás.
+    """
+    lift: dict[tuple[float, float], float] = {}
+    edges: dict[tuple[float, float], list] = {}
+    keys = [[(round(float(x), 2), round(float(y), 2)) for x, y in xy] for xy in samples]
+    heap = []
+    for track, xy, row, rise in zip(tracks, samples, keys, rises):
+        step = np.linalg.norm(np.diff(xy, axis=0), axis=1)
+        slope = 0.0 if track.bridge or track.elevated else grade.get(track.kind, grade["rail"])
+        for a, b, d in zip(row[:-1], row[1:], step):
+            edges.setdefault(a, []).append((b, float(d) * slope))
+            edges.setdefault(b, []).append((a, float(d) * slope))
+        if rise > 0:
+            for key in row:
+                if rise > lift.get(key, 0.0):
+                    lift[key] = rise
+                    heapq.heappush(heap, (-rise, key))
+    while heap:
+        negative, key = heapq.heappop(heap)
+        if -negative < lift.get(key, 0.0) - 1e-9:
+            continue
+        for other, drop in edges.get(key, []):
+            value = -negative - drop
+            if value > lift.get(other, 0.0) + 1e-6:
+                lift[other] = value
+                heapq.heappush(heap, (-value, other))
+    return [np.array([lift.get(key, 0.0) for key in row]) for row in keys]
+
+
+def _walls(mesh: MeshBuilder, poly: Polygon, top, bottom, cell: float, colour) -> None:
+    """Caras verticales alrededor de un polígono, entre las alturas ``bottom(x, y)`` y ``top(x, y)``."""
+    poly = shapely.geometry.polygon.orient(poly, 1.0)
+    for ring in [poly.exterior, *poly.interiors]:
+        xy = np.asarray(ring.segmentize(cell).coords)
+        if len(xy) < 4:
+            continue
+        z1, z0 = top(xy[:, 0], xy[:, 1]), bottom(xy[:, 0], xy[:, 1])
+        run = np.concatenate([[0.0], np.cumsum(np.linalg.norm(np.diff(xy, axis=0), axis=1))])
+        seg = np.diff(xy, axis=0)
+        outward = np.column_stack([seg[:, 1], -seg[:, 0], np.zeros(len(seg))])
+        outward = np.vstack([outward, outward[-1:]])
+        low, high = np.column_stack([xy, z0]), np.column_stack([xy, z1])
+        _strip(mesh, low, high, np.ones(len(xy) - 1, bool), np.column_stack([run, z0]) / 2.0, np.column_stack([run, z1]) / 2.0, colour, outward)
+
+
+def build(tracks: list[Track], features: list[Feature], hf: HeightField, area, rules: dict, cell: float, streets=None, water=None) -> Rails:
+    """Construye las mallas del ferrocarril. ``streets`` (lo que devuelve ``build_streets``) dice dónde hay calzada y puentes."""
+    rule = rules["rails"]
+    out = Rails(tracks=tracks)
+    bed_height, shoulder = float(rule["ballast_height"]), float(rule["ballast_shoulder"])
+    spacing = float(rule["sleeper_spacing"])
+    ballast, sleepers, steel, slab, structure, platform_mesh, edge_mesh = (MeshBuilder() for _ in range(7))
+    out.meshes = {"Ballast": ballast, "Sleepers": sleepers, "RailSteel": steel, "TramBed": slab, "RailBridges": structure, "Platforms": platform_mesh, "PlatformEdges": edge_mesh}
+    carriage = streets.carriage if streets is not None and streets.carriage is not None else Polygon()
+    road_decks = streets.decks if streets is not None and streets.decks is not None else Polygon()
+    occupied = []
+
+    # ---- muestras y altura sobre el terreno
+    # Lo que pasa por debajo de un puente ferroviario: calles y senderos a nivel (ni puentes, ni túneles, ni subterráneos).
+    ground_lines = [f.geom for f in features if f.kind == "road" and isinstance(f.geom, LineString) and not bridges.is_bridge(f.tags)
+                    and f.tags.get("tunnel") in (None, "no") and _number(f.tags.get("layer")) >= 0 and _number(f.tags.get("level")) >= 0
+                    and f.tags.get("highway") not in ("platform", "elevator", "construction", "proposed")]  # fmt: skip
+    ground_lines += [t.line for t in tracks if not t.bridge and not t.elevated]
+    below = unary_union(ground_lines) if ground_lines else None
+    samples, rises, on_road_deck = [], [], []
+    for track in tracks:
+        xy = np.asarray(track.line.segmentize(STEP).coords, dtype=np.float64)
+        samples.append(xy)
+        # Un tranvía sobre el puente de una calle va en el tablero de esa calle: no es un puente propio.
+        shared = track.bridge and not road_decks.is_empty and shapely.contains_xy(road_decks, xy[:, 0], xy[:, 1]).mean() > 0.5
+        on_road_deck.append(shared)
+        rise = 0.0
+        if (track.bridge or track.elevated) and not shared:
+            length = track.line.length
+            crossing = track.line.intersection(below) if below is not None else Polygon()
+            points = [p for p in getattr(crossing, "geoms", [crossing]) if p.geom_type == "Point"]
+            if any(3.0 < track.line.project(p) < length - 3.0 for p in points):
+                rise = bridges.CLEARANCE * track.layer
+            elif track.bridge and water is not None and not water.is_empty and track.line.intersects(water):
+                rise = bridges.WATER_CLEARANCE
+        rises.append(rise)
+    grade = {"rail": float(rule["max_grade"]), "tram": float(rule["tram_max_grade"]), "light_rail": float(rule["tram_max_grade"])}
+    lifts = _lift_profile(tracks, samples, rises, grade)
+    # Lo que queda en alto lleva estructura: tablero con pilares en los puentes y muros hasta el suelo en lo demás.
+    lifted_lines = [t.line for t, shared, lift in zip(tracks, on_road_deck, lifts) if not shared and (t.bridge or lift.max() > 0.5)]
+    deck_tree = shapely.STRtree(lifted_lines) if lifted_lines else None
+    avoid = below
+    spans = []
+
+    for track, xy, lift, shared in zip(tracks, samples, lifts, on_road_deck):
+        n = len(xy)
+        seg = np.linalg.norm(np.diff(xy, axis=0), axis=1)
+        s = np.concatenate([[0.0], np.cumsum(seg)])
+        tangent = np.gradient(xy, axis=0)
+        tangent /= np.maximum(np.linalg.norm(tangent, axis=1, keepdims=True), 1e-9)
+        left = np.column_stack([-tangent[:, 1], tangent[:, 0]])
+        inside = shapely.contains_xy(area, xy[:, 0], xy[:, 1])
+        keep = inside[:-1] & inside[1:]
+        tram = track.kind == "tram"
+        half = track.gauge / 2
+        sleeper_half = half + 0.55
+        top_half = sleeper_half + shoulder
+        across = top_half * left
+        terrain = np.max([hf.sample(xy[:, 0] + k * across[:, 0], xy[:, 1] + k * across[:, 1]) for k in (-1.0, 0.0, 1.0)], axis=0)
+        own_deck = track.bridge and not shared
+        if own_deck:
+            straight = np.interp(s, [0.0, s[-1]], [terrain[0], terrain[-1]])
+            base = np.maximum(straight, terrain) + lift + BASE + 0.01
+        else:
+            base = terrain + lift + BASE
+            riding = np.zeros(n, bool)  # muestras sobre el tablero de un puente de calle
+            if tram and streets is not None:
+                # Sobre el tablero de un puente de calle, a la altura del tablero.
+                offset = streets.ground_offset(xy[:, 0], xy[:, 1])
+                riding = offset > 0.5
+                base = np.where(riding, hf.sample(xy[:, 0], xy[:, 1]) + offset, base)
+        # ---- cuánto sobresale la vía: 0 a ras (tranvía, paso a nivel), 1 con balasto completo
+        if tram:
+            proud = np.zeros(n)
+        else:
+            proud = np.ones(n)
+            if not carriage.is_empty and not own_deck:
+                near = shapely.distance(carriage, shapely.points(xy))
+                t = np.clip((near - 0.5) / 6.0, 0.0, 1.0)
+                proud = np.where(lift > 0.3, 1.0, t * t * (3.0 - 2.0 * t))
+        bed_top = base + proud * bed_height
+        rail_top = bed_top + FLUSH + proud * (SLEEPER_TOP + RAIL_HEIGHT - FLUSH)
+        track.s, track.xy, track.rail_top = s, xy, rail_top
+        out.length += float(seg[keep].sum())
+        if not keep.any():
+            continue
+        plan_uv = lambda edge: edge[:, :2] / 3.0
+        # ---- rieles
+        for side in (-1.0, 1.0):
+            inner, outer = side * half, side * (half + RAIL_HEAD)
+            a, b = _edge(xy, left, inner, rail_top), _edge(xy, left, outer, rail_top)
+            run = np.column_stack([s, np.zeros(n)])
+            _strip(steel, a, b, keep, run, run + [0.0, 0.1], STEEL_TOP)
+            foot = rail_top - RAIL_HEIGHT
+            raised = keep & (proud[:-1] > 0.05) & (proud[1:] > 0.05)
+            side3 = np.column_stack([left, np.zeros(n)])
+            _strip(steel, _edge(xy, left, inner, foot), a, raised, run, run + [0.0, 0.1], STEEL_SIDE, -side * side3)
+            _strip(steel, _edge(xy, left, outer, foot), b, raised, run, run + [0.0, 0.1], STEEL_SIDE, side * side3)
+        # ---- balasto, o la losa del tranvía fuera de la calzada
+        if tram:
+            off_road = ~shapely.contains_xy(carriage, xy[:, 0], xy[:, 1]) if not carriage.is_empty else np.ones(n, bool)
+            off_road &= ~riding if not own_deck else True
+            show = keep & off_road[:-1] & off_road[1:]
+            a, b = _edge(xy, left, -(half + 0.8), base + 0.02), _edge(xy, left, half + 0.8, base + 0.02)
+            _strip(slab, a, b, show, a[:, :2] / 4.0, b[:, :2] / 4.0)
+        else:
+            show = keep & (proud[:-1] > 0.05) & (proud[1:] > 0.05)
+            a, b = _edge(xy, left, -top_half, bed_top), _edge(xy, left, top_half, bed_top)
+            _strip(ballast, a, b, show, plan_uv(a), plan_uv(b), BALLAST)
+            for side, top_edge in ((-1.0, a), (1.0, b)):
+                # Sobre un tablero el balasto termina en su borde; en el suelo baja en talud hasta el terreno.
+                on_deck = (lift > 0.5) | own_deck
+                reach = np.where(on_deck, top_half + 0.25, top_half + 0.5 * proud + 1.5 * (proud * bed_height + lift))
+                foot_xy = xy + (side * reach)[:, None] * left
+                foot_z = np.where(on_deck, base - 0.02, np.minimum(hf.sample(foot_xy[:, 0], foot_xy[:, 1]), terrain) - 0.15)
+                foot = _edge(xy, left, side * reach, foot_z)
+                _strip(ballast, top_edge, foot, show, plan_uv(top_edge), plan_uv(foot), BALLAST, np.column_stack([side * left, np.ones(n)]))
+            occupied.append((track.line, float(2 * (top_half + 0.6 + 1.5 * bed_height))))
+        # ---- durmientes: se colocan después, cuando se sabe cuántos son
+        if not tram:
+            full = keep & (proud[:-1] > 0.5) & (proud[1:] > 0.5)
+            track._sleepers = (xy, left, bed_top, s, full, sleeper_half)
+        # ---- tablero del puente
+        if own_deck or (not shared and lift.max() > 0.5):
+            zeros = np.zeros(n)
+            covered = keep if own_deck else keep & ((lift[:-1] > 0.05) | (lift[1:] > 0.05))
+            span = bridges.Span(track.line, "rail", s, xy, left, base, terrain, lift, np.full(n, own_deck), np.full(n, DECK_HALF), zeros, zeros, covered, [], float(lift.max()))
+            # Entre dos vías paralelas del mismo viaducto no hay baranda.
+            for side, name in ((1.0, "open_left"), (-1.0, "open_right")):
+                probe = shapely.points(xy + side * (DECK_HALF + 1.5) * left)
+                found = deck_tree.query(probe, predicate="dwithin", distance=DECK_HALF)
+                mask = np.zeros(n, bool)
+                for i, j in zip(*found):
+                    if lifted_lines[int(j)] is not track.line:
+                        mask[i] = True
+                setattr(span, name, mask)
+            spans.append(span)
+    if spans:
+        bridges.build(spans, hf, 0.0, structure, structure, structure, avoid)
+        occupied += [(span.line, 2 * DECK_HALF + 1.0) for span in spans]
+    out.spans = spans
+
+    # ---- durmientes: piezas mientras sean pocos; si no, una textura calada sobre el balasto
+    pending = [t._sleepers for t in tracks if getattr(t, "_sleepers", None) is not None]
+    total = int(sum(float(np.diff(s)[full].sum()) for _, _, _, s, full, _ in pending) / spacing)
+    out.sleepers = total
+    mode = rule["sleepers"]
+    as_mesh = mode == "mesh" or (mode == "auto" and total <= int(rule["max_sleeper_meshes"]))
+    out.textured_sleepers = not as_mesh
+    colour = [float(c) for c in rule["sleeper_colour"]]
+    for xy, left, bed_top, s, full, sleeper_half in pending:
+        if not full.any():
+            continue
+        if not as_mesh:
+            top = bed_top + SLEEPER_TOP
+            a, b = _edge(xy, left, -sleeper_half, top), _edge(xy, left, sleeper_half, top)
+            v = s / spacing
+            _strip(sleepers, a, b, full, np.column_stack([np.zeros(len(s)), v]), np.column_stack([np.ones(len(s)), v]))
+            continue
+        at = np.arange(spacing / 2, s[-1], spacing)
+        segment = np.clip(np.searchsorted(s, at, side="right") - 1, 0, len(s) - 2)
+        at, segment = at[full[segment]], segment[full[segment]]
+        if not len(at):
+            continue
+        f = ((at - s[segment]) / np.maximum(s[segment + 1] - s[segment], 1e-9))[:, None]
+        centre = xy[segment] * (1 - f) + xy[segment + 1] * f
+        z = bed_top[segment] * (1 - f[:, 0]) + bed_top[segment + 1] * f[:, 0]
+        forward = xy[segment + 1] - xy[segment]
+        forward /= np.maximum(np.linalg.norm(forward, axis=1, keepdims=True), 1e-9)
+        side = np.column_stack([-forward[:, 1], forward[:, 0]]) * sleeper_half
+        along = forward * 0.12
+        corner = lambda sa, sl, dz: np.column_stack([centre + sa * along + sl * side, z + dz])
+        m = len(at)
+        base_index = np.arange(m) * 4
+        quad_index = np.stack([base_index, base_index + 1, base_index + 2, base_index, base_index + 2, base_index + 3], axis=1).ravel()
+        faces = [
+            ((-1, -1, SLEEPER_TOP), (1, -1, SLEEPER_TOP), (1, 1, SLEEPER_TOP), (-1, 1, SLEEPER_TOP), None),  # arriba
+            ((1, -1, -0.05), (1, 1, -0.05), (1, 1, SLEEPER_TOP), (1, -1, SLEEPER_TOP), 1.0),  # frente
+            ((-1, 1, -0.05), (-1, -1, -0.05), (-1, -1, SLEEPER_TOP), (-1, 1, SLEEPER_TOP), -1.0),  # atrás
+        ]
+        for c0, c1, c2, c3, facing in faces:
+            quads = np.stack([corner(*c0), corner(*c1), corner(*c2), corner(*c3)], axis=1).reshape(-1, 3)
+            normal = np.tile([0.0, 0.0, 1.0], (m, 1)) if facing is None else np.column_stack([facing * forward, np.zeros(m)])
+            shade = colour if facing is None else [c * 0.75 for c in colour]
+            sleepers.add(quads, np.repeat(normal, 4, axis=0), quad_index, None, shade)
+
+    # ---- andenes
+    track_lines = [t.line for t in tracks if t.s is not None]
+    tree = shapely.STRtree(track_lines) if track_lines else None
+    usable = [t for t in tracks if t.s is not None]
+    edge_colour = {"yellow": [0.95, 0.72, 0.10], "white": [1.0, 1.0, 1.0]}.get(rule["platform_edge"])
+    bounds = area.bounds
+    drawn = []
+    for f in features:
+        if f.kind != "platform":
+            continue
+        tags = f.tags
+        if tags.get("tunnel") not in (None, "no") or tags.get("indoor") == "yes" or tags.get("location") == "underground":
+            continue
+        if _number(tags.get("layer")) < 0 or _number(tags.get("level")) < 0:
+            continue
+        geom = f.geom
+        if isinstance(geom, LineString):
+            geom = geom.buffer((parse_length(tags.get("width")) or float(rule["platform_width"])) / 2, cap_style="flat", quad_segs=2)
+        geom = geom.intersection(area)
+        if geom.is_empty:
+            continue
+        nearest = usable[int(tree.nearest(geom))] if tree is not None else None
+        if nearest is not None and nearest.line.distance(geom) > 8.0:
+            nearest = None
+        if nearest is None and tags.get("railway") != "platform":
+            continue  # parada de bus: es parte de la vereda
+        low = nearest is not None and nearest.kind == "tram" or tags.get("tram") == "yes"
+        rise = float(rule["tram_platform_height"] if low else rule["platform_height"])
+        if nearest is not None:
+            top = lambda x, y, t=nearest, h=rise: t.height(x, y) + h
+        else:
+            top = lambda x, y, h=rise: hf.sample(x, y) + BASE + h
+        bottom = lambda x, y, top=top: np.maximum(hf.sample(x, y) - 0.2, top(x, y) - 1.6)
+        if not carriage.is_empty:
+            geom = geom.difference(carriage)
+        for poly in layers.polygons_of(geom):
+            for piece in layers.split_by_grid(poly, bounds, cell):
+                verts, idx = layers.triangulate(piece)
+                if len(idx):
+                    platform_mesh.add(np.column_stack([verts, top(verts[:, 0], verts[:, 1])]), layers.UP, idx, verts / 2.0)
+            _walls(platform_mesh, poly, top, bottom, cell, [0.74, 0.74, 0.74])
+            drawn.append(poly)
+            if edge_colour is None or nearest is None:
+                continue
+            # Franja de seguridad: solo en los bordes que dan a una vía.
+            near_tracks = unary_union([t.line.buffer(t.gauge / 2 + 2.6, cap_style="flat") for t in usable if t.line.distance(poly) < 3.0])
+            band = poly.buffer(-0.45, join_style="mitre").difference(poly.buffer(-0.65, join_style="mitre")).intersection(near_tracks)
+            for part in layers.polygons_of(band):
+                for piece in layers.split_by_grid(part, bounds, cell):
+                    verts, idx = layers.triangulate(piece)
+                    if len(idx):
+                        edge_mesh.add(np.column_stack([verts, top(verts[:, 0], verts[:, 1]) + 0.02]), layers.UP, idx, verts / 2.0, edge_colour)
+    out.platforms = len(drawn)
+    shapes = [line.buffer(width / 2, cap_style="flat", quad_segs=2) for line, width in occupied] + drawn
+    out.footprint = unary_union(shapes).intersection(area) if shapes else Polygon()
+    return out
