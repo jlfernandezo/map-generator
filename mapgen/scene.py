@@ -21,8 +21,9 @@ from shapely.ops import nearest_points, unary_union
 from . import footprints as ml_footprints
 from . import catalog as material_catalog
 from . import barriers, climate, facades, ground, landmarks, layers, lod, photos, props, textures
-from . import places, roadgraph, streetlife
+from . import boats, places, roadgraph, streetlife
 from . import tiles as tile_export
+from . import quays as quay_walls
 from . import water as water_levels
 from . import rails as railways
 from . import signs as road_signs
@@ -30,7 +31,7 @@ from .fetch import FetchError, Fetcher
 from .geo import Projection, meters_per_pixel
 from .gltf import Material, MeshBuilder, Node, bake_instances, load_glb, split_node, write_glb
 from .imagery import PROVIDERS, Imagery
-from .osm import Feature, LEFT_HAND_TRAFFIC, country_of, fetch_osm, fetch_power, fetch_street_items, ground_class, parse_osm, sea_polygons
+from .osm import Feature, LEFT_HAND_TRAFFIC, country_of, fetch_moorings, fetch_osm, fetch_power, fetch_street_items, ground_class, parse_osm, sea_polygons
 from .rules import load_rules
 from .streets import signal_phases, _add_curb, _add_flat, build_streets, stripe_pieces
 from .terrain import HeightField, fetch_heightfield, flat_heightfield
@@ -344,16 +345,26 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
     land = max(1.0, area.area - open_water.area)
     # Bajo el agua abierta el fondo se hunde: con el suelo a centímetros de la superficie, de lejos
     # la cámara no los distingue y el fondo asoma a rayas. El agua, los puentes y todo lo demás siguen leyendo `hf`.
+    road_length = sum(f.geom.intersection(area).length for f in features if f.kind == "road" and f.geom.geom_type == "LineString")
+    urban = sum(rec["poly"].area for rec in records) > 0.05 * land or road_length > 0.02 * land
+    if rules.get("context", "auto") in ("urban", "rural"):
+        urban = rules["context"] == "urban"
+    # Muelles: en la ciudad, donde el agua toca suelo duro, la orilla es un muro. Desde aquí `hf` los conoce.
+    quays = None
+    if opts.water and levels is not None and urban and rules["quays"]["enabled"]:
+        hard, soft = quay_walls.hard_and_soft(features, records, ground_class)
+        quays = quay_walls.plan(levels, hf, area, hard, soft, step)
+        if quays is not None:
+            hf = quays.field
+            levels.hf = hf
     bed = HeightField(hf.x0, hf.y0, hf.dx, hf.dy, hf.heights.copy())
     if not open_water.is_empty:
         gx, gy = np.meshgrid(hf.x0 + np.arange(hf.nx) * hf.dx, hf.y0 + np.arange(hf.ny) * hf.dy)
         inner = open_water.buffer(-step)
         if not inner.is_empty:
             bed.heights[shapely.contains_xy(inner, gx, gy)] -= WATER_BED
-    road_length = sum(f.geom.intersection(area).length for f in features if f.kind == "road" and f.geom.geom_type == "LineString")
-    urban = sum(rec["poly"].area for rec in records) > 0.05 * land or road_length > 0.02 * land
-    if rules.get("context", "auto") in ("urban", "rural"):
-        urban = rules["context"] == "urban"
+    if quays is not None:
+        bed = quay_walls.QuayField(bed, quays)
     seen_tints: dict[str, np.ndarray] = {}  # tinte de cada suelo del lugar: las matas de pasto toman el mismo tono
     ground_cover: dict[str, list] = {}  # suelo -> parches puestos sobre el terreno ("base": el suelo de todo lo demás)
     if catalog:
@@ -461,7 +472,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                 chunk.uv_size = base_size
                 chunks.append(chunk)
                 mesh = layers.build_terrain(bed, chunk, cx * cells, (cx + 1) * cells, cy * cells, (cy + 1) * cells, ground_tint(base_class, base_mean),
-                                            ground.CLASSES[base_class])  # fmt: skip
+                                            ground.CLASSES[base_class], quays=quays)  # fmt: skip
                 nodes.append(Node(f"Terrain_{chunk.name}{col}", [(mesh, chunk.material)]))
                 # Parches de los otros suelos: primero las áreas de OSM (borde exacto), después lo leído en la imagen.
                 cell_box = box(x0, y0, x0 + chunk_len, y0 + chunk_len)
@@ -496,7 +507,10 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                 for index, parts in sorted(patches.items()):
                     mat, size_m, mean = ground_material(ground.CLASSES[index])
                     patch_mesh = MeshBuilder()
-                    layers.drape(patch_mesh, unary_union(parts), bed, bounds, overlay_cell, 0.025, size_m, ground_tint(index, mean), ground.CLASSES[index])
+                    patch = unary_union(parts)
+                    if quays is not None:  # junto a un muelle el suelo termina en el canto: no baja al fondo del agua
+                        patch = patch.difference(quays.water)
+                    layers.drape(patch_mesh, patch, bed, bounds, overlay_cell, 0.025, size_m, ground_tint(index, mean), ground.CLASSES[index])
                     if not patch_mesh.empty:
                         prims.append((patch_mesh, mat))
                 if prims:
@@ -517,7 +531,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                 materials.append(Material(f"Satellite_{cx}_{cy}", image=_jpeg(img), roughness=0.95))
             chunk = layers.Chunk(cx, cy, x0, y0, x0 + chunk_len, y0 + chunk_len, len(materials) - 1)
             chunks.append(chunk)
-            mesh = layers.build_terrain(bed, chunk, cx * cells, (cx + 1) * cells, cy * cells, (cy + 1) * cells)
+            mesh = layers.build_terrain(bed, chunk, cx * cells, (cx + 1) * cells, cy * cells, (cy + 1) * cells, quays=quays)
             nodes.append(Node(f"Terrain_{chunk.name}{col}", [(mesh, chunk.material)]))
 
     # ---- clima: decide la vegetación sin etiquetar y el techo normal de las casas
@@ -1020,11 +1034,29 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                             if len(idx):
                                 mesh.add(np.column_stack([verts, np.full(len(verts), body["level"] + 0.12)]), layers.UP, idx, verts / 8.0)
                     else:
-                        layers.drape(mesh, body["geom"], hf, bounds, step if body["geom"].area < 40000.0 else drape_cell, 0.12, 8.0)
+                        surface = quays.below if quays is not None else hf  # junto a un muelle, el agua sigue a su nivel
+                        layers.drape(mesh, body["geom"], surface, bounds, step if body["geom"].area < 40000.0 else drape_cell, 0.12, 8.0)
             else:
                 layers.drape(mesh, water_geom, hf, bounds, drape_cell, 0.12, 8.0)
             if not mesh.empty:
-                nodes.append(Node("Water", [(mesh, material("Water", color=(0.10, 0.22, 0.30, 1.0), roughness=0.08))]))
+                ripples = textures.water_ripples()
+                water_mat = material("Water", color=(0.03, 0.07, 0.075, 1.0), roughness=0.12, repeat=True,
+                                     normal_image=material_catalog.normal_from_height(ripples * 255.0, strength=0.45))  # fmt: skip
+                nodes.append(Node("Water", [(mesh, water_mat)]))
+    if quays is not None:
+        # Muro de muelle: ladrillo donde la ciudad es de ladrillo, sillería en las demás.
+        brick = sum(rec.get("style") == "brick" for rec in records) >= 0.3 * max(1, len(records))
+        if brick:
+            sheet, tile_m, tone = facades.blind_wall("brick"), facades.BLIND_SIZE_M, (0.6, 0.36, 0.28)
+        else:
+            sheet, tile_m, tone = facades.quay_stone(), facades.QUAY_SIZE_M, (0.6, 0.58, 0.54)
+        wall, coping = quay_walls.walls(quays, tile_m)
+        wall._col = [np.asarray(c, dtype=np.float32) * np.asarray(tone, dtype=np.float32) for c in wall._col]
+        wall_mat = material("QuayWalls" + ("_Brick" if brick else ""), image=sheet.color, normal_image=sheet.normal, orm_image=sheet.orm,
+                            repeat=True, roughness=1.0, metallic=1.0)  # fmt: skip
+        coping_mat = pbr("Concrete", "concrete", lambda: dict(image=textures.concrete(), repeat=True, roughness=0.9))[0]
+        nodes.append(Node(f"QuayWalls{col}", [(wall, wall_mat), (coping, coping_mat)]))
+        stats.update(quay_walls.summary(quays))
 
     # ---- calles según reglas
     streets = None
@@ -1105,15 +1137,22 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
         shapes = [f.geom if f.geom.geom_type == "Polygon" else f.geom.buffer((layers.parse_length(f.tags.get("width")) or 5.0) / 2, cap_style="flat") for f in piers]
         piers_geom = unary_union(shapes).intersection(area)
         mesh = MeshBuilder()
-        layers.drape(mesh, piers_geom, hf, bounds, drape_cell, 1.6, 6.0)
-        _add_curb(mesh, piers_geom, hf, 1.6, -1.5, drape_cell)
+        for pier in layers.polygons_of(piers_geom):
+            # La plataforma es plana: a la altura del suelo donde nace (un muelle) o 1,6 m sobre el agua.
+            edge = np.asarray(pier.exterior.segmentize(2.0).coords)
+            under = hf.sample(edge[:, 0], edge[:, 1])
+            deck = max(float(under.min()) + 1.6, float(under.max()) + 0.05)
+            flat = layers.FlatField(deck)
+            layers.drape(mesh, pier, flat, bounds, drape_cell, 0.0, 6.0)
+            _add_curb(mesh, pier, flat, 0.0, float(under.min()) - deck - 1.5, drape_cell)
         if not mesh.empty:
             nodes.append(Node(f"Piers{col}", [(mesh, pbr("Concrete", "concrete", lambda: dict(image=textures.concrete(), repeat=True, roughness=0.9))[0])]))
 
     # ---- cierres: rejas, muros y setos
     if opts.barriers:
-        blocked_lines = unary_union([*footprints, *([streets.carriage, streets.decks] if streets else [])])
-        barrier_meshes, stats["barriers"] = barriers.build(features, hf, own_area, blocked_lines)
+        wet, quay_strip = quay_walls.keep_out(quays)
+        blocked_lines = unary_union([*footprints, *([streets.carriage, streets.decks] if streets else []), *([wet] if wet is not None else [])])
+        barrier_meshes, stats["barriers"] = barriers.build(features, hf, own_area, blocked_lines, quay_strip)
         prims = []
         for name, mesh in barrier_meshes.items():
             if mesh.empty:
@@ -1164,6 +1203,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                 "bark": lambda: material("Bark", image=textures.bark(), normal_image=textures.bark_relief(), repeat=True, roughness=0.95),
                 "props": lambda: material("Props", roughness=0.55, metallic=0.3),
                 "paint": lambda: material("CarPaint", roughness=0.35, metallic=0.35),
+                "hull": lambda: material("BoatHull", roughness=0.3, metallic=0.1),
                 "glow": lambda: material("LampGlow", roughness=0.4, emissive=LAMP_COLOUR, emissive_strength=3.0) if opts.night_lights
                 else material("Props", roughness=0.55, metallic=0.3),
             }
@@ -1547,6 +1587,27 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                     furniture[kind + "s"] = [_godot(x, y, h) + [round(float(yaw), 3)] for x, y, h, yaw in rows]
                     stats[kind + "s"] = len(rows)
             stats["furniture"] += len(placed)
+
+    # ---- botes amarrados: solo donde OSM marca una marina, un borde de amarre o un amarre suelto
+    boat_rule = rules["boats"]
+    if opts.water and levels is not None and boat_rule["enabled"] and not levels.geom.is_empty:
+        moorings = fetch_moorings(fetcher, *geo_box, proj)
+        placed_boats = boats.plan(moorings, levels.geom, [f.geom if f.geom.geom_type == "Polygon" else f.geom.buffer((layers.parse_length(f.tags.get("width")) or 5.0) / 2, cap_style="flat") for f in piers], own_area, int(boat_rule["max"])) if moorings else []
+        if placed_boats:
+            say(0.937, "Amarrando botes")
+            level = levels.surface(np.array([b[0] for b in placed_boats]), np.array([b[1] for b in placed_boats]))
+            groups: dict[tuple, list] = {}
+            for index, (x, y, yaw, shape) in enumerate(placed_boats):
+                if np.isfinite(level[index]):
+                    tone = int(_hash(int(x * 7.0) * 100_003 + int(y * 7.0), 71) * len(boats.HULLS))
+                    groups.setdefault((shape, tone), []).append(index)
+            for (shape, tone), members in sorted(groups.items()):
+                prims, _ = model_prims(f"boat_{shape}_{tone + 1}", lambda: boats.boat(shape, tone))
+                nodes.append(Node(f"Boats_{shape}_{tone + 1}", prims,
+                                  np.array([[*placed_boats[i][:2], float(level[i]), placed_boats[i][2], 1.0, 1.0] for i in members])))
+            kept = [i for members in groups.values() for i in members]
+            furniture["boats"] = [_godot(placed_boats[i][0], placed_boats[i][1], float(level[i])) + [round(float(placed_boats[i][2]), 3), placed_boats[i][3]] for i in sorted(kept)]
+            stats["boats"] = len(kept)
 
     # ---- tendido eléctrico: postes, torres y cables de las líneas que OSM tiene dibujadas
     if opts.power_lines:

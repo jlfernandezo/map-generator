@@ -534,6 +534,35 @@ agua recibe su nivel y el terreno se corrige bajo él (`mapgen/water.py`):
 El resumen trae `"water"` con el nivel de cada cuerpo. `--no-level-water` vuelve al agua apoyada tal cual
 sobre la elevación.
 
+### Muelles, superficie del agua y botes
+
+![Muro de muelle en el Támesis y botes amarrados en Port Vell, Barcelona](docs/muelles.jpg)
+
+**Muelles verticales.** En la ciudad, donde el agua (de al menos 4 m de ancho) toca suelo duro (calles,
+edificios, plazas, `man_made=quay` o `embankment`), la orilla deja de ser un talud: el suelo llega plano
+hasta el canto y ahí cae un muro de piedra hasta bajo el agua (`mapgen/quays.py`). La altura del canto es
+la del suelo a 9 m tierra adentro, entre 0,8 y 3 m sobre el agua. Parques, playas, humedales, pasto y
+bosque a la orilla conservan su talud natural, y donde el muro termina baja hasta el agua en 6 m (salvo en el
+borde del mapa, donde el muelle sigue más allá). El muro es de sillares, o de ladrillo si casi un tercio de
+los edificios lo es, con una franja oscura y verdosa donde se moja, y un remate de hormigón. Ningún suelo ni
+pavimento se extiende sobre el agua ni hace rampa desde lo alto del muelle hacia el fondo. Los muros y muros de
+contención de OSM que corren a menos de 3 m de un muelle ya dibujado no se repiten, y ningún cierre se levanta
+dentro del agua; las barandas sí se dejan. Nodos `QuayWalls*`; el resumen trae `quays_m` y `quay_runs`.
+`"quays": {"enabled": false}` lo apaga.
+
+**Superficie del agua.** El material `Water` lleva un mapa de normales de olas cruzadas que se repite cada
+8 m, oscuro y poco rugoso, así refleja el cielo y brilla con el sol.
+
+**Botes amarrados, solo donde OSM lo dice.** Una consulta aparte y opcional trae las marinas
+(`leisure=marina`), los bordes de amarre (líneas con `mooring=*`) y los amarres sueltos (puntos con
+`mooring=*` o boyas `seamark:type=mooring`). En una marina los botes van de punta contra cada pantalán
+(`man_made=pier`) que cae dentro, a ambos lados; si no tiene pantalanes mapeados, de costado a lo largo de su
+orilla. En un borde de amarre van de costado, uno tras otro, del lado del agua, y si el agua es más angosta
+que 14 m (un canal), son barcazas largas. Cada bote cabe entero en el agua, no se monta en un muelle ni en
+otro bote y flota a su nivel. Hay velero, lancha y barcaza, en cuatro colores de casco. Nodos
+`Boats_<forma>_<color>` (material `BoatHull`), lista `boats` en el JSON de mobiliario y `"boats"` en el
+resumen; tope `boats.max` (400). Donde OSM no marca amarres no aparece ningún bote.
+
 ## Vegetación según el clima
 
 Qué árboles hay, de qué tamaño y cuán juntos depende del lugar. Sin descargar nada, `mapgen/climate.py`

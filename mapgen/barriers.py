@@ -49,8 +49,9 @@ def _wall(mesh: MeshBuilder, a: np.ndarray, b: np.ndarray, normal: np.ndarray, c
     mesh.add(quads, np.repeat(normal, 4, axis=0), idx, uv.reshape(-1, 2) / 2.0, colour)
 
 
-def build(features: list[Feature], hf: HeightField, area, blocked=None) -> tuple[dict[str, MeshBuilder], int]:
-    """Devuelve las mallas (``Walls``, ``Hedges``, ``Fences``) y cuántos cierres se dibujaron."""
+def build(features: list[Feature], hf: HeightField, area, blocked=None, quay_strip=None) -> tuple[dict[str, MeshBuilder], int]:
+    """Devuelve las mallas (``Walls``, ``Hedges``, ``Fences``) y cuántos cierres se dibujaron. Los muros dentro de
+    ``quay_strip`` se omiten: ese borde ya lo dibuja el muelle (las barandas sí se dejan)."""
     meshes = {name: MeshBuilder() for name in COLOURS}
     count = 0
     keep_out = blocked.buffer(0.3) if blocked is not None and not blocked.is_empty else None
@@ -68,9 +69,12 @@ def build(features: list[Feature], hf: HeightField, area, blocked=None) -> tuple
             colour = own
         if kind == "guard_rail":
             colour = [0.62, 0.64, 0.66]
+        out = keep_out
+        if quay_strip is not None and kind in ("wall", "retaining_wall"):
+            out = quay_strip if out is None else out.union(quay_strip)
         drawn = False
         for line in _lines(unary_union(_lines(feature.geom)).intersection(area)):
-            for part in _lines(line.difference(keep_out) if keep_out is not None else line):
+            for part in _lines(line.difference(out) if out is not None else line):
                 xy = np.asarray(part.segmentize(STEP).coords, dtype=np.float64)
                 if len(xy) < 2:
                     continue

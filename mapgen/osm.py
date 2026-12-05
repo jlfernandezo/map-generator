@@ -141,6 +141,54 @@ def fetch_street_items(fetcher: Fetcher, south: float, west: float, north: float
     return out
 
 
+MOORINGS_QUERY = """[out:json][timeout:40][bbox:{s},{w},{n},{e}];
+(
+  way["leisure"="marina"];
+  relation["leisure"="marina"]["type"="multipolygon"];
+  way["mooring"];
+  node["mooring"];
+  node["seamark:type"~"^(mooring|berth)$"];
+  way["seamark:type"="berth"];
+);
+out geom;"""
+
+
+def fetch_moorings(fetcher: Fetcher, south: float, west: float, north: float, east: float, proj: Projection) -> list[tuple]:
+    """Dónde hay botes amarrados según OSM: [(tipo, geometría, etiquetas)] con tipo ``marina`` (área), ``line``
+    (un borde de amarre) o ``point`` (un amarre suelto, una boya).
+
+    Consulta aparte y opcional: si no sale, el mapa se hace igual, sin botes."""
+    query = MOORINGS_QUERY.format(s=f"{south:.6f}", w=f"{west:.6f}", n=f"{north:.6f}", e=f"{east:.6f}")
+    key = "overpass:" + query
+    try:
+        if getattr(fetcher, "offline", False) and fetcher._read_cache(key, _complete) is None:
+            return []
+        data = json.loads(fetcher.post_form(OVERPASS_URLS, {"data": query}, cache_key=key, rounds=1, timeout=45.0, check=_complete))
+    except (FetchError, ValueError, AttributeError):
+        return []
+    out = []
+    for el in data.get("elements", []):
+        tags = el.get("tags") or {}
+        if tags.get("mooring") == "no":
+            continue
+        etype = el.get("type")
+        if etype == "node" and "lat" in el:
+            x, y = proj.to_local(el["lat"], el["lon"])
+            out.append(("point", Point(float(x), float(y)), tags))
+        elif etype == "way":
+            pts = _coords(el.get("geometry", []), proj)
+            if len(pts) < 2:
+                continue
+            if tags.get("leisure") == "marina":
+                if len(pts) >= 4 and pts[0] == pts[-1]:
+                    out += [("marina", poly, tags) for poly in _valid_polygons(Polygon(pts))]
+            else:
+                out.append(("line", LineString(pts), tags))
+        elif etype == "relation" and tags.get("leisure") == "marina":
+            out += [("marina", poly, tags) for poly in _relation_polygons(el, proj)]
+    return out
+
+
 POWER_QUERY = """[out:json][timeout:40][bbox:{s},{w},{n},{e}];
 (
   node["power"~"^(pole|tower)$"];

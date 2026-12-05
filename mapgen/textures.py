@@ -810,3 +810,23 @@ def road_decals(size: int = 512) -> bytes:
     out = io.BytesIO()
     Image.merge("RGBA", (*rgb.split(), alpha)).save(out, format="PNG", optimize=True)
     return out.getvalue()
+
+
+WATER_SIZE_M = 8.0  # metros que cubre la lámina de oleaje antes de repetirse
+
+
+def water_ripples(size: int = 512) -> np.ndarray:
+    """Alturas del oleaje menudo de un canal o una bahía: trenes de onda en varias direcciones, repetibles sin costura.
+
+    Cada onda da un número entero de vueltas a lo ancho y a lo alto de la lámina, así el borde calza consigo mismo."""
+    rng = np.random.default_rng(311)
+    y, x = np.mgrid[0:size, 0:size] / size
+    height = np.zeros((size, size))
+    for k in range(14):
+        fx, fy = (int(v) for v in rng.integers(-14, 15, 2))
+        if fx == 0 and fy == 0:
+            continue
+        amp = 1.0 / np.hypot(fx, fy) ** 0.8
+        height += amp * np.sin(2 * np.pi * (fx * x + fy * y) + rng.uniform(0, 2 * np.pi))
+    height += _noise(rng, size, 0.35 * float(np.abs(height).max()), octaves=5)
+    return (height - height.min()) / max(1e-9, float(np.ptp(height)))

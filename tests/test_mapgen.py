@@ -794,7 +794,7 @@ def test_tiled_ground_uses_shared_materials_and_overlays(tmp_path, monkeypatch):
     meta = scene.generate(scene.Options(lat=LAT, lon=LON, radius=250, output=str(out), cache_dir=str(tmp_path), photos=False, texture_size=64))
     doc = read_glb(out)
     assert meta["ground"]["mode"] == "tiled"
-    textured = [m for m in doc["materials"] if "normalTexture" in m and m["name"] != "Bark"]  # la corteza solo lleva relieve
+    textured = [m for m in doc["materials"] if "normalTexture" in m and m["name"] not in ("Bark", "Water")]  # corteza y agua: solo relieve
     assert textured and all("metallicRoughnessTexture" in m["pbrMetallicRoughness"] for m in textured)
     assert len(doc["images"]) < 60  # materiales compartidos, no una imagen por trozo de terreno
     assert any("Poly Haven" in line for line in meta["attribution"])
@@ -959,8 +959,8 @@ def test_scene_reports_bridges_and_barriers(tmp_path, monkeypatch):
     class WithExtras(FakeFetcher):
         def post_form(self, urls, data, **kwargs):
             osm = fake_osm()
-            # Además de la principal: las consultas opcionales del tendido eléctrico y del mobiliario menor.
-            assert "barrier" in data["data"] or '"power"' in data["data"] or "waste_basket" in data["data"]
+            # Además de la principal: las consultas opcionales del tendido eléctrico, del mobiliario menor y de los amarres.
+            assert "barrier" in data["data"] or '"power"' in data["data"] or "waste_basket" in data["data"] or "mooring" in data["data"]
             osm["elements"] += [
                 {"type": "way", "id": 50, "tags": {"barrier": "fence"}, "geometry": [_node(LAT + 0.0015, LON + 0.0005), _node(LAT + 0.0015, LON + 0.0015)]},
                 {"type": "way", "id": 51, "tags": {"highway": "tertiary", "bridge": "yes"}, "geometry": [_node(LAT + 0.0008, LON - 0.0008), _node(LAT + 0.0008, LON + 0.0002)]},

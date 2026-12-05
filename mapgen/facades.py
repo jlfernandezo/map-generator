@@ -436,6 +436,23 @@ def blind_wall(kind: str = "plaster", size: int = 512) -> FacadeImages:
     return sheet.finish(grain=4.0, stains=11.0, normal_strength=3.0)
 
 
+QUAY_SIZE_M = 3.6  # metros que cubre la lámina del muro de muelle antes de repetirse
+
+
+def quay_stone(size: int = 512) -> FacadeImages:
+    """Sillería de muelle: bloques de piedra de 0,9 x 0,45 m en hiladas trabadas, con juntas hundidas."""
+    sheet = Sheet(size, size, 79, wall=(150.0, 146.0, 138.0), rough=0.92)
+    course, length = size // 8, size // 4
+    for row in range(size // course):
+        y = row * course
+        for col in range(-1, size // length + 1):
+            x = col * length + (row % 2) * length // 2
+            tone = float(sheet.rng.uniform(0.84, 1.1))
+            sheet.rect(x + 2, y + 2, x + length - 2, y + course - 2, color=(214.0 * tone, 209.0 * tone, 198.0 * tone), relief=0.6)
+    sheet.plain[:] = True
+    return sheet.finish(grain=5.0, stains=14.0, normal_strength=4.5)
+
+
 # Variante -> constructor. La primera de cada estilo es la de siempre; las demás se reparten entre edificios.
 VARIANTS = {
     "residential": [lambda: residential(0), lambda: residential(1), lambda: residential(2)],
