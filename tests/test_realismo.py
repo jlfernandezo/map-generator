@@ -1,0 +1,390 @@
+"""Pruebas de realismo: agua a nivel, vegetación según el clima, techos y detalles de edificios, extras de noche."""
+
+import json
+
+import numpy as np
+import pytest
+from shapely.geometry import LineString, Point, Polygon, box
+
+from mapgen import scene, water
+from mapgen.osm import Feature
+from mapgen.terrain import HeightField
+
+from .test_mapgen import LAT, LON, FakeFetcher, _node, _square, fake_osm, read_glb
+
+
+def _noisy_slope(size=300.0, step=4.0, slope=0.05, noise=1.5, seed=3):
+    """Ladera que baja hacia el este, con ruido como el de la elevación abierta."""
+    xs = np.arange(-size, size + step, step)
+    gx, _ = np.meshgrid(xs, xs)
+    rng = np.random.default_rng(seed)
+    return HeightField(-size, -size, step, step, 100.0 - slope * gx + rng.normal(0, noise, gx.shape))
+
+
+# ------------------------------------------------------------------------ agua
+
+
+def test_monotone_fit_never_rises_and_respects_weights():
+    fit = water.monotone_fit(np.array([5.0, 6.0, 4.0, 4.5, 1.0]))
+    assert np.all(np.diff(fit) <= 1e-9) and fit[0] == pytest.approx(5.5) and fit[-1] == 1.0
+    pinned = water.monotone_fit(np.array([5.0, 9.0, 4.0]), np.array([1.0, 1000.0, 1.0]))
+    assert pinned[1] == pytest.approx(9.0, abs=0.01) and pinned[0] >= pinned[1]
+    # Un río ancho no tiene escalones chicos; uno grande (un salto de verdad) se respeta.
+    bumpy = np.array([10.0, 10.0, 8.0, 8.0])
+    assert water.limit_slope(bumpy, 10.0, 80.0).max() <= 8.0 + 0.001 * 30 + 1e-9
+    assert water.limit_slope(np.array([60.0, 60.0, 8.0, 8.0]), 10.0, 80.0)[0] == 60.0
+    assert np.array_equal(water.limit_slope(bumpy, 10.0, 3.0), bumpy)  # un estero sí puede ser empinado
+
+
+def test_lake_is_flat_and_its_shore_meets_the_water():
+    hf = _noisy_slope()
+    area = box(-280, -280, 280, 280)
+    lake = Polygon([(-60, -50), (70, -60), (90, 40), (0, 80), (-70, 30)])
+    levels = water.level_water([Feature("water", lake, {"natural": "water", "water": "lake"}, 1)], Polygon(), hf, area, 4.0)
+    assert len(levels.bodies) == 1 and levels.bodies[0]["kind"] == "still"
+    level = levels.bodies[0]["level"]
+    # El nivel sale de la parte baja de la orilla (el lado este, que es el más bajo), no del promedio.
+    assert 100.0 - 0.05 * 90 - 3.0 < level < 100.0 - 0.05 * 0
+    # Bajo el agua, y en toda celda que la toca, el terreno queda exactamente a ese nivel: ni huecos ni agua trepando.
+    rng = np.random.default_rng(1)
+    pts = rng.uniform(-100, 100, (4000, 2))
+    inside = np.array([lake.contains(Point(p)) for p in pts])
+    assert np.allclose(hf.sample(pts[inside, 0], pts[inside, 1]), level, atol=1e-9)
+    assert np.allclose(levels.surface(pts[inside, 0], pts[inside, 1]), level) and np.isnan(levels.surface([250.0], [250.0])[0])
+    assert levels.changed_cells > 100 and levels.summary()["largest"][0]["level_m"] == round(level, 2)
+    # Lejos del lago la elevación no se toca.
+    untouched = _noisy_slope()
+    assert np.array_equal(hf.heights[:, :20], untouched.heights[:, :20])
+
+
+def test_river_only_descends_and_joins_the_lake_at_its_level():
+    hf = _noisy_slope(noise=2.0)
+    area = box(-280, -280, 280, 280)
+    lake = box(120, -40, 200, 40)
+    river = LineString([(-260, 10), (-100, -20), (0, 15), (130, 0)])
+    feats = [
+        Feature("water", lake, {"natural": "water"}, 1),
+        Feature("waterway", river, {"waterway": "stream"}, 2),
+    ]
+    levels = water.level_water(feats, Polygon(), hf, area, 4.0)
+    kinds = sorted(b["kind"] for b in levels.bodies)
+    assert kinds == ["flowing", "still"]
+    lake_level = next(b["level"] for b in levels.bodies if b["kind"] == "still")
+    along = np.array([river.interpolate(d).coords[0] for d in np.arange(0, river.length - 12, 2.0)])
+    z = hf.sample(along[:, 0], along[:, 1])
+    assert np.all(np.diff(z) <= 0.02)  # sin subidas: el ruido de la elevación desapareció
+    assert z[0] - z[-1] > 10.0  # pero sigue bajando la ladera
+    assert z[-1] >= lake_level - 0.01  # nunca llega al lago por debajo de él
+    assert hf.sample([128.0], [0.0])[0] == pytest.approx(lake_level)  # y dentro del lago manda el nivel del lago
+    # Un túnel de agua no se toca.
+    hf2 = _noisy_slope(noise=2.0)
+    piped = water.level_water([Feature("waterway", river, {"waterway": "stream", "tunnel": "culvert"}, 2)], Polygon(), hf2, area, 4.0)
+    assert not piped.bodies and np.array_equal(hf2.heights, _noisy_slope(noise=2.0).heights)
+
+
+def test_connected_waters_share_a_level_and_sea_stays_at_zero():
+    xs = np.arange(-300, 304, 4.0)
+    gx, _ = np.meshgrid(xs, xs)
+    hf = HeightField(-300, -300, 4.0, 4.0, np.where(gx < 0, 1.0, 2.2) + 0.0 * gx)  # un escalón falso de la elevación
+    area = box(-280, -280, 280, 280)
+    feats = [
+        Feature("water", box(-200, -20, -12, 20), {"natural": "water", "water": "canal"}, 1),
+        Feature("water", box(12, -20, 200, 20), {"natural": "water", "water": "canal"}, 2),  # el mismo canal, pasado un puente
+        Feature("waterway", LineString([(-200, 0), (200, 0)]), {"waterway": "canal"}, 3),
+        Feature("water", box(-100, 150, -50, 200), {"natural": "water", "water": "pond"}, 4),  # un estanque aparte
+    ]
+    sea = box(-280, -280, 280, -200)
+    hf.heights[:25] = -7.0  # fondo marino en la elevación
+    levels = water.level_water(feats, sea, hf, area, 4.0)
+    by_kind = {}
+    for body in levels.bodies:
+        by_kind.setdefault(body["kind"], []).append(body)
+    assert by_kind["sea"][0]["level"] == 0.0
+    canal = [b["level"] for b in by_kind["still"] if b["geom"].area > 5000]
+    assert len(canal) == 2 and canal[0] == canal[1]
+    assert all("level" in b for b in levels.bodies)  # el tramo bajo el puente también quedó a nivel
+    assert hf.sample([0.0], [0.0])[0] == pytest.approx(canal[0], abs=1e-6)
+    assert hf.sample([0.0], [-250.0])[0] == 0.0
+    levels.shift(-5.0)
+    assert by_kind["sea"][0]["level"] == -5.0
+
+
+def _water_osm():
+    data = fake_osm()
+    data["elements"].append({"type": "way", "id": 30, "tags": {"waterway": "stream"},
+                             "geometry": [_node(LAT - 0.0015, LON - 0.0017), _node(LAT + 0.0002, LON - 0.0012), _node(LAT + 0.0013, LON - 0.0012)]})  # fmt: skip
+    return data
+
+
+class WaterFetcher(FakeFetcher):
+    def post_form(self, urls, data, **kwargs):
+        return json.dumps(_water_osm()).encode()
+
+
+def test_scene_levels_water_and_can_be_switched_off(tmp_path, monkeypatch):
+    monkeypatch.setattr(scene, "Fetcher", WaterFetcher)
+    out = tmp_path / "map.glb"
+    summary = scene.generate(scene.Options(lat=LAT, lon=LON, radius=200, output=str(out), resolution=2.0, chunk_size=200))
+    info = summary["water"]
+    assert info["bodies"] >= 1 and info["levelled_terrain_cells"] > 0
+    assert any(b["kind"] == "still" and isinstance(b["level_m"], float) for b in info["largest"])
+    assert "Water" in [n["name"] for n in read_glb(out)["nodes"]]
+    plain = scene.generate(scene.Options(lat=LAT, lon=LON, radius=200, output=str(out), resolution=2.0, chunk_size=200, level_water=False))
+    assert plain["water"] == {} and "Water" in [n["name"] for n in read_glb(out)["nodes"]]
+
+
+# ------------------------------------------------------------------ vegetación
+
+
+def test_climate_classes_around_the_world():
+    from mapgen import climate
+
+    places = {
+        "temperate": [(51.5, -0.12, 10), (48.85, 2.34, 35), (-42.26, -73.68, 60), (40.75, -73.98, 10)],
+        "mediterranean": [(-33.44, -70.65, 550), (43.35, 11.35, 300), (34.06, -118.25, 90)],
+        "arid_hot": [(24.85, 55.4, 60), (30.04, 31.24, 20)],
+        "arid_cold": [(-45.0, -68.0, 400)],
+        "tropical_wet": [(6.45, 3.39, 5), (18.93, 72.83, 10)],
+        "tropical_dry": [(-0.42, 36.95, 1750)],
+        "subtropical": [(35.68, 139.77, 5), (-33.86, 151.21, 10)],
+        "boreal": [(59.33, 18.07, 20), (55.75, 37.62, 150)],
+        "subpolar": [(64.15, -21.94, 20), (-16.5, -68.15, 3650)],
+        "alpine": [(45.99, 7.72, 2400), (27.99, 86.93, 5300 - 900)],
+        "polar": [(-80.0, 0.0, 2000), (78.2, 15.6, 10)],
+    }
+    for expected, points in places.items():
+        for lat, lon, elevation in points:
+            assert climate.classify(lat, lon, elevation).code == expected, (expected, lat, lon)
+    # La misma latitud, distinta altura: del trópico a la alta montaña.
+    codes = [climate.classify(0.0, -78.0, h).code for h in (100, 2800, 3800, 4300, 5200)]
+    assert codes == ["tropical_wet", "temperate", "subpolar", "alpine", "polar"]
+    assert climate.treeline(0.0) > climate.treeline(46.0) > climate.treeline(65.0) and climate.treeline(-45.0) < climate.treeline(45.0)
+
+
+def test_climate_listens_to_local_evidence_and_can_be_forced():
+    from mapgen import climate
+
+    base = climate.classify(48.0, 2.0, 100)
+    assert base.code == "temperate" and "shrub" not in base.planted and base.summary()["climate_name"] == "templado"
+    # Fuera de la ciudad, suelo casi todo desnudo seca la clase un paso; en ciudad no se opina (riego, obras).
+    bare = {"sand": 0.5, "dirt": 0.35, "grass": 0.05}
+    assert climate.classify(48.0, 2.0, 100, {"surfaces": bare}).code == "arid_cold"
+    assert climate.classify(48.0, 2.0, 100, {"surfaces": bare, "urban": True}).code == "temperate"
+    oasis = climate.classify(25.0, 30.0, 100, {"surfaces": {"grass": 0.6, "farmland": 0.3, "sand": 0.05}})
+    assert oasis.code == "tropical_dry" and any("verde" in why for why in oasis.reasons)
+    assert climate.classify(40.0, -3.7, 650, {"surfaces": {"snow": 0.6, "rock": 0.3}}).code == "alpine"
+    # Las especies que OSM trae en el lugar acercan la mezcla a lo que hay.
+    pines = climate.classify(48.0, 2.0, 100, {"tagged": {"conifer": 30, "broadleaf": 2}})
+    assert pines.mix["conifer"] > 0.5 > base.mix["conifer"] and any("OpenStreetMap" in why for why in pines.reasons)
+    assert climate.classify(48.0, 2.0, 100, {"tagged": {"conifer": 3}}).mix == base.mix  # muy pocos: no cuentan
+    forced = climate.classify(48.0, 2.0, 100, forced="arid_hot")
+    assert forced.code == "arid_hot" and forced.forced and forced.profile["house_roof"] == "flat"
+    with pytest.raises(ValueError):
+        climate.classify(0.0, 0.0, 0.0, forced="marciano")
+    for profile in climate.PROFILES.values():
+        assert sum(profile["mix"].values()) == pytest.approx(1.0) and sum(profile["planted"].values()) == pytest.approx(1.0)
+        assert "shrub" not in profile["planted"] and set(profile["mix"]) | set(profile["planted"]) <= set(climate.DEFAULT_HEIGHTS)
+
+
+def test_new_species_from_tags_and_models_stay_low_poly():
+    from mapgen import props
+
+    assert props.species_for({"species": "Cupressus sempervirens"}, 0.5) == "cypress"
+    assert props.species_for({"genus": "Vachellia"}, 0.5) == "acacia"
+    assert props.species_for({"natural": "scrub"}, 0.5) == "shrub"
+    assert {props.species_for({"leaf_type": "mixed"}, v) for v in (0.1, 0.9)} == {"conifer", "broadleaf"}
+    assert props.tagged_species({"natural": "tree"}) is None and props.tagged_species({"leaf_type": "broadleaved"}) == "broadleaf"
+    # Con mezcla de clima, lo que no trae etiqueta sale de ella; la etiqueta sigue mandando.
+    mix = {"acacia": 0.5, "shrub": 0.5}
+    assert {props.species_for({}, v / 20, 10.0, mix) for v in range(20)} == {"acacia", "shrub"}
+    assert props.species_for({"leaf_type": "needleleaved"}, 0.1, 10.0, mix) == "conifer"
+    triangles = {name: sum(mesh.triangle_count for mesh in build(1).values()) for name, (build, _, _) in props.TREE_SPECIES.items()}
+    assert triangles["shrub"] <= 60 and triangles["cypress"] < 250 and triangles["acacia"] <= triangles["broadleaf"]
+    for name in ("cypress", "acacia"):
+        build, height, _ = props.TREE_SPECIES[name]
+        xyz = np.concatenate([mesh.arrays()[0] for mesh in build(2).values()])
+        width = np.ptp(xyz[:, 0])
+        assert (width < 0.35 * height) if name == "cypress" else (width > 0.9 * height)  # angosto y alto / ancho y plano
+
+
+def _scrub_osm():
+    data = fake_osm()
+    data["elements"].append({"type": "way", "id": 40, "tags": {"natural": "scrub"}, "geometry": _square(LAT - 0.0016, LON - 0.0016, 0.0008)})
+    data["elements"].append({"type": "way", "id": 41, "tags": {"natural": "wood"}, "geometry": _square(LAT + 0.0006, LON - 0.0016, 0.0004)})
+    return data
+
+
+class ScrubFetcher(FakeFetcher):
+    def post_form(self, urls, data, **kwargs):
+        return json.dumps(_scrub_osm()).encode()
+
+
+def test_scene_plants_by_climate_and_explains_it(tmp_path, monkeypatch):
+    monkeypatch.setattr(scene, "Fetcher", ScrubFetcher)
+    out = tmp_path / "map.glb"
+    summary = scene.generate(scene.Options(lat=LAT, lon=LON, radius=200, output=str(out), resolution=2.0, chunk_size=200))
+    veg = summary["vegetation"]
+    assert veg["climate"] == "mediterranean" and veg["why"] and veg["wild_mix"]["broadleaf"] > 0.3
+    assert veg["planted"].get("shrub", 0) > 20  # el matorral de OSM se llena de arbustos
+    assert sum(veg["planted"].values()) == summary["stats"]["trees"]
+    names = [n["name"] for n in read_glb(out)["nodes"]]
+    assert any(n.startswith("Trees_shrub_") for n in names)
+    meta = json.loads(out.with_suffix(".json").read_text(encoding="utf-8"))
+    assert {row[4] for row in meta["trees"]} == set(veg["planted"])
+    # Con otro clima fijado a mano, cambia lo plantado en el bosque sin etiquetar.
+    desert = scene.generate(scene.Options(lat=LAT, lon=LON, radius=200, output=str(out), resolution=2.0, chunk_size=200, climate="arid_hot"))
+    assert desert["vegetation"]["climate"] == "arid_hot" and "clima fijado a mano" in desert["vegetation"]["why"][0]
+    assert "acacia" in desert["vegetation"]["planted"] or "palm" in desert["vegetation"]["planted"]
+
+
+# ------------------------------------------------------------------- edificios
+
+
+def _plan_area(tri: np.ndarray) -> float:
+    a, b = tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0]
+    return float(0.5 * np.abs(a[:, 0] * b[:, 1] - a[:, 1] * b[:, 0]).sum())
+
+
+def test_pitched_roofs_are_exact_planes_with_few_triangles():
+    import shapely
+    from mapgen import layers
+    from mapgen.gltf import MeshBuilder
+
+    plan = shapely.box(0, 0, 20, 10)
+    uv = lambda v: v[:, :2] / 4.0
+    for shape, planes, peak in (("gabled", 2, (10, 5)), ("hipped", 4, (10, 5)), ("pyramidal", 4, (10, 5)), ("skillion", 1, (10, 10))):
+        rise, profile = layers.roof_profile(plan, shape, {}, 12)
+        faces = layers.roof_faces(plan, shape)
+        assert len(faces) == planes
+        mesh = MeshBuilder()
+        layers.add_shaped_roof(mesh, plan, profile, 9.0, uv, None, 2.0, faces)
+        pos, nrm, *_ = mesh.arrays()
+        assert mesh.triangle_count <= 8, shape  # antes: cientos, cortando en celdas
+        assert pos[:, 2].max() == pytest.approx(9.0 + rise, abs=1e-4) and pos[:, 2].min() == pytest.approx(9.0, abs=1e-4)
+        assert profile(np.array([peak], dtype=float))[0] == pytest.approx(rise)
+        assert len({tuple(np.round(n, 3)) for n in nrm}) == planes and np.all(nrm[:, 2] > 0.3)
+        # La superficie en planta se conserva: no quedan hoyos.
+        tri = pos.reshape(-1, 3, 3)[:, :, :2]
+        assert _plan_area(tri) == pytest.approx(200.0, rel=1e-6)
+    # Cuatro aguas en una planta en L: sigue cerrando sin hoyos, y los muros suben hasta el techo.
+    ell = shapely.Polygon([(0, 0), (20, 0), (20, 6), (8, 6), (8, 12), (0, 12)])
+    rise, profile = layers.roof_profile(ell, "hipped", {}, 10)
+    mesh, walls = MeshBuilder(), MeshBuilder()
+    layers.add_shaped_roof(mesh, ell, profile, 7.0, uv, None, 2.0, layers.roof_faces(ell, "hipped"))
+    layers.add_roof_gables(walls, ell, profile, 7.0, None, 2.0, layers.roof_faces(ell, "hipped"))
+    tri = mesh.arrays()[0].reshape(-1, 3, 3)[:, :, :2]
+    assert _plan_area(tri) == pytest.approx(ell.area, rel=1e-6)
+    assert not walls.empty and walls.arrays()[0][:, 2].max() > 7.5
+    # Formas curvas o plantas muy irregulares: sin planos, se usa el método general.
+    assert layers.roof_faces(plan, "dome") is None
+    star = shapely.Polygon([(0, 0), (30, 0), (30, 3), (3, 3), (3, 30), (0, 30)])
+    assert layers.roof_faces(star, "hipped") is None and layers.roof_faces(star, "gabled") is not None
+    # roof:angle y la pendiente por clima cambian la altura del techo.
+    low, _ = layers.roof_profile(plan, "gabled", {}, 30, pitch=25.0)
+    steep, _ = layers.roof_profile(plan, "gabled", {}, 30, pitch=40.0)
+    tagged, _ = layers.roof_profile(plan, "gabled", {"roof:angle": "45"}, 30)
+    assert low < steep < tagged == pytest.approx(5.0)
+
+
+def test_untyped_small_buildings_become_houses_only_with_evidence():
+    import shapely
+    from mapgen import layers
+    from mapgen.rules import load_rules
+
+    defaults = load_rules()["buildings"]["default_roofs"]
+    small, long_one = shapely.box(0, 0, 10, 9), shapely.box(0, 0, 18, 7)
+    assert layers.looks_like_house({"building": "yes"}, small, 6.0, urban=False, tiled_roof_seen=False)
+    assert not layers.looks_like_house({"building": "yes"}, small, 6.0, urban=True, tiled_roof_seen=False)
+    assert layers.looks_like_house({"building": "yes"}, small, 6.0, urban=True, tiled_roof_seen=True)
+    assert not layers.looks_like_house({"building": "yes", "shop": "bakery"}, small, 6.0, False, True)
+    assert not layers.looks_like_house({"building": "yes"}, shapely.box(0, 0, 40, 30), 6.0, False, True)
+    assert not layers.looks_like_house({"building": "yes"}, small, 20.0, False, True)
+    assert not layers.looks_like_house({"building": "office"}, small, 6.0, False, True)
+    assert layers.roof_shape({"building": "yes"}, defaults, small, 6.0) == "flat"
+    assert layers.roof_shape({"building": "yes"}, defaults, small, 6.0, assume_house=True) == "hipped"
+    assert layers.roof_shape({"building": "yes"}, defaults, long_one, 6.0, assume_house=True) == "gabled"
+    assert layers.roof_shape({"building": "yes", "roof:shape": "flat"}, defaults, small, 6.0, assume_house=True) == "flat"
+
+
+def test_shopfront_parapet_and_rooftop_units():
+    import shapely
+    from mapgen import layers, textures
+    from mapgen.gltf import MeshBuilder
+
+    assert layers.is_retail({"shop": "bakery"}) and layers.is_retail({"building": "retail"}) and layers.is_retail({"amenity": "cafe"})
+    assert not layers.is_retail({"building": "yes"}) and not layers.is_retail({"shop": "vacant"}) and not layers.is_retail({"amenity": "school"})
+    plan = shapely.box(0, 0, 36, 24)
+    band = MeshBuilder()
+    layers.add_shopfront(band, plan, 0.0, layers.SHOPFRONT_HEIGHT, None, 7)
+    pos, nrm, uv, *_ = band.arrays()
+    assert band.triangle_count == 8 and pos[:, 2].max() == layers.SHOPFRONT_HEIGHT
+    assert set(np.round(uv[:, 1], 3)) == {0.0, 1.0}  # la textura cubre justo el alto del zócalo
+    spans = np.ptp(uv[:, 0].reshape(-1, 4), axis=1) * textures.FACADE_BAYS
+    assert np.allclose(spans, np.round(spans)) and spans.sum() == 2 * (10 + 7)  # vitrinas enteras: 36/3,6 y 24/3,6 por lado
+    image, glow = textures.facade_shopfront(), textures.shopfront_glow()
+    from PIL import Image
+    import io
+
+    day, night = np.asarray(Image.open(io.BytesIO(image))), np.asarray(Image.open(io.BytesIO(glow)))
+    assert day.shape == night.shape and day.shape[1] == 2 * day.shape[0]
+    lit = night.max(axis=-1) > 60
+    assert 0.3 < lit.mean() < 0.75 and not lit[:, : day.shape[1] // 50].any()  # vitrinas encendidas, machones a oscuras
+    rim = MeshBuilder()
+    layers.add_parapet(rim, plan, 20.0, 0.6, (1.0, 1.0, 1.0))
+    assert rim.triangle_count == 16 and rim.arrays()[0][:, 2].max() == pytest.approx(20.6)
+    units = layers.rooftop_units(plan, 99, 30.0, 4)
+    assert 1 <= len(units) <= 4 and units[0][4] > 2.5  # la primera, en un edificio alto, es la sala de ascensores
+    for c, axis, hu, hv, tall in units:
+        assert plan.buffer(-2.4).contains(shapely.Point(c)) and tall < 4.0
+    assert layers.rooftop_units(shapely.box(0, 0, 5, 5), 1, 10.0, 2) == []  # no caben: ninguna
+    boxes = MeshBuilder()
+    layers.add_oriented_box(boxes, (0, 0), (1.0, 0.0), 1.0, 0.5, 10.0, 12.0, (0.5, 0.5, 0.5))
+    assert boxes.triangle_count == 10
+    corners = layers.beacon_points(plan)
+    assert len(corners) == 4 and all(plan.contains(shapely.Point(p)) for p in corners)
+    flood = np.asarray(Image.open(io.BytesIO(textures.floodlit(textures.facade_monumental(256)))), dtype=float)
+    assert flood[..., 0].mean() > flood[..., 2].mean() * 1.3 and 20 < flood.mean() < 110  # luz cálida y pareja
+
+
+def _details_osm():
+    data = fake_osm()
+    data["elements"][0]["tags"].update({"shop": "supermarket"})  # edificio 1: comercio en el primer piso
+    data["elements"][1]["tags"].update({"building:levels": "20"})  # la torre de oficinas de 60 m
+    data["elements"].append({"type": "way", "id": 50, "tags": {"building": "yes", "building:part": "yes", "min_height": "9", "height": "13"},
+                             "geometry": _square(LAT - 0.0012, LON - 0.0012, 0.0002)})  # fmt: skip
+    data["elements"].append({"type": "way", "id": 51, "tags": {"building": "house"}, "geometry": _square(LAT + 0.0012, LON + 0.0012, 0.0001)})
+    return data
+
+
+class DetailsFetcher(FakeFetcher):
+    def post_form(self, urls, data, **kwargs):
+        return json.dumps(_details_osm()).encode()
+
+
+def test_scene_building_details_by_day_and_night(tmp_path, monkeypatch):
+    monkeypatch.setattr(scene, "Fetcher", DetailsFetcher)
+    out = tmp_path / "map.glb"
+    base = dict(lat=LAT, lon=LON, radius=200, output=str(out), resolution=2.0, chunk_size=200, rules={"context": "urban"})
+    day = scene.generate(scene.Options(**base))
+    info = day["stats"]["building_details"]
+    assert info["shopfronts"] == 1 and info["parapets"] >= 2 and info["pitched_roofs"] >= 1 and info["beacons"] == 0
+    doc = read_glb(out)
+    materials = {m["name"]: m for m in doc["materials"]}
+    assert "Facade_Shopfront" in materials and "emissiveTexture" not in materials["Facade_Shopfront"]
+    assert "AviationLight" not in materials
+    night = scene.generate(scene.Options(**base, night_lights=True))
+    doc = read_glb(out)
+    materials = {m["name"]: m for m in doc["materials"]}
+    assert "emissiveTexture" in materials["Facade_Shopfront"]
+    assert materials["AviationLight"]["emissiveFactor"][0] == 1.0 and night["stats"]["building_details"]["beacons"] == 4
+    lights = doc.get("extensions", {}).get("KHR_lights_punctual", {}).get("lights", [])
+    assert len(lights) <= max(1, night["stats"]["lights"])  # balizas y vitrinas solo brillan: no suman luces reales
+    # Sin detalles: ni zócalo ni pretiles ni balizas, y menos triángulos.
+    plain = scene.generate(scene.Options(**base, night_lights=True, roof_details=False))
+    assert plain["stats"]["building_details"]["shopfronts"] == 0 and plain["stats"]["building_details"]["beacons"] == 0
+    assert plain["stats"]["triangles"] < night["stats"]["triangles"]
+    assert "Facade_Shopfront" not in {m["name"] for m in read_glb(out)["materials"]}
+    # En desierto cálido las casas van con techo plano; donde nieva, a dos aguas.
+    desert = scene.generate(scene.Options(**base, climate="arid_hot"))
+    snowy = scene.generate(scene.Options(**base, climate="boreal"))
+    assert desert["stats"]["building_details"]["pitched_roofs"] < snowy["stats"]["building_details"]["pitched_roofs"]

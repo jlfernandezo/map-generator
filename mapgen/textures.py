@@ -286,6 +286,93 @@ def facade_brick(size: int = 1024) -> bytes:
     return _encode(arr)
 
 
+SHOP_SIGNS = ((38, 84, 60), (150, 40, 36), (36, 62, 120), (226, 214, 180), (48, 48, 52), (196, 138, 40), (110, 50, 96), (230, 232, 230))
+
+
+@functools.lru_cache(maxsize=None)
+def _shopfront(size: int = 1024) -> tuple[bytes, bytes]:
+    """Zócalo comercial (textura, luz propia): cuatro vitrinas con letrero, de un piso de alto.
+
+    A lo ancho se repite; a lo alto cubre exactamente el zócalo. El borde izquierdo de cada módulo es machón liso.
+    """
+    rng = np.random.default_rng(211)
+    width, height = size, size // 2
+    cell = width // FACADE_BAYS
+    img = Image.new("RGB", (width, height), (226, 222, 214))
+    glow = Image.new("RGB", (width, height), (0, 0, 0))
+    draw, lit = ImageDraw.Draw(img), ImageDraw.Draw(glow)
+    signs = rng.permutation(len(SHOP_SIGNS))
+    for bay in range(FACADE_BAYS):
+        x = bay * cell
+        left, right = x + int(cell * 0.09), x + cell - int(cell * 0.02)
+        sign = SHOP_SIGNS[int(signs[bay % len(signs)])]
+        open_now = bay != 2  # una de cada cuatro está cerrada de noche
+        # Letrero: franja de color con un rótulo más claro o más oscuro.
+        top, bottom = int(height * 0.07), int(height * 0.25)
+        draw.rectangle([left, top, right, bottom], fill=sign)
+        ink = (245, 242, 232) if sum(sign) < 420 else (40, 40, 44)
+        text_left = left + int((right - left) * rng.uniform(0.12, 0.3))
+        text_right = right - int((right - left) * rng.uniform(0.12, 0.3))
+        mid = (top + bottom) // 2
+        draw.rectangle([text_left, mid - height // 40, text_right, mid + height // 40], fill=ink)
+        if open_now:
+            lit.rectangle([left, top, right, bottom], fill=tuple(int(c * 0.55) for c in sign))
+            lit.rectangle([text_left, mid - height // 40, text_right, mid + height // 40], fill=tuple(int(c * 0.9) for c in ink) if sum(ink) > 400 else (0, 0, 0))
+        # Toldo o dintel en sombra, vitrina y zócalo.
+        draw.rectangle([left, bottom, right, int(height * 0.29)], fill=(70, 68, 66))
+        g_top, g_bottom = int(height * 0.29), int(height * 0.9)
+        for row in range(g_top, g_bottom):
+            t = (row - g_top) / max(1, g_bottom - g_top)
+            draw.line([(left, row), (right, row)], fill=(int(58 + 46 * (1 - t)), int(72 + 50 * (1 - t)), int(88 + 52 * (1 - t))))
+        warm = np.array([255.0, rng.uniform(205, 238), rng.uniform(150, 215)]) * rng.uniform(0.8, 1.0)
+        if open_now:
+            for row in range(g_top, g_bottom):
+                t = (row - g_top) / max(1, g_bottom - g_top)
+                lit.line([(left, row), (right, row)], fill=tuple(int(c * (1.0 - 0.45 * t)) for c in warm))
+        frame = max(2, cell // 64)
+        door = left + int((right - left) * (0.62 if bay % 2 else 0.08))
+        door_w = int((right - left) * 0.3)
+        for mx in (left, right - frame, door, door + door_w, left + (right - left) // 2 if bay % 2 == 0 else left + (right - left) // 3):
+            draw.rectangle([mx, g_top, mx + frame, g_bottom], fill=(52, 54, 58))
+            lit.rectangle([mx, g_top, mx + frame, g_bottom], fill=(0, 0, 0))
+        draw.rectangle([left, g_bottom, right, height], fill=(120, 118, 114))
+        draw.rectangle([door + frame, g_bottom, door + door_w, height], fill=(72, 82, 94))  # la puerta llega al suelo
+        if open_now:
+            lit.rectangle([door + frame, g_bottom, door + door_w, height], fill=tuple(int(c * 0.5) for c in warm))
+    draw.rectangle([0, 0, width, int(height * 0.035)], fill=(204, 200, 192))  # cornisa
+    arr = np.asarray(img.filter(ImageFilter.GaussianBlur(0.6)), dtype=np.float64)
+    arr += np.asarray(Image.fromarray(_noise(rng, size, 6.0).astype(np.float32), mode="F").resize((width, height)))[..., None]
+    out = io.BytesIO()
+    glow.filter(ImageFilter.GaussianBlur(1.5)).save(out, format="JPEG", quality=85, optimize=True)
+    return _encode(arr), out.getvalue()
+
+
+def facade_shopfront() -> bytes:
+    return _shopfront()[0]
+
+
+def shopfront_glow() -> bytes:
+    """Luz propia del zócalo comercial: vitrinas iluminadas desde adentro y letreros encendidos."""
+    return _shopfront()[1]
+
+
+def floodlit(facade: bytes, windows: bytes | None = None, warmth=(1.0, 0.80, 0.52), level: float = 0.36) -> bytes:
+    """Luz propia de una fachada iluminada con focos desde abajo (edificios emblemáticos, de noche).
+
+    Los muros toman un tono cálido parejo; el vidrio queda oscuro, salvo las ventanas encendidas de ``windows``.
+    """
+    arr = np.asarray(Image.open(io.BytesIO(facade)).convert("RGB"), dtype=np.float32)
+    r, b = arr[..., 0], arr[..., 2]
+    glass = ((arr.mean(axis=-1) < 100) & (b >= r + 4)) | ((b > r + 22) & (b > 110))
+    out = arr * np.asarray(warmth, dtype=np.float32) * level
+    out[glass] *= 0.15
+    if windows is not None:
+        out = np.maximum(out, np.asarray(Image.open(io.BytesIO(windows)).convert("RGB").resize(arr.shape[1::-1]), dtype=np.float32))
+    buf = io.BytesIO()
+    Image.fromarray(np.clip(out, 0, 255).astype(np.uint8)).save(buf, format="JPEG", quality=85, optimize=True)
+    return buf.getvalue()
+
+
 def concrete(size: int = 512) -> bytes:
     """Hormigón claro con juntas: muelles y losas de aeropuerto."""
     rng = np.random.default_rng(191)

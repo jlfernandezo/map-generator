@@ -20,9 +20,10 @@ from shapely.ops import unary_union
 
 from . import footprints as ml_footprints
 from . import catalog as material_catalog
-from . import barriers, ground, landmarks, layers, lod, photos, props, textures
+from . import barriers, climate, ground, landmarks, layers, lod, photos, props, textures
 from . import places, roadgraph
 from . import tiles as tile_export
+from . import water as water_levels
 from .fetch import FetchError, Fetcher
 from .geo import Projection, meters_per_pixel
 from .gltf import Material, MeshBuilder, Node, bake_instances, load_glb, split_node, write_glb
@@ -60,6 +61,7 @@ class Options:
     buildings: bool = True
     roads: bool = True
     water: bool = True
+    level_water: bool = True  # lagos y mar planos, ríos que solo bajan (corrige la elevación bajo el agua)
     trees: bool = True
     furniture: bool = True  # faroles, semáforos, bancas, paraderos, bolardos
     barriers: bool = True  # rejas, muros, setos y defensas camineras
@@ -69,9 +71,11 @@ class Options:
     light_tile: float = 40.0  # con luces, el suelo y las calles se parten en piezas de este lado (m)
     light_temperature: float = 3000.0  # Kelvin: 2000 sodio anaranjado, 3000 LED cálido, 4000 neutro, 5500 frío
     max_trees: int = 6000
+    climate: str = "auto"  # clima para elegir la vegetación: auto, o una clase de ``mapgen.climate`` (temperate, arid_hot…)
     roof_satellite_max_height: float = 30.0  # sobre esta altura el techo usa textura genérica
     collision: bool = True  # sufijo -col: Godot genera la colisión al importar
     photos: bool = True  # color de fachadas desde fotos a nivel de calle
+    roof_details: bool = True  # pretiles, equipos sobre techos planos grandes, zócalo comercial y balizas
     ml_buildings: bool = True  # completar con huellas detectadas en imágenes los edificios que OSM no tiene
     landmarks: bool = True  # edificios emblemáticos: tipo, foto de referencia y datos de Wikidata
     save_references: bool = False  # guardar las fotos de referencia junto al modelo
@@ -105,7 +109,7 @@ BUILTIN_PROPS = {
     "bollards": props.bollard,
 }
 NODE_NAMES = {"lamps": "Lamps", "traffic_lights": "TrafficLights", "benches": "Benches", "bus_shelters": "BusShelters", "bollards": "Bollards"}
-TREE_HEIGHTS = {"broadleaf": (6.0, 12.0), "conifer": (9.0, 16.0), "palm": (8.0, 14.0)}
+TREE_HEIGHTS = climate.DEFAULT_HEIGHTS  # alturas por especie si el clima no dice otra cosa
 
 
 def _jpeg(img, quality: int = 90) -> bytes:
@@ -242,6 +246,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
         np.maximum(view, rec["height"], out=view)
 
     say(0.08, "Descargando elevación")
+    levels = None  # nivel de cada cuerpo de agua (ver ``mapgen.water``)
     if opts.flat:
         hf = flat_heightfield(-r, -r, n_cells + 1, n_cells + 1, step, step)
         elevation = 0.0
@@ -256,12 +261,17 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             # Sin relieve el mapa igual sirve: sale plano y se avisa.
             notes.append(f"No se pudo descargar la elevación y el terreno salió plano ({exc})")
             hf = flat_heightfield(-r, -r, n_cells + 1, n_cells + 1, step, step)
-        if not sea.is_empty:
-            # La elevación abierta trae ruido sobre el agua (barcos, grúas): el mar va a nivel 0.
+        if opts.level_water:
+            # La elevación abierta trae ruido sobre el agua (barcos, grúas) y en las orillas:
+            # cada cuerpo de agua queda a su nivel, y el terreno que lo toca, también.
+            levels = water_levels.level_water(features, sea, hf, area, step)
+        elif not sea.is_empty:
             gx, gy = np.meshgrid(-r + np.arange(n_cells + 1) * step, -r + np.arange(n_cells + 1) * step)
             hf.heights[shapely.contains_xy(sea, gx, gy)] = 0.0
         elevation = float(hf.sample(0.0, 0.0))
         hf.heights -= elevation  # el punto elegido queda en altura 0
+        if levels is not None:
+            levels.shift(-elevation)
 
     # ---- imagen satelital y terreno, por baldosa
     imagery = Imagery(fetcher, proj, opts.imagery_url, opts.imagery_max_zoom, opts.imagery_attribution)
@@ -468,6 +478,16 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             mesh = layers.build_terrain(bed, chunk, cx * cells, (cx + 1) * cells, cy * cells, (cy + 1) * cells)
             nodes.append(Node(f"Terrain_{chunk.name}{col}", [(mesh, chunk.material)]))
 
+    # ---- clima: decide la vegetación sin etiquetar y el techo normal de las casas
+    tagged_trees: dict[str, float] = {}
+    for f in features:
+        if f.kind in ("tree", "tree_row", "wood") and f.geom.intersects(area):
+            found = props.tagged_species(f.tags)
+            for name in ("conifer", "broadleaf") if found == "mixed" else (found,) if found else ():
+                tagged_trees[name] = tagged_trees.get(name, 0) + (0.5 if found == "mixed" else 1)
+    seen_surfaces = {ground.CLASSES[i]: float(v / max(1.0, ground_stats.sum())) for i, v in enumerate(ground_stats) if v > 0} if catalog else {}
+    veg = climate.classify(opts.lat, opts.lon, elevation, {"surfaces": seen_surfaces, "tagged": tagged_trees, "urban": urban}, opts.climate)
+
     def seen_at(xy: np.ndarray) -> np.ndarray | None:
         """Color de la imagen de referencia en cada punto (x, y); ``None`` si no hay imagen."""
         out = []
@@ -547,14 +567,32 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
         say(0.66, "Construyendo edificios")
         roof_mat = lambda: material("Roof_Generic", image=textures.roof_generic(), repeat=True, roughness=0.95)
 
-        def facade_material(style: str) -> int:
+        def facade_material(style: str, floodlit: bool = False) -> int:
             make, _, _, roughness, metallic = textures.FACADE_STYLES[style]
-            name = "Facade_" + style.capitalize()
+            floodlit = floodlit and opts.night_lights
+            name = "Facade_" + style.capitalize() + ("_Lit" if floodlit else "")
             if name in named:
                 return named[name]
             image = make()
-            glow = dict(emissive=(1.0, 1.0, 1.0), emissive_image=textures.window_glow(image, len(named))) if opts.night_lights else {}
+            glow = {}
+            if opts.night_lights:
+                windows = textures.window_glow(image, len(named))
+                # Un edificio emblemático se ve iluminado con focos: toda la fachada brilla un poco, cálida.
+                glow = dict(emissive=(1.0, 1.0, 1.0), emissive_image=textures.floodlit(image, windows) if floodlit else windows)
             return material(name, image=image, repeat=True, roughness=roughness, metallic=metallic, **glow)
+
+        def shopfront_material() -> int:
+            glow = dict(emissive=(1.0, 1.0, 1.0), emissive_image=textures.shopfront_glow(), emissive_strength=1.6) if opts.night_lights else {}
+            return material("Facade_Shopfront", image=textures.facade_shopfront(), repeat=True, roughness=0.5, **glow)
+
+        # Comercio a la calle: lo dice el edificio, o un punto de comercio dibujado dentro de él.
+        shop_points = [f.geom for f in features if f.geom.geom_type == "Point" and layers.is_retail(f.tags)]
+        with_shop = {i for i, rec in enumerate(records) if layers.is_retail(rec["feat"].tags)}
+        if shop_points and opts.roof_details:
+            hit_pt, hit_rec = shapely.STRtree(footprints).query(shop_points, predicate="dwithin", distance=1.5)
+            with_shop.update(int(i) for i in hit_rec)
+        footprint_tree = shapely.STRtree(footprints)
+        details = {"shopfronts": 0, "parapets": 0, "rooftop_units": 0, "beacons": 0, "floodlit": 0, "pitched_roofs": 0}
 
         builders: dict[tuple[int, int], MeshBuilder] = {}
 
@@ -566,8 +604,15 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             cy = min(n_chunks - 1, max(0, int((y + r) / chunk_len)))
             return cy * n_chunks + cx
 
-        default_roofs = rules["buildings"]["default_roofs"]
-        for rec in records:
+        default_roofs = dict(rules["buildings"]["default_roofs"])
+        house_roof = veg.profile["house_roof"] if rules["buildings"].get("roofs_by_climate", True) else None
+        if house_roof:
+            # El techo normal de una casa depende del clima: plano en el desierto cálido, empinado donde nieva.
+            for kind in layers.HOUSE_KINDS:
+                if kind in default_roofs and (house_roof == "flat" or default_roofs[kind] == "hipped"):
+                    default_roofs[kind] = house_roof
+        pitch = 40.0 if house_roof == "gabled" else 25.0 if house_roof == "hipped" else layers.TILE_PITCH
+        for number, rec in enumerate(records):
             feat, poly, height, min_height = rec["feat"], rec["poly"], rec["height"], rec["min_height"]
             height = max(height, min_height + 2.0)
             lm = rec.get("landmark")
@@ -599,21 +644,68 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                     colour, rec["colour_source"] = photo["colour"].astype(np.float32), "fotos de calle"
                     stats["buildings_with_photo_colour"] += 1
             home = chunk_at(poly.centroid.x, poly.centroid.y)
-            shape = layers.roof_shape(feat.tags, default_roofs, poly, height)
-            rise, profile = layers.roof_profile(poly, shape, feat.tags, top - ref) if shape != "flat" else (0.0, None)
+            seen_roof = roof_seen(poly) if catalog and height <= opts.roof_satellite_max_height else None
+            tiled = seen_roof is not None and seen_roof[0] > seen_roof[1] * 1.12 and seen_roof[0] > seen_roof[2] * 1.25
+            homely = not lm and default_roofs.get("house", "flat") != "flat" and layers.looks_like_house(feat.tags, poly, height, urban, bool(tiled))
+            shape = layers.roof_shape(feat.tags, default_roofs, poly, height, homely)
+            rise, profile = layers.roof_profile(poly, shape, feat.tags, top - ref, pitch) if shape != "flat" else (0.0, None)
+            faces = layers.roof_faces(poly, shape) if rise > 0 else None
             eave = top - rise
             _, bay_width, level_height, _, _ = textures.FACADE_STYLES[style]
-            walls = builder(home, facade_material(style))
-            layers.add_walls(walls, poly, base, eave, ref, colour, feat.osm_id, style, bay_width, level_height)
+            # Con focos solo lo que de verdad se ilumina así: templos, palacios, museos; no una torre de 200 m.
+            lit = bool(lm) and not lm.inherited and lm.category in ("worship", "heritage", "civic", "museum", "stadium") and height <= 80.0
+            details["floodlit"] += int(lit and opts.night_lights)
+            walls = builder(home, facade_material(style, lit))
+            wall_base = base
+            if opts.roof_details and number in with_shop and min_height <= 0 and style != "industrial" and eave - ref >= layers.SHOPFRONT_HEIGHT + 1.5:
+                # Zócalo comercial: vitrinas y letreros en el primer piso; el resto de la fachada parte encima.
+                wall_base = ref + layers.SHOPFRONT_HEIGHT
+                band = builder(home, shopfront_material())
+                layers.add_shopfront(band, poly, wall_base - layers.SHOPFRONT_HEIGHT, wall_base, 0.5 + 0.5 * colour, feat.osm_id)
+                if base < wall_base - layers.SHOPFRONT_HEIGHT:
+                    layers.add_parapet(walls, poly, base, wall_base - layers.SHOPFRONT_HEIGHT - base, colour * 0.8)  # cimiento en pendiente
+                details["shopfronts"] += 1
+            layers.add_walls(walls, poly, wall_base, eave, ref, colour, feat.osm_id, style, bay_width, level_height)
+            if min_height > 0:
+                # Parte elevada (un puente entre edificios, un voladizo): se cierra por abajo.
+                verts, idx = layers.triangulate(poly)
+                if len(idx):
+                    walls.add(np.column_stack([verts, np.full(len(verts), base)]), -layers.UP, idx.reshape(-1, 3)[:, ::-1].ravel(), np.full((len(verts), 2), 0.004), colour * 0.6)
             roof_cell = float(np.clip(math.sqrt(poly.area) / 10.0, 0.8, 3.0))
             if rise > 0:
-                layers.add_roof_gables(walls, poly, profile, eave, colour, roof_cell)
+                layers.add_roof_gables(walls, poly, profile, eave, colour, roof_cell, faces)
                 rec["roof"] = shape
+                details["pitched_roofs"] += 1
+            elif opts.roof_details and not lm:
+                if height >= 6.5 and poly.area >= 60.0 and style != "industrial":
+                    layers.add_parapet(walls, poly, top, 0.45 + 0.5 * _hash(feat.osm_id, 21), colour * 0.92)
+                    details["parapets"] += 1
+                big = poly.area >= (350.0 if style in ("office", "retail", "institutional", "industrial") else 600.0)
+                if big and height >= (6.0 if style != "residential" else 12.0):
+                    units = layers.rooftop_units(poly, feat.osm_id, height, int(np.clip(poly.area / 500.0, 1, 5)))
+                    if units:
+                        gear = builder(home, material("Rooftop", roughness=0.7, metallic=0.2))
+                        for c, axis, hu, hv, tall in units:
+                            tone = 0.42 + 0.3 * _hash(feat.osm_id, int(c[0] * 7 + c[1] * 13))
+                            layers.add_oriented_box(gear, c, axis, hu, hv, top, top + tall, (tone, tone, tone * 1.03))
+                        details["rooftop_units"] += len(units)
+            crown = opts.roof_details and opts.night_lights and height >= 45.0
+            if crown:
+                # Solo en lo más alto de cada conjunto: una torre dibujada por partes lleva balizas en su punta, no en cada escalón.
+                around = footprint_tree.query(poly.buffer(1.0), predicate="intersects")
+                crown = all(records[int(i)]["height"] <= height + 0.5 for i in around)
+            if crown:
+                # Balizas rojas de obstáculo en las esquinas de los edificios altos: solo brillan, no iluminan.
+                beacons = builder(home, material("AviationLight", color=(0.9, 0.05, 0.03, 1.0), roughness=0.4, emissive=(1.0, 0.0, 0.0), emissive_strength=1.2))
+                spot = poly.representative_point()
+                for bx, by in layers.beacon_points(poly) if poly.area >= 150.0 else [(spot.x, spot.y)]:
+                    layers.add_oriented_box(beacons, (bx, by), (1.0, 0.0), 0.45, 0.45, top - 0.2, top + 1.3, (1.0, 1.0, 1.0))
+                    details["beacons"] += 1
             roof_tint = layers.parse_colour(feat.tags.get("roof:colour") or feat.tags.get("roof:color"))
             satellite_roof = not catalog and height <= opts.roof_satellite_max_height and roof_tint is None
             if catalog:
                 # Techo de catálogo: el tipo y el color salen de OSM o de lo que se ve desde arriba.
-                seen = roof_seen(poly) if height <= opts.roof_satellite_max_height else None
+                seen = seen_roof
                 kind = ground.roof_kind(feat.tags, seen, rise > 0)
                 rec["roof_material"] = kind
                 roof_material, roof_size, roof_mean = pbr(
@@ -645,7 +737,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                         target, uv_fn = builder(index, roof_mat()), (lambda v: v / 6.0)
                         tint = roof_tint if roof_tint is not None else colour * 0.9
                     if rise > 0:
-                        layers.add_shaped_roof(target, piece, profile, eave, uv_fn, tint, roof_cell)
+                        layers.add_shaped_roof(target, piece, profile, eave, uv_fn, tint, roof_cell, faces)
                         continue
                     verts, idx = layers.triangulate(piece)
                     if len(idx):
@@ -655,6 +747,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             prims = [(mesh, mat) for (ci, mat), mesh in sorted(builders.items(), key=lambda kv: kv[0]) if ci == index]
             if prims:
                 nodes.append(Node(f"Buildings_{chunk.name}{col}", prims))
+        stats["building_details"] = details
         key = lambda lm: (lm.name, lm.wikidata) if (lm.name or lm.wikidata) else id(lm)
         own = [lm for lm in marks if not lm.inherited]
         stats["landmarks"] = len({key(lm) for lm in own})
@@ -678,7 +771,19 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
         if shapes:
             water_geom = unary_union(shapes).intersection(area)
             mesh = MeshBuilder()
-            layers.drape(mesh, water_geom, hf, bounds, drape_cell, 0.12, 8.0)
+            if levels is not None:
+                # Agua a un solo nivel: un plano por cuerpo. Agua que baja: sigue el cauce ya emparejado,
+                # cortada con la misma grilla del terreno para que en pendiente fuerte no se asome el suelo.
+                for body in levels.bodies:
+                    if "level" in body:
+                        for piece in layers.split_by_grid(body["geom"], bounds, max(drape_cell * 8, 64.0)):
+                            verts, idx = layers.triangulate(piece)
+                            if len(idx):
+                                mesh.add(np.column_stack([verts, np.full(len(verts), body["level"] + 0.12)]), layers.UP, idx, verts / 8.0)
+                    else:
+                        layers.drape(mesh, body["geom"], hf, bounds, step if body["geom"].area < 40000.0 else drape_cell, 0.12, 8.0)
+            else:
+                layers.drape(mesh, water_geom, hf, bounds, drape_cell, 0.12, 8.0)
             if not mesh.empty:
                 nodes.append(Node("Water", [(mesh, material("Water", color=(0.10, 0.22, 0.30, 1.0), roughness=0.08))]))
 
@@ -784,27 +889,39 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
 
     # ---- árboles
     tree_points = []
+    species_count: dict[str, int] = {}
     if opts.trees:
         say(0.84, "Plantando árboles")
         rng = np.random.default_rng(opts.seed)
-        planted: list[tuple[float, float, dict]] = [(f.geom.x, f.geom.y, f.tags) for f in features if f.kind == "tree" and area.contains(f.geom)]
+        # Cada entrada: (x, y, etiquetas, origen, clave). Árboles de una misma hilera comparten clave, y con ella especie.
+        planted: list[tuple] = [(f.geom.x, f.geom.y, f.tags, "tree", None) for f in features if f.kind == "tree" and area.contains(f.geom)]
         for f in features:
             if f.kind == "tree_row":
                 line = f.geom.intersection(area)
                 if isinstance(line, LineString) and line.length > 4:
-                    planted += [(p.x, p.y, f.tags) for p in (line.interpolate(d) for d in np.arange(2.0, line.length, 8.0))]
+                    planted += [(p.x, p.y, f.tags, "row", f.osm_id) for p in (line.interpolate(d) for d in np.arange(2.0, line.length, 8.0))]
         if streets:
-            planted += [(x, y, {}) for x, y, _ in streets.props.get("street_trees", [])]
+            planted += [(x, y, {}, "street", None) for x, y, _ in streets.props.get("street_trees", [])]
         blocked = unary_union([*footprints, water_geom, airfield_geom, *([streets.carriage, streets.decks] if streets else [])])
         budget = max(0, opts.max_trees - len(planted))
-        for kind, spacing in (("wood", 8.0), ("park", 22.0)):
+        for kind, spacing in (("wood", veg.profile["wood"]), ("park", veg.profile["park"])):
             for f in features:
                 if f.kind != kind or budget <= 0:
                     continue
                 zone = f.geom.intersection(area).difference(blocked.buffer(1.5))
                 found = layers.scatter_points(zone, spacing, rng, budget)
                 budget -= len(found)
-                planted += [(px, py, f.tags) for px, py in found]
+                planted += [(px, py, f.tags, kind, None) for px, py in found]
+        # Matorral y brezal de OSM: arbustos bajos, que cuestan muy pocos triángulos.
+        scrub_budget = min(budget, opts.max_trees // 3)
+        for f in features:
+            if f.kind != "ground" or f.tags.get("natural") not in ("scrub", "heath") or scrub_budget <= 0:
+                continue
+            zone = f.geom.intersection(area).difference(blocked.buffer(1.0))
+            found = layers.scatter_points(zone, 6.0, rng, scrub_budget)
+            scrub_budget -= len(found)
+            budget -= len(found)
+            planted += [(px, py, f.tags, "scrub", None) for px, py in found]
         if seen_trees and budget > 0:
             # Árboles que se ven en la imagen: no dentro de un bosque o parque ya plantado, ni pegados a un árbol de OSM.
             spots = np.concatenate(seen_trees)
@@ -816,24 +933,33 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                 spots = np.delete(spots, np.unique(near), axis=0)
             rng.shuffle(spots)
             spots = spots[:budget]
-            planted += [(float(px), float(py), {}) for px, py in spots]
+            planted += [(float(px), float(py), {}, "imagery", None) for px, py in spots]
             stats["trees_from_imagery"] = len(spots)
         planted = planted[: opts.max_trees]
         if planted:
             xy = np.array([[p[0], p[1]] for p in planted])
             z = ground_z(xy)
             groups: dict[tuple[str, int], list] = {}
-            for index, ((px, py, tags), pz) in enumerate(zip(planted, z)):
-                species = props.species_for(tags, _hash(index, 7), opts.lat)
-                low, high = TREE_HEIGHTS[species]
-                height = layers.parse_length(tags.get("height")) or float(rng.uniform(low, high))
-                height = min(max(height, 2.5), 45.0)
+            planted_mix = veg.planted_mix()
+            for index, ((px, py, tags, origin, key), pz) in enumerate(zip(planted, z)):
+                # Lo plantado a mano (calles, parques, árboles sueltos) nunca es matorral; el monte sí puede serlo.
+                wild = origin in ("wood", "scrub") or (origin == "imagery" and not urban)  # en ciudad, lo que se ve son árboles plantados
+                mix = veg.mix if wild else planted_mix
+                chance = _hash(key, 7) if key is not None else _hash(index, 7)
+                species = props.species_for(tags, chance, opts.lat, mix)
+                if origin == "scrub" and species != "shrub" and _hash(index, 11) < 0.85:
+                    species = "shrub"
+                low, high = veg.heights(species)
+                height = (layers.parse_length(tags.get("height")) if origin != "scrub" else None) or float(rng.uniform(low, high))
+                height = min(max(height, 0.6 if species == "shrub" else 2.5), 45.0)
                 variant = int(_hash(index, 9) * props.TREE_SPECIES[species][2])
                 groups.setdefault((species, variant), []).append((px, py, pz, rng.uniform(0, 2 * np.pi), rng.uniform(0.85, 1.15), height))
                 tree_points.append(_godot(px, py, pz) + [round(height, 1), species])
+                species_count[species] = species_count.get(species, 0) + 1
             for (species, variant), rows in sorted(groups.items()):
                 build, _, _ = props.TREE_SPECIES[species]
-                prims, model_height = model_prims(f"tree_{species}_{variant + 1}" if variant else f"tree_{species}", lambda: build(variant + 1))
+                name = "shrub" if species == "shrub" else f"tree_{species}"
+                prims, model_height = model_prims(f"{name}_{variant + 1}" if variant else name, lambda: build(variant + 1))
                 inst = np.array(rows)
                 scale = inst[:, 5] / model_height
                 inst[:, 4], inst[:, 5] = scale * inst[:, 4], scale
@@ -1003,6 +1129,8 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
         "country": country,
         "driving_side": rules["driving_side"],
         "context": "urban" if urban else "rural",
+        "water": levels.summary() if levels is not None else {},
+        "vegetation": {**veg.summary(), "planted": dict(sorted(species_count.items(), key=lambda kv: -kv[1]))},
         "ground": {
             "mode": opts.ground if catalog else "satellite",
             "m_per_px": round(px_m, 3) if catalog else round(meters_per_pixel(opts.lat, zoom), 3),

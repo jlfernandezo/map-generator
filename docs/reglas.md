@@ -122,6 +122,14 @@ La regla no se aplica si el edificio mide más de 30 m, ocupa más de 2.500 m² 
 del 60 % del rectángulo que la envuelve: en esos casos adivinar el techo sale peor que dejarlo plano.
 Para volver a techos planos en todo, deja `default_roofs` vacío.
 
+Con `"roofs_by_climate": true` (por omisión) el techo de los tipos de casa de la tabla se adapta al clima
+del lugar: plano en desierto cálido, a dos aguas y más empinado en clima frío, a cuatro aguas y más
+tendido en el trópico. Con `false` la tabla se usa tal cual en todo el mundo:
+
+```json
+{ "buildings": { "roofs_by_climate": false } }
+```
+
 ## Lo que todavía no cubren las reglas
 
 - Bandejones centrales, ciclovías pintadas en la calzada y estacionamientos.

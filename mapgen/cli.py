@@ -12,6 +12,8 @@ from . import __version__
 if TYPE_CHECKING:  # el generador se carga al usarlo: «mapgen doctor» debe poder avisar que falta una biblioteca
     from .scene import Options
 
+from .climate import PROFILES as CLIMATES
+
 
 def _add_generate(sub) -> None:
     p = sub.add_parser("generate", help="Genera un modelo 3D alrededor de un punto")
@@ -36,8 +38,13 @@ def _add_generate(sub) -> None:
     p.add_argument("--no-buildings", action="store_true", help="Sin edificios")
     p.add_argument("--no-roads", action="store_true", help="Sin mallas de calles (quedan en la imagen satelital)")
     p.add_argument("--no-water", action="store_true", help="Sin mallas de agua")
+    p.add_argument("--no-level-water", action="store_true",
+                   help="No emparejar el agua: por omisión lagos y mar quedan planos y los ríos solo bajan, corrigiendo la elevación bajo ellos")
     p.add_argument("--no-trees", action="store_true", help="Sin árboles")
     p.add_argument("--max-trees", type=int, default=6000, help="Máximo de árboles (6000)")
+    p.add_argument("--climate", default="auto", choices=["auto", *CLIMATES],
+                   help="Clima con que se elige la vegetación sin etiquetar y el techo normal de las casas. "
+                        "auto (por omisión) lo deduce de la latitud, la altura, la región y lo que se ve en el lugar")
     p.add_argument("--no-furniture", action="store_true", help="Sin faroles, semáforos, bancas ni paraderos")
     p.add_argument("--no-barriers", action="store_true", help="Sin rejas, muros ni setos")
     p.add_argument("--night-lights", action="store_true", help="Luces de farol dentro del modelo, y faroles y ventanas que brillan")
@@ -45,6 +52,8 @@ def _add_generate(sub) -> None:
     p.add_argument("--light-intensity", type=float, default=150.0, help="Intensidad de cada luz de farol, en candelas (por omisión: 150)")
     p.add_argument("--light-temperature", type=float, default=3000.0,
                    help="Temperatura de color de los faroles, en Kelvin: 2000 sodio, 3000 cálido, 4000 neutro, 5500 frío (por omisión: 3000)")
+    p.add_argument("--no-roof-details", action="store_true",
+                   help="Sin pretiles, equipos de techo, zócalo comercial (vitrinas) ni balizas en edificios altos")
     p.add_argument("--no-photos", action="store_true", help="No usar fotos de calle para el color de las fachadas")
     p.add_argument("--no-ml-buildings", action="store_true", help="No completar con huellas detectadas en imágenes los edificios que OSM no tiene")
     p.add_argument("--no-landmarks", action="store_true", help="No tratar distinto a los edificios emblemáticos ni consultar Wikidata")
@@ -111,8 +120,10 @@ def options_from_args(args) -> Options:
         buildings=not args.no_buildings,
         roads=not args.no_roads,
         water=not args.no_water,
+        level_water=not args.no_level_water,
         trees=not args.no_trees,
         max_trees=args.max_trees,
+        climate=args.climate,
         collision=not args.no_collision,
         furniture=not args.no_furniture,
         barriers=not args.no_barriers,
@@ -120,6 +131,7 @@ def options_from_args(args) -> Options:
         max_lights=max(1, args.max_lights),
         light_intensity=args.light_intensity,
         light_temperature=min(8000.0, max(1800.0, args.light_temperature)),
+        roof_details=not args.no_roof_details,
         photos=not args.no_photos,
         landmarks=not args.no_landmarks,
         ml_buildings=not args.no_ml_buildings,

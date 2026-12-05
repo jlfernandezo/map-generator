@@ -329,8 +329,33 @@ ROOF_ALIASES = {
 }  # fmt: skip
 
 
-def roof_shape(tags: dict, defaults: dict, poly: Polygon, height: float) -> str:
-    """Forma del techo: la etiqueta ``roof:shape`` manda; si falta, la regla por tipo de edificio."""
+GENERIC_KINDS = {"yes", "residential", "", "building"}
+HOUSE_KINDS = ("house", "detached", "semidetached_house", "bungalow", "terrace", "farm", "cabin", "hut")
+TILE_PITCH = 30.0  # grados: pendiente normal de un techo a dos o cuatro aguas
+
+
+def looks_like_house(tags: dict, poly: Polygon, height: float, urban: bool, tiled_roof_seen: bool) -> bool:
+    """¿Edificio sin tipo que por tamaño es una casa? En ciudad solo si desde arriba se ve techo de tejas."""
+    kind = tags.get("building") or tags.get("building:part") or ""
+    if kind not in GENERIC_KINDS or "building:part" in tags:
+        return False
+    if any(tags.get(k) for k in ("shop", "office", "amenity", "man_made", "aeroway", "railway", "power", "tower:type")):
+        return False
+    if not 25.0 <= poly.area <= 320.0 or height > 10.5:
+        return False
+    return tiled_roof_seen or not urban
+
+
+def _elongation(poly: Polygon) -> float:
+    _, _, _, half_long, half_short = _rectangle_axes(poly)
+    return half_long / max(half_short, 1e-6)
+
+
+def roof_shape(tags: dict, defaults: dict, poly: Polygon, height: float, assume_house: bool = False) -> str:
+    """Forma del techo: la etiqueta ``roof:shape`` manda; si falta, la regla por tipo de edificio.
+
+    ``assume_house``: el edificio no dice qué es (``building=yes``) pero por tamaño y contexto es una casa.
+    """
     tagged = tags.get("roof:shape")
     if tagged:
         return ROOF_ALIASES.get(tagged, "flat")
@@ -338,6 +363,10 @@ def roof_shape(tags: dict, defaults: dict, poly: Polygon, height: float) -> str:
     shape = defaults.get(kind)
     if tags.get("amenity") == "place_of_worship" and not shape:
         shape = defaults.get("church")
+    if not shape and assume_house and kind in GENERIC_KINDS:
+        shape = defaults.get("house")
+        if shape == "hipped" and _elongation(poly) > 1.6:
+            shape = "gabled"  # una casa larga y angosta casi siempre es a dos aguas
     if not shape or height > 30 or poly.area > 2500:
         return "flat"
     # Una planta muy irregular no se adivina: queda plana.
@@ -356,28 +385,38 @@ def _rectangle_axes(poly: Polygon):
     return corners.mean(axis=0), a / max(la, 1e-9), b / max(lb, 1e-9), la / 2, lb / 2
 
 
-def roof_profile(poly: Polygon, shape: str, tags: dict, height: float):
+def _simple_plan(poly: Polygon) -> bool:
+    """Planta que llena bien su rectángulo envolvente: ahí un techo de planos rectos queda bien."""
+    return poly.area / max(1.0, poly.minimum_rotated_rectangle.area) >= 0.6
+
+
+def roof_profile(poly: Polygon, shape: str, tags: dict, height: float, pitch: float = TILE_PITCH):
     """(alto del techo, función xy -> alto sobre el alero). El alero queda en ``tope - alto``."""
     centre, long_axis, short_axis, half_long, half_short = _rectangle_axes(poly)
     rise = parse_length(tags.get("roof:height"))
     if rise is None and tags.get("roof:levels"):
         rise = (parse_length(tags["roof:levels"]) or 0) * LEVEL_HEIGHT
     if rise is None:
+        angle = parse_length(tags.get("roof:angle"))
         if shape == "dome":
             rise = half_short
         elif shape == "pyramidal":
-            rise = half_short * 0.9
+            rise = half_short * (math.tan(math.radians(angle)) if angle and 5 <= angle <= 75 else 0.9)
         elif shape == "skillion":
-            rise = half_short * 0.35
+            rise = 2 * half_short * math.tan(math.radians(angle)) if angle and 2 <= angle <= 60 else half_short * 0.35
         else:
-            rise = half_short * math.tan(math.radians(30))
+            rise = half_short * math.tan(math.radians(angle if angle and 5 <= angle <= 70 else pitch))
         rise = min(rise, 0.45 * height, 9.0 if shape != "dome" else 30.0)
     rise = float(min(max(rise, 0.3), height - 1.5)) if height > 2.0 else 0.0
     boundary = poly.boundary
     inradius = max(0.5, float(shapely.distance(poly.representative_point(), boundary)), half_short * 0.5)
+    simple = _simple_plan(poly)
 
     def across(xy: np.ndarray) -> np.ndarray:
         return (np.asarray(xy) - centre) @ short_axis / max(half_short, 1e-6)  # -1..1 de un lado al otro
+
+    def along(xy: np.ndarray) -> np.ndarray:
+        return (np.asarray(xy) - centre) @ long_axis / max(half_long, 1e-6)  # -1..1 de punta a punta
 
     def inward(xy: np.ndarray) -> np.ndarray:
         d = shapely.distance(shapely.points(np.asarray(xy)), boundary)
@@ -391,6 +430,12 @@ def roof_profile(poly: Polygon, shape: str, tags: dict, height: float):
         fn = lambda xy: rise * np.clip((across(xy) + 1.0) / 2.0, 0.0, 1.0)
     elif shape == "dome":
         fn = lambda xy: rise * np.sqrt(np.clip(1.0 - (1.0 - inward(xy)) ** 2, 0.0, 1.0))
+    elif shape == "hipped" and simple:
+        # Cuatro aguas sobre el rectángulo envolvente: sube con la distancia al lado más cercano.
+        ratio = half_long / max(half_short, 1e-6)
+        fn = lambda xy: rise * np.clip(np.minimum(1.0 - np.abs(across(xy)), ratio * (1.0 - np.abs(along(xy)))), 0.0, 1.0)
+    elif shape == "pyramidal" and simple:
+        fn = lambda xy: rise * np.clip(np.minimum(1.0 - np.abs(across(xy)), 1.0 - np.abs(along(xy))), 0.0, 1.0)
     elif shape in ("hipped", "pyramidal"):
         fn = lambda xy: rise * inward(xy)
     else:
@@ -398,9 +443,59 @@ def roof_profile(poly: Polygon, shape: str, tags: dict, height: float):
     return rise, fn
 
 
-def add_shaped_roof(mesh: MeshBuilder, piece: Polygon, profile, eave: float, uv_fn, colour, cell: float):
-    """Techo con pendiente sobre ``piece``: se corta en celdas y cada cara lleva su propia normal."""
-    for part in split_by_grid(piece, piece.bounds, cell):
+def roof_faces(poly: Polygon, shape: str) -> list[Polygon] | None:
+    """Zonas del plano donde el techo es un solo plano recto (aguas), o ``None`` si la forma es curva.
+
+    Con ellas el techo sale exacto y con muy pocos triángulos: cada agua es la planta recortada a su zona.
+    """
+    if shape not in ("gabled", "skillion", "hipped", "pyramidal"):
+        return None
+    if shape in ("hipped", "pyramidal") and not _simple_plan(poly):
+        return None
+    centre, long_axis, short_axis, a, b = _rectangle_axes(poly)
+    if a < 0.2 or b < 0.2:
+        return None
+    m = 2.0  # margen: las zonas cubren un poco más que el rectángulo
+
+    def world(points) -> Polygon:
+        return Polygon([centre + u * long_axis + v * short_axis for u, v in points])
+
+    if shape == "skillion":
+        return [world([(-a - m, -b - m), (a + m, -b - m), (a + m, b + m), (-a - m, b + m)])]
+    if shape == "gabled":
+        return [world([(-a - m, 0), (a + m, 0), (a + m, b + m), (-a - m, b + m)]), world([(-a - m, -b - m), (a + m, -b - m), (a + m, 0), (-a - m, 0)])]
+    r = max(0.0, a - b) if shape == "hipped" else 0.0  # media cumbrera
+    if shape == "pyramidal":
+        # Las limatesas van a las esquinas del rectángulo; el margen las prolonga en la misma dirección.
+        k = 1.0 + m / max(a, b)
+        corners = [(-a * k, -b * k), (a * k, -b * k), (a * k, b * k), (-a * k, b * k)]
+        return [world([corners[i], corners[(i + 1) % 4], (0.0, 0.0)]) for i in range(4)]
+    return [
+        world([(-a - m, b + m), (-r, 0), (r, 0), (a + m, b + m)]),
+        world([(a + m, -b - m), (r, 0), (-r, 0), (-a - m, -b - m)]),
+        world([(-a - m, -b - m), (-r, 0), (-a - m, b + m)]),
+        world([(a + m, b + m), (r, 0), (a + m, -b - m)]),
+    ]
+
+
+def add_shaped_roof(mesh: MeshBuilder, piece: Polygon, profile, eave: float, uv_fn, colour, cell: float, faces: list | None = None):
+    """Techo con pendiente sobre ``piece``; cada cara lleva su propia normal.
+
+    Con ``faces`` (ver ``roof_faces``) cada agua es un plano exacto; sin ellas, la forma se aproxima cortando en celdas.
+    """
+    parts: list[Polygon] = []
+    if faces:
+        try:
+            for face in faces:
+                parts.extend(polygons_of(piece.intersection(face)))
+        except shapely.errors.GEOSException:
+            parts = []
+        # Si el recorte perdió superficie (geometría rara), se vuelve al método general.
+        if abs(sum(p.area for p in parts) - piece.area) > 0.02 * piece.area + 0.05:
+            parts = []
+    if not parts:
+        parts = split_by_grid(piece, piece.bounds, cell)
+    for part in parts:
         verts, idx = triangulate(part)
         if not len(idx):
             continue
@@ -411,11 +506,25 @@ def add_shaped_roof(mesh: MeshBuilder, piece: Polygon, profile, eave: float, uv_
         mesh.add(pos, np.repeat(normal, 3, axis=0), np.arange(len(pos)), uv_fn(verts[idx]), colour)
 
 
-def add_roof_gables(mesh: MeshBuilder, poly: Polygon, profile, eave: float, colour, cell: float):
+def add_roof_gables(mesh: MeshBuilder, poly: Polygon, profile, eave: float, colour, cell: float, faces: list | None = None):
     """Cierra el muro entre el alero y el techo donde este sube sobre el borde (hastiales)."""
     poly = orient(poly, 1.0)
     for ring in [poly.exterior, *poly.interiors]:
-        xy = np.asarray(ring.segmentize(cell).coords)
+        if faces:
+            # Con aguas planas basta cortar el borde donde cambia de agua: en cada tramo el techo sube recto.
+            marks = [0.0, ring.length]
+            for face in faces:
+                try:
+                    hits = ring.intersection(face.boundary)
+                except shapely.errors.GEOSException:
+                    continue
+                for geom in getattr(hits, "geoms", [hits]):
+                    marks += [float(ring.project(shapely.Point(c))) for c in geom.coords] if not geom.is_empty and geom.geom_type in ("Point", "LineString") else []
+            marks += [float(ring.project(shapely.Point(c))) for c in ring.coords[:-1]]
+            marks = sorted(set(round(v, 3) for v in marks))
+            xy = np.array([ring.interpolate(d).coords[0] for d in marks])
+        else:
+            xy = np.asarray(ring.segmentize(cell).coords)
         rise = profile(xy)
         for k in range(len(xy) - 1):
             if rise[k] < 0.03 and rise[k + 1] < 0.03:
@@ -432,6 +541,136 @@ def add_roof_gables(mesh: MeshBuilder, poly: Polygon, profile, eave: float, colo
                 np.full((4, 2), 0.004),  # zona de muro liso de la textura
                 colour,
             )
+
+
+# ---------------------------------------------------- detalles: zócalo comercial, pretil, equipos de techo
+
+RETAIL_BUILDINGS = {"retail", "commercial", "supermarket", "kiosk", "shop"}
+RETAIL_AMENITIES = {"restaurant", "cafe", "bar", "pub", "fast_food", "bank", "pharmacy", "cinema", "nightclub", "ice_cream", "food_court", "marketplace", "biergarten"}
+SHOPFRONT_HEIGHT = 3.8  # alto del zócalo comercial
+SHOPFRONT_BAY = 3.6  # ancho de cada vitrina
+
+
+def is_retail(tags: dict) -> bool:
+    """¿Las etiquetas (de un edificio o de un punto dentro de él) dicen que hay comercio a la calle?"""
+    if tags.get("shop") and tags["shop"] not in ("no", "vacant"):
+        return True
+    if tags.get("building") in RETAIL_BUILDINGS or tags.get("building:use") in RETAIL_BUILDINGS:
+        return True
+    return tags.get("amenity") in RETAIL_AMENITIES or tags.get("tourism") == "hotel"
+
+
+def add_shopfront(mesh: MeshBuilder, poly: Polygon, low: float, high: float, colour, osm_id: int, bay_width: float = SHOPFRONT_BAY):
+    """Franja de vitrinas entre ``low`` y ``high`` en todos los muros: una vitrina entera por módulo."""
+    u_shift = int(_hash01(osm_id, 5) * FACADE_BAYS)
+    poly = orient(poly, 1.0)
+    for line in [poly.exterior, *poly.interiors]:
+        ring = np.asarray(line.coords)[:-1]
+        if len(ring) < 3:
+            continue
+        nxt = np.roll(ring, -1, axis=0)
+        lengths = np.linalg.norm(nxt - ring, axis=1)
+        for run in _wall_runs(ring):
+            total = float(lengths[run].sum())
+            if total < 0.05:
+                continue
+            if total >= 2.4:
+                bays = max(1, round(total / bay_width))
+                u0, u_per_m = u_shift / FACADE_BAYS, bays / total / FACADE_BAYS
+            else:  # muro corto: solo el machón, sin vitrina
+                u0, u_per_m = 0.01 / FACADE_BAYS, 0.03 / total / FACADE_BAYS
+            done = 0.0
+            for i in run:
+                length = float(lengths[i])
+                if length < 1e-4:
+                    continue
+                p0, p1 = ring[i], nxt[i]
+                normal = np.array([(p1[1] - p0[1]) / length, -(p1[0] - p0[0]) / length, 0.0], dtype=np.float32)
+                ua, ub = u0 + done * u_per_m, u0 + (done + length) * u_per_m
+                done += length
+                mesh.add(
+                    [[p0[0], p0[1], low], [p1[0], p1[1], low], [p1[0], p1[1], high], [p0[0], p0[1], high]],
+                    normal,
+                    [0, 1, 2, 0, 2, 3],
+                    [[ua, 1.0], [ub, 1.0], [ub, 0.0], [ua, 0.0]],
+                    colour,
+                )
+
+
+def add_parapet(mesh: MeshBuilder, poly: Polygon, top: float, height: float, colour):
+    """Pretil: el muro sigue un poco sobre el techo plano, con cara hacia afuera y hacia adentro."""
+    poly = orient(poly, 1.0)
+    plain = np.full((4, 2), 0.004)
+    inner = np.asarray(colour, dtype=np.float32) * 0.8
+    for line in [poly.exterior, *poly.interiors]:
+        ring = np.asarray(line.coords)
+        for p0, p1 in zip(ring[:-1], ring[1:]):
+            length = float(np.linalg.norm(p1 - p0))
+            if length < 0.05:
+                continue
+            normal = np.array([(p1[1] - p0[1]) / length, -(p1[0] - p0[0]) / length, 0.0], dtype=np.float32)
+            quad = [[p0[0], p0[1], top], [p1[0], p1[1], top], [p1[0], p1[1], top + height], [p0[0], p0[1], top + height]]
+            mesh.add(quad, normal, [0, 1, 2, 0, 2, 3], plain, colour)
+            mesh.add(quad, -normal, [0, 2, 1, 0, 3, 2], plain, inner)
+
+
+def add_oriented_box(mesh: MeshBuilder, centre, axis, half_u: float, half_v: float, z0: float, z1: float, colour, bottom: bool = False):
+    """Caja apoyada en ``z0``, con un lado a lo largo de ``axis`` (vector unitario en el plano)."""
+    axis = np.asarray(axis, dtype=np.float64)
+    side = np.array([-axis[1], axis[0]])
+    c = np.asarray(centre, dtype=np.float64)
+    corners = [c - axis * half_u - side * half_v, c + axis * half_u - side * half_v, c + axis * half_u + side * half_v, c - axis * half_u + side * half_v]
+    shade = np.asarray(colour, dtype=np.float32)
+    for k in range(4):
+        p0, p1 = corners[k], corners[(k + 1) % 4]
+        d = p1 - p0
+        normal = np.array([d[1], -d[0], 0.0]) / max(1e-9, np.linalg.norm(d))
+        mesh.add([[*p0, z0], [*p1, z0], [*p1, z1], [*p0, z1]], normal.astype(np.float32), [0, 1, 2, 0, 2, 3], None, shade * (0.8 + 0.1 * (k % 2)))
+    mesh.add([[*p, z1] for p in corners], UP, [0, 1, 2, 0, 2, 3], None, shade)
+    if bottom:
+        mesh.add([[*p, z0] for p in corners], -UP, [0, 2, 1, 0, 3, 2], None, shade * 0.6)
+
+
+def rooftop_units(poly: Polygon, osm_id: int, height: float, wanted: int) -> list[tuple]:
+    """Lugares para equipos sobre un techo plano grande: (centro, eje, medio largo, medio ancho, alto).
+
+    Se alinean con el edificio, lejos del borde y sin pisarse. Si no caben, la lista sale vacía o más corta.
+    """
+    inner = poly.buffer(-2.5)
+    if inner.is_empty or wanted <= 0:
+        return []
+    centre, long_axis, short_axis, half_long, half_short = _rectangle_axes(poly)
+    side = np.array([-long_axis[1], long_axis[0]])
+    out: list[tuple] = []
+    for k in range(wanted * 6):
+        if len(out) >= wanted:
+            break
+        u = (_hash01(osm_id, 40 + 3 * k) * 2 - 1) * max(0.0, half_long - 2.5)
+        v = (_hash01(osm_id, 41 + 3 * k) * 2 - 1) * max(0.0, half_short - 2.5)
+        c = centre + u * long_axis + v * short_axis
+        big = not out and height >= 25.0  # la primera caja de un edificio alto es la sala de ascensores
+        size = _hash01(osm_id, 42 + 3 * k)
+        hu, hv, tall = (2.6 + size, 1.8 + 0.6 * size, 2.8 + 0.6 * size) if big else (1.0 + 1.2 * size, 0.7 + 0.6 * size, 1.1 + 0.9 * size)
+        foot = Polygon([c - long_axis * hu - side * hv, c + long_axis * hu - side * hv, c + long_axis * hu + side * hv, c - long_axis * hu + side * hv])
+        if not inner.contains(foot) or any(np.linalg.norm(c - other[0]) < hu + other[2] + 1.5 for other in out):
+            continue
+        out.append((c, long_axis, hu, hv, tall))
+    return out
+
+
+def beacon_points(poly: Polygon, count: int = 4) -> np.ndarray:
+    """Esquinas más salientes de la planta (hacia los cuatro lados), corridas un poco hacia adentro: para balizas."""
+    centre, long_axis, short_axis, _, _ = _rectangle_axes(poly)
+    ring = np.asarray(poly.exterior.coords)[:-1]
+    rel = ring - centre
+    picks: list[int] = []
+    for axis in (long_axis + short_axis, -long_axis - short_axis, long_axis - short_axis, short_axis - long_axis)[:count]:
+        best = int(np.argmax(rel @ axis))
+        if best not in picks:
+            picks.append(best)
+    pts = ring[picks]
+    inward = centre - pts
+    return pts + inward / np.maximum(1e-6, np.linalg.norm(inward, axis=1, keepdims=True)) * 0.8
 
 
 # --------------------------------------------------------------------- calles
