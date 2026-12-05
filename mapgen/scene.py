@@ -21,6 +21,7 @@ from shapely.ops import unary_union
 from . import footprints as ml_footprints
 from . import catalog as material_catalog
 from . import barriers, ground, landmarks, layers, photos, props, textures
+from . import places, roadgraph
 from .fetch import FetchError, Fetcher
 from .geo import Projection, meters_per_pixel
 from .gltf import Material, MeshBuilder, Node, bake_instances, load_glb, split_node, write_glb
@@ -79,6 +80,8 @@ class Options:
     rules: dict | None = None  # reglas sueltas que se aplican encima del archivo
     models_dir: str | None = None  # carpeta con modelos .glb propios
     instancing: bool = False  # árboles y mobiliario como copias (EXT_mesh_gpu_instancing): Godot las necesita con su complemento
+    graph: bool = True  # grafo de calles para navegación, en un archivo «_grafo.json» junto al modelo
+    places: bool = True  # lugares con nombre, direcciones y nombres de calles dentro del .json
     cache_dir: str = ".mapgen-cache"
     offline: bool = False  # no usar la red: solo lo que ya está en la caché
     seed: int = 1
@@ -1001,6 +1004,14 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
         "landmarks": landmark_rows,
         "photos": [{"source": p.source, "id": p.id, "url": p.page_url, "position": _godot(p.x, p.y, 0.0), "heading": p.heading} for p in used_photos],
     }
+    # ---- datos para el juego: grafo de calles (archivo aparte) y lugares con nombre
+    if opts.graph:
+        graph = roadgraph.build(osm, proj, bounds, hf, rules, country, urban, streets)
+        meta["graph"] = summary["graph"] = roadgraph.export(out.with_name(out.stem + "_grafo.json"), graph)
+    if opts.places:
+        found = places.collect(osm, features, proj, area, hf, {rec["feat"].osm_id: rec["height"] for rec in records})
+        meta.update(found)
+        summary["places"] = meta["places"] = places.counts(found)
     meta_path = out.with_suffix(".json")
     meta_path.write_text(json.dumps(meta, ensure_ascii=False), encoding="utf-8")
     summary["metadata"] = str(meta_path)
