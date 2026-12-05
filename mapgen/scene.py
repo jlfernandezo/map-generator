@@ -21,6 +21,8 @@ from shapely.ops import unary_union
 from . import footprints as ml_footprints
 from . import catalog as material_catalog
 from . import barriers, ground, landmarks, layers, photos, props, textures
+from . import rails as railways
+from . import signs as road_signs
 from .fetch import FetchError, Fetcher
 from .geo import Projection, meters_per_pixel
 from .gltf import Material, MeshBuilder, Node, bake_instances, load_glb, split_node, write_glb
@@ -149,6 +151,8 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
     if rules.get("driving_side", "auto") == "auto":
         # El lado de conducción sale del país del punto elegido; si no se sabe, derecha.
         rules["driving_side"] = "left" if country in LEFT_HAND_TRAFFIC else "right"
+    if rules.get("country", "auto") == "auto":
+        rules["country"] = country  # estilos de pintura y señales del país
     features = parse_osm(osm, proj)
     sea = unary_union(sea_polygons(features, area))
 
@@ -676,28 +680,50 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
     streets = None
     if opts.roads:
         say(0.74, "Trazando calles y veredas")
-        streets = build_streets(features, hf, area, rules, footprints, water_geom, drape_cell, urban, looks_unpaved if sat_refs else None)
+        tracks = railways.plan(features, rules)
+        streets = build_streets(features, hf, area, rules, footprints, water_geom, drape_cell, urban, looks_unpaved if sat_refs else None,
+                                reserved=railways.corridor(tracks))  # fmt: skip
         stats["roads"] = streets.count
-        rails = layers.buffer_lines([(f.geom, 3.0) for f in features if f.kind == "rail"], area).difference(streets.carriage)
-        rail_mesh = MeshBuilder()
-        layers.drape(rail_mesh, rails, hf, bounds, drape_cell, 0.12, 4.0)
-        streets.meshes["Rails"] = rail_mesh
+        railway = railways.build(tracks, features, hf, area, rules, drape_cell, streets, water_geom)
+        streets.meshes.update(railway.meshes)
+        # Sobre las vías y los andenes, igual que sobre un puente, no se planta ni se cierra nada.
+        streets.decks = unary_union([streets.decks, railway.footprint])
+        stats["rail_m"], stats["platforms"] = int(round(railway.length)), railway.platforms
+        asphalt = ("asphalt", lambda: dict(image=textures.asphalt(), repeat=True, roughness=0.9))
+        paving = ("sidewalk", lambda: dict(image=textures.pavement(), repeat=True, roughness=0.9))
+        concrete_spec = ("concrete", lambda: dict(image=textures.concrete(), repeat=True, roughness=0.9))
+        paint = dict(color=(0.92, 0.92, 0.88, 1.0), roughness=0.6)
+        if railway.textured_sleepers:
+            sleeper_spec = dict(image=railways.sleeper_texture(rules["rails"]["sleeper_colour"]), image_mime="image/png", repeat=True, alpha_cutoff=0.5, roughness=0.9)
+        else:
+            sleeper_spec = dict(roughness=0.9)
+        # Malla -> (material, cómo se arma, si se puede pisar)
         mat_args = {
-            "Roads": ("asphalt", lambda: dict(image=textures.asphalt(), repeat=True, roughness=0.9)),
-            "RoadsUnpaved": ("gravel", lambda: dict(image=textures._encode(textures.ground_tile("gravel")), repeat=True, roughness=1.0)),
-            "Sidewalks": ("sidewalk", lambda: dict(image=textures.pavement(), repeat=True, roughness=0.9)),
-            "Markings": dict(color=(0.92, 0.92, 0.88, 1.0), roughness=0.6),
-            "Rails": dict(color=(0.16, 0.14, 0.13, 1.0), roughness=0.95),
-            "Bridges": ("concrete", lambda: dict(image=textures.concrete(), repeat=True, roughness=0.9)),
+            "Roads": ("Roads", asphalt, True),
+            "RoadsUnpaved": ("RoadsUnpaved", ("gravel", lambda: dict(image=textures._encode(textures.ground_tile("gravel")), repeat=True, roughness=1.0)), True),
+            "Sidewalks": ("Sidewalks", paving, True),
+            "Paths": ("Sidewalks", paving, False),
+            "Markings": ("Markings", paint, False),
+            "ColouredLanes": ("ColouredLanes", dict(roughness=0.85), True),
+            "Medians": ("Medians", None, True),
+            "Bridges": ("Concrete", concrete_spec, True),
+            "Ballast": ("Ballast", dict(image=railways.ballast_texture(), repeat=True, roughness=1.0), True),
+            "Sleepers": ("Sleepers", sleeper_spec, False),
+            "RailSteel": ("RailSteel", dict(color=(0.9, 0.9, 0.9, 1.0), roughness=0.35, metallic=0.85), False),
+            "TramBed": ("Concrete", concrete_spec, True),
+            "RailBridges": ("Concrete", concrete_spec, True),
+            "Platforms": ("Sidewalks", paving, True),
+            "PlatformEdges": ("Markings", paint, False),
         }
-        stats["bridges"] = len(streets.spans)
+        stats["bridges"], stats["rail_bridges"] = len(streets.spans), len(railway.spans)
         for name, mesh in streets.meshes.items():
             if not mesh.empty:
-                mat_name = "Sidewalks" if name == "Paths" else "Concrete" if name == "Bridges" else name
-                suffix = col if name in ("Roads", "RoadsUnpaved", "Sidewalks", "Bridges") else ""
-                spec = mat_args[name if name == "Bridges" else mat_name]
-                index = pbr(mat_name, *spec)[0] if isinstance(spec, tuple) else material(mat_name, **spec)
-                nodes.append(Node(name + suffix, [(mesh, index)]))
+                mat_name, spec, solid = mat_args[name]
+                if spec is None:
+                    index = ground_material("grass")[0]
+                else:
+                    index = pbr(mat_name, *spec)[0] if isinstance(spec, tuple) else material(mat_name, **spec)
+                nodes.append(Node(name + (col if solid else ""), [(mesh, index)]))
 
     # ---- aeropuertos y muelles
     airfield = [(f.geom, layers.parse_length(f.tags.get("width")) or (45.0 if f.kind == "runway" else 20.0)) for f in features if f.kind in ("runway", "taxiway")]
@@ -892,6 +918,15 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                     chosen = lamp_lights[::step]
                     nodes.append(Node("LampLights", lights=chosen))
                     stats["lights"] = len(chosen)
+
+    if opts.furniture and streets and streets.signs:
+        xy = np.array([[row[0], row[1]] for row in streets.signs])
+        z = ground_z(xy)
+        poles, plates, atlas = road_signs.build(streets.signs, z, rules)
+        nodes.append(Node("Signs", [(poles, material("Props", roughness=0.55, metallic=0.3)),
+                                    (plates, material("Signs", image=atlas, image_mime="image/png", alpha_cutoff=0.5, roughness=0.6))]))  # fmt: skip
+        furniture["signs"] = [_godot(px, py, pz) + [round(float(row[2]), 3), row[3], row[4]] for (px, py), pz, row in zip(xy, z, streets.signs)]
+        stats["signs"] = len(streets.signs)
 
     # ---- exportación
     say(0.95, "Escribiendo el modelo")

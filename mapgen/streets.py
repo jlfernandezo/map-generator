@@ -10,10 +10,10 @@ import shapely
 from shapely.geometry import LineString, Point, Polygon
 from shapely.ops import substring, unary_union
 
-from . import bridges, layers
+from . import bridges, layers, roadmarks
 from .gltf import MeshBuilder
 from .osm import Feature, parse_length
-from .rules import road_rule
+from .rules import country_style, road_rule
 from .terrain import HeightField
 
 ROAD_OFFSET = 0.05  # la calzada va apenas sobre el terreno
@@ -33,6 +33,17 @@ class Way:
     rule: dict
     unpaved: bool = False  # ripio o tierra: sin veredas, sin demarcación y sin faroles
     lit: bool = True  # False: la regla no le pone faroles
+    track_left: float = 0.0  # ciclovía segregada, a la altura de la vereda
+    track_right: float = 0.0
+    # Franjas a nivel de calzada fuera de las pistas: ciclovía pintada y estacionamiento, por lado.
+    extra_left: float = 0.0
+    extra_right: float = 0.0
+    cycle: dict = field(default_factory=dict)  # lado ("left"/"right") -> "lane" | "track"
+    parking: dict = field(default_factory=dict)  # lado -> "parallel" | "diagonal" | "perpendicular"
+
+    def edge(self, side: float) -> float:
+        """Distancia del eje al borde de la calzada por un lado (positivo: izquierda)."""
+        return self.width / 2 + (self.extra_left if side > 0 else self.extra_right)
 
 
 @dataclass
@@ -44,14 +55,17 @@ class Streets:
     lines: list = field(default_factory=list)
     count: int = 0
     spans: list = field(default_factory=list)  # puentes y pasos sobre nivel
+    signs: list = field(default_factory=list)  # señales: (x, y, giro, tipo, texto)
+    medians: object = None  # bandejones centrales
     decks: object = None  # planta de los puentes: nada crece ni se planta ahí
 
     def ground_offset(self, x, y) -> np.ndarray:
         """Cuánto sobre el terreno queda el piso en cada punto (vereda o calzada)."""
         x, y = np.atleast_1d(np.asarray(x, dtype=np.float64)), np.atleast_1d(np.asarray(y, dtype=np.float64))
         out = np.zeros(len(x))
-        if self.sidewalks is not None and not self.sidewalks.is_empty:
-            out[shapely.contains_xy(self.sidewalks, x, y)] = self._sidewalk_top
+        raised = self._raised if self._raised is not None else self.sidewalks
+        if raised is not None and not raised.is_empty:
+            out[shapely.contains_xy(raised, x, y)] = self._sidewalk_top
         # Lo que está sobre un puente se apoya en el tablero, salvo que pertenezca a la calle que pasa por debajo.
         for span in self.spans:
             on = shapely.contains_xy(span.footprint().buffer(1.0), x, y)
@@ -67,6 +81,7 @@ class Streets:
     _sidewalk_top: float = 0.2
     _hf: object = None
     _near_ground: object = None  # calzadas a nivel con su borde: ahí manda el suelo
+    _raised: object = None  # todo lo que queda a la altura de la vereda: veredas, bandejones y ciclovías segregadas
 
 
 def classify_way(feature: Feature, rules: dict) -> Way | None:
@@ -241,7 +256,8 @@ def _along(way: Way, spacing: float, offset: float, alternate: bool, phase: floa
         sides = [1.0 if k % 2 == 0 else -1.0] if alternate else [1.0, -1.0]
         for side in sides:
             # izquierda del sentido = (-dy, dx)
-            x, y = p.x - dy * offset * side, p.y + dx * offset * side
+            reach = offset + (way.extra_left if side > 0 else way.extra_right)
+            x, y = p.x - dy * reach * side, p.y + dx * reach * side
             out.append((x, y, math.atan2(-dx * side, dy * side)))  # +x del modelo mira a la calzada
     return out
 
@@ -308,15 +324,183 @@ def paint_offsets(w: Way, marks: dict, lane: float) -> list[tuple[float, bool]]:
     return offsets
 
 
+def _band(line: LineString, a: float, b: float):
+    """Franja entre dos paralelas a la vía, a ``a`` y ``b`` metros del eje (positivo: a la izquierda)."""
+
+    def side(distance: float):
+        return line.buffer(distance, single_sided=True, join_style="round", quad_segs=3) if abs(distance) > 1e-6 else Polygon()
+
+    low, high = min(a, b), max(a, b)
+    if low >= 0:
+        return side(high).difference(side(low))
+    if high <= 0:
+        return side(low).difference(side(high))
+    return unary_union([side(low), side(high)])
+
+
+def lane_layout(w: Way, direction: int, driving_right: bool, lane: float, count: int | None = None) -> list[tuple[float, float]]:
+    """Pistas de un sentido, de izquierda a derecha de quien avanza: (distancia al eje de la vía, ancho).
+
+    La distancia va en el marco de la vía (positivo a la izquierda de como está dibujada), así que sirve
+    directo para desplazar su eje. ``count`` fuerza cuántas pistas hay (las que anota ``turn:lanes``).
+    """
+    total = max(1, w.lanes)
+    if w.oneway:
+        n = count or total
+        width = min(lane, w.width / n) if n == total else w.width / n
+        return [((n / 2 - k - 0.5) * width, width) for k in range(n)]
+    tags = w.feature.tags
+    forward = int(parse_length(tags.get("lanes:forward")) or 0) or max(1, total // 2)
+    backward = int(parse_length(tags.get("lanes:backward")) or 0) or max(1, total - forward)
+    n = count or (forward if direction > 0 else backward)
+    width = min(lane, w.width / 2 / n)
+    out = []
+    for k in range(n):
+        own = -(k + 0.5) * width if driving_right else (n - k - 0.5) * width  # en el marco de quien avanza
+        out.append((own * direction, width))
+    return out
+
+
+def apply_lane_tags(w: Way, rules: dict, driving_right: bool, built=None) -> None:
+    """Franjas laterales de la vía según OSM: ciclovía y estacionamiento. Ensanchan la calzada solo si caben."""
+    tags = w.feature.tags
+    if w.unpaved or bridges.is_bridge(tags) or w.highway in ("motorway", "motorway_link", "trunk_link", "track", "busway"):
+        return
+    cycle = roadmarks.cycle_sides(tags, w.oneway, driving_right)
+    parking = roadmarks.parking_sides(tags)
+    for name, sign in (("left", 1.0), ("right", -1.0)):
+        extra = float(rules["cycleways"]["lane_width"]) if cycle[name] == "lane" else 0.0
+        if parking[name]:
+            extra += float(rules["parking"][parking[name]])
+        track = float(rules["cycleways"]["track_width"]) if cycle[name] == "track" else 0.0
+        if extra + track <= 0:
+            continue
+        # Contra una fachada no hay dónde: ese lado queda como estaba.
+        strip = _band(w.line, sign * w.width / 2, sign * (w.width / 2 + extra + track))
+        if strip.is_empty or (built is not None and len(built.query(strip, predicate="intersects"))):
+            continue
+        if cycle[name]:
+            w.cycle[name] = cycle[name]
+        if parking[name]:
+            w.parking[name] = parking[name]
+        if sign > 0:
+            w.extra_left, w.track_left = extra, track
+        else:
+            w.extra_right, w.track_right = extra, track
+
+
+def crosswalk_style(tags: dict, marks: dict, style: dict, signalised: bool) -> str:
+    """Estilo de un paso peatonal: lo que diga ``crossing:markings`` o, si no, la regla del país."""
+    tagged = tags.get("crossing:markings", "")
+    for prefix, kind in (("zebra", "zebra"), ("ladder", "ladder"), ("lines", "lines"), ("dashes", "dashes"), ("dots", "dashes")):
+        if tagged.startswith(prefix):
+            return kind
+    if tagged in ("surface", "pictograms", "rainbow"):
+        return "none"
+    key = "crosswalk_style_signals" if signalised else "crosswalk_style"
+    if marks.get(key, "auto") != "auto":
+        return marks[key]
+    return style.get("crosswalk_signals" if signalised else "crosswalk", "zebra")
+
+
+def crosswalk(kind: str, width: float, depth: float, stripe: float, gap: float) -> list[Polygon]:
+    """Pintura de un paso peatonal en el marco local: ``x`` a lo ancho de la calzada, ``y`` a lo largo."""
+    shapes = []
+    half = width / 2 - 0.2
+    if kind in ("zebra", "ladder"):
+        count = max(2, int((width - 0.4) // (stripe + gap)))
+        span = count * (stripe + gap) - gap
+        for k in range(count):
+            across = -span / 2 + k * (stripe + gap)
+            shapes.append(shapely.box(across, -depth / 2, across + stripe, depth / 2))
+    if kind in ("lines", "ladder"):
+        shapes += [shapely.box(-half, sign * depth / 2 - 0.15, half, sign * depth / 2 + 0.15) for sign in (-1.0, 1.0)]
+    if kind == "dashes":
+        for sign in (-1.0, 1.0):
+            shapes += [shapely.box(x, sign * depth / 2 - 0.1, min(half, x + 0.5), sign * depth / 2 + 0.1) for x in np.arange(-half, half - 0.2, 1.0)]
+    return shapes
+
+
+def median_areas(roads: list[Way], carriage, max_width: float, built=None):
+    """Bandejones centrales: el espacio entre dos calzadas de un sentido que corren paralelas y cerca.
+
+    No depende de nombres ni de etiquetas: basta que las dos vías vayan lado a lado (en sentidos opuestos
+    o en el mismo) con una separación entre bordes de hasta ``max_width`` metros.
+    """
+    ways = [
+        w
+        for w in roads
+        if w.oneway and not w.unpaved and w.line is not None and "link" not in w.highway and w.highway not in ("service", "track")
+        and w.feature.tags.get("junction") not in ("roundabout", "circular")
+    ]  # fmt: skip
+    if len(ways) < 2:
+        return Polygon()
+    tree = shapely.STRtree([w.line for w in ways])
+    quads = []
+    for i, a in enumerate(ways):
+        xy = np.asarray(a.line.segmentize(6.0).coords)
+        tangent = np.gradient(xy, axis=0)
+        tangent /= np.maximum(np.linalg.norm(tangent, axis=1, keepdims=True), 1e-9)
+        near = [j for j in tree.query(a.line.buffer(max_width + a.width + 12.0), predicate="intersects") if j != i]
+        if not near:
+            continue
+        points = shapely.points(xy)
+        hits: list[tuple[int, np.ndarray] | None] = [None] * len(xy)
+        best = np.full(len(xy), np.inf)
+        for j in near:
+            b = ways[int(j)]
+            along = shapely.line_locate_point(b.line, points)
+            foot = shapely.get_coordinates(shapely.line_interpolate_point(b.line, along))
+            reach = foot - xy
+            distance = np.linalg.norm(reach, axis=1)
+            gap = distance - a.width / 2 - b.width / 2
+            for k in np.flatnonzero((gap >= 0.6) & (gap <= max_width) & (gap < best)):
+                tb = _direction(b.line, float(along[k]))
+                if abs(tangent[k, 0] * tb[0] + tangent[k, 1] * tb[1]) < 0.8:
+                    continue
+                if abs(reach[k] @ tangent[k]) > 0.35 * distance[k]:
+                    continue  # el punto más cercano no está al frente: es la punta de la otra vía
+                best[k] = gap[k]
+                hits[k] = (int(j), foot[k])
+        for k in range(len(xy) - 1):
+            if hits[k] is None or hits[k + 1] is None or hits[k][0] != hits[k + 1][0]:
+                continue
+            quad = Polygon([xy[k], xy[k + 1], hits[k + 1][1], hits[k][1]])
+            if quad.is_valid and quad.area > 0.5:
+                quads.append(quad)
+    if not quads:
+        return Polygon()
+    region = unary_union(quads).buffer(0.6, quad_segs=2).buffer(-0.6, quad_segs=2).difference(carriage)
+    region = region.buffer(-0.3, quad_segs=2).buffer(0.3, quad_segs=2)
+    pieces = [p for p in layers.polygons_of(region) if p.area > 6.0 and not (built is not None and len(built.query(p, predicate="intersects")))]
+    return unary_union(pieces) if pieces else Polygon()
+
+
 def build_streets(
-    features: list[Feature], hf: HeightField, area, rules: dict, footprints: list, water, cell: float, urban: bool = True, looks_unpaved=None
+    features: list[Feature],
+    hf: HeightField,
+    area,
+    rules: dict,
+    footprints: list,
+    water,
+    cell: float,
+    urban: bool = True,
+    looks_unpaved=None,
+    reserved=None,
 ) -> Streets:
+    """Calles completas. ``reserved`` es suelo que ocupa otra cosa (la faja del tranvía): ahí no va vereda ni bandejón."""
     result = Streets()
     bounds = area.bounds
+    style = country_style(rules)
+    driving_right = rules.get("driving_side", "right") != "left"
+    right_side = -1.0 if driving_right else 1.0  # lado por el que se conduce, como signo de la distancia al eje
+    built_tree = shapely.STRtree(footprints) if footprints else None
+    built_geom = unary_union(footprints) if footprints else Polygon()
     ways = [w for w in (classify_way(f, rules) for f in features if f.kind == "road") if w is not None]
     roads = [w for w in ways if w.kind == "road"]
     for w in roads:
         apply_context(w, urban, looks_unpaved)
+        apply_lane_tags(w, rules, driving_right, built_tree)
     paths = [w for w in ways if w.kind == "path"]
     result.count = len(ways)
     curb = float(rules["sidewalk"]["curb_height"])
@@ -332,40 +516,284 @@ def build_streets(
     result._sidewalk_top = sidewalk_top
     marks = rules["markings"]
 
+    def widened(group: list[Way]) -> list:
+        return [_band(w.line, s * (w.width / 2 - 0.1), s * w.edge(s)) for w in group for s in (1.0, -1.0) if w.edge(s) > w.width / 2]
+
     carriage = layers.buffer_lines([(w.line, w.width) for w in roads], area)
     ramps = [span.footprint(approaches_only=True) for span in spans if span.kind == "road"]
-    if any(not r.is_empty for r in ramps):
-        carriage = unary_union([carriage, *ramps]).intersection(area)
+    more = [r for r in ramps if not r.is_empty] + widened(roads)
+    if more:
+        carriage = unary_union([carriage, *more]).intersection(area)
     result.carriage = carriage
     result._hf = hf
     if spans and not carriage.is_empty:
         result._near_ground = carriage.buffer(3.0, quad_segs=2)
 
-    # ---- veredas: franja a cada lado, menos la calzada, los edificios y el agua
+    def free(x: float, y: float) -> bool:
+        p = Point(x, y)
+        return area.contains(p) and not carriage.contains(p) and not built_geom.contains(p)
+
+    # ---- bandejones, ciclovías segregadas y veredas: franja a cada lado, menos la calzada, los edificios y el agua
+    blocked = [carriage]
+    if footprints:
+        gap = float(rules["sidewalk"]["building_gap"])
+        blocked.append(built_geom.buffer(gap) if gap > 0 else built_geom)
+    if water is not None and not water.is_empty:
+        blocked.append(water)
+    if reserved is not None and not reserved.is_empty:
+        blocked.append(reserved)
+    blocked = unary_union(blocked)
+    medians = Polygon()
+    if rules["medians"]["enabled"]:
+        medians = median_areas(roads, carriage, float(rules["medians"]["max_width"]), built_tree).intersection(area).difference(blocked)
+    grass = medians.buffer(-float(rules["medians"]["grass_from"]) / 2, quad_segs=2).buffer(float(rules["medians"]["grass_from"]) / 2, quad_segs=2)
+    grass = unary_union([p for p in layers.polygons_of(grass.intersection(medians)) if p.area > 4.0])
+    result.medians = medians
+    tracks = [_band(w.line, s * w.edge(s), s * (w.edge(s) + t)) for w in roads for s, t in ((1.0, w.track_left), (-1.0, w.track_right)) if t > 0]
+    tracks = unary_union(tracks).intersection(area).difference(blocked) if tracks else Polygon()
     strips = []
     for w in roads:
         if w.sidewalk_left > 0:
-            strips.append(w.line.buffer(w.width / 2 + w.sidewalk_left, single_sided=True, join_style="round", quad_segs=3))
+            strips.append(w.line.buffer(w.edge(1.0) + w.track_left + w.sidewalk_left, single_sided=True, join_style="round", quad_segs=3))
         if w.sidewalk_right > 0:
-            strips.append(w.line.buffer(-(w.width / 2 + w.sidewalk_right), single_sided=True, join_style="round", quad_segs=3))
+            strips.append(w.line.buffer(-(w.edge(-1.0) + w.track_right + w.sidewalk_right), single_sided=True, join_style="round", quad_segs=3))
     sidewalks = Polygon()
-    if strips:
-        blocked = [carriage]
-        if footprints:
-            gap = float(rules["sidewalk"]["building_gap"])
-            built = unary_union(footprints)
-            blocked.append(built.buffer(gap) if gap > 0 else built)
-        if water is not None and not water.is_empty:
-            blocked.append(water)
-        # Cerrar las rendijas entre tramos antes de recortar.
-        merged = unary_union(strips).buffer(0.4, quad_segs=2).buffer(-0.4, quad_segs=2)
-        sidewalks = merged.intersection(area).difference(unary_union(blocked))
+    if strips or not medians.is_empty:
+        # Cerrar las rendijas entre tramos antes de recortar. El bandejón angosto y la solera del ancho son vereda.
+        merged = unary_union(strips).buffer(0.4, quad_segs=2).buffer(-0.4, quad_segs=2) if strips else Polygon()
+        sidewalks = unary_union([merged.intersection(area).difference(blocked), medians]).difference(unary_union([grass, tracks]))
         sidewalks = unary_union([p for p in layers.polygons_of(sidewalks.buffer(-0.25).buffer(0.25, quad_segs=2)) if p.area > 3.0])
-        sidewalks = sidewalks.difference(carriage) if not sidewalks.is_empty else sidewalks
-    result.sidewalks = sidewalks
+        sidewalks = sidewalks.difference(unary_union([carriage, grass, tracks])) if not sidewalks.is_empty else sidewalks
 
+    # ---- cruces y pasos peatonales
+    junctions = junction_points(roads)
+    clear = float(marks["junction_clearance"])
+    crossings = [f for f in features if f.kind == "crossing" and f.tags.get("crossing") not in ("no", "unmarked") and f.tags.get("crossing:markings") != "no"]
+    zones = [Point(x, y).buffer(width / 2 + clear, quad_segs=3) for (x, y), width in junctions.items()]
+    tree = shapely.STRtree([w.line for w in roads]) if roads else None
+    white, yellow = [], []  # pintura, por color
+    tinted: dict[tuple, list] = {}  # pavimento de color (ciclovías, pistas de bus): color -> franjas a nivel de calzada
+    depth = float(marks["crosswalk_depth"])
+    stripe, stripe_gap = float(marks["crosswalk_stripe"]), float(marks["crosswalk_gap"])
+    cross_at: dict[int, list[float]] = {}  # pasos peatonales de cada vía, en metros desde su inicio
+    signalised = []  # pasos con semáforo: (nodo, vía)
+    notches = []  # rebajes de solera: (polígono, borde interior, borde exterior)
+    ramp_rule = rules["kerb_ramps"]
+    for node in crossings:
+        if tree is None:
+            break
+        index = int(tree.nearest(node.geom))
+        way = roads[index]
+        if way.line.distance(node.geom) > 1.0 or way.unpaved or way.highway in ("motorway", "trunk", "service", "track"):
+            continue
+        with_signals = node.tags.get("crossing") == "traffic_signals" or node.tags.get("crossing:signals") == "yes"
+        kind = crosswalk_style(node.tags, marks, style, with_signals)
+        at = way.line.project(node.geom)
+        dx, dy = _direction(way.line, at)
+        centre = way.line.interpolate(at)
+        if with_signals:
+            signalised.append((node, way))
+        if kind == "none":
+            continue
+        # El paso cubre toda la calzada, con sus franjas de estacionamiento o ciclovía.
+        shift = (way.extra_left - way.extra_right) / 2
+        cx, cy = centre.x - dy * shift, centre.y + dx * shift
+        shapes = [roadmarks.place(s, cx, cy, dx, dy) for s in crosswalk(kind, way.edge(1.0) + way.edge(-1.0), depth, stripe, stripe_gap)]
+        (yellow if style.get("crosswalk_colour") == "yellow" else white).extend(shapes)
+        cross_at.setdefault(id(way), []).append(at)
+        zones.append(centre.buffer(depth / 2 + 1.0, quad_segs=3))
+        if ramp_rule["enabled"]:
+            half, deep = min(float(ramp_rule["width"]), depth) / 2, float(ramp_rule["depth"])
+            for sign, walk, track in ((1.0, way.sidewalk_left, way.track_left), (-1.0, way.sidewalk_right, way.track_right)):
+                if walk < deep + 0.3 or track > 0:
+                    continue
+                lx, ly, edge = -dy * sign, dx * sign, way.edge(sign)
+                corner = lambda along, out: (centre.x + dx * along + lx * out, centre.y + dy * along + ly * out)
+                if not sidewalks.contains(Point(corner(0.0, edge + deep * 0.6))):
+                    continue
+                inner, outer = [corner(-half, edge - 0.05), corner(half, edge - 0.05)], [corner(half, edge + deep), corner(-half, edge + deep)]
+                notches.append((Polygon(inner + outer), inner, outer))
+    if notches and not sidewalks.is_empty:
+        sidewalks = sidewalks.difference(unary_union([n[0] for n in notches]))
+    result.sidewalks = sidewalks
+    result._raised = unary_union([sidewalks, grass, tracks])
+    no_paint = unary_union(zones) if zones else Polygon()
+
+    line_width = float(marks["line_width"])
+    lane = float(rules["lane_width"])
+    paint_yellow = [float(c) for c in marks["yellow"]]
+    centre_yellow = (style.get("centre") if marks["centre_colour"] == "auto" else marks["centre_colour"]) == "yellow"
+
+    def stroke(into: list, w: Way, distance: float, dash: float, gap: float, width: float) -> None:
+        """Línea pintada paralela al eje de la vía, sin entrar a los cruces."""
+        for part in _lines(w.line.intersection(area)):
+            for shifted in _offset(part, distance):
+                for visible in _lines(shifted.difference(no_paint) if not no_paint.is_empty else shifted):
+                    into += stripe_pieces(visible, dash, gap, width, phase=1.0)
+
+    def spot(w: Way, at: float, lateral: float, direction: int):
+        """Punto a ``lateral`` metros a la izquierda del eje, con el rumbo de quien avanza en ``direction``."""
+        dx, dy = _direction(w.line, at)
+        p = w.line.interpolate(at)
+        return p.x - dy * lateral, p.y + dx * lateral, dx * direction, dy * direction
+
+    def paintable(x: float, y: float) -> bool:
+        return area.contains(Point(x, y)) and not no_paint.contains(Point(x, y))
+
+    # ---- líneas de detención: semáforos, PARE y CEDA EL PASO
+    hold: dict[tuple[int, int], float] = {}  # (vía, sentido) -> dónde se detiene quien llega
+    stop_width, stop_back = float(marks["stop_line_width"]), float(marks["stop_line_setback"])
+    sign_rule = rules["signs"]
+    controls = [(f, None) for f in features if f.kind in ("traffic_signals", "stop", "give_way") and area.contains(f.geom)] + signalised
+    for node, only in controls:
+        if tree is None:
+            break
+        key = (round(node.geom.x, 2), round(node.geom.y, 2))
+        here = [only] if only is not None else [roads[int(i)] for i in tree.query(node.geom.buffer(0.5), predicate="intersects")]
+        here = [w for w in here if not w.unpaved and (w.highway not in ("service", "track") or len(here) == 1)]
+        for w in here:
+            length = w.line.length
+            at = w.line.project(node.geom)
+            ends = list(w.line.coords)
+            if key in junctions:
+                setback = max((o.width for o in here if o is not w), default=w.width) / 2 + stop_back
+                arrivals = ([(1, at - setback)] if at > 0.5 else []) + ([(-1, at + setback)] if not w.oneway and at < length - 0.5 else [])
+            else:
+                want = node.tags.get("traffic_signals:direction") or node.tags.get("direction") or ""
+                # Sin etiqueta, el control mira a quien va hacia el cruce más cercano.
+                ahead = {1: length - at if (round(ends[-1][0], 2), round(ends[-1][1], 2)) in junctions else math.inf,
+                         -1: at if (round(ends[0][0], 2), round(ends[0][1], 2)) in junctions else math.inf}  # fmt: skip
+                if w.oneway:
+                    directions = [1]
+                elif want in ("forward", "backward"):
+                    directions = [1 if want == "forward" else -1]
+                elif min(ahead.values()) < 50.0:
+                    directions = [min(ahead, key=ahead.get)]
+                elif node.kind in ("stop", "give_way"):
+                    directions = [1 if length - at <= at else -1]
+                else:
+                    directions = [1, -1]  # semáforo peatonal a mitad de cuadra: detiene a los dos sentidos
+                arrivals = [(d, at) for d in directions]
+            for direction, s in arrivals:
+                for c in cross_at.get(id(w), []):
+                    if -(depth / 2 + 2.0) <= (c - s) * direction <= depth / 2 + 6.0:
+                        s = c - direction * (depth / 2 + stop_back)  # la línea va antes del paso peatonal
+                if not 1.0 < s < length - 1.0 or (w.highway in ("motorway", "trunk") and node.kind != "traffic_signals"):
+                    continue
+                if abs(hold.get((id(w), direction), math.inf) - s) < 8.0:
+                    continue  # ya hay una línea ahí (semáforo del cruce y de su paso peatonal)
+                side = right_side * direction
+                low, high = (-w.width / 2 + 0.15, w.width / 2 - 0.15) if w.oneway else sorted((side * 0.1, side * (w.width / 2 - 0.15)))
+                x, y, dx, dy = spot(w, s, 0.0, 1)
+                if node.kind == "give_way":
+                    shapes = [shapely.box(-min(high, a + 0.5), -stop_width / 2, -a, stop_width / 2) for a in np.arange(low, high - 0.2, 1.0)]
+                else:
+                    shapes = [shapely.box(-high, -stop_width / 2, -low, stop_width / 2)]
+                white.extend(roadmarks.place(shape, x, y, dx, dy) for shape in shapes)
+                hold[(id(w), direction)] = s
+                if node.kind in ("stop", "give_way") and sign_rule["enabled"]:
+                    px, py, tx, ty = spot(w, s, side * (w.edge(side) + float(sign_rule["offset"])), direction)
+                    if area.contains(Point(px, py)) and not built_geom.contains(Point(px, py)):
+                        result.signs.append((px, py, math.atan2(ty, tx), node.kind, ""))
+
+    # ---- líneas de pista, franjas laterales y símbolos
+    cycle_rule, bus_rule, park_rule = rules["cycleways"], rules["bus_lanes"], rules["parking"]
+
+    def surface_colour(choice: str, fallback: str):
+        name = fallback if choice == "auto" else choice
+        return tuple(float(c) for c in cycle_rule["colours"][name]) if name in cycle_rule["colours"] else None
+
+    cycle_colour = surface_colour(cycle_rule["colour"], style.get("cycle", "none"))
+    bus_colour = surface_colour(bus_rule["colour"], style.get("bus", "none"))
+    bike = roadmarks.bicycle(min(1.3, float(cycle_rule["lane_width"]) - 0.3))
+    bus_text = roadmarks.text(str(bus_rule["text"]))
+    for w in roads:
+        if w.unpaved:
+            continue
+        length = w.line.length
+        for distance, solid in paint_offsets(w, marks, lane):
+            into = yellow if centre_yellow and distance == 0.0 and not w.oneway else white
+            stroke(into, w, distance, float(marks["dash"]), 0.0 if solid else float(marks["gap"]), line_width)
+        for name, sign in (("left", 1.0), ("right", -1.0)):
+            inner = w.width / 2
+            direction = 1 if w.oneway or sign == right_side else -1
+            if w.cycle.get(name) == "lane":
+                wide = float(cycle_rule["lane_width"])
+                stroke(white, w, sign * inner, 3.0, 0.0, line_width)
+                if cycle_colour:
+                    tinted.setdefault(cycle_colour, []).append(_band(w.line, sign * inner, sign * (inner + wide)))
+                for at in np.arange(8.0, length - 4.0, float(cycle_rule["symbol_every"])):
+                    x, y, tx, ty = spot(w, float(at) if direction > 0 else length - float(at), sign * (inner + wide / 2), direction)
+                    if paintable(x, y):
+                        white.append(roadmarks.place(bike, x, y, tx, ty))
+                inner += wide
+            if w.parking.get(name):
+                kind = w.parking[name]
+                deep = float(park_rule[kind])
+                bay = float(park_rule["bay_parallel" if kind == "parallel" else "bay_other"])
+                slant = deep * 0.6 if kind == "diagonal" else 0.0
+                stroke(white, w, sign * inner, 1.0, 1.5, 0.1)
+                for at in np.arange(6.0, length - 6.0 - slant, bay * (1.25 if slant else 1.0)):
+                    ax, ay, _, _ = spot(w, float(at), sign * inner, 1)
+                    bx, by, _, _ = spot(w, float(at) + slant, sign * (inner + deep - 0.15), 1)
+                    if paintable(ax, ay) and area.contains(Point(bx, by)):
+                        white.append(LineString([(ax, ay), (bx, by)]).buffer(0.05, cap_style="flat"))
+        for direction in (1,) if w.oneway else (1, -1):
+            layout = lane_layout(w, direction, driving_right, lane)
+            for index in roadmarks.bus_lanes(w.feature.tags, direction, w.oneway, len(layout), driving_right):
+                offset, wide = layout[index]
+                for border in (offset - wide / 2, offset + wide / 2):
+                    if abs(abs(border) - w.width / 2) > 0.3:
+                        stroke(white, w, border, 3.0, 0.0, float(bus_rule["line_width"]))
+                if bus_colour:
+                    band = _band(w.line, offset - wide / 2 + 0.1, offset + wide / 2 - 0.1)
+                    tinted.setdefault(bus_colour, []).append(band.difference(no_paint) if not no_paint.is_empty else band)
+                if not bus_text.is_empty:
+                    for at in np.arange(10.0, length - 6.0, float(bus_rule["text_every"])):
+                        x, y, tx, ty = spot(w, float(at) if direction > 0 else length - float(at), offset, direction)
+                        if paintable(x, y):
+                            white.append(roadmarks.place(bus_text, x, y, tx, ty))
+
+    # ---- flechas de viraje, antes de la línea de detención o del cruce
+    if marks["arrows"]:
+        arrow_length, arrow_back = float(marks["arrow_length"]), float(marks["arrow_setback"])
+        for w in roads:
+            length = w.line.length
+            if w.unpaved or length < 14.0:
+                continue
+            ends = list(w.line.coords)
+            for direction in (1,) if w.oneway else (1, -1):
+                moves = roadmarks.turn_lanes(w.feature.tags, direction, w.oneway)
+                if not moves:
+                    continue
+                layout = lane_layout(w, direction, driving_right, lane, len(moves))
+                stop = hold.get((id(w), direction))
+                if stop is None:
+                    end = ends[-1] if direction > 0 else ends[0]
+                    back = junctions.get((round(end[0], 2), round(end[1], 2)), 0.0) / 2 + clear
+                    stop = length - back if direction > 0 else back
+                for repeat in range(2 if length > 70.0 else 1):
+                    tail = stop - direction * (arrow_back + arrow_length + repeat * 30.0)
+                    if not 1.0 < tail < length - 1.0:
+                        break
+                    for (offset, _), move in zip(layout, moves):
+                        if move:
+                            x, y, tx, ty = spot(w, tail, offset, direction)
+                            if area.contains(Point(x, y)):
+                                white.append(roadmarks.place(roadmarks.arrow(move, arrow_length), x, y, tx, ty))
+
+    # ---- mallas
     road_mesh, walk_mesh, path_mesh, mark_mesh = MeshBuilder(), MeshBuilder(), MeshBuilder(), MeshBuilder()
-    paved = layers.buffer_lines([(w.line, w.width) for w in roads if not w.unpaved], area)
+    colour_mesh, median_mesh = MeshBuilder(), MeshBuilder()
+    solid = [w for w in roads if not w.unpaved]
+    paved = layers.buffer_lines([(w.line, w.width) for w in solid], area)
+    if widened(solid):
+        paved = unary_union([paved, *widened(solid)]).intersection(area)
+    for colour, bands in tinted.items():
+        zone = unary_union(bands).intersection(paved)
+        if not zone.is_empty:
+            paved = paved.difference(zone)
+            layers.drape(colour_mesh, zone, hf, bounds, cell, ROAD_OFFSET, 4.0, list(colour))
     layers.drape(road_mesh, paved, hf, bounds, cell, ROAD_OFFSET, 4.0)
     gravel_mesh = MeshBuilder()
     gravel = layers.buffer_lines([(w.line, w.width) for w in roads if w.unpaved], area)
@@ -374,57 +802,40 @@ def build_streets(
     if not sidewalks.is_empty:
         layers.drape(walk_mesh, sidewalks, hf, bounds, cell, sidewalk_top, 2.0)
         _add_curb(walk_mesh, sidewalks, hf, sidewalk_top, -0.15, cell)
-    paths_geom = layers.buffer_lines([(w.line, w.width) for w in paths], area).difference(carriage)
-    if not sidewalks.is_empty:
-        paths_geom = paths_geom.difference(sidewalks)
+    for _, inner, outer in notches:
+        # Rebaje de solera: una rampa desde la calzada hasta la vereda.
+        xy = np.array(inner + outer)
+        z = hf.sample(xy[:, 0], xy[:, 1]) + np.array([ROAD_OFFSET + 0.01, ROAD_OFFSET + 0.01, sidewalk_top, sidewalk_top])
+        walk_mesh.add(np.column_stack([xy, z]), layers.UP, [0, 1, 2, 0, 2, 3] if Polygon(xy).exterior.is_ccw else [0, 2, 1, 0, 3, 2], xy / 2.0, [0.86, 0.86, 0.86])
+    if not grass.is_empty:
+        layers.drape(median_mesh, grass, hf, bounds, cell, sidewalk_top, 3.0)
+        _add_curb(walk_mesh, grass, hf, sidewalk_top, -0.15, cell)
+    if not tracks.is_empty:
+        layers.drape(colour_mesh, tracks, hf, bounds, cell, sidewalk_top, 4.0, list(cycle_colour) if cycle_colour else [0.3, 0.3, 0.3])
+        _add_curb(colour_mesh, tracks, hf, sidewalk_top, -0.15, cell)
+    walkable = [w for w in paths if not (w.highway == "cycleway" and cycle_colour and cycle_rule["colour_paths"])]
+    taken = unary_union([carriage, result._raised])
+    paths_geom = layers.buffer_lines([(w.line, w.width) for w in walkable], area).difference(taken)
     layers.drape(path_mesh, paths_geom, hf, bounds, cell, 0.09, 2.0)
+    if len(walkable) < len(paths):
+        riding = [w for w in paths if w not in walkable]
+        path_paint: list = []
+        cycle_geom = layers.buffer_lines([(w.line, w.width) for w in riding], area).difference(unary_union([taken, paths_geom]))
+        layers.drape(colour_mesh, cycle_geom, hf, bounds, cell, 0.09, 4.0, list(cycle_colour))
+        for w in riding:
+            # Eje segmentado en las ciclovías de doble sentido y un símbolo de bicicleta cada tanto.
+            visible = _lines(w.line.intersection(area).difference(taken))
+            if w.width >= 2.0 and w.feature.tags.get("oneway") != "yes":
+                for part in visible:
+                    path_paint += stripe_pieces(part, 1.0, 2.0, 0.08, phase=1.0)
+            for at in np.arange(10.0, w.line.length - 4.0, float(cycle_rule["symbol_every"]) * 1.5):
+                x, y, tx, ty = spot(w, float(at), right_side * w.width / 4 if w.width >= 2.0 else 0.0, 1)
+                if area.contains(Point(x, y)) and not taken.contains(Point(x, y)):
+                    path_paint.append(roadmarks.place(roadmarks.bicycle(min(1.0, w.width / 2 - 0.1)), x, y, tx, ty))
+        _add_flat(mark_mesh, [p for p in path_paint if area.contains(p)], hf, 0.09 + 0.02)
+    _add_flat(mark_mesh, [p for p in white if area.contains(p)], hf, ROAD_OFFSET + 0.02)
+    _add_flat(mark_mesh, [p for p in yellow if area.contains(p)], hf, ROAD_OFFSET + 0.02, paint_yellow)
 
-    # ---- demarcación
-    junctions = junction_points(roads)
-    clear = float(marks["junction_clearance"])
-    crossings = [f for f in features if f.kind == "crossing" and f.tags.get("crossing") not in ("no", "unmarked") and f.tags.get("crossing:markings") != "no"]
-    zones = [Point(x, y).buffer(width / 2 + clear, quad_segs=3) for (x, y), width in junctions.items()]
-    tree = shapely.STRtree([w.line for w in roads]) if roads else None
-    zebra = []
-    depth = float(marks["crosswalk_depth"])
-    stripe, stripe_gap = float(marks["crosswalk_stripe"]), float(marks["crosswalk_gap"])
-    for node in crossings:
-        if tree is None:
-            break
-        index = int(tree.nearest(node.geom))
-        way = roads[index]
-        if way.line.distance(node.geom) > 1.0 or way.unpaved or way.highway in ("motorway", "trunk", "service", "track"):
-            continue
-        at = way.line.project(node.geom)
-        dx, dy = _direction(way.line, at)
-        centre = way.line.interpolate(at)
-        count = max(2, int((way.width - 0.4) // (stripe + stripe_gap)))
-        span = count * (stripe + stripe_gap) - stripe_gap
-        for k in range(count):
-            across = -span / 2 + k * (stripe + stripe_gap) + stripe / 2
-            cx, cy = centre.x - dy * across, centre.y + dx * across
-            hx, hy = dx * depth / 2, dy * depth / 2
-            wx, wy = -dy * stripe / 2, dx * stripe / 2
-            zebra.append(Polygon([(cx - hx - wx, cy - hy - wy), (cx + hx - wx, cy + hy - wy), (cx + hx + wx, cy + hy + wy), (cx - hx + wx, cy - hy + wy)]))
-        zones.append(centre.buffer(depth / 2 + 1.0, quad_segs=3))
-    no_paint = unary_union(zones) if zones else Polygon()
-    painted = []
-    line_width = float(marks["line_width"])
-    lane = float(rules["lane_width"])
-    for w in roads:
-        if w.unpaved:
-            continue
-        offsets = paint_offsets(w, marks, lane)
-        if not offsets:
-            continue
-        base = w.line.intersection(area)
-        for distance, solid in offsets:
-            for part in _lines(base):
-                for shifted in _offset(part, distance):
-                    for visible in _lines(shifted.difference(no_paint) if not no_paint.is_empty else shifted):
-                        painted += stripe_pieces(visible, float(marks["dash"]), 0.0 if solid else float(marks["gap"]), line_width, phase=1.0)
-    inside = [p for p in painted + zebra if area.contains(p)]
-    _add_flat(mark_mesh, inside, hf, ROAD_OFFSET + 0.02)
 
     # ---- puentes: tablero, veredas, barandas, pilares y su pintura
     bridge_mesh = MeshBuilder()
@@ -441,15 +852,12 @@ def build_streets(
                     strokes += stripe_pieces(shifted, float(marks["dash"]), 0.0 if solid else float(marks["gap"]), line_width, phase=1.0)
         _add_flat(mark_mesh, [p for p in strokes if area.contains(p)], hf, 0.02, height=span.height)
 
-    result.meshes = {"Roads": road_mesh, "RoadsUnpaved": gravel_mesh, "Sidewalks": walk_mesh, "Paths": path_mesh, "Markings": mark_mesh, "Bridges": bridge_mesh}
+    result.meshes = {
+        "Roads": road_mesh, "RoadsUnpaved": gravel_mesh, "Sidewalks": walk_mesh, "Paths": path_mesh, "Markings": mark_mesh,
+        "ColouredLanes": colour_mesh, "Medians": median_mesh, "Bridges": bridge_mesh,
+    }  # fmt: skip
 
     # ---- mobiliario
-    built_geom = unary_union(footprints) if footprints else Polygon()
-
-    def free(x: float, y: float) -> bool:
-        p = Point(x, y)
-        return area.contains(p) and not carriage.contains(p) and not built_geom.contains(p)
-
     lamp_rule = rules["lamps"]
     lamp_nodes = [f for f in features if f.kind == "street_lamp" and area.contains(f.geom)]
     lamps = []
@@ -478,7 +886,6 @@ def build_streets(
     result.props["street_trees"] = street_trees[: int(tree_rule["max"])]
 
     signals = []
-    right_side = -1.0 if rules.get("driving_side", "right") == "right" else 1.0
     for node in (f for f in features if f.kind == "traffic_signals" and area.contains(f.geom)):
         if tree is None:
             break
@@ -495,13 +902,13 @@ def build_streets(
         for way in here:
             at = way.line.project(node.geom)
             dx, dy = _direction(way.line, at)
-            reach = way.width / 2 + 0.5
             # En una esquina el poste va antes del cruce, no en medio de la otra calle.
             setback = max((w.width for w in here if w is not way), default=0.0) / 2 + (1.5 if len(here) > 1 else 0.0)
             # Un poste por sentido que llega al nodo, al lado derecho de quien llega, con las luces de frente.
             arrivals = ([1.0] if at > 0.5 else []) + ([-1.0] if not way.oneway and at < way.line.length - 0.5 else [])
             for forward in arrivals:
                 side = right_side * forward
+                reach = way.edge(side) + 0.5
                 x = node.geom.x - dy * reach * side - dx * forward * setback
                 y = node.geom.y + dx * reach * side - dy * forward * setback
                 if area.contains(Point(x, y)) and not built_geom.contains(Point(x, y)) and (len(here) > 1 or free(x, y)):
@@ -524,7 +931,7 @@ def build_streets(
             if f.kind == "bus_stop" and way.line.distance(f.geom) < way.width / 2 + 0.5:
                 # Nodo dibujado sobre la calzada: el paradero va a la vereda.
                 dx, dy = _direction(way.line, way.line.project(f.geom))
-                x, y = x - dy * (way.width / 2 + 1.2) * right_side, y + dx * (way.width / 2 + 1.2) * right_side
+                x, y = x - dy * (way.edge(right_side) + 1.2) * right_side, y + dx * (way.edge(right_side) + 1.2) * right_side
             # El frente del modelo (-y) mira a la calle.
             yaw = math.atan2(near.y - y, near.x - x) + math.pi / 2
         direction = parse_length(f.tags.get("direction")) if f.kind == "bench" else None
@@ -535,6 +942,24 @@ def build_streets(
         elif f.tags.get("shelter") != "no" and free(x, y):
             shelters.append((x, y, yaw))
     result.props.update({"benches": benches, "bus_shelters": shelters, "bollards": bollards})
+
+    # ---- velocidad máxima: una señal al entrar a cada tramo que la trae, sin repetir la misma de cerca
+    if sign_rule["enabled"] and sign_rule["speed_limits"]:
+        posted: list[tuple[float, float, str]] = []
+        spacing = float(sign_rule["speed_spacing"])
+        for w in sorted(roads, key=lambda w: -w.line.length):
+            limit = roadmarks.max_speed(w.feature.tags)
+            length = w.line.length
+            if not limit or w.unpaved or length < 40.0 or "link" in w.highway or w.highway in ("service", "track", "living_street"):
+                continue
+            for direction in (1,) if w.oneway else (1, -1):
+                side = right_side * direction
+                x, y, tx, ty = spot(w, 12.0 if direction > 0 else length - 12.0, side * (w.edge(side) + float(sign_rule["offset"])), direction)
+                if not free(x, y) or any(text == limit and math.hypot(x - px, y - py) < spacing for px, py, text in posted):
+                    continue
+                posted.append((x, y, limit))
+                result.signs.append((x, y, math.atan2(ty, tx), "speed", limit))
+    result.signs = result.signs[: int(sign_rule["max"])]
 
     # ---- nada queda flotando en el agua: lo que OSM dibuja en los balcones de un puente va al borde del tablero
     if water is not None and not water.is_empty:

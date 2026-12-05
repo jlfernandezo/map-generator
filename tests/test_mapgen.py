@@ -241,7 +241,7 @@ def test_streets_build_sidewalks_markings_and_furniture():
     assert 900 < out.sidewalks.area < 1700
     assert out.ground_offset([50.0], [5.5])[0] == pytest.approx(0.2)  # sobre la vereda
     assert out.ground_offset([50.0], [0.0])[0] == 0.0  # sobre la calzada
-    assert all(not mesh.empty for name, mesh in out.meshes.items() if name not in ("Paths", "RoadsUnpaved", "Bridges"))
+    assert all(not mesh.empty for name, mesh in out.meshes.items() if name not in ("Paths", "RoadsUnpaved", "Bridges", "ColouredLanes", "Medians"))
     assert len(out.props["traffic_lights"]) == 2 and len(out.props["benches"]) == 1
     assert len(out.props["lamps"]) >= 6
     for x, y, *_ in out.props["lamps"] + out.props["traffic_lights"]:

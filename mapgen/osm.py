@@ -30,7 +30,11 @@ out tags;
   way["building:part"];
   relation["building:part"]["type"="multipolygon"];
   way["highway"];
-  way["railway"~"^(rail|tram|light_rail|subway)$"]["tunnel"!="yes"];
+  way["railway"~"^(rail|tram|light_rail|subway|narrow_gauge)$"]["tunnel"!="yes"];
+  way["railway"="platform"];
+  relation["railway"="platform"]["type"="multipolygon"];
+  way["public_transport"="platform"];
+  relation["public_transport"="platform"]["type"="multipolygon"];
   way["natural"~"^(water|wood|tree_row|coastline)$"];
   relation["natural"~"^(water|wood)$"]["type"="multipolygon"];
   way["waterway"~"^(river|stream|canal|riverbank)$"];
@@ -56,6 +60,7 @@ out tags;
   node["highway"~"^(crossing|traffic_signals|street_lamp|bus_stop)$"];
   node["amenity"="bench"];
   node["barrier"="bollard"];
+  node["highway"~"^(stop|give_way)$"];
 );
 out geom;"""
 
@@ -114,6 +119,8 @@ def _classify(tags: dict, is_node: bool) -> str | None:
             return "bench"
         if tags.get("barrier") == "bollard":
             return "bollard"
+        if tags.get("highway") in ("stop", "give_way"):
+            return tags["highway"]
         return None
     if "building:part" in tags and tags["building:part"] != "no":
         return "building_part"
@@ -124,6 +131,8 @@ def _classify(tags: dict, is_node: bool) -> str | None:
         return aeroway
     if tags.get("man_made") == "pier":
         return "pier"
+    if tags.get("railway") == "platform" or (tags.get("public_transport") == "platform" and "highway" not in tags):
+        return "platform"  # andén: área cerrada o línea a lo largo del borde
     if "highway" in tags:
         return "ground" if tags.get("area") == "yes" else "road"
     if "railway" in tags:
@@ -267,7 +276,7 @@ def parse_osm(data: dict, proj: Projection) -> list[Feature]:
             features.append(Feature(kind, Point(float(x), float(y)), tags, osm_id))
         elif etype == "way":
             pts = _coords(el.get("geometry", []), proj)
-            if kind == "pier" and len(pts) >= 4 and pts[0] == pts[-1]:
+            if kind in ("pier", "platform") and len(pts) >= 4 and pts[0] == pts[-1]:
                 for poly in _valid_polygons(Polygon(pts)):
                     features.append(Feature(kind, poly, tags, osm_id))
             elif kind in AREA_KINDS:
@@ -276,7 +285,7 @@ def parse_osm(data: dict, proj: Projection) -> list[Feature]:
                         features.append(Feature(kind, poly, tags, osm_id))
             elif len(pts) >= 2:
                 features.append(Feature(kind, LineString(pts), tags, osm_id))
-        elif etype == "relation" and kind in AREA_KINDS:
+        elif etype == "relation" and (kind in AREA_KINDS or kind == "platform"):
             for poly in _relation_polygons(el, proj):
                 features.append(Feature(kind, poly, tags, osm_id))
     return features
