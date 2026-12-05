@@ -29,7 +29,10 @@ lugar del mundo: los datos son abiertos y de cobertura global.
 Junto al `.glb` se escribe un `.json` con el origen geográfico, el eje de cada calle (con pistas, sentido
 y veredas, para `Path3D`, navegación o tráfico), la posición de cada árbol y de cada mueble urbano
 (por ejemplo, para poner una luz en cada farol), las fotos de calle usadas como referencia y la lista de
-edificios emblemáticos con su nombre, tipo, posición y enlaces a sus fotos.
+edificios emblemáticos con su nombre, tipo, posición y enlaces a sus fotos. Trae además los
+[datos para el juego](#datos-para-el-juego-grafo-de-calles-lugares-y-direcciones): lugares con nombre,
+direcciones y nombres de calles, y, en un archivo `_grafo.json` aparte, el grafo de calles para que
+autos y peatones encuentren su ruta.
 
 ## Instalación
 
@@ -82,6 +85,8 @@ El mapa es un cuadrado de `2 × radio` de lado, centrado en el punto. Opciones m
 | `--mapillary-token` | Sumar las fotos de Mapillary | solo Panoramax |
 | `--instancing` | Árboles y mobiliario como copias de un modelo (`EXT_mesh_gpu_instancing`); en Godot requiere el complemento. Achica mucho el archivo donde hay bosque | mallas fundidas |
 | `--no-collision` | No generar colisiones en Godot | — |
+| `--no-graph` | No escribir el grafo de calles (`<nombre>_grafo.json`) | — |
+| `--no-places` | No incluir lugares con nombre, direcciones ni nombres de calles en el `.json` | — |
 | `--offline` | No usar la red: solo lo que ya está en la caché | — |
 | `--imagery-url` | Otro proveedor de imagen, como plantilla `{z}/{x}/{y}` | Esri |
 
@@ -283,6 +288,8 @@ El complemento trae además:
 - `mapgen_night.gd` y `mapgen_traffic.gd`: los scripts de noche y de semáforos. Como hijos del mapa
   no necesitan configuración; en otro lugar, asígnales el mapa en `map`.
 - `generator.gd`: para llamar a mapgen desde tu propio código (`run(opciones)` devuelve el resumen).
+- `mapgen_data.gd`: lee el `.json` y el grafo de calles, y responde el nodo más cercano, la ruta más
+  corta y los lugares por categoría. Ver [Datos para el juego](#datos-para-el-juego-grafo-de-calles-lugares-y-direcciones).
 
 ## En Godot 4
 
@@ -375,7 +382,190 @@ de noche. Con [`mapgen_traffic.gd`](docs/godot/addons/mapgen/mapgen_traffic.gd) 
 y rojo por cruce, con las calles que se cruzan en contrafase y cada cruce desfasado del vecino. El
 `.json` trae la lista en `traffic_signals` (nombre, posición, giro, cruce y fase).
 
+## Datos para el juego: grafo de calles, lugares y direcciones
+
+Además del modelo, mapgen deja los datos que un juego necesita para moverse por la ciudad. Todo sale
+de OpenStreetMap y va en las coordenadas del modelo (`[x, y, z]`: X este, Y arriba, −Z norte, en metros),
+con la altura del terreno o del tablero del puente, así que un auto o un peatón que siga los puntos
+queda apoyado en la calle dibujada.
+
+### Grafo de calles (`<nombre>_grafo.json`)
+
+Va en un archivo aparte, junto al `.glb`: pesa parecido al resto del `.json` (unos 0,5 KB por tramo;
+un centro urbano de 500 m de lado ronda los 0,3 a 0,7 MB) y así quien solo quiere luces o semáforos no
+lo carga. El `.json` principal apunta a él en `graph` (`file`, más el resumen de `stats`). `--no-graph` lo omite.
+
+- Las vías se **parten en cada nodo que comparten**: dos calles quedan unidas donde se tocan en OSM, y
+  no donde solo se cruzan a distinto nivel (un puente sobre una avenida).
+- Se **recorta en el borde del mapa**. Cada corte es un nodo con `boundary: true`: por ahí entra y sale el tráfico.
+- Incluye **veredas dibujadas, senderos, escaleras y ciclovías** como capa peatonal, y el contorno de las plazas peatonales.
+- **Sentido único:** el tramo siempre va de `from` a `to` en el sentido en que se circula (una vía
+  dibujada al revés se da vuelta). Las rotondas y autopistas son de sentido único aunque OSM no lo diga;
+  una avenida de dos calzadas son dos series de tramos de sentido único.
+- **Túneles, pasos cubiertos y pasillos interiores** (estaciones, galerías) están en el grafo aunque el
+  modelo no los dibuje: `tunnel`, `covered` o `indoor`, con `in_model: false`. Suelen ser lo que une a pie
+  los dos lados de una estación o de una autopista.
+
+```json
+{
+  "version": 1,
+  "axes": "X = este, Y = arriba, -Z = norte; 1 unidad = 1 metro; origen en el punto elegido",
+  "country": "CL",
+  "driving_side": "right",
+  "bounds": [-200.0, -200.0, 200.0, 200.0],
+  "speeds": {"urban": 50, "rural": 100, "motorway": 120, "living_street": 20, "service": 20, "track": 30},
+  "stats": {"nodes": 211, "edges": 266, "length_m": 5354.7, "junctions": 115, "boundary_nodes": 18,
+            "signal_nodes": 22, "components": 5, "largest_component_share": 0.9926,
+            "car_m": 1698.2, "bicycle_m": 1611.7, "foot_m": 4699.1, "bridge_edges": 0, "tunnel_edges": 0, "indoor_edges": 2},
+  "nodes": [
+    {"id": 0, "position": [-8.23, -0.11, -28.22], "junction": true, "boundary": false, "signal": -1, "crossing": true}
+  ],
+  "edges": [
+    {"id": 0, "from": 0, "to": 1, "length": 96.4, "highway": "secondary", "kind": "road", "name": "Catedral",
+     "osm_id": 23393574, "width": 9.0, "lanes": 3, "lanes_forward": 3, "lanes_backward": 0, "oneway": true,
+     "maxspeed": 50, "maxspeed_source": "default", "bridge": false, "tunnel": false, "in_model": true,
+     "car": true, "bicycle": true, "foot": true,
+     "points": [[-8.23, -0.11, -28.22], [-9.75, -0.13, -40.7]]}
+  ],
+  "attribution": "© colaboradores de OpenStreetMap (ODbL)"
+}
+```
+
+`stats` resume el grafo: `components` es en cuántos pedazos sin conexión entre sí queda (sin mirar
+sentidos) y `largest_component_share` qué parte de los metros de vías está en el mayor. Que haya pedazos
+sueltos es normal: el recorte deja fuera las calles que los unían, y una autopista cruza el mapa sin tocar
+las calles locales. `car_m`, `bicycle_m` y `foot_m` son los metros que puede usar cada uno.
+
+**Nodos.** El `id` es su posición en la lista.
+
+| Campo | Qué es |
+|---|---|
+| `position` | `[x, y, z]` en el modelo, con la altura de la calzada |
+| `junction` | `true` si llegan tres o más tramos |
+| `boundary` | `true` si es un corte en el borde del mapa: punto de entrada o salida |
+| `signal` | Número de cruce del semáforo que hay en ese nodo (el mismo de `traffic_signals` y de los nodos `TrafficLight_j<cruce>_…`), o `-1` |
+| `crossing` | `true` si es un paso peatonal de OSM |
+
+**Tramos.** El `id` es su posición en la lista; `from` y `to` son ids de nodos.
+
+| Campo | Qué es |
+|---|---|
+| `points` | Trazado de `from` a `to`, con altura; el primero y el último son los nodos |
+| `length` | Largo en metros, siguiendo el relieve |
+| `highway`, `kind` | Tipo de vía de OSM (`primary`, `residential`, `footway`, `steps`…) y si es calzada (`road`) o senda (`path`) |
+| `name`, `osm_id` | Nombre de la calle (vacío si no tiene) y vía de OSM de la que sale |
+| `width` | Ancho de la calzada o senda, el mismo que usa el modelo |
+| `lanes`, `lanes_forward`, `lanes_backward` | Pistas totales, en el sentido del tramo y en contra. Con una sola pista y doble sentido ambas valen 1: se comparte. En sendas, 0 |
+| `oneway` | `true`: los vehículos solo van de `from` a `to`. Los peatones caminan en ambos sentidos |
+| `maxspeed`, `maxspeed_source` | Velocidad máxima en km/h y de dónde sale: `osm` (etiqueta `maxspeed`, convertida si viene en mph) o `default` (la general del país para ese tipo de vía y entorno). En sendas, 0 |
+| `bridge`, `tunnel` | Puente (la altura es la del tablero) o túnel (la altura es una recta entre sus bocas) |
+| `in_model` | `false` si el modelo no dibuja esa vía: túneles, pasos cubiertos, pasillos interiores y veredas o cruces que el modelo genera por regla |
+| `car`, `bicycle`, `foot` | Quién puede usarlo, según el tipo de vía y las etiquetas de acceso de OSM |
+
+Solo cuando aplican aparecen también: `ref` (número de ruta), `subtype` (`driveway`, `parking_aisle`,
+`alley` en calles de servicio; `sidewalk` o `crossing` en veredas), `roundabout`, `covered`, `indoor`, `layer`,
+`oneway_bicycle: false` (se permite ir a contramano en bicicleta), `driving_side` (si el tramo cambia de
+lado respecto del mapa) y `signal_phase: [fase en from, fase en to]` (la fase, 0 o 1, del semáforo que
+enfrenta quien llega a ese nodo por el tramo; `-1` donde no hay).
+
+Las velocidades por omisión salen de una tabla por país (`urban`, `rural`, `motorway`; `speeds` las
+muestra) y se pueden cambiar con la regla `speeds`, por ejemplo `{"speeds": {"urban": 30, "service": 10}}`
+en el archivo de `--rules`.
+
+### Lugares, edificios, direcciones y calles (dentro del `.json`)
+
+`--no-places` los omite. `places` trae las cuentas (cuántos lugares por categoría, edificios, direcciones y calles).
+
+```json
+{
+  "pois": [
+    {"id": 12, "name": "Café Uno", "category": "food", "key": "amenity", "type": "cafe",
+     "position": [10.0, 0.4, -10.0], "building": 728809111, "osm_type": "node", "osm_id": 4454014502,
+     "address": {"street": "Merced", "housenumber": "860", "postcode": "8320000", "city": "Santiago", "unit": "12"},
+     "tags": {"cuisine": "coffee_shop", "opening_hours": "Mo-Fr 08:00-20:00"}}
+  ],
+  "buildings": [
+    {"id": 728809111, "name": "Galería Central", "type": "retail", "street": "Merced", "housenumber": "860",
+     "postcode": "8320000", "city": "Santiago", "position": [20.0, 0.4, -20.0], "height": 12.5}
+  ],
+  "addresses": [
+    {"street": "Estado", "housenumber": "99", "postcode": "", "city": "", "position": [120.0, 0.2, -60.0]}
+  ],
+  "streets": [
+    {"name": "Merced", "highway": "residential", "length": 300.0, "position": [0.0, 0.1, 30.0]}
+  ]
+}
+```
+
+- **`pois`**: lugares con nombre (`amenity`, `shop`, `tourism`, `leisure`, `office`, `craft`, `healthcare`,
+  `historic`) y paraderos y estaciones de transporte, tengan nombre o no. `category` es una agrupación
+  pensada para el juego: `food`, `shop`, `health`, `education`, `finance`, `culture`, `worship`, `public`,
+  `transport`, `lodging`, `tourism`, `leisure`, `office` u `other`; `key` y `type` son la etiqueta original
+  de OSM. `building` es el `id` del edificio que lo contiene (0 si está al aire libre). `address` y `tags`
+  (`brand`, `cuisine`, `opening_hours`, `operator`, `religion`, `wheelchair`, `level`) solo aparecen si OSM los trae.
+  Un paradero dibujado como poste, andén y punto de detención queda una sola vez.
+- **`buildings`**: los edificios que tienen nombre o dirección, o que contienen algún lugar. `id` es el
+  de OSM (negativo si el edificio viene del catálogo de huellas), `type` el valor de `building`, y `height`
+  la altura con que quedó en el modelo. Las direcciones que OSM dibuja como puntos dentro del edificio
+  (entradas, locales) pasan a su ficha; si son varias, van todas en `addresses`.
+- **`addresses`**: direcciones sueltas, las que están dibujadas como un punto fuera de todo edificio.
+- **`streets`**: cada calle con nombre, su tipo dominante, cuántos metros tiene dentro del mapa y un punto
+  sobre ella (útil para un rótulo). Para saber en qué calle está algo, usa el `name` de los tramos del grafo.
+
+### En Godot
+
+[`mapgen_data.gd`](docs/godot/addons/mapgen/mapgen_data.gd) lee los dos archivos y responde las preguntas típicas:
+
+```gdscript
+const MapgenData := preload("res://addons/mapgen/mapgen_data.gd")
+
+var data := MapgenData.new()
+if data.load_file("res://maps/santiago.json"):
+    var route := data.find_path(auto.global_position, destino, "car")   # A*, respeta el sentido único
+    if route["found"]:
+        print(route["length"], " m; ", route["points"].size(), " puntos")   # PackedVector3Array listo para un Path3D
+    var a_pie := data.find_path(origen, destino, "foot")                 # veredas, senderos y escaleras
+    var nodo := data.nearest_node(posicion, "car")                       # el nodo más cercano que un auto puede usar
+    for poi in data.pois("food"):                                        # por categoría o por tipo de OSM ("cafe")
+        print(poi["name"], " en ", data.poi_position(poi))
+    var entradas := data.entry_nodes("car")                              # dónde aparecen los autos
+    var salidas := data.exit_nodes("car")                                # y dónde desaparecen
+```
+
+| Función | Qué hace |
+|---|---|
+| `load_file(ruta)` | Carga el `.json` y el grafo al que apunta. `false` si no se puede (el motivo queda en `error`) |
+| `nearest_node(posición, modo)` | Nodo más cercano; con modo, solo entre los que ese modo puede usar |
+| `find_path(desde, hasta, modo, por_tiempo)` | Ruta más corta (o más rápida) entre dos posiciones: `{found, length, seconds, nodes, edges, points}` |
+| `find_path_nodes(a, b, modo, por_tiempo)` | Lo mismo entre dos nodos |
+| `edges_from(nodo, modo)` | Tramos por los que se puede salir de un nodo |
+| `set_hidden_ways(túneles, interiores)` | Si las rutas pueden usar túneles y pasillos interiores (por omisión, sí) |
+| `boundary_nodes(modo)`, `entry_nodes(modo)`, `exit_nodes(modo)` | Nodos del borde del mapa: todos, por los que se puede entrar y por los que se puede salir |
+| `signal_phase(tramo, nodo)` | Fase del semáforo que enfrenta quien llega al nodo por ese tramo |
+| `pois(categoría)`, `poi_categories()`, `nearest_poi(posición, categoría)` | Lugares |
+| `building(id)`, `pois_in_building(id)` | Ficha de un edificio y los lugares que contiene |
+| `street_names()`, `street_at(posición)` | Calles |
+
+Los modos son `"car"` (respeta el sentido único), `"bicycle"` (lo respeta salvo donde se permite ir a
+contramano), `"foot"` (ambos sentidos) y `""` (cualquier tramo). Las posiciones son las del modelo: si
+el mapa está movido o girado en tu escena, conviértelas antes con `mapa.to_local(...)`. Al exportar el
+juego, agrega `*.json` a los archivos que no son recursos (*Exportar → Recursos → Filtros*), porque
+Godot no los incluye solo.
+
+En un mapa chico no toda ruta en auto existe: una calle de sentido único que cruza el mapa solo lleva
+de su entrada a su salida. `find_path` devuelve `found: false` en ese caso; para el tráfico conviene
+elegir un nodo de `entry_nodes("car")` como origen y uno de `exit_nodes("car")` como destino.
+
 ## Límites conocidos
+
+- **El grafo de calles une las vías donde OpenStreetMap las une.** Una calle mal conectada en OSM queda
+  suelta también en el grafo, y un mapa chico puede cortar una calle de sentido único de modo que no se
+  pueda volver a ella sin salir del mapa.
+- **Las plazas peatonales se recorren por su contorno,** no en diagonal. Los túneles están en el grafo
+  pero no en el modelo: su altura es una recta entre las dos bocas. Los pasillos interiores van a la
+  altura del terreno, sin distinguir pisos.
+- **Las velocidades por omisión son las generales de cada país,** no las de cada calle: valen cuando OSM
+  no trae `maxspeed`. Los lugares y direcciones son tan completos como lo sea OSM en la zona.
 
 - **Godot se probó solo con el renderizador *Compatibility*** (4.5, sin tarjeta gráfica): la intensidad de las luces en *Forward+* y *Mobile* puede necesitar ajuste con `lamp_energy`.
 - **Los semáforos no distinguen giros ni peatones:** cada cruce tiene solo dos fases. Las ventanas encendidas se repiten con la textura de la fachada.
@@ -409,7 +599,8 @@ y rojo por cruce, con las calles que se cruzan en contrafase y cada cruce desfas
 El modelo generado contiene datos de terceros; si lo publicas, incluye estas atribuciones
 (también vienen dentro del `.json`):
 
-- Geometría: © colaboradores de OpenStreetMap, licencia ODbL.
+- Geometría, grafo de calles, lugares y direcciones: © colaboradores de OpenStreetMap, licencia ODbL.
+  De cada lugar se guarda solo su nombre, tipo y dirección postal; no se copian teléfonos, correos ni sitios web.
 - Imagen: © Esri, Maxar, Earthstar Geographics y la comunidad de usuarios GIS. Por omisión solo se lee como
   referencia y no queda dentro del modelo. Si usas `--ground satellite`, las texturas sí son la imagen: revisa las
   [condiciones de uso de Esri](https://www.esri.com/en-us/legal/terms/full-master-agreement) antes de

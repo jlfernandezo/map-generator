@@ -48,6 +48,7 @@ Ejemplo: avenidas con veredas más anchas y árboles cada 12 m, y calles residen
 | `context` | Entorno: `urban`, `rural` o `auto`. En rural no hay veredas ni faroles (salvo etiqueta de OSM) y los caminos menores pueden ser de ripio | `auto` |
 | `driving_side` | Lado de conducción; decide dónde van semáforos y paraderos. `auto` lo deduce del país | `auto` |
 | `lane_width` | Ancho de pista | 3,3 m |
+| `speeds` | Velocidades máximas (km/h) que el [grafo de calles](../README.md#datos-para-el-juego-grafo-de-calles-lugares-y-direcciones) asume cuando OSM no trae `maxspeed`: `urban`, `rural`, `motorway` o un tipo de vía (`living_street`, `service`, `track`…) | las generales del país |
 | `paths` | Ancho de vías peatonales y ciclovías por tipo | 1,6 a 5 m |
 | `sidewalk.curb_height` | Altura de la solera | 0,15 m |
 | `sidewalk.building_gap` | Espacio entre vereda y fachada | 0 m |
