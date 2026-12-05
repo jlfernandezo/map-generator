@@ -47,6 +47,8 @@ def _add_generate(sub) -> None:
                         "auto (por omisión) lo deduce de la latitud, la altura, la región y lo que se ve en el lugar")
     p.add_argument("--no-furniture", action="store_true", help="Sin faroles, semáforos, bancas ni paraderos")
     p.add_argument("--no-barriers", action="store_true", help="Sin rejas, muros ni setos")
+    p.add_argument("--no-rails", action="store_true",
+                   help="Sin vías, andenes ni viaductos ferroviarios (su franja queda libre igual, para poner los propios)")
     p.add_argument("--night-lights", action="store_true", help="Luces de farol dentro del modelo, y faroles y ventanas que brillan")
     p.add_argument("--max-lights", type=int, default=300, help="Tope de luces dentro del modelo (por omisión: 300)")
     p.add_argument("--light-intensity", type=float, default=150.0, help="Intensidad de cada luz de farol, en candelas (por omisión: 150)")
@@ -127,6 +129,7 @@ def options_from_args(args) -> Options:
         collision=not args.no_collision,
         furniture=not args.no_furniture,
         barriers=not args.no_barriers,
+        rails=not args.no_rails,
         night_lights=args.night_lights,
         max_lights=max(1, args.max_lights),
         light_intensity=args.light_intensity,

@@ -1715,6 +1715,12 @@ def test_generate_with_rails_signs_and_country_style(tmp_path, monkeypatch):
     assert kinds == [("speed", "25"), ("speed", "25"), ("stop", "")]
     feats = parse_osm(with_rail(None, None, None) and json.loads(with_rail(None, None, None)), Projection(LAT, LON))
     assert {"platform", "stop", "rail"} <= {f.kind for f in feats}
+    # sin ferrocarril: ni vías ni andenes en el modelo, pero su franja sigue libre
+    out2 = tmp_path / "sin_vias.glb"
+    summary = scene.generate(scene.Options(lat=LAT, lon=LON, radius=200, output=str(out2), resolution=2.0, chunk_size=400, rules={"context": "urban"}, rails=False))
+    assert summary["stats"]["rail_m"] == 0 and summary["stats"]["platforms"] == 0 and summary["stats"]["rail_bridges"] == 0
+    names = {n["name"] for n in read_glb(out2)["nodes"]}
+    assert not {"Ballast-col", "Sleepers", "RailSteel", "Platforms-col", "PlatformEdges"} & names and "Signs" in names
 
 
 def test_tram_on_a_road_bridge_rides_on_its_deck():
