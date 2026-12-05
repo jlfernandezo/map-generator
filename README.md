@@ -264,6 +264,10 @@ con parches o de ladrillo, con la textura repetida cada 4 m en vez de estirada. 
 los techos sueltos (portales, cobertizos), los cuerpos en altura ni los contornos que se montan, porque
 eso suele ser un dato mal dibujado.
 
+**En pendiente.** La planta baja (vitrinas o puerta) sigue la vereda módulo a módulo: si la calle baja
+poco se alarga hasta ella, y si baja mucho la vitrina se escalona entera y encima queda muro liso, como
+en una calle en cuesta. Los letreros y toldos bajan con su vitrina.
+
 Molduras y balcones van en nodos `Details_…`, sin colisión y fuera de la versión liviana de los mapas
 por partes. `--no-facade-details` deja las fachadas planas de antes.
 

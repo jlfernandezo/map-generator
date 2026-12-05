@@ -729,3 +729,22 @@ def test_pedestrian_areas_are_paved_whole_with_bands():
     bands = streets.plaza_bands(plaza)
     assert plaza.buffer(1e-6).contains(bands) and 0.05 < bands.area / plaza.area < 0.35
     assert streets.plaza_areas(features[1:], box(-100, -100, 100, 100)).is_empty
+
+
+def test_shopfront_steps_down_a_slope():
+    from mapgen import layers
+    from mapgen.gltf import MeshBuilder
+
+    assert layers.shop_span(10.0, 14.0, 10.5) == (10.0, 14.0)  # terreno más alto: queda igual, el suelo la tapa
+    assert layers.shop_span(10.0, 14.0, 9.0) == (9.0, 14.0)  # falta poco: se alarga
+    assert layers.shop_span(10.0, 14.0, 6.0) == (6.0, 10.0)  # falta mucho: baja entera
+    assert layers.place_in_span(12.0, 10.0, 14.0, (6.0, 10.0)) == pytest.approx(8.0)
+    # Calle que baja 6 m a lo largo de 40 m de fachada: cada módulo llega a su vereda.
+    slope = lambda x, y: 10.0 - 0.15 * np.asarray(x, dtype=float)  # noqa: E731
+    mesh, filler = MeshBuilder(), MeshBuilder()
+    layers.add_shopfront(mesh, box(0, 0, 40, 8), 7.0, 11.5, [0.8, 0.8, 0.8], 5, ground=slope, filler=(filler, [0.7, 0.7, 0.7]))
+    pos = np.concatenate([np.asarray(p, dtype=np.float32).reshape(-1, 3) for p in mesh._pos])
+    front = pos[np.abs(pos[:, 1]) < 0.1]
+    low_end = front[front[:, 0] > 36]
+    assert low_end[:, 2].min() <= 10.0 - 0.15 * 40 + 0.05  # llega abajo, al final de la cuesta
+    assert not filler.empty  # y sobre la vitrina que bajó entera queda muro liso

@@ -716,11 +716,34 @@ def _plain_band(mesh: MeshBuilder, p0, p1, low: float, high: float, colour, leng
              [[u0, 1.0], [u1, 1.0], [u1, 0.0], [u0, 0.0]], colour)  # fmt: skip
 
 
+STEP_STRETCH = 1.35  # hasta cuánto se alarga la planta baja para alcanzar la vereda antes de escalonarse
+
+
+def shop_span(low: float, high: float, zg: float | None) -> tuple[float, float]:
+    """Dónde queda la planta baja frente a un terreno a la altura ``zg``: (abajo, arriba).
+
+    Si la vereda está bajo ``low``, se alarga hasta ella; si falta demasiado, baja entera."""
+    if zg is None or zg >= low - 0.05:
+        return low, high
+    if high - zg > STEP_STRETCH * (high - low):
+        return zg, zg + (high - low)
+    return zg, high
+
+
+def place_in_span(z: float, low: float, high: float, span: tuple[float, float]) -> float:
+    """La altura ``z`` de la planta baja sin escalón, llevada a la planta baja escalonada ``span``."""
+    return span[0] + (z - low) * (span[1] - span[0]) / max(1e-6, high - low)
+
+
 def add_shopfront(mesh: MeshBuilder, poly: Polygon, low: float, high: float, colour, osm_id: int, bay_width: float = SHOPFRONT_BAY, blind=None,
-                  blind_mesh: MeshBuilder | None = None, blind_colour=None):  # fmt: skip
+                  blind_mesh: MeshBuilder | None = None, blind_colour=None, ground=None, filler=None):  # fmt: skip
     """Franja de vitrinas entre ``low`` y ``high`` en todos los muros: una vitrina entera por módulo.
 
-    Un muro medianero (``blind``) lleva solo el machón liso: ahí no hay vitrina que valga."""
+    Un muro medianero (``blind``) lleva solo el machón liso: ahí no hay vitrina que valga.
+
+    En pendiente (``ground(x, y)`` da la altura del terreno), cada módulo baja hasta la vereda que tiene delante,
+    como los locales de una calle en cuesta: si falta poco se alarga, y si falta mucho la vitrina baja entera
+    y sobre ella queda muro liso (``filler``: malla y color) hasta el piso de arriba."""
     u_shift = int(_hash01(osm_id, 5) * FACADE_BAYS)
     poly = orient(poly, 1.0)
     for line in [poly.exterior, *poly.interiors]:
@@ -749,21 +772,45 @@ def add_shopfront(mesh: MeshBuilder, poly: Polygon, low: float, high: float, col
             else:  # muro corto: solo el machón, sin vitrina
                 u0, u_per_m = 0.01 / FACADE_BAYS, 0.03 / total / FACADE_BAYS
             done = 0.0
+            step = total / max(1, round(total / bay_width)) if total >= 2.4 else total
             for i in run:
                 length = float(lengths[i])
                 if length < 1e-4:
                     continue
                 p0, p1 = ring[i], nxt[i]
                 normal = np.array([(p1[1] - p0[1]) / length, -(p1[0] - p0[0]) / length, 0.0], dtype=np.float32)
-                ua, ub = u0 + done * u_per_m, u0 + (done + length) * u_per_m
+                # Cortes en los bordes de cada módulo, para que un escalón nunca parta una vitrina por la mitad.
+                cuts = np.arange(np.ceil(done / step - 1e-6) * step, done + length - 1e-3, step) - done if ground is not None else []
+                ts = np.unique(np.clip(np.concatenate([[0.0], cuts, [length]]) / length, 0.0, 1.0))
+                for ta, tb in zip(ts[:-1], ts[1:]):
+                    if tb - ta < 1e-6:
+                        continue
+                    a, b = p0 + (p1 - p0) * ta, p0 + (p1 - p0) * tb
+                    ua, ub = u0 + (done + ta * length) * u_per_m, u0 + (done + tb * length) * u_per_m
+                    zg = None
+                    if ground is not None:
+                        mid = (a + b) / 2
+                        zg = float(np.min(ground(np.array([a[0], mid[0], b[0]]), np.array([a[1], mid[1], b[1]]))))
+                    bottom, top = shop_span(low, high, zg)
+                    lift = 0.02 if bottom < low else 0.0  # un poco afuera: detrás queda el cimiento, en el mismo plano
+                    off = normal[:2] * lift
+                    mesh.add(
+                        [[a[0] + off[0], a[1] + off[1], bottom], [b[0] + off[0], b[1] + off[1], bottom],
+                         [b[0] + off[0], b[1] + off[1], top], [a[0] + off[0], a[1] + off[1], top]],
+                        normal,
+                        [0, 1, 2, 0, 2, 3],
+                        [[ua, 1.0], [ub, 1.0], [ub, 0.0], [ua, 0.0]],
+                        colour,
+                    )  # fmt: skip
+                    if top < high - 0.01:
+                        f_mesh, f_colour = filler if filler is not None else (mesh, colour)
+                        corners = [[a[0] + off[0], a[1] + off[1], top], [b[0] + off[0], b[1] + off[1], top],
+                                   [b[0] + off[0], b[1] + off[1], high], [a[0] + off[0], a[1] + off[1], high]]  # fmt: skip
+                        if filler is not None:
+                            add_blind_wall(f_mesh, a + off, b + off, top, high, f_colour)
+                        else:
+                            f_mesh.add(corners, normal, [0, 1, 2, 0, 2, 3], [[0.004, 0.02], [0.02, 0.02], [0.02, 0.004], [0.004, 0.004]], f_colour)
                 done += length
-                mesh.add(
-                    [[p0[0], p0[1], low], [p1[0], p1[1], low], [p1[0], p1[1], high], [p0[0], p0[1], high]],
-                    normal,
-                    [0, 1, 2, 0, 2, 3],
-                    [[ua, 1.0], [ub, 1.0], [ub, 0.0], [ua, 0.0]],
-                    colour,
-                )
 
 
 def add_parapet(mesh: MeshBuilder, poly: Polygon, top: float, height: float, colour):

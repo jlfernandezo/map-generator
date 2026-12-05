@@ -804,22 +804,27 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             rec["facade_variant"] = variant + 1
             walls = builder(home, facade_material(style, lit, variant))
             wall_base = base
+            shop_low = None  # dónde parte la planta baja con vitrinas o puerta, si la hay
             blind = party_walls(number, poly) if min_height <= 0 else None
             if opts.roof_details and number in with_shop and min_height <= 0 and style != "industrial" and eave - ref >= layers.SHOPFRONT_HEIGHT + 1.5:
                 # Zócalo comercial: vitrinas y letreros en el primer piso; el resto de la fachada parte encima.
                 wall_base = ref + layers.SHOPFRONT_HEIGHT
+                shop_low = ref
                 band = builder(home, shopfront_material())
                 layers.add_shopfront(band, poly, wall_base - layers.SHOPFRONT_HEIGHT, wall_base, 0.5 + 0.5 * colour, feat.osm_id, blind=blind,
-                                     blind_mesh=builder(home, blind_material(style)) if blind else None, blind_colour=colour)
+                                     blind_mesh=builder(home, blind_material(style)) if blind else None, blind_colour=colour,
+                                     ground=hf.sample, filler=(builder(home, blind_material(style)), colour) if opts.facade_details else None)  # fmt: skip
                 if base < wall_base - layers.SHOPFRONT_HEIGHT:
                     layers.add_parapet(walls, poly, base, wall_base - layers.SHOPFRONT_HEIGHT - base, colour * 0.8)  # cimiento en pendiente
                 details["shopfronts"] += 1
             elif opts.facade_details and not lm and style in ("residential", "office") and min_height <= 0 and eave - ref >= 0.8 * level_height:
                 # Planta baja propia: puerta, ventanas con reja y portón en vivienda; acceso vidriado en oficinas.
                 wall_base = min(eave, ref + level_height * (1.1 if style == "office" else 1.0))
+                shop_low = ref
                 band = builder(home, ground_floor_material(style if style == "office" or floors_here >= 3 else "house"))
                 layers.add_shopfront(band, poly, ref, wall_base, colour if style == "residential" else 0.6 + 0.4 * colour, feat.osm_id, bay_width, blind=blind,
-                                     blind_mesh=builder(home, blind_material(style)) if blind else None, blind_colour=colour)
+                                     blind_mesh=builder(home, blind_material(style)) if blind else None, blind_colour=colour,
+                                     ground=hf.sample, filler=(builder(home, blind_material(style)), colour) if opts.facade_details else None)  # fmt: skip
                 if base < ref:
                     layers.add_parapet(walls, poly, base, ref - base, colour * 0.8)  # cimiento en pendiente
                 details["ground_floors"] += 1
@@ -839,13 +844,19 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                     if found is None:
                         continue
                     centre, along, out, wide = found
-                    streetlife.add_sign(trim(home, sign_material), centre, along, out, wide, ref + streetlife.SIGN_BASE, streetlife.sign_uv(cell, len(texts)))
+                    # Sobre la misma planta baja escalonada que tiene detrás (ver ``layers.add_shopfront``).
+                    zg = float(np.min(hf.sample(np.array([centre[0] - along[0] * wide / 2, centre[0], centre[0] + along[0] * wide / 2]),
+                                                np.array([centre[1] - along[1] * wide / 2, centre[1], centre[1] + along[1] * wide / 2]))))  # fmt: skip
+                    sign_z = ref + streetlife.SIGN_BASE
+                    if shop_low is not None:
+                        sign_z = layers.place_in_span(sign_z, shop_low, wall_base, layers.shop_span(shop_low, wall_base, zg))
+                    streetlife.add_sign(trim(home, sign_material), centre, along, out, wide, sign_z, streetlife.sign_uv(cell, len(texts)))
                     details["shop_signs"] += 1
                     chance = 0.7 if trade in streetlife.AWNING_TRADES else 0.25
                     if rules["shop_signs"]["awnings"] and _hash(shop_id, 47) < chance:
                         tone = streetlife.AWNING_COLOURS[int(_hash(shop_id, 53) * len(streetlife.AWNING_COLOURS))]
                         cloth = trim(home, material("Awnings", roughness=0.9, double_sided=True))
-                        streetlife.add_awning(cloth, centre, along, out, wide + 0.3, ref + streetlife.SIGN_BASE - 0.06, tone, _hash(shop_id, 59) < 0.5)
+                        streetlife.add_awning(cloth, centre, along, out, wide + 0.3, sign_z - 0.06, tone, _hash(shop_id, 59) < 0.5)
                         details["awnings"] += 1
             if opts.facade_details and not lm and min_height <= 0 and poly.area >= 30.0:
                 plain = trim(home, material("BuildingTrim", roughness=0.85))
