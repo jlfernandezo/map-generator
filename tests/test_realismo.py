@@ -816,3 +816,13 @@ def test_godot_import_turns_off_lod_for_foliage_only(tmp_path):
     assert (tmp_path / "propio.glb.import").read_text() == '[params]\n_subresources={"meshes": {}}\n'
     gltf.write_godot_import(str(tmp_path / "nada.glb"), ["Buildings_0_0-col"])
     assert not (tmp_path / "nada.glb.import").exists()
+
+
+def test_floor_level_keeps_uphill_windows_above_ground():
+    from mapgen import layers
+
+    assert layers.floor_level(np.array([10.0, 10.0, 10.0])) == pytest.approx(10.0)  # plano
+    assert layers.floor_level(np.array([10.0, 11.0, 12.0])) == pytest.approx(11.7)  # casa en cuesta: casi arriba
+    # Cuesta muy fuerte: no queda colgando más de 3 m sobre el punto más bajo (se mete en el cerro).
+    assert layers.floor_level(np.array([10.0, 20.0])) == pytest.approx(15.0)
+    assert layers.floor_level(np.array([10.0, 14.0])) == pytest.approx(13.0)

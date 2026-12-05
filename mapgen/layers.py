@@ -845,6 +845,21 @@ def _plain_band(mesh: MeshBuilder, p0, p1, low: float, high: float, colour, leng
              [[u0, 1.0], [u1, 1.0], [u1, 0.0], [u0, 0.0]], colour)  # fmt: skip
 
 
+FLOOR_BURY = 0.3  # cuánto puede quedar bajo tierra el piso de la planta baja en el lado de arriba de la cuesta
+FLOOR_LIFT_MAX = 3.0  # cuánto puede subir sobre el punto más bajo: más que eso, el edificio se mete en el cerro
+
+
+def floor_level(ring_z: np.ndarray) -> float:
+    """Altura del piso de la planta baja de un edificio sobre un terreno con alturas ``ring_z`` en su contorno.
+
+    En pendiente, el piso va casi a la altura del lado de arriba: si no, las ventanas de ese lado quedan bajo
+    tierra. Del lado de abajo queda cimiento a la vista (y la planta baja escalonada de ``add_shopfront``), como
+    en una casa en cuesta. En una cuesta muy fuerte no sube más de ``FLOOR_LIFT_MAX`` sobre el punto más bajo."""
+    low, high = float(np.min(ring_z)), float(np.max(ring_z))
+    mid = (low + high) / 2
+    return max(mid, min(high - FLOOR_BURY, low + FLOOR_LIFT_MAX))
+
+
 STEP_STRETCH = 1.35  # hasta cuánto se alarga la planta baja para alcanzar la vereda antes de escalonarse
 
 

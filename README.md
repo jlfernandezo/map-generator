@@ -264,7 +264,10 @@ con parches o de ladrillo, con la textura repetida cada 4 m en vez de estirada. 
 los techos sueltos (portales, cobertizos), los cuerpos en altura ni los contornos que se montan, porque
 eso suele ser un dato mal dibujado.
 
-**En pendiente.** La planta baja (vitrinas o puerta) sigue la vereda módulo a módulo: si la calle baja
+**En pendiente.** El piso de la planta baja va casi a la altura del lado de arriba de la cuesta (a lo más
+30 cm bajo tierra), para que ninguna ventana quede enterrada; del lado de abajo queda el cimiento a la
+vista, como en una casa en cuesta. En un cerro muy empinado no sube más de 3 m sobre el punto más bajo:
+ahí el edificio se mete en el cerro. La planta baja (vitrinas o puerta) sigue la vereda módulo a módulo: si la calle baja
 poco se alarga hasta ella, y si baja mucho la vitrina se escalona entera y encima queda muro liso, como
 en una calle en cuesta. Los letreros y toldos bajan con su vitrina.
 
