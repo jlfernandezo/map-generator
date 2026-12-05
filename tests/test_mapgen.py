@@ -670,7 +670,9 @@ def test_ml_footprints_fill_what_osm_lacks(tmp_path, monkeypatch):
                 return rows.encode()
             if url.endswith("part.csv.gz"):
                 # Una casa nueva y otra que cae sobre un edificio que OSM ya tiene.
-                return _footprint_file([(_ring(LAT + 0.001, LON + 0.0015), 6.5), (_ring(LAT + 0.00005, LON + 0.00005), 9.0)])
+                # Y dos falsos: un barco en el agua y un "edificio" atravesado por la calle.
+                return _footprint_file([(_ring(LAT + 0.001, LON + 0.0015), 6.5), (_ring(LAT + 0.00005, LON + 0.00005), 9.0),
+                                        (_ring(LAT + 0.0012, LON - 0.0014), 8.0), (_ring(LAT + 0.0016, LON - 0.0003), 8.0)])  # fmt: skip
             return super().get(url, **kwargs)
 
     monkeypatch.setattr(scene, "Fetcher", WithCatalog)
@@ -874,6 +876,8 @@ def test_overpass_rises_over_the_road_below_with_ramps_on_the_approaches():
     top = out.meshes["Roads"].arrays()[0][:, 2].max()
     assert top == pytest.approx(bridges.CLEARANCE, abs=0.3)
     assert out.decks.contains(Point(0, 0)) and out.carriage.contains(Point(-60, 0))
+    # Un farol al borde del tablero se apoya arriba; uno junto a la calle de abajo, en el suelo.
+    assert out.ground_offset([12.0], [5.5])[0] > 5.0 and out.ground_offset([8.5], [40.0])[0] < 0.5
 
 
 def test_bridge_spans_a_valley_and_a_river_but_stays_low_without_a_crossing():
@@ -898,6 +902,17 @@ def test_bridge_spans_a_valley_and_a_river_but_stays_low_without_a_crossing():
     out = streets.build_streets(feats, _flat(), area, load_rules(), [], river, 8.0)
     assert out.spans[0].rise == bridges.WATER_CLEARANCE
     assert out.spans[0].height([0.0], [0.0])[0] == pytest.approx(bridges.WATER_CLEARANCE, abs=0.2)
+    # Una banca dibujada en un balcón del puente (fuera del tablero) se acerca al borde; una en pleno río se quita.
+    extra = feats + [Feature("bench", Point(0, 9), {"amenity": "bench"}, 20), Feature("bench", Point(0, 120), {"amenity": "bench"}, 21)]
+    out = streets.build_streets(extra, _flat(), area, load_rules(), [], river, 8.0)
+    assert len(out.props["benches"]) == 1 and abs(out.props["benches"][0][1]) < 7.0
+    assert out.ground_offset([out.props["benches"][0][0]], [out.props["benches"][0][1]])[0] > 1.5
+    # Un puente a ras de un río ancho no queda bajo el agua en ningún punto, y llega a nivel a las orillas.
+    wide = box(-70, -300, 70, 300)
+    span = streets.build_streets(feats, _flat(), area, load_rules(), [], wide, 8.0).spans[0]
+    over = (np.abs(span.xy[:, 0]) < 70) & span.on_bridge
+    assert (span.z[over] - span.ground[over]).min() >= bridges.WATER_MARGIN
+    assert span.z[0] < 0.2 and span.z[-1] < 0.2
     cut = box(-280, -280, 0, 280)
     out = streets.build_streets(feats, _flat(), cut, load_rules(), [], river, 8.0)
     assert out.spans[0].height([-1.0], [0.0])[0] == pytest.approx(bridges.WATER_CLEARANCE, abs=0.2)

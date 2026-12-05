@@ -151,7 +151,7 @@ LEVEL_HEIGHT = 3.2
 DEFAULT_LEVELS = {
     "house": 2, "detached": 2, "semidetached_house": 2, "terrace": 2, "bungalow": 1, "residential": 3,
     "apartments": 6, "commercial": 3, "retail": 2, "office": 8, "industrial": 2, "warehouse": 2,
-    "garage": 1, "garages": 1, "shed": 1, "hut": 1, "roof": 1, "kiosk": 1, "carport": 1, "church": 4,
+    "boat": 1, "houseboat": 1, "ship": 1, "garage": 1, "garages": 1, "shed": 1, "hut": 1, "roof": 1, "kiosk": 1, "carport": 1, "church": 4,
     "cathedral": 7, "school": 3, "university": 4, "hospital": 6, "hotel": 8, "supermarket": 2,
     "train_station": 3, "stadium": 6, "civic": 3, "public": 3, "government": 4,
 }  # fmt: skip

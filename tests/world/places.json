@@ -1,0 +1,20 @@
+[
+  {"name": "santiago-plaza-de-armas", "lat": -33.4376, "lon": -70.6512, "radius": 200},
+  {"name": "valparaiso-cerros", "lat": -33.0412, "lon": -71.6275, "radius": 300},
+  {"name": "chiloe-rural", "lat": -42.263917, "lon": -73.681167, "radius": 300},
+  {"name": "london-westminster", "lat": 51.5007, "lon": -0.1246, "radius": 250},
+  {"name": "new-york-midtown", "lat": 40.7549, "lon": -73.9840, "radius": 250},
+  {"name": "los-angeles-interchange", "lat": 34.0622, "lon": -118.2485, "radius": 300},
+  {"name": "tokyo-station", "lat": 35.6812, "lon": 139.7671, "radius": 250},
+  {"name": "paris-pont-neuf", "lat": 48.8572, "lon": 2.3412, "radius": 300},
+  {"name": "cairo-downtown", "lat": 30.0444, "lon": 31.2357, "radius": 250},
+  {"name": "sydney-opera", "lat": -33.8568, "lon": 151.2153, "radius": 300},
+  {"name": "mumbai-fort", "lat": 18.9322, "lon": 72.8347, "radius": 250},
+  {"name": "lagos-island", "lat": 6.4541, "lon": 3.3947, "radius": 250},
+  {"name": "reykjavik-centre", "lat": 64.1466, "lon": -21.9426, "radius": 250},
+  {"name": "kenya-rural", "lat": -0.4167, "lon": 36.95, "radius": 300},
+  {"name": "dubai-desert", "lat": 24.85, "lon": 55.4, "radius": 300},
+  {"name": "alps-zermatt-slope", "lat": 45.99, "lon": 7.72, "radius": 300},
+  {"name": "tuscany-farmland", "lat": 43.35, "lon": 11.35, "radius": 300},
+  {"name": "amsterdam-canals", "lat": 52.3702, "lon": 4.8896, "radius": 250}
+]

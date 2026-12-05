@@ -25,6 +25,7 @@ from .terrain import HeightField
 
 CLEARANCE = 5.5  # altura libre sobre una calle o vía férrea, por nivel
 WATER_CLEARANCE = 2.0
+WATER_MARGIN = 1.3  # mínimo sobre el agua en cualquier punto del puente
 GRADE = 0.07  # pendiente de las rampas
 THICKNESS = 0.9  # espesor del tablero
 PARAPET = 1.0  # alto de la baranda
@@ -205,6 +206,13 @@ def plan(roads: list, paths: list, hf: HeightField, area, beneath: list, water, 
             i0, i1 = int(np.argmax(on_bridge)), len(s) - 1 - int(np.argmax(on_bridge[::-1]))
             straight = np.interp(s, [s[i0], s[i1]], [terrain[i0], terrain[i1]])
             z = np.where(on_bridge, np.maximum(straight + lift, terrain), terrain + lift) + base_offset + 0.01
+            if water is not None and not water.is_empty:
+                # Sobre el agua el tablero nunca queda a ras: se asegura un mínimo y se suaviza hacia las orillas.
+                wet = on_bridge & shapely.contains_xy(water, xy[:, 0], xy[:, 1])
+                if wet.any():
+                    need = np.where(wet, terrain + WATER_MARGIN, -np.inf)
+                    reach = need[None, :] - 2 * GRADE * np.abs(s[:, None] - s[None, :])
+                    z = np.maximum(z, np.where(on_bridge, reach.max(axis=1), -np.inf))
             keep = shapely.contains_xy(area, xy[:, 0], xy[:, 1])
             inside = keep[:-1] & keep[1:]
             if not inside.any():

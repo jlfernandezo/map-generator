@@ -52,9 +52,21 @@ class Streets:
         out = np.zeros(len(x))
         if self.sidewalks is not None and not self.sidewalks.is_empty:
             out[shapely.contains_xy(self.sidewalks, x, y)] = self._sidewalk_top
+        # Lo que está sobre un puente se apoya en el tablero, salvo que pertenezca a la calle que pasa por debajo.
+        for span in self.spans:
+            on = shapely.contains_xy(span.footprint().buffer(1.0), x, y)
+            if self._near_ground is not None:
+                on &= ~shapely.contains_xy(self._near_ground, x, y)
+            if on.any():
+                lateral = shapely.distance(span.line, shapely.points(x[on], y[on]))
+                at = np.clip(shapely.line_locate_point(span.line, shapely.points(x[on], y[on])), 0, span.s[-1])
+                curb = np.where(lateral > np.interp(at, span.s, span.half), self._sidewalk_top - ROAD_OFFSET, 0.0)
+                out[on] = np.maximum(out[on], span.height(x[on], y[on]) - self._hf.sample(x[on], y[on]) + curb)
         return out
 
     _sidewalk_top: float = 0.2
+    _hf: object = None
+    _near_ground: object = None  # calzadas a nivel con su borde: ahí manda el suelo
 
 
 def classify_way(feature: Feature, rules: dict) -> Way | None:
@@ -304,6 +316,9 @@ def build_streets(
     if any(not r.is_empty for r in ramps):
         carriage = unary_union([carriage, *ramps]).intersection(area)
     result.carriage = carriage
+    result._hf = hf
+    if spans and not carriage.is_empty:
+        result._near_ground = carriage.buffer(3.0, quad_segs=2)
 
     # ---- veredas: franja a cada lado, menos la calzada, los edificios y el agua
     strips = []
@@ -487,6 +502,25 @@ def build_streets(
         elif f.tags.get("shelter") != "no" and free(x, y):
             shelters.append((x, y, yaw))
     result.props.update({"benches": benches, "bus_shelters": shelters, "bollards": bollards})
+
+    # ---- nada queda flotando en el agua: lo que OSM dibuja en los balcones de un puente va al borde del tablero
+    if water is not None and not water.is_empty:
+        for key, rows in result.props.items():
+            kept = []
+            for row in rows:
+                point = Point(row[0], row[1])
+                if not water.contains(point) or result.decks.contains(point):
+                    kept.append(row)
+                    continue
+                near = min(spans, key=lambda span: span.line.distance(point), default=None)
+                if near is None or near.line.distance(point) > 16.0:
+                    continue
+                at = near.line.project(point)
+                foot = near.line.interpolate(at)
+                reach = float(np.interp(at, near.s, near.half + np.maximum(near.walk_left, near.walk_right))) - 0.5
+                gap = max(foot.distance(point), 1e-6)
+                kept.append((foot.x + (point.x - foot.x) / gap * reach, foot.y + (point.y - foot.y) / gap * reach, *row[2:]))
+            result.props[key] = kept
 
     # ---- ejes de las vías, para usarlos en Godot
     step = max(cell, 5.0)

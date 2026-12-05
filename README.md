@@ -264,6 +264,8 @@ Detalles de cómo viene el modelo:
 
 ![Enlace de autopista de varios niveles](docs/puentes.jpg)
 
+![Puente sobre un río, con sus faroles y bancas en el tablero](docs/puente_rio.jpg)
+
 Una vía con `bridge=*` no se apoya en el terreno. Sus extremos quedan a nivel del suelo y entre ellos
 el tablero va recto, de modo que cruza quebradas y ríos encajonados sin bajar. Si por debajo pasa otra
 calle o una vía férrea, sube 5,5 m por cada nivel (`layer`); sobre agua, al menos 2 m. La subida se
@@ -271,6 +273,10 @@ hace con rampas de 7 %: cuando la calle que llega al puente no tiene cruces cerc
 ella, como terraplén con muros; lo que falte se resuelve dentro del puente. Cada puente lleva
 barandas, pilares donde queda alto y su demarcación. En el `.json`, las vías sobre puente vienen con
 `"bridge": true` y la altura real de cada punto. Las vías en túnel (`tunnel=yes`) no se dibujan.
+
+Sobre el agua el tablero nunca queda a ras, y los faroles o bancas que OpenStreetMap dibuja en un
+puente se apoyan en él. El catálogo de huellas que completa los edificios faltantes suele confundir
+barcos y puentes con edificios: se descarta todo lo que cae sobre agua o está atravesado por una vía.
 
 Las rejas, muros, muros de contención, setos y defensas camineras (`barrier=*`) se levantan siguiendo
 el terreno, con el alto de la etiqueta `height` o uno típico. Las rejas usan una textura calada.

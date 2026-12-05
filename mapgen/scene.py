@@ -148,6 +148,11 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             notes += extra_notes
             mapped = [f.geom for f in features if f.kind in ("building", "building_part")]
             known = shapely.STRtree(mapped) if mapped else None
+            # El catálogo confunde barcos, puentes y andenes con edificios: nada sobre el agua ni atravesado por una vía.
+            wet = [f.geom if f.geom.geom_type != "LineString" else f.geom.buffer(4.0) for f in features if f.kind in ("water", "waterway")]
+            wet = unary_union([sea, *wet]) if wet or not sea.is_empty else None
+            lanes = [f.geom for f in features if f.kind in ("road", "rail") and f.tags.get("tunnel") != "yes" and f.tags.get("highway") not in ("footway", "path", "steps", "pedestrian")]
+            crossing = shapely.STRtree(lanes) if lanes else None
             for number, item in enumerate(extra):
                 lon, lat = np.asarray(item["ring"], dtype=float).T
                 x, y = proj.to_local(lat, lon)
@@ -158,6 +163,10 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                     continue
                 if known is not None and len(known.query(poly.buffer(1.0), predicate="intersects")):
                     continue  # ya está en OSM
+                if wet is not None and poly.intersection(wet).area > 0.15 * poly.area:
+                    continue
+                if crossing is not None and any(lanes[i].intersection(poly).length > 4.0 for i in crossing.query(poly, predicate="intersects")):
+                    continue
                 # Sin más datos: lo pequeño se trata como casa (techo a cuatro aguas); lo grande, como galpón o bloque.
                 tags = {"building": "house" if poly.area < 220.0 else "yes", "source": "ml"}
                 if item.get("height"):
