@@ -6,7 +6,9 @@ convierten al de glTF/Godot al exportar: X este, Y arriba, -Z norte. 1 unidad = 
 
 from __future__ import annotations
 
+import hashlib
 import json
+import os
 import struct
 from dataclasses import dataclass, field
 
@@ -102,6 +104,21 @@ def bake_instances(mesh: MeshBuilder, instances: np.ndarray) -> MeshBuilder:
     return out
 
 
+def spatial_groups(instances: np.ndarray, size: int) -> list[np.ndarray]:
+    """Reparte las copias en grupos compactos en el espacio, de a lo más ``size`` cada uno.
+
+    Corta por la mitad a lo largo del lado más largo, una y otra vez. Cada grupo fundido queda como una
+    malla aparte: el motor deja de dibujar las que no se ven y sus índices caben en 16 bits.
+    """
+    instances = np.asarray(instances, dtype=np.float64)
+    if len(instances) <= max(1, size):
+        return [instances]
+    spans = instances[:, :2].max(axis=0) - instances[:, :2].min(axis=0)
+    order = np.argsort(instances[:, int(np.argmax(spans))], kind="stable")
+    half = len(order) // 2
+    return spatial_groups(instances[order[:half]], size) + spatial_groups(instances[order[half:]], size)
+
+
 def split_by_tiles(mesh: MeshBuilder, tile: float) -> dict[tuple[int, int], MeshBuilder]:
     """Reparte los triángulos de una malla en baldosas de ``tile`` metros, según dónde cae su centro.
 
@@ -145,11 +162,50 @@ def _to_gltf_axes(v: np.ndarray) -> np.ndarray:
     return np.stack([v[:, 0], v[:, 2], -v[:, 1]], axis=1).astype(np.float32)
 
 
+def weld(pos, nrm, uv, col, idx):
+    """Une los vértices idénticos (misma posición, normal, UV y color) y descarta los que nadie usa."""
+    table = np.ascontiguousarray(np.hstack([pos, nrm, uv, col]).astype(np.float32))
+    table[table == 0] = 0.0  # -0.0 y 0.0 son el mismo vértice
+    rows = table.view(np.dtype((np.void, table.dtype.itemsize * table.shape[1]))).ravel()
+    idx = np.asarray(idx, dtype=np.int64)
+    used = np.zeros(len(rows), dtype=bool)
+    used[idx] = True
+    _, first, inverse = np.unique(rows[used], return_index=True, return_inverse=True)
+    # Se conserva el orden original de los vértices: los índices cercanos comprimen y rinden mejor.
+    order = np.argsort(first, kind="stable")
+    rank = np.empty(len(order), dtype=np.int64)
+    rank[order] = np.arange(len(order))
+    keep = np.flatnonzero(used)[first[order]]
+    remap = np.zeros(len(rows), dtype=np.int64)
+    remap[used] = rank[inverse.ravel()]
+    return pos[keep], nrm[keep], uv[keep], col[keep], remap[idx].astype(np.uint32)
+
+
+def _safe_name(name: str) -> str:
+    return "".join(ch if ch.isalnum() or ch in "-_" else "_" for ch in name)
+
+
 def write_glb(
-    path: str, nodes: list[Node], materials: list[Material], extras: dict | None = None, instancing: bool = True
+    path: str,
+    nodes: list[Node],
+    materials: list[Material],
+    extras: dict | None = None,
+    instancing: bool = True,
+    compact: bool = True,
+    texture_dir: str | None = None,
+    texture_uri: str = "",
 ) -> None:
     """Escribe el .glb. Con ``instancing`` los nodos con copias usan EXT_mesh_gpu_instancing
-    (Godot los importa como MultiMesh); sin él, las copias se funden en una sola malla."""
+    (Godot los importa como MultiMesh); sin él, las copias se funden en una sola malla.
+
+    ``compact`` guarda cada dato en el formato más chico que no cambia lo que se ve: vértices repetidos
+    unidos, color en un byte por canal, UV en 16 bits si caben en 0–1 e
+    índices de 16 bits en las mallas chicas. Solo usa formatos del núcleo de glTF 2.0: Godot 4.5 rechaza
+    los archivos que piden KHR_mesh_quantization, así que posiciones y normales siguen en 32 bits.
+
+    Con ``texture_dir`` las imágenes van como archivos sueltos en esa carpeta (``texture_uri`` es la ruta
+    relativa desde el .glb): varios .glb pueden compartirlas. Solo se guardan las que el archivo usa.
+    """
     buffer = bytearray()
     views, accessors = [], []
 
@@ -163,13 +219,15 @@ def write_glb(
         views.append(view)
         return len(views) - 1
 
-    def add_accessor(arr: np.ndarray, ctype: int, kind: str, target: int | None, minmax: bool = False) -> int:
+    def add_accessor(arr: np.ndarray, ctype: int, kind: str, target: int | None, minmax: bool = False, normalized: bool = False) -> int:
         acc = {
             "bufferView": add_view(arr.tobytes(), target),
             "componentType": ctype,
             "count": int(len(arr)),
             "type": kind,
         }
+        if normalized:
+            acc["normalized"] = True
         if minmax:
             acc["min"] = [float(x) for x in arr.min(axis=0)]
             acc["max"] = [float(x) for x in arr.max(axis=0)]
@@ -182,35 +240,63 @@ def write_glb(
         {"magFilter": 9729, "minFilter": 9987, "wrapS": 10497, "wrapT": 10497},  # repetido
     ]
     used_extensions: set[str] = set()
-    for mat in materials:
+    image_index: dict[bytes, int] = {}
+
+    def add_texture(data: bytes, mime: str, name: str, repeat: bool) -> dict:
+        key = hashlib.sha1(data).digest()
+        if key not in image_index:
+            if texture_dir is None:
+                images.append({"bufferView": add_view(data), "mimeType": mime, "name": name})
+            else:
+                filename = _safe_name(name) + (".png" if mime == "image/png" else ".jpg")
+                target = os.path.join(texture_dir, filename)
+                if not os.path.isfile(target) or os.path.getsize(target) != len(data):
+                    os.makedirs(texture_dir, exist_ok=True)
+                    with open(target, "wb") as fh:
+                        fh.write(data)
+                images.append({"uri": texture_uri + filename, "mimeType": mime, "name": name})
+            image_index[key] = len(images) - 1
+        textures.append({"source": image_index[key], "sampler": 1 if repeat else 0})
+        return {"index": len(textures) - 1}
+
+    material_map: dict[int, int] = {}
+    if texture_dir is not None:
+        # Archivo de un mapa en partes: solo los materiales que usa, para no arrastrar texturas ajenas.
+        wanted: set[int] = set()
+
+        def collect(node: Node) -> None:
+            wanted.update(mat for mesh, mat in node.primitives if not mesh.empty)
+            for child in node.children:
+                collect(child)
+
+        for node in nodes:
+            collect(node)
+    else:
+        wanted = set(range(len(materials)))
+    for number, mat in enumerate(materials):
+        if number not in wanted:
+            continue
+        material_map[number] = len(material_map)
         pbr = {
             "baseColorFactor": [float(c) for c in mat.color],
             "roughnessFactor": float(mat.roughness),
             "metallicFactor": float(mat.metallic),
         }
         if mat.image is not None:
-            images.append({"bufferView": add_view(mat.image), "mimeType": mat.image_mime, "name": mat.name})
-            textures.append({"source": len(images) - 1, "sampler": 1 if mat.repeat else 0})
-            pbr["baseColorTexture"] = {"index": len(textures) - 1}
+            pbr["baseColorTexture"] = add_texture(mat.image, mat.image_mime, mat.name, mat.repeat)
         if mat.orm_image is not None:
             # La textura manda: los factores quedan en 1 para no atenuarla.
-            images.append({"bufferView": add_view(mat.orm_image), "mimeType": "image/jpeg", "name": mat.name + "_orm"})
-            textures.append({"source": len(images) - 1, "sampler": 1 if mat.repeat else 0})
-            pbr["metallicRoughnessTexture"] = {"index": len(textures) - 1}
+            pbr["metallicRoughnessTexture"] = add_texture(mat.orm_image, "image/jpeg", mat.name + "_orm", mat.repeat)
             pbr["roughnessFactor"], pbr["metallicFactor"] = 1.0, 1.0
         entry = {"name": mat.name, "pbrMetallicRoughness": pbr, "doubleSided": bool(mat.double_sided)}
         if mat.orm_image is not None:
-            entry["occlusionTexture"] = {"index": len(textures) - 1}
+            entry["occlusionTexture"] = dict(pbr["metallicRoughnessTexture"])
         if mat.normal_image is not None:
-            images.append({"bufferView": add_view(mat.normal_image), "mimeType": "image/jpeg", "name": mat.name + "_normal"})
-            textures.append({"source": len(images) - 1, "sampler": 1 if mat.repeat else 0})
-            entry["normalTexture"] = {"index": len(textures) - 1}
+            entry["normalTexture"] = add_texture(mat.normal_image, "image/jpeg", mat.name + "_normal", mat.repeat)
         if mat.emissive is not None:
             entry["emissiveFactor"] = [float(c) for c in mat.emissive]
             if mat.emissive_image is not None:
-                images.append({"bufferView": add_view(mat.emissive_image), "mimeType": "image/jpeg", "name": mat.name + "_emissive"})
-                textures.append({"source": len(images) - 1, "sampler": 1 if mat.repeat else 0})
-                entry["emissiveTexture"] = {"index": len(textures) - 1}
+                entry["emissiveTexture"] = add_texture(mat.emissive_image, "image/jpeg", mat.name + "_emissive", mat.repeat)
             if mat.emissive_strength != 1.0:
                 entry["extensions"] = {"KHR_materials_emissive_strength": {"emissiveStrength": float(mat.emissive_strength)}}
                 used_extensions.add("KHR_materials_emissive_strength")
@@ -257,25 +343,45 @@ def write_glb(
             return finish(node, mesh_cache[shared], kids)
         if instances is not None and len(instances) == 0:
             return None
+        if instances is not None and not instancing and compact:
+            widest = max((len(mesh.arrays()[0]) for mesh, _ in node.primitives if not mesh.empty), default=0)
+            groups = spatial_groups(instances, 65535 // widest) if widest else []
+            if len(groups) > 1:
+                # Un bosque fundido en una sola malla se dibujaría entero siempre: va en grupos bajo un nodo con el nombre de siempre.
+                for number, group in enumerate(groups):
+                    kids.append(emit(Node(f"{node.name}_{number:02d}", node.primitives, group)))
+                return finish(Node(node.name, extras=node.extras), None, kids)
         for mesh, mat_index in node.primitives:
             if mesh.empty:
                 continue
             if instances is not None and not instancing:
                 mesh = bake_instances(mesh, instances)
             pos, nrm, uv, col, idx = mesh.arrays()
-            prims.append(
-                {
-                    "attributes": {
-                        "POSITION": add_accessor(_to_gltf_axes(pos), 5126, "VEC3", 34962, minmax=True),
-                        "NORMAL": add_accessor(_to_gltf_axes(nrm), 5126, "VEC3", 34962),
-                        "TEXCOORD_0": add_accessor(uv.astype(np.float32), 5126, "VEC2", 34962),
-                        "COLOR_0": add_accessor(np.clip(col, 0.0, 1.0).astype(np.float32), 5126, "VEC3", 34962),
-                    },
-                    "indices": add_accessor(idx.astype(np.uint32), 5125, "SCALAR", 34963),
-                    "material": mat_index,
-                    "mode": 4,
-                }
-            )
+            col = np.clip(col, 0.0, 1.0)
+            if compact:
+                pos, nrm, uv, col, idx = weld(pos, nrm, uv, col, idx)
+            attributes = {
+                "POSITION": add_accessor(_to_gltf_axes(pos), 5126, "VEC3", 34962, minmax=True),
+                "NORMAL": add_accessor(_to_gltf_axes(nrm), 5126, "VEC3", 34962),
+            }
+            if compact and len(uv) and uv.min() >= 0.0 and uv.max() <= 1.0:
+                attributes["TEXCOORD_0"] = add_accessor(np.round(uv * 65535.0).astype(np.uint16), 5123, "VEC2", 34962, normalized=True)
+            else:
+                attributes["TEXCOORD_0"] = add_accessor(uv.astype(np.float32), 5126, "VEC2", 34962)
+            if compact:
+                # Cuatro bytes por vértice (el cuarto es la opacidad, siempre entera): sin relleno y alineado.
+                # Va también donde todo es blanco: en Godot una superficie sin color usa otra variante del
+                # sombreador y, donde dos capas coinciden en altura, eso basta para que parpadeen entre sí.
+                rgba = np.full((len(col), 4), 255, dtype=np.uint8)
+                rgba[:, :3] = np.round(col * 255.0)
+                attributes["COLOR_0"] = add_accessor(rgba, 5121, "VEC4", 34962, normalized=True)
+            else:
+                attributes["COLOR_0"] = add_accessor(col.astype(np.float32), 5126, "VEC3", 34962)
+            if compact and len(pos) <= 65535:
+                indices = add_accessor(idx.astype(np.uint16), 5123, "SCALAR", 34963)
+            else:
+                indices = add_accessor(idx.astype(np.uint32), 5125, "SCALAR", 34963)
+            prims.append({"attributes": attributes, "indices": indices, "material": material_map[mat_index], "mode": 4})
         if not prims:
             return finish(node, None, kids) if kids else None
         gl_meshes.append({"name": node.name, "primitives": prims})
@@ -335,6 +441,11 @@ def write_glb(
     }
     if textures:
         doc["textures"], doc["images"] = textures, images
+    else:
+        del doc["samplers"]
+    for key in ("meshes", "materials"):
+        if not doc[key]:
+            del doc[key]  # glTF no admite listas vacías
     if extras:
         doc["scenes"][0]["extras"] = extras
     if used_instancing:

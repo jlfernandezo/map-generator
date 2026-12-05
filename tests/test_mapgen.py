@@ -1203,3 +1203,207 @@ def test_generate_survives_without_elevation(tmp_path, monkeypatch):
     meta = scene.generate(scene.Options(lat=-33.45, lon=-70.66, radius=120, output=str(tmp_path / "m.glb"), cache_dir="", photos=False, landmarks=False))
     assert any("plano" in note for note in meta["notes"])
     assert meta["terrain"]["max_y"] == meta["terrain"]["min_y"] == 0
+
+
+# ------------------------------------------------------------ archivos livianos
+
+
+def _glb_doc(path):
+    data = open(path, "rb").read()
+    return json.loads(data[20 : 20 + struct.unpack("<I", data[12:16])[0]])
+
+
+def test_compact_glb_welds_and_uses_small_formats(tmp_path):
+    from mapgen.gltf import weld
+
+    mesh = MeshBuilder()
+    quad = [[0, 0, 0], [2, 0, 0], [2, 2, 0], [0, 2, 0]]
+    uv = [[0, 0], [1, 0], [1, 1], [0, 1]]
+    # El mismo cuadrado como dos triángulos sueltos: seis vértices, cuatro distintos.
+    mesh.add([quad[0], quad[1], quad[2]], [0, 0, 1], [0, 1, 2], [uv[0], uv[1], uv[2]], [0.5, 0.25, 1.0])
+    mesh.add([quad[0], quad[2], quad[3]], [0, 0, 1], [0, 1, 2], [uv[0], uv[2], uv[3]], [0.5, 0.25, 1.0])
+    pos, nrm, tex, col, idx = weld(*mesh.arrays())
+    assert len(pos) == 4 and len(idx) == 6
+    assert np.allclose(pos[idx], mesh.arrays()[0][mesh.arrays()[4]])
+
+    small, plain = tmp_path / "small.glb", tmp_path / "plain.glb"
+    write_glb(str(small), [Node("Quad", [(mesh, 0)])], [Material("M")])
+    write_glb(str(plain), [Node("Quad", [(mesh, 0)])], [Material("M")], compact=False)
+    assert small.stat().st_size < plain.stat().st_size
+    doc = _glb_doc(small)
+    assert "extensionsRequired" not in doc  # Godot 4.5 no abre archivos que exijan KHR_mesh_quantization
+    prim = doc["meshes"][0]["primitives"][0]
+    accessor = lambda key: doc["accessors"][prim["attributes"][key]]
+    assert accessor("POSITION")["count"] == 4
+    assert accessor("POSITION")["componentType"] == accessor("NORMAL")["componentType"] == 5126
+    assert accessor("COLOR_0")["componentType"] == 5121 and accessor("COLOR_0")["normalized"]
+    assert accessor("TEXCOORD_0")["componentType"] == 5123 and accessor("TEXCOORD_0")["normalized"]
+    assert doc["accessors"][prim["indices"]]["componentType"] == 5123
+    # Se lee igual que el archivo sin compactar.
+    (back, _), = load_glb(str(small))
+    (ref, _), = load_glb(str(plain))
+    a, b = back.arrays(), ref.arrays()
+    assert np.allclose(a[0][a[4]], b[0][b[4]], atol=1e-6)
+    assert np.allclose(a[2][a[4]], b[2][b[4]], atol=1e-4)
+    assert np.allclose(a[3][a[4]], b[3][b[4]], atol=1 / 255)
+
+
+def test_repeating_uvs_stay_float_and_big_meshes_keep_32_bit_indices(tmp_path):
+    mesh = MeshBuilder()
+    n = 70000
+    pts = np.column_stack([np.arange(n), np.zeros(n), np.zeros(n)])
+    mesh.add(pts, [0, 0, 1], np.arange(n - n % 3), np.column_stack([np.arange(n) * 0.5, np.zeros(n)]))
+    path = tmp_path / "big.glb"
+    write_glb(str(path), [Node("Big", [(mesh, 0)])], [Material("M")])
+    doc = _glb_doc(path)
+    prim = doc["meshes"][0]["primitives"][0]
+    assert doc["accessors"][prim["attributes"]["TEXCOORD_0"]]["componentType"] == 5126
+    assert doc["accessors"][prim["indices"]]["componentType"] == 5125
+
+
+def test_simplify_keeps_shape_and_open_borders():
+    from mapgen import lod
+
+    rng = np.random.default_rng(3)
+    crown = MeshBuilder()
+    props.blob(crown, [0, 0, 5], [2, 2, 1.5], rng, (1, 1, 1))
+    light = lod.simplify(crown, 0.3)
+    assert light.triangle_count <= crown.triangle_count * 0.35
+    before, after = crown.arrays()[0], light.arrays()[0]
+    assert np.allclose(before.min(axis=0), after.min(axis=0), atol=0.8) and np.allclose(before.max(axis=0), after.max(axis=0), atol=0.8)
+    # Cada vértice que queda es uno de los originales, con sus datos.
+    assert all((np.abs(before - p).sum(axis=1) < 1e-6).any() for p in after)
+
+    sheet = MeshBuilder()
+    sheet.add([[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0]], [0, 0, 1], [0, 1, 2, 0, 2, 3])
+    assert lod.simplify(sheet, 0.3).triangle_count == 2  # todo es borde: no se toca
+
+
+def test_lighten_copies_only_touches_big_groups():
+    from mapgen import lod
+
+    tree = props.tree_broadleaf(1)
+    forest = Node("Trees", [(tree["leaves"], 0), (tree["bark"], 1)], np.zeros((1000, 6)))
+    lamp = props.street_lamp()
+    lamps = Node("Lamps", [(mesh, 2) for mesh in lamp.values() if not mesh.empty], np.zeros((5, 6)))
+    lamp_triangles = sum(mesh.triangle_count for mesh, _ in lamps.primitives)
+    untouched = lod.lighten_copies([forest, lamps], 10_000_000)
+    assert untouched["before"] == untouched["after"]
+    result = lod.lighten_copies([forest, lamps], 200_000)
+    assert result["after"] < result["before"] * 0.5
+    assert sum(mesh.triangle_count for mesh, _ in lamps.primitives) == lamp_triangles
+    assert sum(mesh.triangle_count for mesh, _ in forest.primitives) >= 608 * lod.MIN_RATIO * 0.9
+
+
+def test_baked_copies_are_grouped_in_space(tmp_path):
+    from mapgen.gltf import spatial_groups
+
+    rng = np.random.default_rng(1)
+    inst = np.column_stack([rng.uniform(-500, 500, (900, 2)), np.zeros(900), np.zeros(900), np.ones(900), np.ones(900)])
+    groups = spatial_groups(inst, 100)
+    assert sum(len(g) for g in groups) == 900 and max(len(g) for g in groups) <= 100
+    spans = [np.ptp(g[:, :2], axis=0).max() for g in groups]
+    assert max(spans) < 600  # grupos compactos, no franjas a lo largo de todo el mapa
+
+    model = MeshBuilder()
+    props.blob(model, [0, 0, 2], [1, 1, 1], rng, (1, 1, 1))  # 42 vértices por copia
+    path = tmp_path / "forest.glb"
+    write_glb(str(path), [Node("Trees", [(model, 0)], np.vstack([inst] * 3))], [Material("M")], instancing=False)
+    doc = _glb_doc(path)
+    parent = next(n for n in doc["nodes"] if n["name"] == "Trees")
+    assert len(parent["children"]) > 1 and "mesh" not in parent
+    for mesh in doc["meshes"]:
+        for prim in mesh["primitives"]:
+            assert doc["accessors"][prim["indices"]]["componentType"] == 5123
+    assert sum(doc["accessors"][p["indices"]]["count"] for m in doc["meshes"] for p in m["primitives"]) == 2700 * 80 * 3
+
+
+# --------------------------------------------------------------- mapa en partes
+
+
+def _flat_square(x0, y0, x1, y1, z=0.0):
+    mesh = MeshBuilder()
+    mesh.add([[x0, y0, z], [x1, y0, z], [x1, y1, z], [x0, y1, z]], [0, 0, 1], [0, 1, 2, 0, 2, 3], [[0, 0], [1, 0], [1, 1], [0, 1]])
+    return mesh
+
+
+def test_tile_grid_is_fixed_and_anchored_at_the_origin():
+    from mapgen.tiles import Grid, tile_name
+
+    grid = Grid((-200, -200, 200, 200), 100)
+    assert grid.key(10, 10) == (0, 0) and grid.key(-10, 10) == (-1, 0) and grid.key(150, -150) == (1, -2)
+    assert grid.key(203, -207) == (1, -2)  # lo que sobresale va a la baldosa del borde
+    assert grid.box((-1, 0)) == (-100, 0, 0, 100)
+    assert tile_name((3, -2)) == "3_m2"
+    # La misma grilla sirve a un mapa vecino: sus baldosas son índices nuevos, no los mismos corridos.
+    east = Grid((200, -200, 600, 200), 100)
+    assert east.key(210, 10) == (2, 0) and east.box((2, 0)) == (200, 0, 300, 100)
+
+
+def test_write_tiles_splits_everything_and_shares_textures(tmp_path):
+    from mapgen import tiles
+
+    ground = MeshBuilder()
+    for x in range(-200, 200, 50):
+        for y in range(-200, 200, 50):
+            m = _flat_square(x, y, x + 50, y + 50)
+            ground.add(*[m.arrays()[i] for i in (0, 1, 4, 2, 3)])
+    tree = MeshBuilder()
+    props.blob(tree, [0, 0, 3], [1, 1, 1], np.random.default_rng(0), (1, 1, 1))
+    spots = np.array([[x, y, 0, 0, 1, 1] for x in (-150, -50, 50, 150) for y in (-150, 150)], dtype=float)
+    signal = Node("TrafficLight_j000_p0_000", [(tree, 1)], placement=(120.0, -30.0, 0.0, 0.0))
+    nodes = [
+        Node("Terrain_0_0-col", [(ground, 0)]),
+        Node("Markings", [(_flat_square(-20, -20, 20, 20, 0.1), 1)]),
+        Node("Trees_broadleaf_1", [(tree, 1)], spots),
+        Node("TrafficLights", children=[signal]),
+        Node("LampLights", lights=[{"x": 10.0, "y": 10.0, "z": 8.0, "color": (1, 1, 1), "intensity": 100.0, "range": 20.0, "cone": 60.0},
+                                   {"x": -110.0, "y": 10.0, "z": 8.0, "color": (1, 1, 1), "intensity": 100.0, "range": 20.0, "cone": 60.0}]),
+    ]
+    image = io.BytesIO()
+    Image.new("RGB", (8, 8), (90, 120, 60)).save(image, format="JPEG")
+    materials = [Material("Ground_Grass", image=image.getvalue(), repeat=True), Material("Props"), Material("Unused", image=b"no se usa")]
+    folder = tmp_path / "map"
+    manifest = tiles.write_tiles(str(folder), nodes, materials, 200.0, (-200, -200, 200, 200), {"origin_lat": 1.0})
+    rows = {(r["x"], r["y"]): r for r in manifest["tiles"]}
+    assert set(rows) == {(-1, -1), (-1, 0), (0, -1), (0, 0)}
+    assert json.loads((folder / "tiles.json").read_text(encoding="utf-8"))["tile_size"] == 200.0
+    assert rows[(-1, 0)]["min"] == [-200.0, 0.0, -200.0] and rows[(-1, 0)]["max"][0] == 0.0 and rows[(-1, 0)]["max"][2] == 0.0
+    # No se pierde ni se repite nada: los triángulos de las partes suman los del mapa entero.
+    assert sum(r["triangles"] for r in rows.values()) == 128 + 2 + 8 * 80 + 80
+    # Una sola copia de cada textura usada, fuera de los .glb.
+    assert sorted(p.name for p in (folder / "textures").iterdir()) == ["Ground_Grass.jpg"]
+    names = {}
+    for key, row in rows.items():
+        doc = _glb_doc(folder / row["file"])
+        assert all("uri" in img and "bufferView" not in img for img in doc.get("images", []))
+        assert doc["images"][0]["uri"] == "textures/Ground_Grass.jpg"
+        names[key] = [n["name"] for n in doc["nodes"]]
+        assert "Terrain_0_0-col" in names[key] and "Trees_broadleaf_1" in names[key]
+        far = _glb_doc(folder / row["lod"])
+        assert [n["name"] for n in far["nodes"]] == ["Terrain_0_0"]  # de lejos: solo el suelo, sin colisión
+        assert row["lod_triangles"] == 32
+    assert "TrafficLight_j000_p0_000" in names[(0, -1)] and not any("TrafficLight_j000_p0_000" in v for k, v in names.items() if k != (0, -1))
+    assert sum(name.startswith("LampLights_") for name in names[(0, 0)]) == 1 and sum(name.startswith("LampLights_") for name in names[(-1, 0)]) == 1
+    # Cada triángulo va a la baldosa donde cae su centro.
+    assert "Markings" in names[(0, -1)] and "Markings" in names[(-1, 0)] and "Markings" not in names[(0, 0)]
+
+
+def test_generate_in_tiles(tmp_path, monkeypatch):
+    monkeypatch.setattr(scene, "Fetcher", FakeFetcher)
+    out = tmp_path / "m.glb"
+    opts = scene.Options(lat=LAT, lon=LON, radius=120, output=str(out), cache_dir="", photos=False, landmarks=False, tiles=120.0, night_lights=True)
+    summary = scene.generate(opts)
+    assert summary["glb"] is None and not out.exists()
+    info = summary["tiles"]
+    assert info["count"] == 4 and info["with_lod"] == 4
+    manifest = json.loads(open(info["manifest"], encoding="utf-8").read())
+    assert sorted((r["x"], r["y"]) for r in manifest["tiles"]) == [(-1, -1), (-1, 0), (0, -1), (0, 0)]
+    folder = tmp_path / "m"
+    for row in manifest["tiles"]:
+        assert (folder / row["file"]).stat().st_size == row["bytes"]
+        doc = _glb_doc(folder / row["file"])
+        assert any(n["name"].endswith("-col") for n in doc["nodes"])
+        assert not any(n["name"].endswith("-col") for n in _glb_doc(folder / row["lod"])["nodes"])
+    assert summary["stats"]["file_mb"] > 0
+    assert json.loads(out.with_suffix(".json").read_text(encoding="utf-8"))["tiles"]["tile_size_m"] == 120.0
