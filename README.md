@@ -16,8 +16,9 @@ lugar del mundo: los datos son abiertos y de cobertura global.
 | Edificios | OpenStreetMap + fotos de calle | Plantas extruidas a su altura; techo de catálogo (tejas, metal, pizarra o plano) con el color que se ve desde arriba; fachadas con ventanas y, donde hay fotos, su color real |
 | Edificios emblemáticos | OpenStreetMap + Wikidata + Wikimedia Commons | Iglesias, hospitales, universidades, centros comerciales, terminales y otros con fachada propia de su tipo, altura y color tomados de su ficha y su foto de referencia, y techos con forma |
 | Aeropuertos y puertos | OpenStreetMap | Pistas y calles de rodaje con demarcación; muelles elevados sobre el agua |
-| Calles | OpenStreetMap + [reglas](docs/reglas.md) | Calzada, veredas con solera, pistas demarcadas y pasos de cebra |
-| Mobiliario | OpenStreetMap + reglas | Faroles, semáforos, bancas, paraderos y bolardos |
+| Calles | OpenStreetMap + [reglas](docs/reglas.md) | Calzada, veredas con solera y rebajes, pistas demarcadas, flechas de viraje, líneas de detención, pasos peatonales al estilo del país, ciclovías, pistas de bus, estacionamientos y bandejones |
+| Ferrocarril | OpenStreetMap + reglas | Balasto, durmientes y dos rieles por vía a su trocha; tranvía a ras de la calzada; andenes con franja de seguridad; puentes y viaductos |
+| Mobiliario | OpenStreetMap + reglas | Faroles, semáforos, bancas, paraderos, bolardos y señales (PARE, ceda el paso, velocidad máxima) |
 | Agua y mar | OpenStreetMap | Mallas planas; el mar se aplana a nivel 0 |
 | Edificios que faltan | Microsoft Global ML Building Footprints | Donde OSM no tiene un edificio, se usa su planta detectada en imágenes aéreas |
 | Puentes | OpenStreetMap + relieve | Tablero elevado con rampas, barandas y pilares; pasos sobre nivel de varios pisos; los túneles no se dibujan |
@@ -103,6 +104,47 @@ mapgen generate -33.4485 -70.5720 --rules mis-reglas.json
 ```
 
 El archivo solo necesita lo que quieras cambiar. El detalle de cada regla está en [docs/reglas.md](docs/reglas.md).
+
+### Detalles de la calzada
+
+![Midtown en Nueva York (eje amarillo, pasos de dos líneas, pista de bus) y Whitehall en Londres (se conduce por la izquierda, pista de bus roja, bandejón)](docs/detalles_calle.jpg)
+
+Todo sale de las etiquetas de OpenStreetMap, con el estilo del país donde cae el punto. Lo que OSM no
+dice no se inventa: sin `turn:lanes` no hay flechas, sin `maxspeed` no hay señal de velocidad.
+
+| Detalle | Etiquetas de OSM | Qué se dibuja |
+|---|---|---|
+| Flechas de viraje | `turn:lanes`, `turn:lanes:forward` / `:backward` | Una flecha por pista antes de la línea de detención; en tramos largos se repite 30 m antes |
+| Líneas de detención | nodos `highway=traffic_signals`, `stop`, `give_way` y pasos con `crossing=traffic_signals` | Línea continua (segmentada en el ceda el paso) en la mitad de quien llega, antes del paso peatonal |
+| Pasos peatonales | nodos `highway=crossing`, `crossing:markings` | Cebra, dos líneas, escalera o líneas segmentadas, según la etiqueta o el país; rebaje de solera a cada lado |
+| Ciclovías | `cycleway`, `cycleway:left` / `:right` / `:both` = `lane` o `track`; `highway=cycleway` | Franja de color (rojo, verde o azul según el país) con línea y símbolos de bicicleta; `track` va a la altura de la vereda |
+| Pistas de bus | `busway*=lane`, `lanes:bus`, `lanes:psv`, `bus:lanes`, `psv:lanes` | Línea continua gruesa, letras BUS y, en algunos países, pavimento de color |
+| Estacionamiento | `parking:left` / `:right` / `:both` = `lane` o `street_side` (y el esquema antiguo `parking:lane:*`) | Franja que ensancha la calzada, con cajones paralelos, en diagonal o perpendiculares |
+| Bandejón central | dos calzadas de un sentido que corren paralelas | Isla con solera entre ambas: con pasto si es ancha, de hormigón si es angosta |
+| Señales | nodos `highway=stop` y `give_way`; `maxspeed` en la vía | Poste con placa al lado por el que se conduce, de frente a quien llega; PARE, ALTO o STOP según el país |
+
+La ciclovía pintada y el estacionamiento se suman al ancho que dan las pistas. Si del lado que toca
+hay una fachada encima, ese lado queda como estaba. Los estilos por país están en `country_styles`
+y se pueden cambiar o ampliar ([docs/reglas.md](docs/reglas.md#estilos-por-país-country_styles)).
+
+### Ferrocarril
+
+![Estación de Tokio: vías en viaducto con durmientes y rieles, andenes con franja amarilla](docs/ferrocarril.jpg)
+
+Cada vía (`railway=rail`, `light_rail`, `subway`, `narrow_gauge`, `tram`) lleva dos rieles a la trocha
+de su etiqueta `gauge` (1.435 mm si falta). El tren va sobre balasto con durmientes; en un paso a nivel
+el balasto baja y los rieles quedan a ras del pavimento. El tranvía va siempre a ras: sobre la calzada
+solo se ven los rieles, y fuera de ella corre sobre una losa. Una línea con `tracks=2` se abre en dos vías.
+
+Una vía con `bridge=*` (o con `layer` sobre cero) que pasa sobre una calle, un sendero u otra vía sube
+5,5 m por nivel, igual que los puentes de calle, con tablero, barandas y pilares. Como un tren no sube
+rampas de 7 %, esa altura baja por las vías vecinas al 3 % entre muros de contención: el terraplén.
+Los andenes (`railway=platform`, `public_transport=platform`) se levantan 0,9 m sobre el riel más
+cercano (0,3 m junto a un tranvía) y llevan una franja amarilla en los bordes que dan a una vía.
+
+Los durmientes son piezas con relieve mientras no pasen de 3.000 (`rails.max_sleeper_meshes`); en una
+estación grande pasan a ser una textura calada, que cuesta dos triángulos por tramo de vía. En la
+estación de Tokio (10,5 km de vía en 500 × 500 m) el ferrocarril completo suma unos 60.000 triángulos; con una pieza por durmiente serían 162.000.
 
 ## Color de fachadas desde fotos
 
@@ -293,10 +335,11 @@ Detalles de cómo viene el modelo:
 
 - **Ejes y escala:** X es el este, Y es arriba, −Z es el norte. 1 unidad es 1 metro. El punto que elegiste
   queda en el origen, con el suelo en Y = 0.
-- **Colisiones:** `Terrain_*`, `Buildings_*`, `Roads` y `Sidewalks` llevan el sufijo `-col`, con el que
+- **Colisiones:** `Terrain_*`, `Buildings_*`, `Roads`, `Sidewalks` y las demás superficies que se pisan (`ColouredLanes`, `Medians`, `Ballast`, `TramBed`, `Platforms`, `Bridges`, `RailBridges`) llevan el sufijo `-col`, con el que
   Godot crea un `StaticBody3D` con colisión exacta al importar.
 - **Nodos:** `Terrain_x_y`, `Ground_x_y` (parches de otros suelos) y `Buildings_x_y` (uno por baldosa), `Roads`, `Sidewalks`, `Markings`, `Paths`,
-  `Rails`, `Bridges`, `Barriers`, `Water`, `Trees_<especie>_<variante>`, `Lamps`, `TrafficLights`, `Benches`, `BusShelters` y `Bollards`.
+  `ColouredLanes` (ciclovías y pistas de bus de color), `Medians`, `Bridges`, `Barriers`, `Water`, `Trees_<especie>_<variante>`, `Lamps`, `TrafficLights`, `Benches`, `BusShelters`, `Bollards` y `Signs`.
+  El ferrocarril va en `Ballast`, `Sleepers`, `RailSteel`, `TramBed`, `Platforms`, `PlatformEdges` y `RailBridges`.
 - **Árboles y mobiliario:** por omisión van como mallas con todas las copias ya puestas, porque Godot
   no lee la extensión `EXT_mesh_gpu_instancing` (deja una sola copia en el origen). Con `--instancing`
   el archivo pesa menos y cada grupo es un solo modelo repetido; para que Godot lo entienda, copia
@@ -380,7 +423,12 @@ y rojo por cruce, con las calles que se cruzan en contrafase y cada cruce desfas
 - **Godot se probó solo con el renderizador *Compatibility*** (4.5, sin tarjeta gráfica): la intensidad de las luces en *Forward+* y *Mobile* puede necesitar ajuste con `lamp_energy`.
 - **Los semáforos no distinguen giros ni peatones:** cada cruce tiene solo dos fases. Las ventanas encendidas se repiten con la textura de la fachada.
 
-- **Los puentes ferroviarios no se elevan** y los túneles no tienen boca: la vía simplemente desaparece.
+- **Los túneles no tienen boca:** la vía simplemente desaparece.
+- **El terraplén ferroviario es un muro**, no un talud de tierra, y el terreno no se excava: una vía en trinchera queda a nivel.
+- **El tranvía siempre va a ras**, aunque en la realidad corra sobre balasto o pasto en su propia faja. No hay catenarias, desvíos con agujas ni topes.
+- **Las flechas y las pistas especiales dependen de OSM.** Donde nadie anotó `turn:lanes`, ciclovías o estacionamientos, la calle queda solo con sus líneas de pista. Las pistas de viraje central (`lanes:both_ways`) no se distinguen.
+- **Señales:** solo PARE, ceda el paso y velocidad máxima, sin distinguir tamaños ni variantes locales (el PARE japonés triangular, por ejemplo). No hay tapas de alcantarilla ni sumideros.
+- **Un bandejón solo aparece entre dos calzadas dibujadas por separado** en OSM; una avenida dibujada como una sola línea no lo tiene.
 - **Un puente corto sobre otra calle queda empinado** si sus accesos tienen cruces pegados al puente y no hay dónde hacer la rampa.
 
 - **Las fachadas no son fotos.** Son texturas genéricas por tipo de edificio; de las fotos solo se toma el color.

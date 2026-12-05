@@ -2,7 +2,10 @@
 demarcación y mobiliario. Todo se puede cambiar con un archivo JSON (``--rules``).
 
 Las etiquetas de OSM mandan cuando existen (``lanes``, ``width``, ``sidewalk``, ``oneway``);
-estas reglas son lo que se asume cuando no dicen nada.
+estas reglas son lo que se asume cuando no dicen nada. Los detalles que dependen de datos que solo
+OSM puede dar (flechas de ``turn:lanes``, ciclovías, pistas de bus, estacionamientos, señales) aparecen
+solo donde están etiquetados; aquí se fija cómo se dibujan. Lo que cambia de un país a otro va en
+``country_styles``.
 """
 
 from __future__ import annotations
@@ -11,7 +14,7 @@ import copy
 import json
 
 DEFAULT_RULES: dict = {
-    # Lado por el que se conduce: decide dónde van los semáforos.
+    # Lado por el que se conduce: decide dónde van los semáforos, las señales y las pistas de cada sentido.
     # Entorno: "auto" lo deduce de cuánto hay construido; "urban" o "rural" lo fijan.
     # En entorno rural no hay veredas ni faroles (salvo que OSM los indique) y el suelo sin datos no es pavimento.
     "context": "auto",

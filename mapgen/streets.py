@@ -751,7 +751,7 @@ def build_streets(
                 if not bus_text.is_empty:
                     for at in np.arange(10.0, length - 6.0, float(bus_rule["text_every"])):
                         x, y, tx, ty = spot(w, float(at) if direction > 0 else length - float(at), offset, direction)
-                        if paintable(x, y):
+                        if paintable(x, y) and paintable(x + tx * 3.0, y + ty * 3.0):
                             white.append(roadmarks.place(bus_text, x, y, tx, ty))
 
     # ---- flechas de viraje, antes de la línea de detención o del cruce

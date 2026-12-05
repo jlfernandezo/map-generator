@@ -64,7 +64,8 @@ Ejemplo: avenidas con veredas más anchas y árboles cada 12 m, y calles residen
 
 | Elemento | Origen |
 |---|---|
-| Pasos de cebra | Nodos `highway=crossing` (salvo `crossing=unmarked` o `no`) |
+| Pasos peatonales | Nodos `highway=crossing` (salvo `crossing=unmarked` o `no`); estilo según `crossing:markings` o el país |
+| Señales | Nodos `highway=stop` y `highway=give_way`; `maxspeed` de la vía |
 | Semáforos | Nodos `highway=traffic_signals`; un poste por sentido, al lado derecho de quien llega |
 | Paraderos | Nodos `highway=bus_stop` (salvo `shelter=no`); se abren hacia la calle |
 | Bancas | Nodos `amenity=bench`; respetan `direction` si existe |
@@ -121,8 +122,80 @@ La regla no se aplica si el edificio mide más de 30 m, ocupa más de 2.500 m² 
 del 60 % del rectángulo que la envuelve: en esos casos adivinar el techo sale peor que dejarlo plano.
 Para volver a techos planos en todo, deja `default_roofs` vacío.
 
+## Detalles de la calzada
+
+| Regla | Qué controla | Por omisión |
+|---|---|---|
+| `markings.crosswalk_style`, `crosswalk_style_signals` | Paso peatonal sin y con semáforo: `auto` (país), `zebra`, `lines`, `ladder`, `dashes`. Manda `crossing:markings` si existe | `auto` |
+| `markings.centre_colour` | Eje central: `auto` (país), `white` o `yellow` | `auto` |
+| `markings.stop_line_width`, `stop_line_setback` | Ancho de la línea de detención y distancia al paso o al cruce | 0,4 m y 1 m |
+| `markings.arrows`, `arrow_length`, `arrow_setback` | Flechas de `turn:lanes`, su largo y la distancia a la línea de detención | sí, 4 m, 6 m |
+| `cycleways.lane_width`, `track_width` | Ancho de la ciclovía pintada (`lane`) y de la segregada (`track`) | 1,5 m y 2 m |
+| `cycleways.colour`, `colour_paths`, `symbol_every` | Color del pavimento (`auto`, `red`, `green`, `blue`, `none`), si también se pintan las `highway=cycleway`, y cada cuánto va un símbolo | `auto`, sí, 40 m |
+| `bus_lanes.text`, `text_every`, `line_width`, `colour` | Letras de la pista de bus (solo A–Z), su separación, la línea y el color del pavimento | `BUS`, 60 m, 0,25 m, `auto` |
+| `parking.parallel`, `diagonal`, `perpendicular` | Ancho de la franja de estacionamiento según cómo se estaciona | 2,2 / 4,5 / 5 m |
+| `parking.bay_parallel`, `bay_other` | Largo de cada cajón a lo largo de la calle | 5,5 m y 2,6 m |
+| `medians.enabled`, `max_width`, `grass_from` | Bandejón entre dos calzadas paralelas de un sentido: separación máxima entre bordes y ancho desde el que lleva pasto | sí, 14 m, 2 m |
+| `kerb_ramps.enabled`, `width`, `depth` | Rebaje de solera frente a cada paso peatonal | sí, 2,4 m × 1,2 m |
+| `signs.enabled`, `style`, `stop_text` | Señales; forma (`auto`, `vienna`, `mutcd`) y texto del PARE | sí, `auto`, `auto` |
+| `signs.speed_limits`, `speed_spacing` | Señales de `maxspeed` y distancia mínima entre dos iguales del mismo sentido | sí, 150 m |
+| `signs.offset`, `height`, `max` | Distancia al borde de la calzada, altura del centro de la placa y tope de señales | 0,7 m, 2,2 m, 400 |
+
+Dónde va cada cosa:
+
+- **Línea de detención.** En un nodo que es el cruce mismo, antes de la calle que cruza. En un nodo a mitad
+  de tramo, mira a quien va hacia el cruce más cercano (a menos de 50 m), salvo que `direction` o
+  `traffic_signals:direction` digan otra cosa; un semáforo peatonal lejos de todo cruce detiene a los dos
+  sentidos. Si hay un paso peatonal por delante, la línea retrocede hasta antes del paso.
+- **Flechas.** De izquierda a derecha de quien avanza, como las anota `turn:lanes`; valen igual donde se
+  conduce por la izquierda. Si `turn:lanes` trae otra cantidad de pistas que `lanes`, manda `turn:lanes`.
+- **Franjas laterales.** Desde las pistas hacia afuera: ciclovía pintada, estacionamiento, ciclovía
+  segregada (a la altura de la vereda) y vereda.
+- **Señales.** Al lado por el que se conduce, de frente a quien llega.
+
+### Estilos por país (`country_styles`)
+
+`country` (por omisión `auto`: el país del punto elegido) escoge una fila de `country_styles`. `default`
+vale para todos y cada país anota solo lo que cambia:
+
+| Clave | Valores | `default` |
+|---|---|---|
+| `crosswalk`, `crosswalk_signals` | `zebra`, `lines`, `ladder`, `dashes` | `zebra` |
+| `crosswalk_colour`, `centre` | `white`, `yellow` | `white` |
+| `cycle`, `bus` | `red`, `green`, `blue`, `none` | `green`, `none` |
+| `signs` | `vienna` (disco con borde rojo), `mutcd` (rectángulo blanco) | `vienna` |
+| `stop_text` | texto del octágono | `STOP` |
+
+Vienen anotados, entre otros: eje amarillo en casi toda América, Noruega y parte de Asia; pasos de dos
+líneas con semáforo en Estados Unidos y Canadá; líneas segmentadas con semáforo en Alemania, Austria,
+Reino Unido e Irlanda; cebra amarilla en Suiza; ciclovías rojas en los Países Bajos, Bélgica o Alemania y
+azules en Dinamarca y Japón; `PARE` en Sudamérica y `ALTO` en México y Centroamérica. Para agregar o
+corregir un país:
+
+```json
+{ "country_styles": { "CL": { "cycle": "red" }, "FI": { "centre": "yellow" } } }
+```
+
+## Ferrocarril (`rails`)
+
+| Regla | Qué controla | Por omisión |
+|---|---|---|
+| `gauge` | Trocha en metros cuando OSM no trae `gauge` | 1,435 |
+| `ballast_height`, `ballast_shoulder` | Alto de la cama de balasto y cuánto sobresale a cada lado de los durmientes | 0,3 m y 0,8 m |
+| `track_spacing` | Distancia entre ejes cuando una línea de OSM representa varias vías (`tracks`) | 4 m |
+| `max_grade`, `tram_max_grade` | Pendiente con que la vía baja de un puente por el terraplén | 3 % y 6 % |
+| `sleeper_spacing`, `sleeper_colour` | Distancia entre durmientes y su color (hormigón; para madera, un café oscuro) | 0,6 m |
+| `sleepers`, `max_sleeper_meshes` | `mesh` (una pieza por durmiente), `texture` (pintados) o `auto`: piezas hasta ese tope | `auto`, 3.000 |
+| `platform_height`, `tram_platform_height` | Alto del andén sobre el riel | 0,9 m y 0,3 m |
+| `platform_width` | Ancho del andén cuando OSM lo dibuja como una línea | 3 m |
+| `platform_edge` | Franja de seguridad: `yellow`, `white` o `none` | `yellow` |
+
+No se dibujan las vías en túnel (`tunnel`, `covered`, `layer` negativo) ni los andenes subterráneos
+(`layer` o `level` negativos, `indoor=yes`). Un andén de `public_transport=platform` sin vía a menos
+de 8 m es una parada de bus y queda como vereda.
+
 ## Lo que todavía no cubren las reglas
 
-- Bandejones centrales, ciclovías pintadas en la calzada y estacionamientos.
-- Flechas de pista, líneas de detención y señales verticales.
-- Puentes y pasos a desnivel: siguen el terreno.
+- Pistas de viraje central (`lanes:both_ways`), anchos por pista (`width:lanes`) y sentidos reversibles.
+- Tapas de alcantarilla, sumideros, catenarias y señales distintas de PARE, ceda el paso y velocidad.
+- Taludes de tierra y trincheras: el terreno no se modifica bajo las vías ni las calles.
