@@ -228,10 +228,26 @@ def traffic_light(height: float = 3.4) -> Model:
     m = MeshBuilder()
     tube(m, [[0, 0, -0.3], [0, 0, height]], [0.07, 0.06], 8, (0.12, 0.13, 0.12))
     box_mesh(m, [-0.16, -0.17, height - 1.05], [0.12, 0.17, height + 0.05], (0.05, 0.05, 0.05))
-    for k, colour in enumerate([(0.9, 0.08, 0.05), (0.95, 0.6, 0.05), (0.1, 0.75, 0.2)]):
+    lenses = {}  # cada luz va en su propia pieza: así un script puede encenderlas por separado
+    for k, name in enumerate(SIGNAL_COLOURS):
         z = height - 0.15 - k * 0.33
-        box_mesh(m, [-0.19, -0.1, z - 0.1], [-0.16, 0.1, z + 0.1], colour)
-    return {"props": m}
+        lenses[name] = MeshBuilder()
+        box_mesh(lenses[name], [-0.19, -0.1, z - 0.1], [-0.16, 0.1, z + 0.1], (1.0, 1.0, 1.0))
+    return {"props": m, **lenses}
+
+
+SIGNAL_COLOURS = {"red": (0.95, 0.08, 0.05), "amber": (1.0, 0.62, 0.05), "green": (0.1, 0.85, 0.25)}
+
+
+def kelvin_rgb(kelvin: float) -> tuple[float, float, float]:
+    """Color de una luz según su temperatura (1000 a 12000 K), con la aproximación habitual de cuerpo negro."""
+    t = min(12000.0, max(1000.0, float(kelvin))) / 100.0
+    red = 255.0 if t <= 66 else 329.698727446 * (t - 60) ** -0.1332047592
+    green = 99.4708025861 * np.log(t) - 161.1195681661 if t <= 66 else 288.1221695283 * (t - 60) ** -0.0755148492
+    blue = 255.0 if t >= 66 else 0.0 if t <= 19 else 138.5177312231 * np.log(t - 10) - 305.0447927307
+    srgb = np.clip([red, green, blue], 0.0, 255.0) / 255.0
+    linear = np.where(srgb <= 0.04045, srgb / 12.92, ((srgb + 0.055) / 1.055) ** 2.4)  # glTF pide color lineal
+    return tuple(round(float(c / linear.max()), 3) for c in linear)
 
 
 def bench() -> Model:

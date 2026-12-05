@@ -26,7 +26,7 @@ from .gltf import Material, MeshBuilder, Node, load_glb, write_glb
 from .imagery import PROVIDERS, Imagery
 from .osm import Feature, LEFT_HAND_TRAFFIC, country_of, fetch_osm, ground_class, parse_osm, sea_polygons
 from .rules import load_rules
-from .streets import _add_curb, _add_flat, build_streets, stripe_pieces
+from .streets import signal_phases, _add_curb, _add_flat, build_streets, stripe_pieces
 from .terrain import fetch_heightfield, flat_heightfield
 
 MAX_RADIUS = 5000.0
@@ -62,6 +62,7 @@ class Options:
     night_lights: bool = False  # una luz por farol dentro del modelo, y faroles y ventanas que brillan
     max_lights: int = 300  # tope de luces dentro del modelo; el .json las trae todas
     light_intensity: float = 6.0
+    light_temperature: float = 3000.0  # Kelvin: 2000 sodio anaranjado, 3000 LED cálido, 4000 neutro, 5500 frío
     max_trees: int = 6000
     roof_satellite_max_height: float = 30.0  # sobre esta altura el techo usa textura genérica
     collision: bool = True  # sufijo -col: Godot genera la colisión al importar
@@ -81,7 +82,6 @@ class Options:
 
 Progress = Callable[[float, str], None]
 # Archivos que se buscan en ``models_dir``; los árboles admiten variantes (tree_palm_2.glb, ...).
-LAMP_COLOUR = (1.0, 0.82, 0.58)  # blanco cálido
 MODEL_FILES = {"lamps": "lamp", "traffic_lights": "traffic_light", "benches": "bench", "bus_shelters": "bus_shelter", "bollards": "bollard"}
 BUILTIN_PROPS = {
     "lamps": props.street_lamp,
@@ -720,6 +720,8 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
         z = hf.sample(xy[:, 0], xy[:, 1])
         return z + streets.ground_offset(xy[:, 0], xy[:, 1]) if streets else z
 
+    LAMP_COLOUR = props.kelvin_rgb(opts.light_temperature)
+
     def model_prims(key: str, builtin) -> tuple[list, float]:
         """Primitivas de un modelo (propio si existe en ``models_dir``) y su altura."""
         path = Path(opts.models_dir) / f"{key}.glb" if opts.models_dir else None
@@ -801,6 +803,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
 
     # ---- mobiliario urbano
     furniture = {}
+    signal_rows: list[dict] = []
     lamp_lights: list[dict] = []
     if opts.furniture and streets:
         say(0.9, "Colocando mobiliario")
@@ -809,6 +812,36 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                 continue
             xy = np.array([[row[0], row[1]] for row in rows])
             z = ground_z(xy)
+            if kind == "traffic_lights":
+                # Cada semáforo es un nodo propio, con su cruce y su fase en el nombre: un script puede hacerlos funcionar.
+                custom = opts.models_dir and (Path(opts.models_dir) / "traffic_light.glb").is_file()
+                variants = {}
+                if custom:
+                    variants[0] = variants[1] = model_prims("traffic_light", props.traffic_light)[0]
+                else:
+                    parts = props.traffic_light()
+                    body = material("Props", roughness=0.55, metallic=0.3)
+
+                    def lens(name: str, lit: bool) -> int:
+                        colour = props.SIGNAL_COLOURS[name]
+                        if lit:
+                            return material(f"Traffic{name.capitalize()}On", color=(*colour, 1.0), roughness=0.3, emissive=colour, emissive_strength=2.5)
+                        return material(f"Traffic{name.capitalize()}Off", color=(*(c * 0.16 for c in colour), 1.0), roughness=0.3)
+
+                    # Sin script el modelo queda en un instante creíble: una calle en verde y la que cruza en rojo.
+                    for phase, lit in ((0, "green"), (1, "red")):
+                        variants[phase] = [(parts["props"], body)] + [(parts[name], lens(name, name == lit)) for name in props.SIGNAL_COLOURS]
+                phases = signal_phases(rows)
+                children = []
+                for number, (row, (px, py), pz, (junction, phase)) in enumerate(zip(rows, xy, z, phases)):
+                    name = f"TrafficLight_j{junction:03d}_p{phase}_{number:03d}"
+                    children.append(Node(name, variants[phase], placement=(float(px), float(py), float(pz), float(row[2])),
+                                         extras={"junction": junction, "phase": phase}))  # fmt: skip
+                    signal_rows.append({"name": name, "position": _godot(px, py, pz), "yaw": round(float(row[2]), 3), "junction": junction, "phase": phase})
+                nodes.append(Node(NODE_NAMES[kind], children=children))
+                furniture[kind] = [_godot(px, py, pz) + [round(float(row[2]), 3)] for (px, py), pz, row in zip(xy, z, rows)]
+                stats["furniture"] += len(rows)
+                continue
             if kind == "lamps":
                 prims, _ = model_prims("lamp", lambda: props.street_lamp(float(rules["lamps"]["height"])))
             else:
@@ -850,7 +883,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
     extras = {"origin_lat": opts.lat, "origin_lon": opts.lon, "origin_elevation": round(elevation, 2), "attribution": sources}
     write_glb(str(out), nodes, materials, extras, instancing=opts.instancing)
     triangles = 0
-    for node in nodes:
+    for node in [n for top in nodes for n in (top, *top.children)]:
         copies = len(node.instances) if node.instances is not None else 1
         triangles += copies * sum(mesh.triangle_count for mesh, _ in node.primitives)
     landmark_rows = []
@@ -918,10 +951,12 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
         "roads": streets.lines if streets else [],
         "trees": tree_points,
         "furniture": furniture,
+        "traffic_signals": signal_rows,
         # Todas las luces de farol, estén o no dentro del modelo: sirven para crearlas en Godot solo cerca del jugador.
         "lights": {
             "in_model": bool(opts.night_lights),
             "color": list(LAMP_COLOUR),
+            "temperature_k": opts.light_temperature,
             "lamps": [_godot(l["x"], l["y"], l["z"]) for l in lamp_lights],
         },
         "landmarks": landmark_rows,

@@ -269,6 +269,27 @@ def apply_context(way: Way, urban: bool, looks_unpaved=None) -> None:
     way.lit = lit not in ("no", "disused") and (urban or lit in ("yes", "24/7", "automatic")) and not way.unpaved
 
 
+def signal_phases(rows: list, reach: float = 45.0) -> list[tuple[int, int]]:
+    """Agrupa los semáforos por cruce y les da fase: (cruce, fase) por fila.
+
+    Los postes a menos de ``reach`` metros forman un cruce. Dentro de él, los de calles con el mismo
+    rumbo comparten fase (0) y los de la calle que cruza van en la contraria (1).
+    """
+    centres: list[tuple[float, float, float]] = []  # x, y y rumbo de referencia del cruce
+    out = []
+    for row in rows:
+        x, y, axis = row[3], row[4], row[5]
+        for index, (cx, cy, reference) in enumerate(centres):
+            if math.hypot(x - cx, y - cy) <= reach:
+                break
+        else:
+            centres.append((x, y, axis))
+            index, reference = len(centres) - 1, axis
+        turn = abs((axis - reference + math.pi / 2) % math.pi - math.pi / 2)  # ángulo entre rumbos, sin sentido
+        out.append((index, 1 if turn > math.pi / 4 else 0))
+    return out
+
+
 def paint_offsets(w: Way, marks: dict, lane: float) -> list[tuple[float, bool]]:
     """Líneas pintadas de una vía: (distancia al eje, continua)."""
     offsets: list[tuple[float, bool]] = []
@@ -461,19 +482,31 @@ def build_streets(
     for node in (f for f in features if f.kind == "traffic_signals" and area.contains(f.geom)):
         if tree is None:
             break
-        way = roads[int(tree.nearest(node.geom))]
-        if way.line.distance(node.geom) > 1.0:
-            signals.append((node.geom.x, node.geom.y, 0.0))
+        # Todas las calles que pasan por el nodo: si el semáforo está dibujado en la esquina, cada una recibe los suyos.
+        here = [roads[int(i)] for i in tree.query(node.geom.buffer(1.0), predicate="intersects")]
+        here = [w for w in here if w.highway not in ("service", "track") or len(here) == 1]
+        if not here:
+            # No está sobre una calzada: toma el rumbo del paseo peatonal que lo lleva o, si no, el de la calle más cercana.
+            walk = min(paths, key=lambda w: w.line.distance(node.geom), default=None)
+            way = walk if walk is not None and walk.line.distance(node.geom) <= 1.0 else roads[int(tree.nearest(node.geom))]
+            dx, dy = _direction(way.line, way.line.project(node.geom))
+            signals.append((node.geom.x, node.geom.y, math.atan2(dy, dx), node.geom.x, node.geom.y, math.atan2(dy, dx)))
             continue
-        at = way.line.project(node.geom)
-        dx, dy = _direction(way.line, at)
-        reach = way.width / 2 + 0.5
-        # Un poste por sentido, al lado derecho de quien llega, con las luces de frente.
-        for forward in ([1.0] if way.oneway else [1.0, -1.0]):
-            side = right_side * forward
-            x, y = node.geom.x - dy * reach * side, node.geom.y + dx * reach * side
-            if free(x, y):
-                signals.append((x, y, math.atan2(dy * forward, dx * forward)))
+        for way in here:
+            at = way.line.project(node.geom)
+            dx, dy = _direction(way.line, at)
+            reach = way.width / 2 + 0.5
+            # En una esquina el poste va antes del cruce, no en medio de la otra calle.
+            setback = max((w.width for w in here if w is not way), default=0.0) / 2 + (1.5 if len(here) > 1 else 0.0)
+            # Un poste por sentido que llega al nodo, al lado derecho de quien llega, con las luces de frente.
+            arrivals = ([1.0] if at > 0.5 else []) + ([-1.0] if not way.oneway and at < way.line.length - 0.5 else [])
+            for forward in arrivals:
+                side = right_side * forward
+                x = node.geom.x - dy * reach * side - dx * forward * setback
+                y = node.geom.y + dx * reach * side - dy * forward * setback
+                if area.contains(Point(x, y)) and not built_geom.contains(Point(x, y)) and (len(here) > 1 or free(x, y)):
+                    # Además del poste: el nodo del cruce y el rumbo de la calle, para agruparlos y darles fase.
+                    signals.append((x, y, math.atan2(dy * forward, dx * forward), node.geom.x, node.geom.y, math.atan2(dy, dx)))
     result.props["traffic_lights"] = signals
 
     benches, shelters, bollards = [], [], []

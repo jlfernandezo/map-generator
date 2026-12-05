@@ -75,6 +75,8 @@
     <label><input type="checkbox" id="photos" checked> Color por fotos</label>
     <label title="Agrega una luz por farol dentro del modelo, y faroles y ventanas que brillan. La vista previa se muestra de noche."><input type="checkbox" id="night_lights"> Luces de noche</label>
   </div>
+  <label for="light_temperature">Color de los faroles: <span id="kelvinText">3000 K · cálido</span></label>
+  <input id="light_temperature" type="range" min="1800" max="6500" step="100" value="3000">
   <label for="ground">Suelo</label>
   <select id="ground">
     <option value="tiled">Materiales con relieve (nítido de cerca)</option>
@@ -175,6 +177,27 @@ function initView() {
   resize();
   renderer.setAnimationLoop(() => { controls.update(); renderer.render(scene, camera); });
 }
+// Color de una luz según su temperatura en Kelvin (misma aproximación que usa el generador).
+function kelvinColor(k) {
+  const t = k / 100;
+  const r = t <= 66 ? 255 : 329.698727446 * Math.pow(t - 60, -0.1332047592);
+  const g = t <= 66 ? 99.4708025861 * Math.log(t) - 161.1195681661 : 288.1221695283 * Math.pow(t - 60, -0.0755148492);
+  const b = t >= 66 ? 255 : t <= 19 ? 0 : 138.5177312231 * Math.log(t - 10) - 305.0447927307;
+  const clamp = v => Math.min(255, Math.max(0, v)) / 255;
+  return new THREE.Color().setRGB(clamp(r), clamp(g), clamp(b), THREE.SRGBColorSpace);
+}
+function kelvinName(k) { return k < 2400 ? 'sodio' : k < 3400 ? 'cálido' : k < 4600 ? 'neutro' : 'frío'; }
+// El slider cambia el color en la vista al instante; el archivo cambia al volver a generar.
+function tintLamps() {
+  const k = +$('light_temperature').value;
+  $('kelvinText').textContent = k + ' K · ' + kelvinName(k);
+  if (!current) return;
+  const colour = kelvinColor(k);
+  current.traverse(o => {
+    if (o.isSpotLight || o.isPointLight) o.color.copy(colour);
+    if (o.isMesh && o.material.name === 'LampGlow') o.material.emissive.copy(colour);
+  });
+}
 function showModel(url, size, night) {
   initView();
   return new Promise((resolve, reject) => new GLTFLoader().load(url, gltf => {
@@ -191,6 +214,7 @@ function showModel(url, size, night) {
     const focus = new THREE.Vector3(+(params.get('tx') ?? 0), 0, +(params.get('tz') ?? 0));
     lamps.sort((a, b) => a.getWorldPosition(new THREE.Vector3()).distanceTo(focus) - b.getWorldPosition(new THREE.Vector3()).distanceTo(focus));
     lamps.forEach((lamp, i) => { lamp.visible = night && i < 28; lamp.intensity *= 60; lamp.castShadow = false; });
+    tintLamps();
     scene.children.filter(o => o.isDirectionalLight).forEach(o => scene.remove(o));
     const sun = new THREE.DirectionalLight(night ? 0x8fa8ff : 0xfff2dc, night ? 0.08 : 2.6);
     sun.position.set(size * 0.5, size * 0.9, size * 0.35);
@@ -222,6 +246,9 @@ $('tabView').onclick = () => tab(true);
 // ---- generación
 if (params.has('ground')) $('ground').value = params.get('ground');
 if (params.has('night')) $('night_lights').checked = true;
+if (params.has('kelvin')) $('light_temperature').value = params.get('kelvin');
+$('light_temperature').addEventListener('input', tintLamps);
+tintLamps();
 try {
   const saved = localStorage.getItem('mapgen.mapillary');
   if (saved) { $('token').value = saved; $('remember').checked = true; }
@@ -249,7 +276,7 @@ $('go').onclick = async () => {
   setStatus('Enviando…');
   try {
     const body = { lat: +$('lat').value, lon: +$('lon').value, radius: +$('radius').value,
-      resolution: +$('resolution').value, flat: !$('relief').checked };
+      resolution: +$('resolution').value, flat: !$('relief').checked, light_temperature: +$('light_temperature').value };
     ['buildings', 'roads', 'water', 'trees', 'collision', 'furniture', 'barriers', 'photos', 'night_lights'].forEach(k => body[k] = $(k).checked);
     body.ground = $('ground').value;
     const token = $('token').value.trim();

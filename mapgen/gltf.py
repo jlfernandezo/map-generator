@@ -86,6 +86,9 @@ class Node:
     instances: np.ndarray | None = None
     # Luces (KHR_lights_punctual): dicts con x, y, z, color, intensity, range y, para focos, cone (grados); apuntan hacia abajo.
     lights: list[dict] | None = None
+    children: list["Node"] = field(default_factory=list)
+    placement: tuple[float, float, float, float] | None = None  # x, y, z y giro (radianes): un nodo propio en vez de copias
+    extras: dict | None = None
 
 
 def bake_instances(mesh: MeshBuilder, instances: np.ndarray) -> MeshBuilder:
@@ -182,7 +185,10 @@ def write_glb(
     roots: list[int] = []
     light_defs: list[dict] = []
     used_instancing = False
-    for node in nodes:
+    mesh_cache: dict[tuple, int] = {}
+
+    def emit(node: Node) -> int | None:
+        nonlocal used_instancing
         if node.lights:
             # Un nodo padre con una luz hija por farol. En glTF la luz apunta a -Z local: se gira para que mire al suelo.
             children = []
@@ -202,12 +208,16 @@ def write_glb(
                 gl_nodes.append(child)
                 children.append(len(gl_nodes) - 1)
             gl_nodes.append({"name": node.name, "children": children})
-            roots.append(len(gl_nodes) - 1)
-            continue
+            return len(gl_nodes) - 1
+        kids = [index for index in (emit(child) for child in node.children) if index is not None]
         prims = []
         instances = node.instances
+        # Varias copias con nodo propio (semáforos) comparten una sola malla.
+        shared = tuple((id(mesh), mat) for mesh, mat in node.primitives) if instances is None and node.primitives else None
+        if shared in mesh_cache:
+            return finish(node, mesh_cache[shared], kids)
         if instances is not None and len(instances) == 0:
-            continue
+            return None
         for mesh, mat_index in node.primitives:
             if mesh.empty:
                 continue
@@ -228,8 +238,10 @@ def write_glb(
                 }
             )
         if not prims:
-            continue
+            return finish(node, None, kids) if kids else None
         gl_meshes.append({"name": node.name, "primitives": prims})
+        if shared is not None:
+            mesh_cache[shared] = len(gl_meshes) - 1
         entry = {"name": node.name, "mesh": len(gl_meshes) - 1}
         if instances is not None and instancing:
             inst = np.asarray(instances, dtype=np.float64)
@@ -247,8 +259,28 @@ def write_glb(
                 }
             }
             used_instancing = True
+        return finish(node, None, kids, entry)
+
+    def finish(node: Node, mesh_index: int | None, kids: list[int], entry: dict | None = None) -> int:
+        entry = entry or {"name": node.name}
+        if mesh_index is not None:
+            entry["mesh"] = mesh_index
+        if kids:
+            entry["children"] = kids
+        if node.placement is not None:
+            x, y, z, yaw = node.placement
+            entry["translation"] = [float(v) for v in _to_gltf_axes(np.array([[x, y, z]], dtype=np.float64))[0]]
+            entry["rotation"] = [0.0, float(np.sin(yaw / 2)), 0.0, float(np.cos(yaw / 2))]
+        if node.extras:
+            entry["extras"] = node.extras
         gl_nodes.append(entry)
-        roots.append(len(gl_nodes) - 1)
+        return len(gl_nodes) - 1
+
+    for node in nodes:
+        index = emit(node)
+        if index is not None:
+            roots.append(index)
+
 
     doc = {
         "asset": {"version": "2.0", "generator": "mapgen"},

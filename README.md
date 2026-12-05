@@ -72,6 +72,7 @@ El mapa es un cuadrado de `2 × radio` de lado, centrado en el punto. Opciones m
 | `--flatten-window`, `--flatten-slope` | Qué subidas y bajadas se consideran falsas y se aplanan | 200 m y 5° |
 | `--no-buildings`, `--no-roads`, `--no-water`, `--no-trees`, `--no-furniture`, `--no-barriers` | Quitar una capa | — |
 | `--night-lights` | Luces de farol dentro del modelo, y faroles y ventanas que brillan | no |
+| `--light-temperature` | Color de los faroles, en Kelvin (2000 sodio … 5500 frío) | 3000 |
 | `--rules` | Archivo JSON con tus reglas de calles | reglas incluidas |
 | `--models` | Carpeta con tus propios modelos `.glb` | modelos incluidos |
 | `--no-photos` | No usar fotos de calle para el color de fachadas | — |
@@ -303,11 +304,27 @@ parejo por el mapa, y sin sombras. El `.json` trae **todas** las posiciones en `
 `--night-lights`, para que en mapas grandes un script cree luces solo cerca del jugador. La intensidad
 se ajusta con `--light-intensity` o con `lamp_energy` en el script.
 
+El **color de los faroles** se elige por temperatura con `--light-temperature` (en Kelvin) o con el
+slider «Color de los faroles» de la interfaz: 2000 K es el anaranjado del sodio, 3000 K un LED cálido
+(por omisión), 4000 K neutro y 5500 K frío. El slider cambia la vista previa al instante; el archivo
+toma el color al generar.
+
+### Semáforos
+
+Cada semáforo es un nodo propio, `TrafficLight_j<cruce>_p<fase>_<número>`, bajo `TrafficLights`, y sus
+tres luces son piezas separadas (`TrafficRed…`, `TrafficAmber…`, `TrafficGreen…`). Los postes a menos
+de 45 m forman un cruce; dentro de él, una calle es la fase 0 y la que la cruza la fase 1. Si
+OpenStreetMap dibuja el semáforo en la esquina misma, cada calle que llega recibe el suyo, antes del
+cruce. Sin script el modelo queda en un instante creíble (fase 0 en verde, fase 1 en rojo), de día y
+de noche. Con [`docs/godot/mapgen_traffic.gd`](docs/godot/mapgen_traffic.gd) funcionan: verde, amarillo
+y rojo por cruce, con las calles que se cruzan en contrafase y cada cruce desfasado del vecino. El
+`.json` trae la lista en `traffic_signals` (nombre, posición, giro, cruce y fase).
+
 ## Límites conocidos
 
 - **La iluminación de noche no está probada en Godot.** Se revisó en el visor web y con el validador de glTF;
-  la intensidad con que Godot importa las luces puede necesitar ajuste, y el script de ejemplo no se ha ejecutado.
-- **Los semáforos no encienden** y las ventanas encendidas se repiten con la textura de la fachada.
+  la intensidad con que Godot importa las luces puede necesitar ajuste, y los scripts de ejemplo (noche y semáforos) no se han ejecutado.
+- **Los semáforos no distinguen giros ni peatones:** cada cruce tiene solo dos fases. Las ventanas encendidas se repiten con la textura de la fachada.
 
 - **Los puentes ferroviarios no se elevan** y los túneles no tienen boca: la vía simplemente desaparece.
 - **Un puente corto sobre otra calle queda empinado** si sus accesos tienen cruces pegados al puente y no hay dónde hacer la rampa.

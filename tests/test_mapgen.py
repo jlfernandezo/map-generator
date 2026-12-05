@@ -244,7 +244,7 @@ def test_streets_build_sidewalks_markings_and_furniture():
     assert all(not mesh.empty for name, mesh in out.meshes.items() if name not in ("Paths", "RoadsUnpaved", "Bridges"))
     assert len(out.props["traffic_lights"]) == 2 and len(out.props["benches"]) == 1
     assert len(out.props["lamps"]) >= 6
-    for x, y, _ in out.props["lamps"] + out.props["traffic_lights"]:
+    for x, y, *_ in out.props["lamps"] + out.props["traffic_lights"]:
         assert not out.carriage.contains(Point(x, y))
     road = next(r for r in out.lines if r["name"] == "Av. Uno")
     assert (road["lanes"], road["sidewalk_left"]) == (2, 2.5)
@@ -393,7 +393,7 @@ def test_generate_end_to_end(tmp_path, monkeypatch):
     assert names[:4] == ["Terrain_0_0-col", "Terrain_1_0-col", "Terrain_0_1-col", "Terrain_1_1-col"]
     assert {"Roads-col", "Sidewalks-col", "Markings", "Water", "TrafficLights", "Benches", "Lamps"} <= set(names)
     assert any(n.startswith("Buildings_") for n in names) and any(n.startswith("Trees_") for n in names)
-    assert doc["extensionsUsed"] == ["EXT_mesh_gpu_instancing"]
+    assert "EXT_mesh_gpu_instancing" in doc["extensionsUsed"]
     assert summary["stats"]["furniture"] >= 3 and summary["stats"]["photos"] == 0
     meta = json.loads(out.with_suffix(".json").read_text(encoding="utf-8"))
     road = next(r for r in meta["roads"] if r["name"] == "Calle Uno")
@@ -985,7 +985,9 @@ def test_night_lights_go_into_the_model_only_when_asked(tmp_path, monkeypatch):
     common = dict(lat=LAT, lon=LON, radius=250, output=str(out), cache_dir=str(tmp_path), photos=False, download_textures=False, rules={"context": "urban"})
     day = scene.generate(scene.Options(**common))
     doc = read_glb(out)
-    assert day["stats"]["lights"] == 0 and "extensions" not in doc and not any("emissiveFactor" in m for m in doc["materials"])
+    assert day["stats"]["lights"] == 0 and "extensions" not in doc
+    # De día solo brillan los semáforos, que están encendidos a toda hora.
+    assert not any("emissiveFactor" in m for m in doc["materials"] if not m["name"].startswith("Traffic"))
     meta = json.loads(out.with_suffix(".json").read_text())
     lamps = meta["lights"]["lamps"]
     assert lamps and meta["lights"]["in_model"] is False  # las posiciones van siempre en el .json
@@ -1017,3 +1019,54 @@ def test_window_glow_lights_only_some_windows():
         lit = glow.mean(axis=-1) > 60
         assert 0.02 < lit.mean() < 0.75  # hay ventanas encendidas, y el muro queda a oscuras
         assert glow[lit][:, 0].mean() > glow[lit][:, 2].mean()  # luz cálida
+
+
+def test_colour_temperature_goes_from_orange_to_cold_white():
+    sodium, warm, cold = props.kelvin_rgb(2000), props.kelvin_rgb(3000), props.kelvin_rgb(6500)
+    assert max(sodium) == max(warm) == max(cold) == 1.0
+    assert sodium[2] < warm[2] < cold[2] and sodium[1] < warm[1] < cold[1]
+    assert sodium[0] == 1.0 and sodium[2] < 0.1 and min(cold) > 0.85
+
+
+def test_signals_are_grouped_by_junction_with_opposite_phases():
+    east, north = 0.0, np.pi / 2
+    rows = [
+        (5, -5, 0.0, 0, 0, east), (-5, 5, 0.0, 0, 0, east + np.pi),  # la misma calle, en ambos sentidos
+        (5, 5, 0.0, 2, 3, north), (-5, -5, 0.0, 2, 3, -north),  # la calle que cruza, dibujada con otro nodo cercano
+        (300, 0, 0.0, 300, 0, north),  # otro cruce
+    ]
+    assert streets.signal_phases(rows) == [(0, 0), (0, 0), (0, 1), (0, 1), (1, 0)]
+
+
+def test_each_traffic_light_is_its_own_node(tmp_path, monkeypatch):
+    class Crossing(FakeFetcher):
+        def post_form(self, urls, data, **kwargs):
+            osm = fake_osm()
+            osm["elements"] += [
+                {"type": "way", "id": 60, "tags": {"highway": "secondary"}, "geometry": [_node(LAT - 0.001, LON - 0.002), _node(LAT - 0.001, LON + 0.002)]},
+                {"type": "node", "id": 61, "lat": LAT - 0.0013, "lon": LON - 0.0003, "tags": {"highway": "traffic_signals"}},
+            ]
+            return json.dumps(osm).encode()
+
+    monkeypatch.setattr(scene, "Fetcher", Crossing)
+    out = tmp_path / "s.glb"
+    scene.generate(scene.Options(lat=LAT, lon=LON, radius=250, output=str(out), cache_dir=str(tmp_path), photos=False, download_textures=False,
+                                 rules={"context": "urban"}, light_temperature=2000, night_lights=True))  # fmt: skip
+    doc = read_glb(out)
+    meta = json.loads(out.with_suffix(".json").read_text())
+    signals = meta["traffic_signals"]
+    assert len(signals) >= 3 and {s["phase"] for s in signals} == {0, 1} and len({s["junction"] for s in signals}) == 1
+    parent = next(n for n in doc["nodes"] if n["name"] == "TrafficLights")
+    kids = [doc["nodes"][i] for i in parent["children"]]
+    assert [k["name"] for k in kids] == [s["name"] for s in signals]
+    assert all("translation" in k and "rotation" in k and k["extras"]["phase"] in (0, 1) for k in kids)
+    assert kids[0]["translation"] == pytest.approx(signals[0]["position"], abs=0.02)
+    # Una malla por fase, compartida: en una va el verde encendido y en la otra el rojo.
+    assert len({k["mesh"] for k in kids}) == 2
+    names = {m["name"] for m in doc["materials"]}
+    assert {"TrafficRedOn", "TrafficRedOff", "TrafficAmberOff", "TrafficGreenOn", "TrafficGreenOff"} <= names
+    lit = {doc["materials"][p["material"]]["name"] for k in kids if k["extras"]["phase"] == 0 for p in doc["meshes"][k["mesh"]]["primitives"]}
+    assert "TrafficGreenOn" in lit and "TrafficRedOn" not in lit
+    # El color de los faroles sigue la temperatura pedida (2000 K: anaranjado).
+    light = doc["extensions"]["KHR_lights_punctual"]["lights"][0]["color"]
+    assert light[0] == 1.0 and light[2] < 0.1 and meta["lights"]["temperature_k"] == 2000
