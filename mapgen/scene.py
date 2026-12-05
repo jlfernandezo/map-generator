@@ -20,7 +20,7 @@ from shapely.ops import unary_union
 
 from . import footprints as ml_footprints
 from . import catalog as material_catalog
-from . import barriers, ground, landmarks, layers, photos, props, textures
+from . import barriers, climate, ground, landmarks, layers, photos, props, textures
 from . import water as water_levels
 from .fetch import FetchError, Fetcher
 from .geo import Projection, meters_per_pixel
@@ -69,6 +69,7 @@ class Options:
     light_tile: float = 40.0  # con luces, el suelo y las calles se parten en piezas de este lado (m)
     light_temperature: float = 3000.0  # Kelvin: 2000 sodio anaranjado, 3000 LED cálido, 4000 neutro, 5500 frío
     max_trees: int = 6000
+    climate: str = "auto"  # clima para elegir la vegetación: auto, o una clase de ``mapgen.climate`` (temperate, arid_hot…)
     roof_satellite_max_height: float = 30.0  # sobre esta altura el techo usa textura genérica
     collision: bool = True  # sufijo -col: Godot genera la colisión al importar
     photos: bool = True  # color de fachadas desde fotos a nivel de calle
@@ -97,7 +98,7 @@ BUILTIN_PROPS = {
     "bollards": props.bollard,
 }
 NODE_NAMES = {"lamps": "Lamps", "traffic_lights": "TrafficLights", "benches": "Benches", "bus_shelters": "BusShelters", "bollards": "Bollards"}
-TREE_HEIGHTS = {"broadleaf": (6.0, 12.0), "conifer": (9.0, 16.0), "palm": (8.0, 14.0)}
+TREE_HEIGHTS = climate.DEFAULT_HEIGHTS  # alturas por especie si el clima no dice otra cosa
 
 
 def _jpeg(img, quality: int = 90) -> bytes:
@@ -466,6 +467,16 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             mesh = layers.build_terrain(bed, chunk, cx * cells, (cx + 1) * cells, cy * cells, (cy + 1) * cells)
             nodes.append(Node(f"Terrain_{chunk.name}{col}", [(mesh, chunk.material)]))
 
+    # ---- clima: decide la vegetación sin etiquetar y el techo normal de las casas
+    tagged_trees: dict[str, float] = {}
+    for f in features:
+        if f.kind in ("tree", "tree_row", "wood") and f.geom.intersects(area):
+            found = props.tagged_species(f.tags)
+            for name in ("conifer", "broadleaf") if found == "mixed" else (found,) if found else ():
+                tagged_trees[name] = tagged_trees.get(name, 0) + (0.5 if found == "mixed" else 1)
+    seen_surfaces = {ground.CLASSES[i]: float(v / max(1.0, ground_stats.sum())) for i, v in enumerate(ground_stats) if v > 0} if catalog else {}
+    veg = climate.classify(opts.lat, opts.lon, elevation, {"surfaces": seen_surfaces, "tagged": tagged_trees, "urban": urban}, opts.climate)
+
     def seen_at(xy: np.ndarray) -> np.ndarray | None:
         """Color de la imagen de referencia en cada punto (x, y); ``None`` si no hay imagen."""
         out = []
@@ -794,27 +805,39 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
 
     # ---- árboles
     tree_points = []
+    species_count: dict[str, int] = {}
     if opts.trees:
         say(0.84, "Plantando árboles")
         rng = np.random.default_rng(opts.seed)
-        planted: list[tuple[float, float, dict]] = [(f.geom.x, f.geom.y, f.tags) for f in features if f.kind == "tree" and area.contains(f.geom)]
+        # Cada entrada: (x, y, etiquetas, origen, clave). Árboles de una misma hilera comparten clave, y con ella especie.
+        planted: list[tuple] = [(f.geom.x, f.geom.y, f.tags, "tree", None) for f in features if f.kind == "tree" and area.contains(f.geom)]
         for f in features:
             if f.kind == "tree_row":
                 line = f.geom.intersection(area)
                 if isinstance(line, LineString) and line.length > 4:
-                    planted += [(p.x, p.y, f.tags) for p in (line.interpolate(d) for d in np.arange(2.0, line.length, 8.0))]
+                    planted += [(p.x, p.y, f.tags, "row", f.osm_id) for p in (line.interpolate(d) for d in np.arange(2.0, line.length, 8.0))]
         if streets:
-            planted += [(x, y, {}) for x, y, _ in streets.props.get("street_trees", [])]
+            planted += [(x, y, {}, "street", None) for x, y, _ in streets.props.get("street_trees", [])]
         blocked = unary_union([*footprints, water_geom, airfield_geom, *([streets.carriage, streets.decks] if streets else [])])
         budget = max(0, opts.max_trees - len(planted))
-        for kind, spacing in (("wood", 8.0), ("park", 22.0)):
+        for kind, spacing in (("wood", veg.profile["wood"]), ("park", veg.profile["park"])):
             for f in features:
                 if f.kind != kind or budget <= 0:
                     continue
                 zone = f.geom.intersection(area).difference(blocked.buffer(1.5))
                 found = layers.scatter_points(zone, spacing, rng, budget)
                 budget -= len(found)
-                planted += [(px, py, f.tags) for px, py in found]
+                planted += [(px, py, f.tags, kind, None) for px, py in found]
+        # Matorral y brezal de OSM: arbustos bajos, que cuestan muy pocos triángulos.
+        scrub_budget = min(budget, opts.max_trees // 3)
+        for f in features:
+            if f.kind != "ground" or f.tags.get("natural") not in ("scrub", "heath") or scrub_budget <= 0:
+                continue
+            zone = f.geom.intersection(area).difference(blocked.buffer(1.0))
+            found = layers.scatter_points(zone, 6.0, rng, scrub_budget)
+            scrub_budget -= len(found)
+            budget -= len(found)
+            planted += [(px, py, f.tags, "scrub", None) for px, py in found]
         if seen_trees and budget > 0:
             # Árboles que se ven en la imagen: no dentro de un bosque o parque ya plantado, ni pegados a un árbol de OSM.
             spots = np.concatenate(seen_trees)
@@ -826,24 +849,33 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                 spots = np.delete(spots, np.unique(near), axis=0)
             rng.shuffle(spots)
             spots = spots[:budget]
-            planted += [(float(px), float(py), {}) for px, py in spots]
+            planted += [(float(px), float(py), {}, "imagery", None) for px, py in spots]
             stats["trees_from_imagery"] = len(spots)
         planted = planted[: opts.max_trees]
         if planted:
             xy = np.array([[p[0], p[1]] for p in planted])
             z = ground_z(xy)
             groups: dict[tuple[str, int], list] = {}
-            for index, ((px, py, tags), pz) in enumerate(zip(planted, z)):
-                species = props.species_for(tags, _hash(index, 7), opts.lat)
-                low, high = TREE_HEIGHTS[species]
-                height = layers.parse_length(tags.get("height")) or float(rng.uniform(low, high))
-                height = min(max(height, 2.5), 45.0)
+            planted_mix = veg.planted_mix()
+            for index, ((px, py, tags, origin, key), pz) in enumerate(zip(planted, z)):
+                # Lo plantado a mano (calles, parques, árboles sueltos) nunca es matorral; el monte sí puede serlo.
+                wild = origin in ("wood", "scrub") or (origin == "imagery" and not urban)  # en ciudad, lo que se ve son árboles plantados
+                mix = veg.mix if wild else planted_mix
+                chance = _hash(key, 7) if key is not None else _hash(index, 7)
+                species = props.species_for(tags, chance, opts.lat, mix)
+                if origin == "scrub" and species != "shrub" and _hash(index, 11) < 0.85:
+                    species = "shrub"
+                low, high = veg.heights(species)
+                height = (layers.parse_length(tags.get("height")) if origin != "scrub" else None) or float(rng.uniform(low, high))
+                height = min(max(height, 0.6 if species == "shrub" else 2.5), 45.0)
                 variant = int(_hash(index, 9) * props.TREE_SPECIES[species][2])
                 groups.setdefault((species, variant), []).append((px, py, pz, rng.uniform(0, 2 * np.pi), rng.uniform(0.85, 1.15), height))
                 tree_points.append(_godot(px, py, pz) + [round(height, 1), species])
+                species_count[species] = species_count.get(species, 0) + 1
             for (species, variant), rows in sorted(groups.items()):
                 build, _, _ = props.TREE_SPECIES[species]
-                prims, model_height = model_prims(f"tree_{species}_{variant + 1}" if variant else f"tree_{species}", lambda: build(variant + 1))
+                name = "shrub" if species == "shrub" else f"tree_{species}"
+                prims, model_height = model_prims(f"{name}_{variant + 1}" if variant else name, lambda: build(variant + 1))
                 inst = np.array(rows)
                 scale = inst[:, 5] / model_height
                 inst[:, 4], inst[:, 5] = scale * inst[:, 4], scale
@@ -994,6 +1026,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
         "driving_side": rules["driving_side"],
         "context": "urban" if urban else "rural",
         "water": levels.summary() if levels is not None else {},
+        "vegetation": {**veg.summary(), "planted": dict(sorted(species_count.items(), key=lambda kv: -kv[1]))},
         "ground": {
             "mode": opts.ground if catalog else "satellite",
             "m_per_px": round(px_m, 3) if catalog else round(meters_per_pixel(opts.lat, zoom), 3),

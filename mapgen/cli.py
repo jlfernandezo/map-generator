@@ -6,6 +6,7 @@ import argparse
 import json
 import sys
 
+from .climate import PROFILES as CLIMATES
 from .scene import Options, generate
 
 
@@ -36,6 +37,9 @@ def _add_generate(sub) -> None:
                    help="No emparejar el agua: por omisión lagos y mar quedan planos y los ríos solo bajan, corrigiendo la elevación bajo ellos")
     p.add_argument("--no-trees", action="store_true", help="Sin árboles")
     p.add_argument("--max-trees", type=int, default=6000, help="Máximo de árboles (6000)")
+    p.add_argument("--climate", default="auto", choices=["auto", *CLIMATES],
+                   help="Clima con que se elige la vegetación sin etiquetar y el techo normal de las casas. "
+                        "auto (por omisión) lo deduce de la latitud, la altura, la región y lo que se ve en el lugar")
     p.add_argument("--no-furniture", action="store_true", help="Sin faroles, semáforos, bancas ni paraderos")
     p.add_argument("--no-barriers", action="store_true", help="Sin rejas, muros ni setos")
     p.add_argument("--night-lights", action="store_true", help="Luces de farol dentro del modelo, y faroles y ventanas que brillan")
@@ -95,6 +99,7 @@ def options_from_args(args) -> Options:
         level_water=not args.no_level_water,
         trees=not args.no_trees,
         max_trees=args.max_trees,
+        climate=args.climate,
         collision=not args.no_collision,
         furniture=not args.no_furniture,
         barriers=not args.no_barriers,

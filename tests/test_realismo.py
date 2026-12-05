@@ -131,3 +131,107 @@ def test_scene_levels_water_and_can_be_switched_off(tmp_path, monkeypatch):
     assert "Water" in [n["name"] for n in read_glb(out)["nodes"]]
     plain = scene.generate(scene.Options(lat=LAT, lon=LON, radius=200, output=str(out), resolution=2.0, chunk_size=200, level_water=False))
     assert plain["water"] == {} and "Water" in [n["name"] for n in read_glb(out)["nodes"]]
+
+
+# ------------------------------------------------------------------ vegetación
+
+
+def test_climate_classes_around_the_world():
+    from mapgen import climate
+
+    places = {
+        "temperate": [(51.5, -0.12, 10), (48.85, 2.34, 35), (-42.26, -73.68, 60), (40.75, -73.98, 10)],
+        "mediterranean": [(-33.44, -70.65, 550), (43.35, 11.35, 300), (34.06, -118.25, 90)],
+        "arid_hot": [(24.85, 55.4, 60), (30.04, 31.24, 20)],
+        "arid_cold": [(-45.0, -68.0, 400)],
+        "tropical_wet": [(6.45, 3.39, 5), (18.93, 72.83, 10)],
+        "tropical_dry": [(-0.42, 36.95, 1750)],
+        "subtropical": [(35.68, 139.77, 5), (-33.86, 151.21, 10)],
+        "boreal": [(59.33, 18.07, 20), (55.75, 37.62, 150)],
+        "subpolar": [(64.15, -21.94, 20), (-16.5, -68.15, 3650)],
+        "alpine": [(45.99, 7.72, 2400), (27.99, 86.93, 5300 - 900)],
+        "polar": [(-80.0, 0.0, 2000), (78.2, 15.6, 10)],
+    }
+    for expected, points in places.items():
+        for lat, lon, elevation in points:
+            assert climate.classify(lat, lon, elevation).code == expected, (expected, lat, lon)
+    # La misma latitud, distinta altura: del trópico a la alta montaña.
+    codes = [climate.classify(0.0, -78.0, h).code for h in (100, 2800, 3800, 4300, 5200)]
+    assert codes == ["tropical_wet", "temperate", "subpolar", "alpine", "polar"]
+    assert climate.treeline(0.0) > climate.treeline(46.0) > climate.treeline(65.0) and climate.treeline(-45.0) < climate.treeline(45.0)
+
+
+def test_climate_listens_to_local_evidence_and_can_be_forced():
+    from mapgen import climate
+
+    base = climate.classify(48.0, 2.0, 100)
+    assert base.code == "temperate" and "shrub" not in base.planted and base.summary()["climate_name"] == "templado"
+    # Fuera de la ciudad, suelo casi todo desnudo seca la clase un paso; en ciudad no se opina (riego, obras).
+    bare = {"sand": 0.5, "dirt": 0.35, "grass": 0.05}
+    assert climate.classify(48.0, 2.0, 100, {"surfaces": bare}).code == "arid_cold"
+    assert climate.classify(48.0, 2.0, 100, {"surfaces": bare, "urban": True}).code == "temperate"
+    oasis = climate.classify(25.0, 30.0, 100, {"surfaces": {"grass": 0.6, "farmland": 0.3, "sand": 0.05}})
+    assert oasis.code == "tropical_dry" and any("verde" in why for why in oasis.reasons)
+    assert climate.classify(40.0, -3.7, 650, {"surfaces": {"snow": 0.6, "rock": 0.3}}).code == "alpine"
+    # Las especies que OSM trae en el lugar acercan la mezcla a lo que hay.
+    pines = climate.classify(48.0, 2.0, 100, {"tagged": {"conifer": 30, "broadleaf": 2}})
+    assert pines.mix["conifer"] > 0.5 > base.mix["conifer"] and any("OpenStreetMap" in why for why in pines.reasons)
+    assert climate.classify(48.0, 2.0, 100, {"tagged": {"conifer": 3}}).mix == base.mix  # muy pocos: no cuentan
+    forced = climate.classify(48.0, 2.0, 100, forced="arid_hot")
+    assert forced.code == "arid_hot" and forced.forced and forced.profile["house_roof"] == "flat"
+    with pytest.raises(ValueError):
+        climate.classify(0.0, 0.0, 0.0, forced="marciano")
+    for profile in climate.PROFILES.values():
+        assert sum(profile["mix"].values()) == pytest.approx(1.0) and sum(profile["planted"].values()) == pytest.approx(1.0)
+        assert "shrub" not in profile["planted"] and set(profile["mix"]) | set(profile["planted"]) <= set(climate.DEFAULT_HEIGHTS)
+
+
+def test_new_species_from_tags_and_models_stay_low_poly():
+    from mapgen import props
+
+    assert props.species_for({"species": "Cupressus sempervirens"}, 0.5) == "cypress"
+    assert props.species_for({"genus": "Vachellia"}, 0.5) == "acacia"
+    assert props.species_for({"natural": "scrub"}, 0.5) == "shrub"
+    assert {props.species_for({"leaf_type": "mixed"}, v) for v in (0.1, 0.9)} == {"conifer", "broadleaf"}
+    assert props.tagged_species({"natural": "tree"}) is None and props.tagged_species({"leaf_type": "broadleaved"}) == "broadleaf"
+    # Con mezcla de clima, lo que no trae etiqueta sale de ella; la etiqueta sigue mandando.
+    mix = {"acacia": 0.5, "shrub": 0.5}
+    assert {props.species_for({}, v / 20, 10.0, mix) for v in range(20)} == {"acacia", "shrub"}
+    assert props.species_for({"leaf_type": "needleleaved"}, 0.1, 10.0, mix) == "conifer"
+    triangles = {name: sum(mesh.triangle_count for mesh in build(1).values()) for name, (build, _, _) in props.TREE_SPECIES.items()}
+    assert triangles["shrub"] <= 60 and triangles["cypress"] < 250 and triangles["acacia"] <= triangles["broadleaf"]
+    for name in ("cypress", "acacia"):
+        build, height, _ = props.TREE_SPECIES[name]
+        xyz = np.concatenate([mesh.arrays()[0] for mesh in build(2).values()])
+        width = np.ptp(xyz[:, 0])
+        assert (width < 0.35 * height) if name == "cypress" else (width > 0.9 * height)  # angosto y alto / ancho y plano
+
+
+def _scrub_osm():
+    data = fake_osm()
+    data["elements"].append({"type": "way", "id": 40, "tags": {"natural": "scrub"}, "geometry": _square(LAT - 0.0016, LON - 0.0016, 0.0008)})
+    data["elements"].append({"type": "way", "id": 41, "tags": {"natural": "wood"}, "geometry": _square(LAT + 0.0006, LON - 0.0016, 0.0004)})
+    return data
+
+
+class ScrubFetcher(FakeFetcher):
+    def post_form(self, urls, data, **kwargs):
+        return json.dumps(_scrub_osm()).encode()
+
+
+def test_scene_plants_by_climate_and_explains_it(tmp_path, monkeypatch):
+    monkeypatch.setattr(scene, "Fetcher", ScrubFetcher)
+    out = tmp_path / "map.glb"
+    summary = scene.generate(scene.Options(lat=LAT, lon=LON, radius=200, output=str(out), resolution=2.0, chunk_size=200))
+    veg = summary["vegetation"]
+    assert veg["climate"] == "mediterranean" and veg["why"] and veg["wild_mix"]["broadleaf"] > 0.3
+    assert veg["planted"].get("shrub", 0) > 20  # el matorral de OSM se llena de arbustos
+    assert sum(veg["planted"].values()) == summary["stats"]["trees"]
+    names = [n["name"] for n in read_glb(out)["nodes"]]
+    assert any(n.startswith("Trees_shrub_") for n in names)
+    meta = json.loads(out.with_suffix(".json").read_text(encoding="utf-8"))
+    assert {row[4] for row in meta["trees"]} == set(veg["planted"])
+    # Con otro clima fijado a mano, cambia lo plantado en el bosque sin etiquetar.
+    desert = scene.generate(scene.Options(lat=LAT, lon=LON, radius=200, output=str(out), resolution=2.0, chunk_size=200, climate="arid_hot"))
+    assert desert["vegetation"]["climate"] == "arid_hot" and "clima fijado a mano" in desert["vegetation"]["why"][0]
+    assert "acacia" in desert["vegetation"]["planted"] or "palm" in desert["vegetation"]["planted"]

@@ -71,6 +71,9 @@ DEFAULT_RULES: dict = {
         # Forma de techo que se asume por tipo de edificio cuando OSM no trae roof:shape.
         # Formas: flat, gabled (dos aguas), hipped (cuatro aguas), pyramidal, dome, round, skillion.
         # Solo se aplica a plantas simples, de hasta 2.500 m² y 30 m de alto.
+        # Según el clima del lugar, el techo normal de las casas cambia (plano en desierto cálido, a dos aguas
+        # donde nieva, a cuatro aguas en el trópico). Con false se usa la tabla de abajo tal cual en todo el mundo.
+        "roofs_by_climate": True,
         "default_roofs": {
             "church": "gabled", "cathedral": "gabled", "chapel": "gabled", "basilica": "gabled",
             "house": "hipped", "detached": "hipped", "semidetached_house": "hipped", "bungalow": "hipped",

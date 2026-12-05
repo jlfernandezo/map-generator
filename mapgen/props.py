@@ -47,11 +47,12 @@ def _icosphere(level: int = 1) -> tuple[np.ndarray, np.ndarray]:
 
 
 _SPHERE = _icosphere(1)
+_COARSE = _icosphere(0)  # 20 caras: para matorrales, que son muchos y chicos
 
 
-def blob(mesh: MeshBuilder, centre, radii, rng: np.random.Generator, colour, lump: float = 0.22, shade_from: float = 0.55):
+def blob(mesh: MeshBuilder, centre, radii, rng: np.random.Generator, colour, lump: float = 0.22, shade_from: float = 0.55, sphere=None):
     """Masa de follaje: esfera deformada, más oscura por abajo, con UV para textura de hojas."""
-    unit, faces = _SPHERE
+    unit, faces = sphere or _SPHERE
     lumps = 1.0 + rng.uniform(-lump, lump, (len(unit), 1))
     pts = unit * lumps * np.asarray(radii, dtype=np.float64) + np.asarray(centre, dtype=np.float64)
     normals = unit / np.asarray(radii, dtype=np.float64)
@@ -204,6 +205,58 @@ def tree_palm(seed: int, height: float = 11.0) -> Model:
     return {"leaves": leaves, "bark": bark}
 
 
+def tree_cypress(seed: int, height: float = 12.0) -> Model:
+    """Árbol angosto y alto: ciprés, o álamo de hilera en la variante más ancha y clara."""
+    rng = np.random.default_rng(seed)
+    leaves, bark = MeshBuilder(), MeshBuilder()
+    poplar = seed % 2 == 0
+    trunk_h = height * (0.14 if poplar else 0.07)
+    tube(bark, [[0, 0, -0.4], [0, 0, trunk_h + height * 0.2]], [height * 0.022, height * 0.014], 6, BARK, uv_scale=0.4)
+    radius = height * (0.11 if poplar else 0.075)
+    tint = (np.array([0.80, 0.95, 0.70]) if poplar else np.array([0.46, 0.62, 0.50])) * rng.uniform(0.9, 1.05)
+    body = height - trunk_h
+    # Dos masas alargadas, una sobre otra: la de arriba más fina, para que termine en punta.
+    blob(leaves, [0, 0, trunk_h + body * 0.36], [radius, radius, body * 0.38], rng, tint, lump=0.12, shade_from=0.6)
+    blob(leaves, [rng.uniform(-0.1, 0.1) * radius, rng.uniform(-0.1, 0.1) * radius, trunk_h + body * 0.68], [radius * 0.72, radius * 0.72, body * 0.33], rng, tint * 1.05, lump=0.12, shade_from=0.7)
+    return {"leaves": leaves, "bark": bark}
+
+
+def tree_acacia(seed: int, height: float = 7.0) -> Model:
+    """Árbol de clima seco: tronco que se abre en ramas y copa ancha y plana (acacia, algarrobo, espino)."""
+    rng = np.random.default_rng(seed)
+    leaves, bark = MeshBuilder(), MeshBuilder()
+    fork = height * rng.uniform(0.28, 0.4)
+    lean = rng.uniform(-0.3, 0.3, 2)
+    base_r = height * 0.035
+    tube(bark, [[0, 0, -0.4], [lean[0] * 0.3, lean[1] * 0.3, fork * 0.6], [lean[0], lean[1], fork]], [base_r * 1.4, base_r, base_r * 0.85], 6, BARK, uv_scale=0.4)
+    top = np.array([lean[0], lean[1], fork])
+    spread = height * rng.uniform(0.46, 0.6)
+    tint = np.array([0.98, 0.95, 0.52]) * rng.uniform(0.8, 1.0)
+    branches = 3 + seed % 2
+    for k in range(branches):
+        ang = k * 2 * np.pi / branches + rng.uniform(-0.5, 0.5)
+        reach = spread * rng.uniform(0.45, 0.7)
+        tip = top + [math.cos(ang) * reach, math.sin(ang) * reach, (height - fork) * rng.uniform(0.72, 0.86)]
+        tube(bark, [top - [0, 0, 0.1], (top + tip) / 2 + [0, 0, 0.08 * height], tip], [base_r * 0.7, base_r * 0.45, base_r * 0.25], 5, BARK, uv_scale=0.4)
+        size = spread * rng.uniform(0.5, 0.68)
+        blob(leaves, tip + [0, 0, height * 0.04], [size, size, height * rng.uniform(0.11, 0.15)], rng, tint * rng.uniform(0.88, 1.1), lump=0.2, shade_from=0.5)
+    blob(leaves, top + [0, 0, (height - fork) * 0.9], [spread * 0.6, spread * 0.6, height * 0.13], rng, tint, lump=0.2, shade_from=0.5)
+    return {"leaves": leaves, "bark": bark}
+
+
+def shrub(seed: int, height: float = 1.5) -> Model:
+    """Matorral bajo: dos o tres masas irregulares pegadas al suelo, de pocas caras."""
+    rng = np.random.default_rng(seed)
+    leaves = MeshBuilder()
+    tint = np.array([0.80, 0.84, 0.62]) * rng.uniform(0.8, 1.05)
+    for k in range(2 + seed % 2):
+        ang = rng.uniform(0, 2 * np.pi)
+        off = height * rng.uniform(0.0, 0.55) * (k > 0)
+        size = height * rng.uniform(0.7, 0.85) * (1.0 if k == 0 else 0.7)
+        blob(leaves, [math.cos(ang) * off, math.sin(ang) * off, size * 0.45], [size * 0.95, size * 0.95, size * 0.62], rng, tint * rng.uniform(0.85, 1.1), lump=0.25, shade_from=0.5, sphere=_COARSE)
+    return {"leaves": leaves}
+
+
 # ------------------------------------------------------------- mobiliario urbano
 
 STEEL = (0.16, 0.17, 0.18)
@@ -287,20 +340,52 @@ TREE_SPECIES = {
     "broadleaf": (tree_broadleaf, 9.0, 3),
     "conifer": (tree_conifer, 12.0, 2),
     "palm": (tree_palm, 11.0, 2),
+    "cypress": (tree_cypress, 12.0, 2),
+    "acacia": (tree_acacia, 7.0, 2),
+    "shrub": (shrub, 1.5, 3),
 }  # nombre -> (constructor, altura nominal, variantes)
-PALM_WORDS = ("palm", "phoenix", "washingtonia", "jubaea", "syagrus", "arecaceae", "trachycarpus")
-CONIFER_WORDS = ("pinus", "araucaria", "cupressus", "cedrus", "abies", "picea", "sequoia", "pino", "ciprés", "cipres")
+PALM_WORDS = ("palm", "phoenix", "washingtonia", "jubaea", "syagrus", "arecaceae", "trachycarpus", "cocos", "roystonea", "sabal")
+CYPRESS_WORDS = ("cupressus sempervirens", "cupressus", "ciprés", "cipres", "cypress", "populus nigra", "italica", "thuja", "juniperus")
+CONIFER_WORDS = ("pinus", "araucaria", "cedrus", "abies", "picea", "sequoia", "pino", "larix", "pseudotsuga", "tsuga", "taxus")
+ACACIA_WORDS = ("acacia", "vachellia", "senegalia", "prosopis", "espino", "algarrobo", "mesquite", "ziziphus", "tamarix")
+SHRUB_WORDS = ("shrub", "bush", "arbusto", "matorral")
 
 
-def species_for(tags: dict, pick: float, lat: float | None = None) -> str:
-    """Especie según las etiquetas de OSM; si no dicen nada, una mezcla que depende de la latitud."""
+def tagged_species(tags: dict) -> str | None:
+    """Especie que dicen las etiquetas de OSM, o ``None`` si no dicen nada. ``mixed`` = bosque mixto."""
     text = " ".join(str(tags.get(k, "")) for k in ("species", "genus", "taxon", "species:es", "species:en", "name")).lower()
-    if any(word in text for word in PALM_WORDS) or tags.get("leaf_type") == "palm":
+    leaf = tags.get("leaf_type")
+    if any(word in text for word in PALM_WORDS) or leaf == "palm":
         return "palm"
-    if tags.get("leaf_type") == "needleleaved" or any(word in text for word in CONIFER_WORDS):
+    if any(word in text for word in CYPRESS_WORDS):
+        return "cypress"
+    if leaf == "needleleaved" or any(word in text for word in CONIFER_WORDS):
         return "conifer"
-    if text.strip() or tags.get("leaf_type") == "broadleaved":
+    if any(word in text for word in ACACIA_WORDS):
+        return "acacia"
+    if any(word in text for word in SHRUB_WORDS) or tags.get("natural") in ("shrub", "scrub", "heath"):
+        return "shrub"
+    if leaf == "mixed":
+        return "mixed"
+    if text.strip() or leaf == "broadleaved":
         return "broadleaf"
+    return None
+
+
+def species_for(tags: dict, pick: float, lat: float | None = None, mix: dict | None = None) -> str:
+    """Especie según las etiquetas de OSM; si no dicen nada, la mezcla del clima (``mix``) o una que depende de la latitud."""
+    tagged = tagged_species(tags)
+    if tagged == "mixed":
+        return "conifer" if pick < 0.5 else "broadleaf"
+    if tagged:
+        return tagged
+    if mix:
+        run, total = 0.0, sum(mix.values()) or 1.0
+        for species, weight in sorted(mix.items()):
+            run += weight / total
+            if pick < run:
+                return species
+        return max(mix, key=mix.get)
     # Sin datos: palmeras solo en zonas cálidas; más coníferas mientras más lejos del ecuador.
     away = abs(lat) if lat is not None else 30.0
     palms = 0.05 if away < 36 else 0.0
