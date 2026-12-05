@@ -59,6 +59,9 @@ class Options:
     trees: bool = True
     furniture: bool = True  # faroles, semáforos, bancas, paraderos, bolardos
     barriers: bool = True  # rejas, muros, setos y defensas camineras
+    night_lights: bool = False  # una luz por farol dentro del modelo, y faroles y ventanas que brillan
+    max_lights: int = 300  # tope de luces dentro del modelo; el .json las trae todas
+    light_intensity: float = 6.0
     max_trees: int = 6000
     roof_satellite_max_height: float = 30.0  # sobre esta altura el techo usa textura genérica
     collision: bool = True  # sufijo -col: Godot genera la colisión al importar
@@ -78,6 +81,7 @@ class Options:
 
 Progress = Callable[[float, str], None]
 # Archivos que se buscan en ``models_dir``; los árboles admiten variantes (tree_palm_2.glb, ...).
+LAMP_COLOUR = (1.0, 0.82, 0.58)  # blanco cálido
 MODEL_FILES = {"lamps": "lamp", "traffic_lights": "traffic_light", "benches": "bench", "bus_shelters": "bus_shelter", "bollards": "bollard"}
 BUILTIN_PROPS = {
     "lamps": props.street_lamp,
@@ -474,7 +478,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
         return cy * n_chunks + cx
 
     stats = {"buildings": 0, "landmarks": 0, "landmarks_with_reference_colour": 0, "buildings_with_photo_colour": 0,
-             "buildings_from_ml": 0, "photos": 0, "roads": 0, "trees": 0, "trees_from_imagery": 0, "furniture": 0, "bridges": 0, "barriers": 0}  # fmt: skip
+             "buildings_from_ml": 0, "photos": 0, "roads": 0, "trees": 0, "trees_from_imagery": 0, "furniture": 0, "bridges": 0, "barriers": 0, "lights": 0}  # fmt: skip
 
     # ---- edificios: el color desde fotos y luego las mallas
     if not opts.buildings:
@@ -507,7 +511,11 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
         def facade_material(style: str) -> int:
             make, _, _, roughness, metallic = textures.FACADE_STYLES[style]
             name = "Facade_" + style.capitalize()
-            return named[name] if name in named else material(name, image=make(), repeat=True, roughness=roughness, metallic=metallic)
+            if name in named:
+                return named[name]
+            image = make()
+            glow = dict(emissive=(1.0, 1.0, 1.0), emissive_image=textures.window_glow(image, len(named))) if opts.night_lights else {}
+            return material(name, image=image, repeat=True, roughness=roughness, metallic=metallic, **glow)
 
         builders: dict[tuple[int, int], MeshBuilder] = {}
 
@@ -726,6 +734,8 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                 "leaves": lambda: material("Leaves", image=textures.leaves(), repeat=True, roughness=0.9, double_sided=True),
                 "bark": lambda: material("Bark", image=textures.bark(), repeat=True, roughness=0.95),
                 "props": lambda: material("Props", roughness=0.55, metallic=0.3),
+                "glow": lambda: material("LampGlow", roughness=0.4, emissive=LAMP_COLOUR, emissive_strength=3.0) if opts.night_lights
+                else material("Props", roughness=0.55, metallic=0.3),
             }
             prims = [(mesh, mat_index[name]()) for name, mesh in builtin().items() if not mesh.empty]
         top = max(float(mesh.arrays()[0][:, 2].max()) for mesh, _ in prims)
@@ -791,6 +801,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
 
     # ---- mobiliario urbano
     furniture = {}
+    lamp_lights: list[dict] = []
     if opts.furniture and streets:
         say(0.9, "Colocando mobiliario")
         for kind, rows in streets.props.items():
@@ -806,6 +817,19 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             nodes.append(Node(NODE_NAMES[kind], prims, inst))
             furniture[kind] = [_godot(px, py, pz) + [round(float(row[2]), 3)] for (px, py), pz, row in zip(xy, z, rows)]
             stats["furniture"] += len(rows)
+            if kind == "lamps":
+                # La luz sale de la pantalla del farol: al final del brazo, que apunta hacia la calzada.
+                height, reach = float(rules["lamps"]["height"]), 1.6 + props.LAMP_HEAD
+                yaw = np.array([row[2] for row in rows])
+                head = np.column_stack([xy[:, 0] + np.cos(yaw) * reach, xy[:, 1] + np.sin(yaw) * reach, z + height])
+                lamp_lights = [{"x": float(x), "y": float(y), "z": float(h), "color": LAMP_COLOUR, "intensity": opts.light_intensity,
+                                "range": round(height * 2.6, 1), "cone": 68.0} for x, y, h in head]  # fmt: skip
+                if opts.night_lights and lamp_lights:
+                    # Si hay más faroles que el tope, se reparten parejo por el mapa en vez de cortar una zona.
+                    step = max(1, int(np.ceil(len(lamp_lights) / max(1, opts.max_lights))))
+                    chosen = lamp_lights[::step]
+                    nodes.append(Node("LampLights", lights=chosen))
+                    stats["lights"] = len(chosen)
 
     # ---- exportación
     say(0.95, "Escribiendo el modelo")
@@ -894,6 +918,12 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
         "roads": streets.lines if streets else [],
         "trees": tree_points,
         "furniture": furniture,
+        # Todas las luces de farol, estén o no dentro del modelo: sirven para crearlas en Godot solo cerca del jugador.
+        "lights": {
+            "in_model": bool(opts.night_lights),
+            "color": list(LAMP_COLOUR),
+            "lamps": [_godot(l["x"], l["y"], l["z"]) for l in lamp_lights],
+        },
         "landmarks": landmark_rows,
         "photos": [{"source": p.source, "id": p.id, "url": p.page_url, "position": _godot(p.x, p.y, 0.0), "heading": p.heading} for p in used_photos],
     }

@@ -26,6 +26,9 @@ class Material:
     alpha_cutoff: float | None = None  # recorte por transparencia (hojas con textura calada)
     normal_image: bytes | None = None  # mapa de normales (convención OpenGL, +Y arriba), JPEG o PNG
     orm_image: bytes | None = None  # oclusión (R), rugosidad (G) y metal (B) en una sola imagen
+    emissive: tuple[float, float, float] | None = None  # luz propia (faroles, ventanas encendidas)
+    emissive_image: bytes | None = None  # JPEG: dónde y de qué color brilla
+    emissive_strength: float = 1.0
 
 
 class MeshBuilder:
@@ -81,6 +84,8 @@ class Node:
     primitives: list[tuple[MeshBuilder, int]] = field(default_factory=list)  # (malla, índice de material)
     # Copias del mismo modelo: filas (x, y, z, giro en radianes, escala horizontal, escala vertical).
     instances: np.ndarray | None = None
+    # Luces (KHR_lights_punctual): dicts con x, y, z, color, intensity, range y, para focos, cone (grados); apuntan hacia abajo.
+    lights: list[dict] | None = None
 
 
 def bake_instances(mesh: MeshBuilder, instances: np.ndarray) -> MeshBuilder:
@@ -134,6 +139,7 @@ def write_glb(
         {"magFilter": 9729, "minFilter": 9987, "wrapS": 33071, "wrapT": 33071},  # borde fijo
         {"magFilter": 9729, "minFilter": 9987, "wrapS": 10497, "wrapT": 10497},  # repetido
     ]
+    used_extensions: set[str] = set()
     for mat in materials:
         pbr = {
             "baseColorFactor": [float(c) for c in mat.color],
@@ -157,6 +163,15 @@ def write_glb(
             images.append({"bufferView": add_view(mat.normal_image), "mimeType": "image/jpeg", "name": mat.name + "_normal"})
             textures.append({"source": len(images) - 1, "sampler": 1 if mat.repeat else 0})
             entry["normalTexture"] = {"index": len(textures) - 1}
+        if mat.emissive is not None:
+            entry["emissiveFactor"] = [float(c) for c in mat.emissive]
+            if mat.emissive_image is not None:
+                images.append({"bufferView": add_view(mat.emissive_image), "mimeType": "image/jpeg", "name": mat.name + "_emissive"})
+                textures.append({"source": len(images) - 1, "sampler": 1 if mat.repeat else 0})
+                entry["emissiveTexture"] = {"index": len(textures) - 1}
+            if mat.emissive_strength != 1.0:
+                entry["extensions"] = {"KHR_materials_emissive_strength": {"emissiveStrength": float(mat.emissive_strength)}}
+                used_extensions.add("KHR_materials_emissive_strength")
         if mat.alpha_cutoff is not None:
             entry["alphaMode"], entry["alphaCutoff"] = "MASK", float(mat.alpha_cutoff)
         elif mat.color[3] < 1.0:
@@ -164,8 +179,31 @@ def write_glb(
         gl_materials.append(entry)
 
     gl_meshes, gl_nodes = [], []
+    roots: list[int] = []
+    light_defs: list[dict] = []
     used_instancing = False
     for node in nodes:
+        if node.lights:
+            # Un nodo padre con una luz hija por farol. En glTF la luz apunta a -Z local: se gira para que mire al suelo.
+            children = []
+            for number, light in enumerate(node.lights):
+                spec = {"type": "spot" if light.get("cone") else "point", "color": [float(c) for c in light["color"]],
+                        "intensity": float(light["intensity"]), "range": float(light["range"])}  # fmt: skip
+                if light.get("cone"):
+                    outer = float(np.radians(light["cone"]))
+                    spec["spot"] = {"innerConeAngle": outer * 0.6, "outerConeAngle": outer}
+                if spec not in light_defs:
+                    light_defs.append(spec)
+                position = _to_gltf_axes(np.array([[light["x"], light["y"], light["z"]]], dtype=np.float64))[0]
+                child = {"name": f"{node.name}_{number:04d}", "translation": [float(v) for v in position],
+                         "extensions": {"KHR_lights_punctual": {"light": light_defs.index(spec)}}}  # fmt: skip
+                if light.get("cone"):
+                    child["rotation"] = [-0.70710678, 0.0, 0.0, 0.70710678]
+                gl_nodes.append(child)
+                children.append(len(gl_nodes) - 1)
+            gl_nodes.append({"name": node.name, "children": children})
+            roots.append(len(gl_nodes) - 1)
+            continue
         prims = []
         instances = node.instances
         if instances is not None and len(instances) == 0:
@@ -210,11 +248,12 @@ def write_glb(
             }
             used_instancing = True
         gl_nodes.append(entry)
+        roots.append(len(gl_nodes) - 1)
 
     doc = {
         "asset": {"version": "2.0", "generator": "mapgen"},
         "scene": 0,
-        "scenes": [{"name": "Map", "nodes": list(range(len(gl_nodes)))}],
+        "scenes": [{"name": "Map", "nodes": roots}],
         "nodes": gl_nodes,
         "meshes": gl_meshes,
         "materials": gl_materials,
@@ -228,7 +267,12 @@ def write_glb(
     if extras:
         doc["scenes"][0]["extras"] = extras
     if used_instancing:
-        doc["extensionsUsed"] = ["EXT_mesh_gpu_instancing"]
+        used_extensions.add("EXT_mesh_gpu_instancing")
+    if light_defs:
+        doc["extensions"] = {"KHR_lights_punctual": {"lights": light_defs}}
+        used_extensions.add("KHR_lights_punctual")
+    if used_extensions:
+        doc["extensionsUsed"] = sorted(used_extensions)
 
     while len(buffer) % 4:
         buffer.append(0)

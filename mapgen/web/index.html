@@ -73,6 +73,7 @@
     <label><input type="checkbox" id="furniture" checked> Mobiliario</label>
     <label><input type="checkbox" id="barriers" checked> Rejas y muros</label>
     <label><input type="checkbox" id="photos" checked> Color por fotos</label>
+    <label title="Agrega una luz por farol dentro del modelo, y faroles y ventanas que brillan. La vista previa se muestra de noche."><input type="checkbox" id="night_lights"> Luces de noche</label>
   </div>
   <label for="ground">Suelo</label>
   <select id="ground">
@@ -174,7 +175,7 @@ function initView() {
   resize();
   renderer.setAnimationLoop(() => { controls.update(); renderer.render(scene, camera); });
 }
-function showModel(url, size) {
+function showModel(url, size, night) {
   initView();
   return new Promise((resolve, reject) => new GLTFLoader().load(url, gltf => {
     if (current) scene.remove(current);
@@ -182,8 +183,16 @@ function showModel(url, size) {
     current.traverse(o => { if (o.isMesh) { o.castShadow = !o.name.startsWith('Terrain'); o.receiveShadow = true;
       o.material.vertexColors = true; o.material.needsUpdate = true; } });
     scene.add(current);
+    // De noche: cielo oscuro, casi sin sol, y solo las luces más cercanas al centro (el navegador no aguanta cientos).
+    scene.background = new THREE.Color(night ? 0x0b1020 : 0x9fc3e6);
+    scene.children.filter(o => o.isHemisphereLight).forEach(o => o.intensity = night ? 0.12 : 1.5);
+    const lamps = [];
+    current.traverse(o => { if (o.isSpotLight || o.isPointLight) lamps.push(o); });
+    const focus = new THREE.Vector3(+(params.get('tx') ?? 0), 0, +(params.get('tz') ?? 0));
+    lamps.sort((a, b) => a.getWorldPosition(new THREE.Vector3()).distanceTo(focus) - b.getWorldPosition(new THREE.Vector3()).distanceTo(focus));
+    lamps.forEach((lamp, i) => { lamp.visible = night && i < 28; lamp.intensity *= 60; lamp.castShadow = false; });
     scene.children.filter(o => o.isDirectionalLight).forEach(o => scene.remove(o));
-    const sun = new THREE.DirectionalLight(0xfff2dc, 2.6);
+    const sun = new THREE.DirectionalLight(night ? 0x8fa8ff : 0xfff2dc, night ? 0.08 : 2.6);
     sun.position.set(size * 0.5, size * 0.9, size * 0.35);
     sun.castShadow = true;
     sun.shadow.mapSize.set(4096, 4096);
@@ -212,6 +221,7 @@ $('tabView').onclick = () => tab(true);
 
 // ---- generación
 if (params.has('ground')) $('ground').value = params.get('ground');
+if (params.has('night')) $('night_lights').checked = true;
 try {
   const saved = localStorage.getItem('mapgen.mapillary');
   if (saved) { $('token').value = saved; $('remember').checked = true; }
@@ -222,7 +232,7 @@ async function showResult(s) {
   $('facts').innerHTML = [
     ['Tamaño', fmt(s.size_m) + ' m'], ['Edificios', fmt(s.stats.buildings)], ['Calles', fmt(s.stats.roads)],
     ['Árboles', fmt(s.stats.trees)], ['Mobiliario', fmt(s.stats.furniture)],
-    ['Puentes', fmt(s.stats.bridges ?? 0)], ['Rejas, muros y setos', fmt(s.stats.barriers ?? 0)],
+    ['Puentes', fmt(s.stats.bridges ?? 0)], ['Luces en el modelo', fmt(s.stats.lights ?? 0)], ['Rejas, muros y setos', fmt(s.stats.barriers ?? 0)],
     ['Fachadas con color real', fmt(s.stats.buildings_with_photo_colour) + ' (' + fmt(s.stats.photos) + ' fotos)'],
     ['Edificios emblemáticos', fmt(s.stats.landmarks ?? 0) + ' (' + fmt(s.stats.landmarks_with_reference_colour ?? 0) + ' con foto)'], ['Triángulos', fmt(s.stats.triangles)],
     ['Archivo', s.stats.file_mb + ' MB'], ['Tiempo', s.stats.seconds + ' s'],
@@ -232,7 +242,7 @@ async function showResult(s) {
   $('result').style.display = 'block';
   $('tabView').disabled = false;
   tab(true);
-  await showModel(s.glb_url, s.size_m);
+  await showModel(s.glb_url, s.size_m, !!(s.options && s.options.night_lights));
 }
 $('go').onclick = async () => {
   $('go').disabled = true; $('result').style.display = 'none'; $('fill').style.width = '0';
@@ -240,7 +250,7 @@ $('go').onclick = async () => {
   try {
     const body = { lat: +$('lat').value, lon: +$('lon').value, radius: +$('radius').value,
       resolution: +$('resolution').value, flat: !$('relief').checked };
-    ['buildings', 'roads', 'water', 'trees', 'collision', 'furniture', 'barriers', 'photos'].forEach(k => body[k] = $(k).checked);
+    ['buildings', 'roads', 'water', 'trees', 'collision', 'furniture', 'barriers', 'photos', 'night_lights'].forEach(k => body[k] = $(k).checked);
     body.ground = $('ground').value;
     const token = $('token').value.trim();
     if (token) body.mapillary_token = token;

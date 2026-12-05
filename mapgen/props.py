@@ -215,8 +215,12 @@ def street_lamp(height: float = 8.5, arm: float = 1.6) -> Model:
     tube(m, [[0, 0, -0.3], [0, 0, 0.5], [0, 0, height]], [0.11, 0.08, 0.05], 8, STEEL)
     tube(m, [[0, 0, height - 0.05], [arm * 0.5, 0, height + 0.25], [arm, 0, height + 0.2]], [0.045, 0.04, 0.035], 6, STEEL)
     box_mesh(m, [arm - 0.1, -0.16, height + 0.08], [arm + 0.55, 0.16, height + 0.22], (0.22, 0.23, 0.24))
-    box_mesh(m, [arm - 0.02, -0.12, height + 0.05], [arm + 0.47, 0.12, height + 0.08], (1.0, 0.95, 0.8))
-    return {"props": m}
+    glow = MeshBuilder()  # la pantalla va aparte: de noche es la única parte que brilla
+    box_mesh(glow, [arm - 0.02, -0.12, height + 0.05], [arm + 0.47, 0.12, height + 0.08], (1.0, 0.95, 0.8))
+    return {"props": m, "glow": glow}
+
+
+LAMP_HEAD = 0.22  # la pantalla queda a esta distancia más allá del brazo
 
 
 def traffic_light(height: float = 3.4) -> Model:

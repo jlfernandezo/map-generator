@@ -418,3 +418,30 @@ def fence(size: int = 256) -> bytes:
     out = io.BytesIO()
     Image.fromarray(rgba, mode="RGBA").save(out, format="PNG", optimize=True)
     return out.getvalue()
+
+
+def window_glow(facade: bytes, seed: int = 0, lit: float = 0.42) -> bytes:
+    """Mapa de luz propia para una fachada: algunas de sus ventanas encendidas, el resto negro.
+
+    Las ventanas se reconocen en la propia textura (vidrio oscuro o azulado), así sirve para cualquier estilo.
+    """
+    img = Image.open(io.BytesIO(facade)).convert("RGB")
+    arr = np.asarray(img, dtype=np.float32)
+    r, g, b = arr[..., 0], arr[..., 1], arr[..., 2]
+    luminance = arr.mean(axis=-1)
+    glass = ((luminance < 100) & (b >= r + 4)) | ((b > r + 22) & (b > 110))  # vidrio oscuro, o muro cortina
+    size = img.size[0]
+    rng = np.random.default_rng(1000 + seed)
+    out = np.zeros_like(arr)
+    cell = size // FACADE_BAYS
+    for floor in range(FACADE_FLOORS):
+        for bay in range(FACADE_BAYS):
+            if rng.random() > lit:
+                continue
+            warm = np.array([255.0, rng.uniform(190, 225), rng.uniform(120, 180)]) * rng.uniform(0.55, 1.0)
+            block = (slice(floor * cell, (floor + 1) * cell), slice(bay * cell, (bay + 1) * cell))
+            out[block][glass[block]] = warm
+    glow = Image.fromarray(out.astype(np.uint8)).filter(ImageFilter.GaussianBlur(1.2))
+    buf = io.BytesIO()
+    glow.save(buf, format="JPEG", quality=85, optimize=True)
+    return buf.getvalue()

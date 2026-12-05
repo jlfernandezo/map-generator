@@ -71,6 +71,7 @@ El mapa es un cuadrado de `2 × radio` de lado, centrado en el punto. Opciones m
 | `--flat` | Terreno plano | no |
 | `--flatten-window`, `--flatten-slope` | Qué subidas y bajadas se consideran falsas y se aplanan | 200 m y 5° |
 | `--no-buildings`, `--no-roads`, `--no-water`, `--no-trees`, `--no-furniture`, `--no-barriers` | Quitar una capa | — |
+| `--night-lights` | Luces de farol dentro del modelo, y faroles y ventanas que brillan | no |
 | `--rules` | Archivo JSON con tus reglas de calles | reglas incluidas |
 | `--models` | Carpeta con tus propios modelos `.glb` | modelos incluidos |
 | `--no-photos` | No usar fotos de calle para el color de fachadas | — |
@@ -281,7 +282,32 @@ barcos y puentes con edificios: se descarta todo lo que cae sobre agua o está a
 Las rejas, muros, muros de contención, setos y defensas camineras (`barrier=*`) se levantan siguiendo
 el terreno, con el alto de la etiqueta `height` o uno típico. Las rejas usan una textura calada.
 
+## Iluminación de noche
+
+![Vista nocturna: ventanas encendidas y faroles](docs/noche.jpg)
+
+Con `--night-lights` (o la casilla «Luces de noche») el modelo queda listo para una escena nocturna:
+
+- **Una luz por farol** (extensión `KHR_lights_punctual`): un foco cálido que apunta al suelo desde la
+  pantalla del farol. Godot las importa como `SpotLight3D`, agrupadas bajo el nodo `LampLights`.
+- **Materiales que brillan:** la pantalla de cada farol (`LampGlow`) y parte de las ventanas de cada
+  fachada, con una textura de luz propia distinta por estilo.
+
+Un `.glb` no guarda el ambiente (cielo oscuro, luz ambiente, resplandor) ni la lógica de encender y
+apagar. Para eso está [`docs/godot/mapgen_night.gd`](docs/godot/mapgen_night.gd): se pone en un `Node3D`,
+se le asigna el mapa y su propiedad `night` cambia entre día y noche (apaga las luces, lleva el brillo
+de las ventanas a cero y quita el ambiente nocturno).
+
+Cientos de luces en tiempo real pesan. Por eso el modelo lleva a lo más `--max-lights` (300), repartidas
+parejo por el mapa, y sin sombras. El `.json` trae **todas** las posiciones en `lights.lamps`, con o sin
+`--night-lights`, para que en mapas grandes un script cree luces solo cerca del jugador. La intensidad
+se ajusta con `--light-intensity` o con `lamp_energy` en el script.
+
 ## Límites conocidos
+
+- **La iluminación de noche no está probada en Godot.** Se revisó en el visor web y con el validador de glTF;
+  la intensidad con que Godot importa las luces puede necesitar ajuste, y el script de ejemplo no se ha ejecutado.
+- **Los semáforos no encienden** y las ventanas encendidas se repiten con la textura de la fachada.
 
 - **Los puentes ferroviarios no se elevan** y los túneles no tienen boca: la vía simplemente desaparece.
 - **Un puente corto sobre otra calle queda empinado** si sus accesos tienen cruces pegados al puente y no hay dónde hacer la rampa.

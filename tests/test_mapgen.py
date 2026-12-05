@@ -977,3 +977,43 @@ def test_scene_reports_bridges_and_barriers(tmp_path, monkeypatch):
     assert fences["alphaMode"] == "MASK" and fences["doubleSided"]
     meta = scene.generate(scene.Options(lat=LAT, lon=LON, radius=250, output=str(out), cache_dir=str(tmp_path), photos=False, download_textures=False, barriers=False))
     assert "Barriers-col" not in {n["name"] for n in read_glb(out)["nodes"]}
+
+
+def test_night_lights_go_into_the_model_only_when_asked(tmp_path, monkeypatch):
+    monkeypatch.setattr(scene, "Fetcher", FakeFetcher)
+    out = tmp_path / "n.glb"
+    common = dict(lat=LAT, lon=LON, radius=250, output=str(out), cache_dir=str(tmp_path), photos=False, download_textures=False, rules={"context": "urban"})
+    day = scene.generate(scene.Options(**common))
+    doc = read_glb(out)
+    assert day["stats"]["lights"] == 0 and "extensions" not in doc and not any("emissiveFactor" in m for m in doc["materials"])
+    meta = json.loads(out.with_suffix(".json").read_text())
+    lamps = meta["lights"]["lamps"]
+    assert lamps and meta["lights"]["in_model"] is False  # las posiciones van siempre en el .json
+    assert len(lamps) == len(meta["furniture"]["lamps"])
+    assert all(p[1] - q[1] == pytest.approx(8.5, abs=0.6) for p, q in zip(lamps, meta["furniture"]["lamps"]))
+
+    night = scene.generate(scene.Options(**common, night_lights=True, max_lights=3))
+    doc = read_glb(out)
+    assert json.loads(out.with_suffix(".json").read_text())["lights"]["in_model"] and 1 <= night["stats"]["lights"] <= 3 < len(lamps)
+    defs = doc["extensions"]["KHR_lights_punctual"]["lights"]
+    assert len(defs) == 1 and defs[0]["type"] == "spot" and defs[0]["spot"]["outerConeAngle"] < 1.5
+    parent = next(n for n in doc["nodes"] if n["name"] == "LampLights")
+    assert len(parent["children"]) == night["stats"]["lights"]
+    child = doc["nodes"][parent["children"][0]]
+    assert child["extensions"]["KHR_lights_punctual"]["light"] == 0 and child["rotation"][0] < -0.7  # apunta al suelo
+    assert child["translation"] == pytest.approx(lamps[0], abs=0.02)
+    assert parent["children"][0] not in doc["scenes"][0]["nodes"] and doc["nodes"].index(parent) in doc["scenes"][0]["nodes"]
+    glow = next(m for m in doc["materials"] if m["name"] == "LampGlow")
+    assert glow["extensions"]["KHR_materials_emissive_strength"]["emissiveStrength"] > 1
+    facade = next(m for m in doc["materials"] if m["name"].startswith("Facade_") and "emissiveTexture" in m)
+    assert facade["emissiveFactor"] == [1.0, 1.0, 1.0]
+    assert {"KHR_lights_punctual", "KHR_materials_emissive_strength"} <= set(doc["extensionsUsed"])
+
+
+def test_window_glow_lights_only_some_windows():
+    for make in (textures.facade_residential, textures.facade_office):
+        facade = make(256)
+        glow = np.asarray(Image.open(io.BytesIO(textures.window_glow(facade, 1))), dtype=np.float32)
+        lit = glow.mean(axis=-1) > 60
+        assert 0.02 < lit.mean() < 0.75  # hay ventanas encendidas, y el muro queda a oscuras
+        assert glow[lit][:, 0].mean() > glow[lit][:, 2].mean()  # luz cálida

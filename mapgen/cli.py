@@ -36,6 +36,9 @@ def _add_generate(sub) -> None:
     p.add_argument("--max-trees", type=int, default=6000, help="Máximo de árboles (6000)")
     p.add_argument("--no-furniture", action="store_true", help="Sin faroles, semáforos, bancas ni paraderos")
     p.add_argument("--no-barriers", action="store_true", help="Sin rejas, muros ni setos")
+    p.add_argument("--night-lights", action="store_true", help="Luces de farol dentro del modelo, y faroles y ventanas que brillan")
+    p.add_argument("--max-lights", type=int, default=300, help="Tope de luces dentro del modelo (por omisión: 300)")
+    p.add_argument("--light-intensity", type=float, default=6.0, help="Intensidad de cada luz de farol (por omisión: 6)")
     p.add_argument("--no-photos", action="store_true", help="No usar fotos de calle para el color de las fachadas")
     p.add_argument("--no-ml-buildings", action="store_true", help="No completar con huellas detectadas en imágenes los edificios que OSM no tiene")
     p.add_argument("--no-landmarks", action="store_true", help="No tratar distinto a los edificios emblemáticos ni consultar Wikidata")
@@ -87,6 +90,9 @@ def options_from_args(args) -> Options:
         collision=not args.no_collision,
         furniture=not args.no_furniture,
         barriers=not args.no_barriers,
+        night_lights=args.night_lights,
+        max_lights=max(1, args.max_lights),
+        light_intensity=args.light_intensity,
         photos=not args.no_photos,
         landmarks=not args.no_landmarks,
         ml_buildings=not args.no_ml_buildings,
