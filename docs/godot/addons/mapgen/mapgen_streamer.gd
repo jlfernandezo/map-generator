@@ -48,7 +48,10 @@ var _clock := 0.0
 var _mutex := Mutex.new()
 var _finished: Array = []  # [mapa, baldosa, nivel, nodo] que dejó listo un hilo
 var _generation := 0  # cambia al abrir otro mapa: lo que llegue del anterior se descarta
+var _textures := {}  # nombre -> WeakRef: al leer .glb sueltos, una sola copia de cada textura para todas las baldosas
 static var _instancing_registered := false
+
+const _TEXTURE_SLOTS := ["albedo_texture", "normal_texture", "roughness_texture", "metallic_texture", "ao_texture", "emission_texture"]
 
 
 func _ready() -> void:
@@ -199,9 +202,34 @@ func _load_file(generation: int, tile: Dictionary, level: int, path: String) -> 
 			body.add_child(shape)
 			node.add_child(body)
 			node.name = String(node.name).trim_suffix("-col")
+		_share_textures(scene)
 	_mutex.lock()
 	_finished.append([generation, tile, level, scene])
 	_mutex.unlock()
+
+
+## Cada .glb leído suelto trae sus propias copias de las texturas compartidas: se cambian por la que
+## ya esté en uso, para no repetirlas en la memoria de video.
+func _share_textures(scene: Node) -> void:
+	var seen := {}
+	for node in scene.find_children("*", "MeshInstance3D", true, false):
+		for i in node.mesh.get_surface_count():
+			var material := node.mesh.surface_get_material(i) as BaseMaterial3D
+			if material == null or seen.has(material):
+				continue
+			seen[material] = true
+			for slot in _TEXTURE_SLOTS:
+				var texture: Texture2D = material.get(slot)
+				if texture == null or texture.resource_name == "":
+					continue
+				_mutex.lock()
+				var known: WeakRef = _textures.get(texture.resource_name)
+				var shared: Texture2D = known.get_ref() if known != null else null
+				if shared == null:
+					_textures[texture.resource_name] = weakref(texture)
+				_mutex.unlock()
+				if shared != null and shared != texture:
+					material.set(slot, shared)
 
 
 ## Recoge lo que terminó de cargarse y lo pone en la escena.

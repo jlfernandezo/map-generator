@@ -254,7 +254,7 @@ def write_glb(
                     os.makedirs(texture_dir, exist_ok=True)
                     with open(target, "wb") as fh:
                         fh.write(data)
-                images.append({"uri": texture_uri + filename, "name": name})
+                images.append({"uri": texture_uri + filename, "mimeType": mime, "name": name})
             image_index[key] = len(images) - 1
         textures.append({"source": image_index[key], "sampler": 1 if repeat else 0})
         return {"index": len(textures) - 1}

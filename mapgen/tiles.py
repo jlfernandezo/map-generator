@@ -25,27 +25,37 @@ Key = tuple[int, int]
 
 
 class Grid:
-    """Grilla de baldosas iguales que cubre justo el mapa: la baldosa (0, 0) es la esquina suroeste."""
+    """Grilla fija de baldosas de lado ``size``, anclada en el origen del mapa.
+
+    La baldosa (x, y) cubre de (x·lado, y·lado) a ((x+1)·lado, (y+1)·lado), con x hacia el este e y hacia
+    el norte; los índices pueden ser negativos. Como no depende del tamaño del mapa, una zona vecina
+    generada con el mismo origen y el mismo lado cae en índices nuevos de la misma grilla. Si el radio
+    es múltiplo del lado, todas las baldosas quedan completas.
+    """
 
     def __init__(self, bounds: tuple[float, float, float, float], size: float):
-        self.x0, self.y0, x1, y1 = bounds
-        self.nx = max(1, round((x1 - self.x0) / size))
-        self.ny = max(1, round((y1 - self.y0) / size))
-        # El lado pedido se ajusta para que entre un número entero de baldosas, sin franjas angostas en el borde.
-        self.sx, self.sy = (x1 - self.x0) / self.nx, (y1 - self.y0) / self.ny
+        self.size = float(size)
+        x0, y0, x1, y1 = bounds
+        eps = 1e-6 * self.size
+        # Baldosas que toca el mapa: lo poco que sobresale del borde (un alero, un árbol) va a la del borde.
+        self.low = np.array([np.floor((x0 + eps) / self.size), np.floor((y0 + eps) / self.size)])
+        self.high = np.maximum(self.low, np.array([np.ceil((x1 - eps) / self.size), np.ceil((y1 - eps) / self.size)]) - 1)
 
     def keys(self, xy) -> np.ndarray:
         xy = np.asarray(xy, dtype=np.float64).reshape(-1, 2)
-        kx = np.clip(np.floor((xy[:, 0] - self.x0) / self.sx), 0, self.nx - 1)
-        ky = np.clip(np.floor((xy[:, 1] - self.y0) / self.sy), 0, self.ny - 1)  # lo que sobresale del mapa va a la del borde
-        return np.stack([kx, ky], axis=1).astype(np.int64)
+        return np.clip(np.floor(xy / self.size), self.low, self.high).astype(np.int64)
 
     def key(self, x: float, y: float) -> Key:
         k = self.keys([[x, y]])[0]
         return int(k[0]), int(k[1])
 
     def box(self, key: Key) -> tuple[float, float, float, float]:
-        return self.x0 + key[0] * self.sx, self.y0 + key[1] * self.sy, self.x0 + (key[0] + 1) * self.sx, self.y0 + (key[1] + 1) * self.sy
+        return key[0] * self.size, key[1] * self.size, (key[0] + 1) * self.size, (key[1] + 1) * self.size
+
+
+def tile_name(key: Key) -> str:
+    """``3_m2`` para la baldosa (3, -2): sin guiones, que Godot lee como sufijos en los nombres."""
+    return "_".join(f"m{-k}" if k < 0 else str(k) for k in key)
 
 
 def _split_mesh(mesh: MeshBuilder, grid: Grid) -> dict[Key, MeshBuilder]:
@@ -175,10 +185,9 @@ def write_tiles(
         old.unlink()  # restos de una corrida anterior con otra grilla
     texture_dir = str(root / TEXTURES)
     rows = []
-    total_bytes = 0
     grid = Grid(bounds, size)
     for (kx, ky), tile_nodes in partition(nodes, grid).items():
-        name = f"tile_{kx}_{ky}"
+        name = "tile_" + tile_name((kx, ky))
         west, south, east, north = grid.box((kx, ky))
         low, high = _height_range(tile_nodes)
         if not np.isfinite(low):
@@ -188,7 +197,7 @@ def write_tiles(
         write_glb(str(root / f"{name}.glb"), full, materials, tile_extras, instancing=instancing, compact=compact,
                   texture_dir=texture_dir, texture_uri=TEXTURES + "/")  # fmt: skip
         row = {
-            "id": f"{kx}_{ky}",
+            "id": tile_name((kx, ky)),
             "x": kx,
             "y": ky,
             "file": f"{name}.glb",
@@ -206,22 +215,25 @@ def write_tiles(
             row["lod"] = f"{name}_lod.glb"
             row["lod_triangles"] = _triangles(distant)
             row["lod_bytes"] = os.path.getsize(root / f"{name}_lod.glb")
-        total_bytes += row["bytes"] + row.get("lod_bytes", 0)
         rows.append(row)
-    texture_files = sorted(p.name for p in Path(texture_dir).glob("*")) if os.path.isdir(texture_dir) else []
-    texture_bytes = sum(os.path.getsize(os.path.join(texture_dir, f)) for f in texture_files)
+    # El índice no guarda totales ni límites del conjunto: cada baldosa se describe sola, así que se le
+    # pueden sumar baldosas de una zona vecina sin rehacer nada.
     manifest = {
         "format": "mapgen-tiles",
         "version": 1,
-        "tile_size": [round(grid.sx, 3), round(grid.sy, 3)],
-        "grid": [grid.nx, grid.ny],
+        "tile_size": size,
+        "grid": "la baldosa (x, y) cubre X de x·lado a (x+1)·lado y Z de -(y+1)·lado a -y·lado; x crece al este, y al norte",
         "axes": "X = este, Y = arriba, -Z = norte; 1 unidad = 1 metro; las baldosas ya vienen en su lugar",
         **(extras or {}),
-        "min": [min(r["min"][i] for r in rows) for i in range(3)] if rows else [0, 0, 0],
-        "max": [max(r["max"][i] for r in rows) for i in range(3)] if rows else [0, 0, 0],
-        "textures": {"folder": TEXTURES, "files": texture_files, "bytes": texture_bytes},
-        "bytes": total_bytes + texture_bytes,
+        "textures": TEXTURES,
         "tiles": rows,
     }
     (root / MANIFEST).write_text(json.dumps(manifest, ensure_ascii=False, indent=1), encoding="utf-8")
     return manifest
+
+
+def folder_bytes(folder: str) -> tuple[int, int]:
+    """Peso total de la carpeta del mapa y, dentro de él, el de las texturas compartidas."""
+    root = Path(folder)
+    textures = sum(p.stat().st_size for p in (root / TEXTURES).glob("*") if p.is_file())
+    return textures + sum(p.stat().st_size for p in root.glob("tile_*.glb")), textures

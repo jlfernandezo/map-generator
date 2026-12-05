@@ -942,7 +942,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
         tiles_dir = out.with_suffix("")
         tile_manifest = tile_export.write_tiles(str(tiles_dir), nodes, materials, opts.tiles, bounds, extras, instancing=opts.instancing,
                                                 compact=opts.compact, far=opts.tiles_lod, prepare=light_pieces)  # fmt: skip
-        file_bytes = tile_manifest["bytes"]
+        file_bytes, texture_bytes = tile_export.folder_bytes(str(tiles_dir))
     else:
         nodes = light_pieces(nodes)
         write_glb(str(out), nodes, materials, extras, instancing=opts.instancing, compact=opts.compact)
@@ -1019,7 +1019,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             "tile_size_m": opts.tiles,
             "count": len(tile_manifest["tiles"]),
             "with_lod": sum(1 for row in tile_manifest["tiles"] if row["lod"]),
-            "textures_mb": round(tile_manifest["textures"]["bytes"] / 1e6, 2),
+            "textures_mb": round(texture_bytes / 1e6, 2),
         }
     meta = {
         **summary,
