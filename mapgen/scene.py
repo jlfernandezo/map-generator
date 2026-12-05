@@ -27,9 +27,10 @@ from .imagery import PROVIDERS, Imagery
 from .osm import Feature, LEFT_HAND_TRAFFIC, country_of, fetch_osm, ground_class, parse_osm, sea_polygons
 from .rules import load_rules
 from .streets import signal_phases, _add_curb, _add_flat, build_streets, stripe_pieces
-from .terrain import fetch_heightfield, flat_heightfield
+from .terrain import HeightField, fetch_heightfield, flat_heightfield
 
 MAX_RADIUS = 5000.0
+WATER_BED = 1.5  # metros que se hunde el fondo bajo el agua abierta
 
 
 @dataclass
@@ -282,6 +283,14 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
     # ¿Ciudad o campo? Cuenta lo construido y las calles sobre la tierra firme del área.
     open_water = unary_union([sea, *[f.geom for f in features if f.kind == "water" and f.geom.geom_type in ("Polygon", "MultiPolygon")]]).intersection(area)
     land = max(1.0, area.area - open_water.area)
+    # Bajo el agua abierta el fondo se hunde: con el suelo a centímetros de la superficie, de lejos
+    # la cámara no los distingue y el fondo asoma a rayas. El agua, los puentes y todo lo demás siguen leyendo `hf`.
+    bed = HeightField(hf.x0, hf.y0, hf.dx, hf.dy, hf.heights.copy())
+    if not open_water.is_empty:
+        gx, gy = np.meshgrid(hf.x0 + np.arange(hf.nx) * hf.dx, hf.y0 + np.arange(hf.ny) * hf.dy)
+        inner = open_water.buffer(-step)
+        if not inner.is_empty:
+            bed.heights[shapely.contains_xy(inner, gx, gy)] -= WATER_BED
     road_length = sum(f.geom.intersection(area).length for f in features if f.kind == "road" and f.geom.geom_type == "LineString")
     urban = sum(rec["poly"].area for rec in records) > 0.05 * land or road_length > 0.02 * land
     if rules.get("context", "auto") in ("urban", "rural"):
@@ -379,7 +388,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                 chunk = layers.Chunk(cx, cy, x0, y0, x0 + chunk_len, y0 + chunk_len, base_mat)
                 chunk.uv_size = base_size
                 chunks.append(chunk)
-                mesh = layers.build_terrain(hf, chunk, cx * cells, (cx + 1) * cells, cy * cells, (cy + 1) * cells, ground_tint(base_class, base_mean))
+                mesh = layers.build_terrain(bed, chunk, cx * cells, (cx + 1) * cells, cy * cells, (cy + 1) * cells, ground_tint(base_class, base_mean))
                 nodes.append(Node(f"Terrain_{chunk.name}{col}", [(mesh, chunk.material)]))
                 # Parches de los otros suelos: primero las áreas de OSM (borde exacto), después lo leído en la imagen.
                 cell_box = box(x0, y0, x0 + chunk_len, y0 + chunk_len)
@@ -411,7 +420,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                 for index, parts in sorted(patches.items()):
                     mat, size_m, mean = ground_material(ground.CLASSES[index])
                     patch_mesh = MeshBuilder()
-                    layers.drape(patch_mesh, unary_union(parts), hf, bounds, overlay_cell, 0.025, size_m, ground_tint(index, mean))
+                    layers.drape(patch_mesh, unary_union(parts), bed, bounds, overlay_cell, 0.025, size_m, ground_tint(index, mean))
                     if not patch_mesh.empty:
                         prims.append((patch_mesh, mat))
                 if prims:
@@ -427,7 +436,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                 materials.append(Material(f"Satellite_{cx}_{cy}", image=_jpeg(img), roughness=0.95))
             chunk = layers.Chunk(cx, cy, x0, y0, x0 + chunk_len, y0 + chunk_len, len(materials) - 1)
             chunks.append(chunk)
-            mesh = layers.build_terrain(hf, chunk, cx * cells, (cx + 1) * cells, cy * cells, (cy + 1) * cells)
+            mesh = layers.build_terrain(bed, chunk, cx * cells, (cx + 1) * cells, cy * cells, (cy + 1) * cells)
             nodes.append(Node(f"Terrain_{chunk.name}{col}", [(mesh, chunk.material)]))
 
     def seen_at(xy: np.ndarray) -> np.ndarray | None:

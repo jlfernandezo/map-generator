@@ -80,7 +80,7 @@ El mapa es un cuadrado de `2 × radio` de lado, centrado en el punto. Opciones m
 | `--no-landmarks` | No tratar distinto a los edificios emblemáticos ni consultar Wikidata | — |
 | `--save-references` | Guardar la foto de referencia de cada edificio emblemático en `<nombre>_referencias/` | — |
 | `--mapillary-token` | Sumar las fotos de Mapillary | solo Panoramax |
-| `--instancing` | Árboles y mobiliario como copias de un modelo (`EXT_mesh_gpu_instancing`); en Godot requiere el complemento | mallas fundidas |
+| `--instancing` | Árboles y mobiliario como copias de un modelo (`EXT_mesh_gpu_instancing`); en Godot requiere el complemento. Achica mucho el archivo donde hay bosque | mallas fundidas |
 | `--no-collision` | No generar colisiones en Godot | — |
 | `--imagery-url` | Otro proveedor de imagen, como plantilla `{z}/{x}/{y}` | Esri |
 
@@ -397,6 +397,10 @@ referencia guardada en `tests/world/expected.json`:
 ```bash
 MAPGEN_WORLD=1 pytest tests/test_world.py
 ```
+
+Los 18 lugares importados y dibujados en Godot 4.5, de día y de noche:
+
+![Los 18 lugares de la batería en Godot](docs/mundo.jpg)
 
 Como OpenStreetMap cambia con el tiempo, la comparación tiene holgura. Si un cambio mueve los
 números a propósito, esto muestra la tabla nueva y renueva la referencia:

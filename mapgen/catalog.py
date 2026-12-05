@@ -40,6 +40,9 @@ BRIGHTNESS = {"snow": 236.0, "concrete": 168.0, "paved": 158.0, "sidewalk": 166.
 _EXTENSIONS = (".jpg", ".jpeg", ".png")
 
 
+MIN_ROUGHNESS = 0.6
+
+
 @dataclass
 class Texture:
     color: bytes  # JPEG
@@ -154,6 +157,13 @@ class Catalog:
         if source != "user" and slot in BRIGHTNESS:
             level = float(np.asarray(color.resize((32, 32), Image.BILINEAR), dtype=np.float32).mean())
             color = Image.eval(color, lambda v, k=BRIGHTNESS[slot] / max(1.0, level): min(255, int(v * k)))
+        if orm is not None and source != "user":
+            # Suelos, calles y techos son mates. Algunos materiales del catálogo traen una rugosidad
+            # muy baja y el terreno entero termina brillando como metal: se lleva a un rango creíble.
+            occlusion, rough, metal = orm.convert("RGB").split()
+            if float(np.asarray(rough.resize((32, 32), Image.BILINEAR), dtype=np.float32).mean()) < MIN_ROUGHNESS * 255:
+                rough = Image.eval(rough, lambda v: int(MIN_ROUGHNESS * 255 + v * (1.0 - MIN_ROUGHNESS)))
+                orm = Image.merge("RGB", [occlusion, rough, metal])
         mean = np.asarray(color.convert("RGB").resize((32, 32), Image.BILINEAR), dtype=np.float32).reshape(-1, 3).mean(axis=0)
         return Texture(
             _jpeg(color, self.size, 84),
