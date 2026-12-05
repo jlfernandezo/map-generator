@@ -470,7 +470,7 @@ def median_areas(roads: list[Way], carriage, max_width: float, built=None):
                 quads.append(quad)
     if not quads:
         return Polygon()
-    region = unary_union(quads).buffer(0.6, quad_segs=2).buffer(-0.6, quad_segs=2).difference(carriage)
+    region = layers.robust_union(quads).buffer(0.6, quad_segs=2).buffer(-0.6, quad_segs=2).difference(carriage)
     region = region.buffer(-0.3, quad_segs=2).buffer(0.3, quad_segs=2)
     pieces = [p for p in layers.polygons_of(region) if p.area > 6.0 and not (built is not None and len(built.query(p, predicate="intersects")))]
     return unary_union(pieces) if pieces else Polygon()

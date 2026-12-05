@@ -173,6 +173,9 @@ El mapa es un cuadrado de `2 × radio` de lado, centrado en el punto. Opciones m
 `mapgen generate --help` muestra todas. Las descargas se guardan en `.mapgen-cache/`, así que repetir
 un lugar es casi instantáneo.
 
+Para generar solo una franja a lo largo de una línea (el trazado de un metro o un tren) en vez de un
+cuadrado, ver [Modo corredor](#modo-corredor-solo-una-franja-a-lo-largo-de-una-línea).
+
 ## Reglas de calles
 
 Cada vía de OpenStreetMap se convierte en calzada, veredas, demarcación y mobiliario según reglas por
@@ -544,6 +547,125 @@ crea él mismo las colisiones y comparte las texturas entre baldosas. Al exporta
 Las colisiones solo existen en las baldosas completas: lo que deba chocar con el suelo tiene que estar
 a menos de `near_distance` del nodo `target`.
 
+## Modo corredor: solo una franja a lo largo de una línea
+
+Para un simulador de metro o de tren no hace falta la ciudad entera, sino lo que se ve desde la vía.
+`mapgen corridor` genera el mapa solo en una franja alrededor de una línea (el trazado), en tramos:
+
+```bash
+mapgen corridor --path docs/ejemplos/linea5.geojson --corridor-width 200 --chunk-along 400 --no-rails -o output/linea5
+```
+
+El trazado es un GeoJSON con un `LineString` o `MultiLineString` (coordenadas lon, lat, como manda el
+formato; puede venir dentro de un `Feature` o `FeatureCollection`), o una lista de puntos `lat,lon` en
+un `.json` (`[[lat, lon], …]`) o un `.csv` (una fila `lat,lon` por punto). Admite todas las opciones de
+`generate` (suelo, clima, luces, reglas…) y además:
+
+| Opción | Para qué | Por omisión |
+|---|---|---|
+| `--path ARCHIVO` | El trazado | obligatorio |
+| `--corridor-width METROS` | Ancho de la franja **a cada lado** de la línea | 200 |
+| `--chunk-along METROS` | Largo de cada tramo a lo largo de la línea | 400 |
+| `--origin LAT,LON` | Origen geográfico común de todos los tramos. Usa el mismo en todas tus líneas para que calcen entre sí | el primer punto de la línea |
+| `--skip DESDE-HASTA[,…]` | Tramos que no se generan, como distancias en metros a lo largo de la línea (`1200-1850,4000-4600`): los túneles | nada |
+| `--skip-area ARCHIVO` | GeoJSON con polígonos que tampoco se generan | nada |
+| `--restart` | Rehacer todos los tramos aunque la carpeta ya tenga los de una corrida igual | no |
+| `--no-rails` | Sin vías, andenes ni viaductos (su franja queda libre, para poner los propios) | con vías |
+| `--no-tiles-lod` | No escribir la versión liviana de cada tramo | con ella |
+
+Con un `MultiLineString` cada línea se parte por separado y las distancias siguen sumando de una línea
+a la siguiente. Dibuja un solo eje por vía: dos líneas paralelas a pocos metros (una por sentido) se
+reparten la franja en astillas.
+
+### Qué se escribe
+
+La carpeta `output/linea5/` queda con:
+
+- `parte_000.glb`, `parte_001.glb`…: un tramo cada uno, con los mismos nodos de siempre (`-col` para las
+  colisiones, árboles, mobiliario, luces).
+- `parte_000_lod.glb`…: la versión liviana de cada tramo para ver de lejos (suelo, agua, calles y
+  edificios), como en `--tiles`.
+- `parte_000.json` y `parte_000_grafo.json`: los metadatos de cada tramo (calles, grafo, árboles,
+  mobiliario, lugares, hitos), igual que los de un mapa suelto y en las mismas coordenadas que su `.glb`.
+- `textures/`: las texturas, una sola copia para todos los tramos.
+- `corredor.json`: el índice.
+
+**Coordenadas.** Cada `.glb` está en metros alrededor del centro de su propio tramo, no del origen
+común: así los números se mantienen chicos aunque la línea mida 30 km y el motor no pierde precisión
+lejos del origen. El índice trae, por tramo, el desplazamiento exacto `offset` (en ejes de Godot: X este,
+Y arriba, −Z norte) respecto del origen común. **Poniendo cada parte en su `offset`, todas calzan.**
+Las alturas de todos los tramos se miden desde el mismo cero: el terreno en el origen común.
+
+```json
+{
+  "format": "mapgen-corridor",
+  "origin": {"lat": -33.5176626, "lon": -70.6013241, "elevation_m": 600.3},
+  "width_m": 200.0, "chunk_along_m": 400.0, "length_m": 2500.0,
+  "textures": "textures",
+  "pieces": [
+    {
+      "id": "parte_000", "file": "parte_000.glb", "lod": "parte_000_lod.glb",
+      "metadata": "parte_000.json", "graph": "parte_000_grafo.json",
+      "line": 0, "from_m": 0.0, "to_m": 400.0,
+      "origin": {"lat": -33.51651276, "lon": -70.60201369},
+      "offset": [-64.0, 0.0, -128.0],
+      "min": [-388.57, -7.69, -453.19], "max": [199.88, 71.1, 199.88],
+      "triangles": 117129, "bytes": 4605140, "lod_triangles": 58963, "lod_bytes": 2508024
+    }
+  ]
+}
+```
+
+`origin` es la latitud y longitud del centro del tramo (el punto 0,0,0 de su `.glb`); `min` y `max`, su
+caja ya en coordenadas del origen común; `from_m` y `to_m`, el trecho de línea que cubre.
+
+### Cómo calzan los tramos
+
+- **Reparto sin traslapes.** A cada tramo le toca la parte de la franja que queda más cerca de su trecho
+  de eje: el límite entre dos tramos es un corte perpendicular a la línea justo donde cambia el tramo.
+- **Suelo, agua, calles y veredas se cortan exactos en ese límite** (el triángulo que lo cruza se parte),
+  y el relieve de cada tramo se cose al de los vecinos: no quedan huecos ni escalones. Todos los tramos
+  usan la misma grilla de terreno y las texturas que se repiten siguen el patrón del origen común, así
+  que el dibujo del pasto o de una vereda tampoco salta en el corte.
+- **Edificios, árboles y mobiliario van enteros a un solo tramo:** el que contiene su centro. Un edificio
+  que cruza el borde de la franja se incluye completo, no cortado. El terreno llega hasta el borde con su
+  caída natural, sin muro ni faldón.
+- **País, lado de conducción y clima** se deciden en el primer tramo y valen para toda la línea.
+
+Cada tramo baja solo sus datos (reusando la caché), así que una línea de 10 a 30 km no necesita
+descargar ni tener en memoria todo a la vez. Si la corrida se interrumpe (la red, un corte de luz),
+basta repetir el mismo comando: los tramos ya escritos se conservan y sigue desde donde quedó.
+
+### En la interfaz web y en Godot
+
+En `mapgen serve`, la sección **Corredor** carga el trazado, dibuja la franja con sus tramos sobre el
+mapa (cambian al mover el ancho, el largo o los tramos excluidos) y genera; la vista 3D muestra la línea
+armada.
+
+En Godot, el mismo `addons/mapgen/mapgen_streamer.gd` de los mapas por partes lee `corredor.json`:
+indícalo en `manifest` y carga, descarga y pone cada tramo en su lugar según la distancia a `target`.
+Para armarlo a mano, instancia cada `parte_NNN.glb` y pon su `position` en el `offset` del índice.
+
+### Medido
+
+Línea 5 del Metro de Santiago, 2,5 km del viaducto de Av. Vicuña Mackenna desde la boca del túnel junto a
+Bellavista de La Florida hacia el norte, pasando por Mirador y Pedrero (`docs/ejemplos/linea5.geojson`,
+geometría de OpenStreetMap), con `--no-rails`, 200 m por lado y tramos de 400 m:
+
+- 7 tramos, 1,12 km² de franja, 1.184 edificios, 730.000 triángulos.
+- **47,8 MB en total:** 27,0 MB los tramos completos, 11,8 MB sus versiones livianas, 7,5 MB de texturas
+  compartidas y 1,5 MB de metadatos y grafos.
+- **Tiempo:** unos 7 a 10 s por tramo con los datos ya en la caché (cerca de un minuto la línea entera).
+  La primera vez manda la descarga de OpenStreetMap: en la prueba, con los servidores públicos saturados,
+  la corrida completa tomó 6 min 53 s (un solo tramo esperó 3,5 min a que respondieran).
+- **Calce en los 6 cortes** (vértices que coinciden en planta entre tramos vecinos): terreno 0,00 cm,
+  calzadas hasta 0,13 cm, parches de suelo hasta 0,3 cm y veredas hasta 4,7 cm en puntos sueltos de la
+  solera (la solera se arma por trechos y su borde superior puede diferir esos centímetros).
+- Importado y armado en Godot 4.5 con el `offset` de cada tramo: sin huecos ni escalones a la vista
+  desde la altura del viaducto (12 m sobre la calle) ni desde arriba.
+
+![Corredor de la Línea 5 en Godot](docs/corredor.jpg)
+
 ## Complemento para Godot
 
 [`docs/godot/addons/mapgen`](docs/godot/addons/mapgen) es un complemento para Godot 4.5: copia la carpeta
@@ -850,6 +972,11 @@ elegir un nodo de `entry_nodes("car")` como origen y uno de `exit_nodes("car")` 
 
 ## Límites conocidos
 
+- **Corredor:** el nivel de un lago o un río se calcula por tramo, así que un cuerpo de agua que cruza un
+  corte puede quedar con unos centímetros de diferencia entre un lado y otro (el terreno y las calles sí
+  calzan). El suelo base y el contexto (ciudad o campo) también se deciden por tramo. Los vecinos se cosen
+  al generarse en orden: si rehaces un solo tramo, usa `--restart` para rehacer la línea completa. El
+  panel del complemento de Godot todavía no genera corredores (sí la línea de comandos y la interfaz web).
 - **El grafo de calles une las vías donde OpenStreetMap las une.** Una calle mal conectada en OSM queda
   suelta también en el grafo, y un mapa chico puede cortar una calle de sentido único de modo que no se
   pueda volver a ella sin salir del mapa.

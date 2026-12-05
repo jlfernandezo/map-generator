@@ -36,6 +36,7 @@ from .gltf import MeshBuilder, Node
 
 INDEX = "corredor.json"
 STATE = "_estado"  # carpeta con lo necesario para continuar una corrida interrumpida
+PLAN_VERSION = 2  # cambia cuando cambia el reparto de la franja: los tramos de una corrida anterior ya no sirven
 MARGIN = 40.0  # contexto alrededor de cada tramo: lo que se calcula de más para que el borde salga igual en los dos vecinos
 SAMPLE = 20.0  # cada cuántos metros se muestrea el eje para repartir la franja
 # Nodos que no se cortan: los edificios van enteros y las señales ya vienen filtradas por su poste.
@@ -254,7 +255,7 @@ def plan(lines_geo: list[np.ndarray], origin: tuple[float, float] | None = None,
     if len(pts) >= 2:
         cells = [g for g in shapely.voronoi_polygons(MultiPoint(pts), extend_to=reach).geoms]
         tree = shapely.STRtree(cells)
-        cell_of, point_of = tree.query(shapely.points(pts), predicate="intersects")
+        point_of, cell_of = tree.query(shapely.points(pts), predicate="intersects")  # (índice del punto, índice de la celda)
         cell_owner = {int(c): int(p) for c, p in zip(cell_of[::-1], point_of[::-1])}
     else:
         cells, cell_owner = [reach], {0: 0}
@@ -544,6 +545,7 @@ def _signature(opts, plan_: Plan, extra: dict) -> str:
     hidden = ("cache_dir", "output", "mapillary_token", "piece", "lat", "lon", "radius", "chunk_size", "offline")
     data = {f.name: getattr(opts, f.name) for f in fields(opts) if f.name not in hidden}
     data.update(extra)
+    data["plan"] = PLAN_VERSION
     data["lines"] = [np.round(np.asarray(line.coords), 2).tolist() for line in plan_.lines]
     return hashlib.sha1(json.dumps(data, sort_keys=True, default=str).encode()).hexdigest()
 
@@ -574,6 +576,9 @@ def generate_corridor(opts, lines_geo: list[np.ndarray], width: float = 200.0, c
     folder = Path(opts.output).with_suffix("")
     state = folder / STATE
     state.mkdir(parents=True, exist_ok=True)
+    if restart:
+        for old in [*state.glob("parte_*.npz"), *folder.glob("parte_*")]:
+            old.unlink()  # nada de una corrida anterior: si esta se interrumpe, al continuarla no deben reaparecer
     signature = _signature(opts, layout, {"width": width, "chunk": chunk, "origin": layout.origin, "skip": skip or [],
                                           "skip_polygons": [[np.round(r, 6).tolist() for r in rings] for rings in skip_polygons or []]})  # fmt: skip
     notes: list[str] = []
@@ -612,7 +617,7 @@ def generate_corridor(opts, lines_geo: list[np.ndarray], width: float = 200.0, c
             "pieces_planned": total,
             "pieces": rows,
             "notes": notes,
-            "seconds": round(time.time() - started, 1),
+            "seconds": round(sum(row["seconds"] for row in rows), 1),  # lo que tomó generar los tramos, aunque haya sido en varias corridas
         }
         index["bytes"] = sum(p.stat().st_size for p in folder.glob("parte_*")) + sum(p.stat().st_size for p in (folder / TEXTURES).glob("*") if p.is_file())
         (folder / INDEX).write_text(json.dumps(index, ensure_ascii=False, indent=1), encoding="utf-8")

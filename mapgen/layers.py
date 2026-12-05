@@ -23,6 +23,30 @@ UP = np.array([0.0, 0.0, 1.0], dtype=np.float32)
 # ---------------------------------------------------------------- utilidades
 
 
+def robust_union(geoms: list):
+    """Unión que no se cae con geometría casi degenerada (bordes que se tocan a una fracción de milímetro).
+
+    Si GEOS la rechaza, se repite con las coordenadas llevadas a una grilla de 1 mm, y si aun así falla,
+    sumando de a una y dejando fuera la pieza que no se puede unir.
+    """
+    try:
+        return unary_union(geoms)
+    except shapely.errors.GEOSException:
+        pass
+    snapped = [g for g in (shapely.make_valid(shapely.set_precision(g, 0.001)) for g in geoms) if not g.is_empty]
+    try:
+        return unary_union(snapped)
+    except shapely.errors.GEOSException:
+        pass
+    total = Polygon()
+    for g in snapped:
+        try:
+            total = total.union(g)
+        except shapely.errors.GEOSException:
+            continue
+    return total
+
+
 def polygons_of(geom) -> list[Polygon]:
     if geom is None or geom.is_empty:
         return []

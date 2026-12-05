@@ -1,4 +1,5 @@
-## Carga por partes un mapa generado con `mapgen generate --tiles METROS`.
+## Carga por partes un mapa generado con `mapgen generate --tiles METROS`, o un corredor de
+## `mapgen corridor` (en ese caso `manifest` es su `corredor.json` y cada tramo se pone solo en su lugar).
 ##
 ## Uso: copia la carpeta del mapa (la que tiene `tiles.json`) dentro del proyecto, agrega un Node3D a
 ## tu escena, ponle este script, indica el `tiles.json` en `manifest` y el jugador o la cámara en
@@ -64,16 +65,19 @@ func open(path: String) -> bool:
 	close()
 	var text := FileAccess.get_file_as_string(path)
 	var data = JSON.parse_string(text) if text != "" else null
-	if typeof(data) != TYPE_DICTIONARY or data.get("format", "") != "mapgen-tiles":
+	if typeof(data) != TYPE_DICTIONARY or data.get("format", "") not in ["mapgen-tiles", "mapgen-corridor"]:
 		push_error("MapgenStreamer: no se pudo leer %s" % path)
 		return false
 	manifest = path
 	_base = path.get_base_dir()
-	for row in data.get("tiles", []):
+	# Un corredor trae «pieces»: cada tramo está en metros de su propio centro y el índice dice dónde va («offset»).
+	for row in data.get("tiles", data.get("pieces", [])):
 		var low: Array = row["min"]
 		var high: Array = row["max"]
+		var offset: Array = row.get("offset", [0.0, 0.0, 0.0])
 		_tiles.append({
 			"id": String(row["id"]),
+			"offset": Vector3(offset[0], offset[1], offset[2]),
 			"files": {LEVEL_FULL: String(row["file"]), LEVEL_FAR: String(row["lod"]) if row.get("lod") != null else ""},
 			"rect": Rect2(low[0], low[2], high[0] - low[0], high[2] - low[2]),
 			"want": LEVEL_NONE,
@@ -267,6 +271,8 @@ func _place(tile: Dictionary, level: int, scene: Node) -> void:
 		scene.free()  # el jugador ya se alejó (o se acercó) mientras cargaba
 		return
 	scene.name = "Tile_%s%s" % [tile["id"], "_lod" if level == LEVEL_FAR else ""]
+	if scene is Node3D:
+		(scene as Node3D).position = tile["offset"]
 	add_child(scene)
 	tile["nodes"][level] = scene
 	for other in tile["nodes"].keys():

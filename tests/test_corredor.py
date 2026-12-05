@@ -6,6 +6,7 @@ import struct
 import numpy as np
 import pytest
 import shapely
+import shapely.ops
 from shapely.geometry import Polygon, box
 
 from mapgen import corridor, scene
@@ -87,6 +88,13 @@ def test_plan_splits_the_strip_without_overlaps_and_skips_ranges():
         corner = np.array(part.centre) - part.radius
         assert np.allclose(corner / 64.0, np.round(corner / 64.0))
         assert box(*corner, *(np.array(part.centre) + part.radius)).contains(part.clip.buffer(corridor.MARGIN - 1))
+    # En una línea con curvas cada tramo queda pegado a su trecho de eje, y la franja se reparte entera.
+    bend = np.array([[LAT, LON], [LAT + 0.004, LON], [LAT + 0.006, LON + 0.004], [LAT + 0.006, LON + 0.012]])
+    curved = corridor.plan([bend], width=80, chunk=250)
+    assert sum(p.clip.area for p in curved.parts) == pytest.approx(curved.strip.area, rel=1e-6)
+    for part in curved.parts:
+        stretch = shapely.ops.substring(curved.lines[0], part.start, part.end)
+        assert part.clip.buffer(-1).within(stretch.buffer(81)), part.name
     skipping = corridor.plan([LINE], width=60, chunk=300, skip=[(250, 650)])
     assert shapely.unary_union([p.clip for p in skipping.parts]).intersection(box(-100, 255, 100, 645)).area < 1.0
     assert [p.start for p in skipping.parts] == [0.0, 600.0] and skipping.strip.area < layout.strip.area  # el tramo del medio desaparece entero
@@ -276,3 +284,20 @@ def test_web_previews_and_serves_a_corridor(built, tmp_path):
     assert server.output_file(root, "/files/map_1.glb")
     for path in ("/files/secreto.txt", "/files/corredor_abc/../secreto.txt", "/files/otra/corredor.json", "/files/corredor_abc/_estado/parte_000.npz"):
         assert server.output_file(root, path) is None, path
+
+
+def test_restart_forgets_the_previous_run(tmp_path, monkeypatch):
+    monkeypatch.setattr("mapgen.fetch.Fetcher", CorridorFetcher)
+    folder = tmp_path / "linea"
+    (folder / "_estado").mkdir(parents=True)
+    for name in ("parte_000.glb", "parte_007.glb", "parte_007.json", "_estado/parte_007.npz"):
+        (folder / name).write_bytes(b"viejo")
+
+    def stop(*args, **kwargs):
+        raise RuntimeError("se cortó la luz")
+
+    monkeypatch.setattr(scene, "generate", stop)
+    opts = scene.Options(lat=0, lon=0, output=str(folder), flat=True)
+    with pytest.raises(RuntimeError):
+        corridor.generate_corridor(opts, [LINE], width=60, chunk=300, restart=True)
+    assert not list(folder.glob("parte_*")) and not list((folder / "_estado").glob("*"))
