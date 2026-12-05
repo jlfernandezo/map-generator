@@ -71,7 +71,10 @@ El mapa es un cuadrado de `2 × radio` de lado, centrado en el punto. Opciones m
 | `--flat` | Terreno plano | no |
 | `--flatten-window`, `--flatten-slope` | Qué subidas y bajadas se consideran falsas y se aplanan | 200 m y 5° |
 | `--no-buildings`, `--no-roads`, `--no-water`, `--no-trees`, `--no-furniture`, `--no-barriers` | Quitar una capa | — |
-| `--night-lights` | Luces de farol dentro del modelo, y faroles y ventanas que brillan | no |
+| `--no-level-water` | No emparejar el agua (lagos y mar planos, ríos que solo bajan) | se empareja |
+| `--climate` | Clima con que se elige la vegetación y el techo de las casas (`auto`, `temperate`, `arid_hot`…) | `auto` |
+| `--no-roof-details` | Sin pretiles, equipos de techo, vitrinas ni balizas | con detalles |
+| `--night-lights` | Luces de farol dentro del modelo, y faroles, ventanas, vitrinas y edificios emblemáticos que brillan | no |
 | `--light-temperature` | Color de los faroles, en Kelvin (2000 sodio … 5500 frío) | 3000 |
 | `--rules` | Archivo JSON con tus reglas de calles | reglas incluidas |
 | `--models` | Carpeta con tus propios modelos `.glb` | modelos incluidos |
@@ -215,12 +218,85 @@ confianza para el color es: etiqueta de OSM, foto de referencia, fotos de calle,
 ![Centro histórico: fachadas de piedra en los edificios patrimoniales y vidrio en las torres](docs/emblematicos.jpg)
 
 Los **techos** dejan de ser siempre planos: se respeta `roof:shape` de OSM (dos aguas, cuatro aguas,
-pirámide, cúpula, bóveda, un agua) y, donde falta, una regla por tipo (`buildings.default_roofs`):
-iglesias a dos aguas, casas a cuatro aguas. Plantas muy grandes, muy altas o muy irregulares quedan planas.
+pirámide, cúpula, bóveda, un agua), con `roof:height`, `roof:levels` y `roof:angle`, y, donde falta, una
+regla por tipo (`buildings.default_roofs`): iglesias a dos aguas, casas a cuatro aguas. Plantas muy
+grandes, muy altas o muy irregulares quedan planas. Los techos de aguas rectas se construyen como planos
+exactos sobre el rectángulo que envuelve la planta (dos triángulos por agua en una casa rectangular);
+si la planta es demasiado irregular para eso, se vuelve al método general o al techo plano.
+
+Además:
+
+- **Casas sin tipo.** Un edificio `building=yes` chico y bajo se trata como casa (techo inclinado) fuera
+  de la ciudad; dentro de ella, solo si desde arriba se ve un techo de tejas.
+- **El techo normal depende del clima** (ver [Vegetación según el clima](#vegetación-según-el-clima)):
+  plano en el desierto cálido, a dos aguas y más empinado donde nieva, a cuatro aguas y más tendido en el
+  trópico. Se desactiva con la regla `buildings.roofs_by_climate: false`.
+- **Partes elevadas.** `min_height` y `building:min_level` levantan la parte y se cierra por abajo.
+- **Zócalo comercial.** Si el edificio trae `shop=*`, es `retail`, `commercial` o `supermarket`, o tiene un
+  restaurante, café, banco u hotel, su primer piso lleva vitrinas con letrero. También vale un punto de
+  comercio dibujado dentro del edificio, cuando la consulta de OSM los incluye.
+- **Detalles de techo.** Pretil en los techos planos, y cajas de equipos (y la sala de ascensores en los
+  altos) sobre los techos planos grandes: 10 triángulos por caja.
+
+![Techos a dos y cuatro aguas, pretiles, equipos de techo y vitrinas](docs/techos.jpg)
+
+Todo lo de esta lista se quita con `--no-roof-details`. Los edificios emblemáticos no reciben pretil ni equipos.
 
 El `.json` lista cada edificio emblemático con su enlace a la foto y a la categoría de Commons con más
 fotos, pensado para quien quiera reemplazarlo después por un modelo hecho a mano. Con `--save-references`
 las fotos quedan además en una carpeta junto al modelo; cada una tiene su propia licencia y autor.
+
+## Agua a nivel
+
+![Río a nivel entre sus muelles, y vegetación mediterránea con cipreses](docs/agua_clima.jpg)
+
+La elevación abierta trae ruido sobre el agua y en las orillas. Antes de construir nada, cada cuerpo de
+agua recibe su nivel y el terreno se corrige bajo él (`mapgen/water.py`):
+
+- **Mar, lagos, embalses, estanques y canales** quedan planos, a un solo nivel por cuerpo: la parte baja
+  de lo que se lee en la orilla (o el interior, si la elevación ya lo trae plano). El mar va a 0, salvo
+  que la costa se lea lejos de 0 (un mar interior). Aguas comunicadas por un cauce, o separadas solo por
+  un puente, comparten nivel si sus lecturas difieren menos de 2,5 m.
+- **Ríos y esteros** siguen un perfil que solo baja a lo largo del cauce, sin los escalones del ruido.
+  En ríos anchos se limita la pendiente (un río de 60 m de ancho no baja 2 m en una cuadra), pero un
+  salto de más de 3 m se respeta.
+- **Las orillas calzan:** toda celda del terreno que toca agua queda al nivel del agua, así no hay huecos
+  ni agua que trepe una ladera. El fondo sigue hundido bajo el agua abierta.
+
+El resumen trae `"water"` con el nivel de cada cuerpo. `--no-level-water` vuelve al agua apoyada tal cual
+sobre la elevación.
+
+## Vegetación según el clima
+
+Qué árboles hay, de qué tamaño y cuán juntos depende del lugar. Sin descargar nada, `mapgen/climate.py`
+clasifica el punto en una de once clases (tropical húmedo, sabana, desierto cálido, estepa, mediterráneo,
+subtropical, templado, frío de coníferas, cerca del límite de los árboles, alta montaña, polar) con:
+
+1. la latitud y la altura (temperatura media estimada y altura hasta donde crecen árboles);
+2. una tabla de las grandes regiones secas, mediterráneas y de sabana del mundo;
+3. lo que se ve en el lugar: fuera de la ciudad, si casi todo el suelo natural es tierra, arena o roca,
+   la clase se seca un paso; si es verde en una región seca (un oasis, un valle regado), se humedece un paso;
+4. las etiquetas de OSM: `species`, `genus`, `taxon` y `leaf_type` de cada árbol o bosque **siempre
+   mandan** para ese árbol, y si hay ocho o más etiquetados, la mezcla de los demás se acerca a ellos.
+
+Cada clase define dos mezclas: lo que crece solo (bosques, árboles vistos en la imagen fuera de la ciudad)
+y lo plantado (calles, parques, árboles sueltos). Además de hoja ancha, conífera y palmera hay tres
+formas nuevas de pocos triángulos: **ciprés o álamo** (angosto y alto), **acacia** (copa ancha y plana, de
+clima seco) y **matorral**, que también llena las áreas `natural=scrub` y `natural=heath`.
+
+El resumen explica la decisión:
+
+```json
+"vegetation": {
+  "climate": "mediterranean", "climate_name": "mediterráneo", "estimated_mean_temperature_c": 11.1,
+  "why": ["latitud 43.4° N y 290 m de altura: unos 11 °C de media anual", "dentro de una región de clima mediterráneo"],
+  "wild_mix": {"broadleaf": 0.46, "shrub": 0.22, "conifer": 0.2, "cypress": 0.12},
+  "planted_mix": {"broadleaf": 0.5, "cypress": 0.2, "conifer": 0.15, "palm": 0.15},
+  "planted": {"broadleaf": 1184, "shrub": 619, "conifer": 509, "cypress": 311}
+}
+```
+
+Si la clasificación no convence, `--climate` la fija a mano (`temperate`, `arid_hot`, `tropical_wet`…).
 
 ## Árboles, mobiliario y modelos propios
 
@@ -234,6 +310,9 @@ tuyos, deja archivos `.glb` en una carpeta y pásala con `--models`:
 | `tree_broadleaf.glb`, `tree_broadleaf_2.glb`, `tree_broadleaf_3.glb` | Árboles de hoja ancha | — |
 | `tree_conifer.glb`, `tree_conifer_2.glb` | Coníferas | — |
 | `tree_palm.glb`, `tree_palm_2.glb` | Palmeras | — |
+| `tree_cypress.glb`, `tree_cypress_2.glb` | Cipreses y álamos | — |
+| `tree_acacia.glb`, `tree_acacia_2.glb` | Acacias y otros árboles de clima seco | — |
+| `shrub.glb`, `shrub_2.glb`, `shrub_3.glb` | Matorrales | — |
 | `lamp.glb` | Faroles | Brazo hacia +X |
 | `traffic_light.glb` | Semáforos | Luces hacia −X |
 | `bench.glb` | Bancas | Respaldo hacia −Z |
@@ -341,6 +420,16 @@ Con `--night-lights` (o la casilla «Luces de noche») el modelo queda listo par
   pantalla del farol. Godot las importa como `SpotLight3D`, agrupadas bajo el nodo `LampLights`.
 - **Materiales que brillan:** la pantalla de cada farol (`LampGlow`) y parte de las ventanas de cada
   fachada, con una textura de luz propia distinta por estilo.
+- **Vitrinas y letreros** del zócalo comercial (`Facade_Shopfront`): tres de cada cuatro locales quedan
+  encendidos, con la vitrina iluminada desde adentro y el letrero en su color.
+- **Edificios emblemáticos iluminados con focos:** templos, palacios, museos y edificios cívicos de hasta
+  80 m usan una variante de su fachada (`Facade_…_Lit`) cuyos muros brillan con un tono cálido parejo.
+- **Balizas rojas** (`AviationLight`) en lo más alto de cada edificio de 45 m o más.
+
+![De noche: vitrinas encendidas y un edificio emblemático iluminado](docs/noche_extras.jpg)
+
+Vitrinas, focos y balizas son solo luz propia de los materiales: no agregan ninguna luz real al modelo
+ni cuestan más al dibujar.
 
 Un `.glb` no guarda el ambiente (cielo oscuro, luz ambiente, resplandor) ni la lógica de encender y
 apagar. Para eso está [`mapgen_night.gd`](docs/godot/addons/mapgen/mapgen_night.gd): se pone en un `Node3D`,
@@ -383,6 +472,12 @@ y rojo por cruce, con las calles que se cruzan en contrafase y cada cruce desfas
 - **Los puentes ferroviarios no se elevan** y los túneles no tienen boca: la vía simplemente desaparece.
 - **Un puente corto sobre otra calle queda empinado** si sus accesos tienen cruces pegados al puente y no hay dónde hacer la rampa.
 
+- **El clima es una aproximación gruesa.** Sale de la latitud, la altura y una tabla de grandes regiones,
+  no de datos de clima: en los bordes de una región o en un microclima puede errar. `--climate` lo corrige.
+- **El nivel del agua sale de la elevación,** que tiene varios metros de error: un lago puede quedar algo
+  más alto o más bajo que el real, y una esclusa o presa de menos de 2,5 m de desnivel se pierde.
+- **Las vitrinas van en todos los muros del edificio,** no solo en el que da a la calle, y dependen de que
+  el comercio esté etiquetado en el edificio. Los letreros son genéricos, sin texto.
 - **Las fachadas no son fotos.** Son texturas genéricas por tipo de edificio; de las fotos solo se toma el color.
 - **Un edificio emblemático no queda idéntico al real.** Mejora su tipo de fachada, color, altura y techo,
   pero no se reconstruyen torres, columnas ni ornamentos que no estén dibujados en OSM.

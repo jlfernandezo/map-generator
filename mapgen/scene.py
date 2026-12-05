@@ -599,7 +599,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
         if house_roof:
             # El techo normal de una casa depende del clima: plano en el desierto cálido, empinado donde nieva.
             for kind in layers.HOUSE_KINDS:
-                if house_roof == "flat" or default_roofs.get(kind, "hipped") == "hipped":
+                if kind in default_roofs and (house_roof == "flat" or default_roofs[kind] == "hipped"):
                     default_roofs[kind] = house_roof
         pitch = 40.0 if house_roof == "gabled" else 25.0 if house_roof == "hipped" else layers.TILE_PITCH
         for number, rec in enumerate(records):
