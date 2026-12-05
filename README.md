@@ -81,6 +81,10 @@ El mapa es un cuadrado de `2 × radio` de lado, centrado en el punto. Opciones m
 | `--save-references` | Guardar la foto de referencia de cada edificio emblemático en `<nombre>_referencias/` | — |
 | `--mapillary-token` | Sumar las fotos de Mapillary | solo Panoramax |
 | `--instancing` | Árboles y mobiliario como copias de un modelo (`EXT_mesh_gpu_instancing`); en Godot requiere el complemento. Achica mucho el archivo donde hay bosque | mallas fundidas |
+| `--copy-triangles` | Tope de triángulos para las copias fundidas de árboles y mobiliario; sobre él sus modelos se simplifican (0 = nunca) | 500000 |
+| `--no-compact` | Guardar las mallas sin compactar, todo en 32 bits | compactas |
+| `--tiles METROS` | Mapa en partes: una carpeta con un `.glb` por baldosa de ese lado, texturas compartidas y `tiles.json` | un solo `.glb` |
+| `--no-tiles-lod` | Con `--tiles`, no escribir la versión liviana de cada baldosa | se escribe |
 | `--no-collision` | No generar colisiones en Godot | — |
 | `--offline` | No usar la red: solo lo que ya está en la caché | — |
 | `--imagery-url` | Otro proveedor de imagen, como plantilla `{z}/{x}/{y}` | Esri |
@@ -259,6 +263,89 @@ regenerar un lugar no vuelve a usar la red.
   queda anotado en `notes` del `.json`. Solo OpenStreetMap es indispensable.
 - El `.json` trae en `network` cuánto salió de la caché, cuánto se descargó, los reintentos y las fallas.
 
+## Archivos livianos
+
+El `.glb` guarda cada dato en el formato más chico que no cambia lo que se ve:
+
+- los vértices repetidos se unen;
+- el color por vértice va en un byte por canal, las UV en 16 bits cuando caben entre 0 y 1, y los
+  índices en 16 bits en las mallas de menos de 65.536 vértices;
+- las copias fundidas de árboles y mobiliario se reparten en grupos compactos en el espacio (bajo un
+  nodo con el nombre de siempre, `Trees_broadleaf_1/Trees_broadleaf_1_00`…): el motor deja de dibujar
+  los grupos que no se ven;
+- donde hay bosque, los modelos que más se repiten se simplifican hasta que todas las copias sumen
+  cerca de `--copy-triangles` triángulos (500.000). Cada modelo conserva al menos un cuarto de sus
+  triángulos y no se tocan bordes ni costuras. `--copy-triangles 0` lo desactiva.
+
+Solo se usan formatos del núcleo de glTF 2.0. Posiciones y normales siguen en 32 bits: reducirlas
+exige la extensión `KHR_mesh_quantization`, y Godot 4.5 se niega a abrir los archivos que la piden.
+
+Medido con `--no-photos` (antes → ahora):
+
+| Lugar | Radio | Antes | Ahora |
+|---|---|---|---|
+| Toscana, campo con bosque | 300 m | 80,6 MB | 35,5 MB |
+| Chiloé rural | 300 m | 62,7 MB | 30,6 MB |
+| Sídney, costa | 300 m | 19,4 MB | 15,7 MB |
+| Santiago centro | 200 m | 14,5 MB | 12,0 MB |
+
+En ciudad, más de la mitad de lo que queda son las texturas (7 a 10 MB: unas 35 a 45 imágenes de
+1024 px). `--texture-size 512` las deja en cerca de un cuarto. Para bosques, lo más liviano sigue
+siendo `--instancing` con el complemento de Godot.
+
+## Mapas grandes por partes
+
+Un mapa de varios kilómetros en un solo `.glb` obliga al motor a cargarlo y dibujarlo entero. Con
+`--tiles` se escribe en partes:
+
+```bash
+mapgen generate --radius 2000 --tiles 250 -o output/ciudad.glb -- -33.4376 -70.6512
+```
+
+En vez de `output/ciudad.glb` queda la carpeta `output/ciudad/`:
+
+- `tile_X_Y.glb`: una baldosa completa, con sus colisiones (`-col`), árboles, mobiliario y luces. Los
+  nodos se llaman igual que en el mapa de un solo archivo.
+- `tile_X_Y_lod.glb`: la misma baldosa para ver de lejos: suelo, agua, calles, veredas, puentes y
+  edificios, sin colisiones, árboles ni mobiliario (cerca de la mitad de los triángulos en ciudad).
+  El suelo es idéntico al de la versión completa, así que no se abren grietas entre una y otra.
+- `textures/`: las texturas, una sola copia para todas las baldosas.
+- `tiles.json`: el índice. Cada baldosa trae sus índices `x`, `y`, sus archivos, su caja (`min`, `max`,
+  en ejes de Godot), triángulos y peso.
+
+Las baldosas siguen una grilla fija anclada en el punto elegido: la baldosa (x, y) cubre de x·lado a
+(x+1)·lado hacia el este y de y·lado a (y+1)·lado hacia el norte, con índices que pueden ser negativos
+(`tile_m1_0.glb` es la (−1, 0)). Conviene que el radio sea múltiplo del lado, para que las baldosas
+del borde queden completas. Todas vienen en su lugar: se cargan sin moverlas. El `.json` de metadatos
+(`output/ciudad.json`) se escribe igual que siempre.
+
+Medido en Santiago centro con radio 1000 m y baldosas de 250 m: 64 baldosas, 76 MB las completas,
+38 MB las livianas y 9 MB de texturas compartidas.
+
+### En Godot
+
+Copia la carpeta dentro del proyecto (Godot importa cada baldosa y reutiliza las texturas), agrega un
+`Node3D` con el script `addons/mapgen/mapgen_streamer.gd`, indica el `tiles.json` en `manifest` y el
+jugador o la cámara en `target`:
+
+| Propiedad | Para qué | Por omisión |
+|---|---|---|
+| `near_distance` | Hasta esta distancia las baldosas se cargan completas | 300 m |
+| `far_distance` | Hasta esta distancia se muestra la versión liviana (0 = no usarla) | 1500 m |
+| `margin` | Margen antes de bajar de nivel o descargar, para que no entren y salgan en el borde | 50 m |
+| `max_loading` | Cuántas baldosas se cargan a la vez | 2 |
+| `verbose` | Escribir en la consola cada carga y descarga | no |
+
+Las baldosas se cargan en segundo plano y la versión anterior sigue a la vista hasta que la nueva está
+lista. Las señales `tile_loaded(id, level, node)` y `tile_unloaded(id, level)` avisan cada cambio (por
+ejemplo, para conectar los semáforos o las luces de una baldosa recién llegada). El script también lee
+una carpeta de fuera del proyecto (`user://` o una ruta del disco): ahí abre los `.glb` directamente,
+crea él mismo las colisiones y comparte las texturas entre baldosas. Al exportar el juego, agrega
+`*.json` a los filtros de archivos que no son recursos para que `tiles.json` vaya incluido.
+
+Las colisiones solo existen en las baldosas completas: lo que deba chocar con el suelo tiene que estar
+a menos de `near_distance` del nodo `target`.
+
 ## Complemento para Godot
 
 [`docs/godot/addons/mapgen`](docs/godot/addons/mapgen) es un complemento para Godot 4.5: copia la carpeta
@@ -282,6 +369,7 @@ El complemento trae además:
 - `gpu_instancing.gd`: hace que Godot lea los árboles y el mobiliario de `--instancing` como `MultiMeshInstance3D`.
 - `mapgen_night.gd` y `mapgen_traffic.gd`: los scripts de noche y de semáforos. Como hijos del mapa
   no necesitan configuración; en otro lugar, asígnales el mapa en `map`.
+- `mapgen_streamer.gd`: carga y descarga las baldosas de un mapa hecho con `--tiles` alrededor del jugador.
 - `generator.gd`: para llamar a mapgen desde tu propio código (`run(opciones)` devuelve el resumen).
 
 ## En Godot 4
