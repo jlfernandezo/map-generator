@@ -32,6 +32,8 @@ def _add_generate(sub) -> None:
     p.add_argument("--no-buildings", action="store_true", help="Sin edificios")
     p.add_argument("--no-roads", action="store_true", help="Sin mallas de calles (quedan en la imagen satelital)")
     p.add_argument("--no-water", action="store_true", help="Sin mallas de agua")
+    p.add_argument("--no-level-water", action="store_true",
+                   help="No emparejar el agua: por omisión lagos y mar quedan planos y los ríos solo bajan, corrigiendo la elevación bajo ellos")
     p.add_argument("--no-trees", action="store_true", help="Sin árboles")
     p.add_argument("--max-trees", type=int, default=6000, help="Máximo de árboles (6000)")
     p.add_argument("--no-furniture", action="store_true", help="Sin faroles, semáforos, bancas ni paraderos")
@@ -90,6 +92,7 @@ def options_from_args(args) -> Options:
         buildings=not args.no_buildings,
         roads=not args.no_roads,
         water=not args.no_water,
+        level_water=not args.no_level_water,
         trees=not args.no_trees,
         max_trees=args.max_trees,
         collision=not args.no_collision,

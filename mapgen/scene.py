@@ -21,6 +21,7 @@ from shapely.ops import unary_union
 from . import footprints as ml_footprints
 from . import catalog as material_catalog
 from . import barriers, ground, landmarks, layers, photos, props, textures
+from . import water as water_levels
 from .fetch import FetchError, Fetcher
 from .geo import Projection, meters_per_pixel
 from .gltf import Material, MeshBuilder, Node, bake_instances, load_glb, split_node, write_glb
@@ -58,6 +59,7 @@ class Options:
     buildings: bool = True
     roads: bool = True
     water: bool = True
+    level_water: bool = True  # lagos y mar planos, ríos que solo bajan (corrige la elevación bajo el agua)
     trees: bool = True
     furniture: bool = True  # faroles, semáforos, bancas, paraderos, bolardos
     barriers: bool = True  # rejas, muros, setos y defensas camineras
@@ -232,6 +234,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
         np.maximum(view, rec["height"], out=view)
 
     say(0.08, "Descargando elevación")
+    levels = None  # nivel de cada cuerpo de agua (ver ``mapgen.water``)
     if opts.flat:
         hf = flat_heightfield(-r, -r, n_cells + 1, n_cells + 1, step, step)
         elevation = 0.0
@@ -246,12 +249,17 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             # Sin relieve el mapa igual sirve: sale plano y se avisa.
             notes.append(f"No se pudo descargar la elevación y el terreno salió plano ({exc})")
             hf = flat_heightfield(-r, -r, n_cells + 1, n_cells + 1, step, step)
-        if not sea.is_empty:
-            # La elevación abierta trae ruido sobre el agua (barcos, grúas): el mar va a nivel 0.
+        if opts.level_water:
+            # La elevación abierta trae ruido sobre el agua (barcos, grúas) y en las orillas:
+            # cada cuerpo de agua queda a su nivel, y el terreno que lo toca, también.
+            levels = water_levels.level_water(features, sea, hf, area, step)
+        elif not sea.is_empty:
             gx, gy = np.meshgrid(-r + np.arange(n_cells + 1) * step, -r + np.arange(n_cells + 1) * step)
             hf.heights[shapely.contains_xy(sea, gx, gy)] = 0.0
         elevation = float(hf.sample(0.0, 0.0))
         hf.heights -= elevation  # el punto elegido queda en altura 0
+        if levels is not None:
+            levels.shift(-elevation)
 
     # ---- imagen satelital y terreno, por baldosa
     imagery = Imagery(fetcher, proj, opts.imagery_url, opts.imagery_max_zoom, opts.imagery_attribution)
@@ -668,7 +676,19 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
         if shapes:
             water_geom = unary_union(shapes).intersection(area)
             mesh = MeshBuilder()
-            layers.drape(mesh, water_geom, hf, bounds, drape_cell, 0.12, 8.0)
+            if levels is not None:
+                # Agua a un solo nivel: un plano por cuerpo. Agua que baja: sigue el cauce ya emparejado,
+                # cortada con la misma grilla del terreno para que en pendiente fuerte no se asome el suelo.
+                for body in levels.bodies:
+                    if "level" in body:
+                        for piece in layers.split_by_grid(body["geom"], bounds, max(drape_cell * 8, 64.0)):
+                            verts, idx = layers.triangulate(piece)
+                            if len(idx):
+                                mesh.add(np.column_stack([verts, np.full(len(verts), body["level"] + 0.12)]), layers.UP, idx, verts / 8.0)
+                    else:
+                        layers.drape(mesh, body["geom"], hf, bounds, step if body["geom"].area < 40000.0 else drape_cell, 0.12, 8.0)
+            else:
+                layers.drape(mesh, water_geom, hf, bounds, drape_cell, 0.12, 8.0)
             if not mesh.empty:
                 nodes.append(Node("Water", [(mesh, material("Water", color=(0.10, 0.22, 0.30, 1.0), roughness=0.08))]))
 
@@ -973,6 +993,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
         "country": country,
         "driving_side": rules["driving_side"],
         "context": "urban" if urban else "rural",
+        "water": levels.summary() if levels is not None else {},
         "ground": {
             "mode": opts.ground if catalog else "satellite",
             "m_per_px": round(px_m, 3) if catalog else round(meters_per_pixel(opts.lat, zoom), 3),
