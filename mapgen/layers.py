@@ -1267,3 +1267,35 @@ def scatter_points(geom, spacing: float, rng: np.random.Generator, limit: int) -
     return pts[inside][:limit]
 
 
+
+
+CONTACT_HEIGHT = 0.4  # lo que un mueble tiene bajo esta altura es lo que toca el suelo: patas, ruedas, base
+
+
+def contact_box(meshes, below: float = CONTACT_HEIGHT) -> tuple[float, float, float, float]:
+    """Rectángulo (x0, x1, y0, y1), en coordenadas del modelo, de lo que el modelo apoya en el suelo."""
+    pts = np.vstack([m.arrays()[0] for m in meshes if not m.empty])
+    low = pts[pts[:, 2] < pts[:, 2].min() + below]
+    return float(low[:, 0].min()), float(low[:, 0].max()), float(low[:, 1].min()), float(low[:, 1].max())
+
+
+def _box_grid(box, step: float) -> np.ndarray:
+    x0, x1, y0, y1 = box
+    u = np.linspace(x0, x1, max(2, int(np.ceil((x1 - x0) / step)) + 1))
+    v = np.linspace(y0, y1, max(2, int(np.ceil((y1 - y0) / step)) + 1))
+    return np.array([(a, b) for a in u for b in v] + [(0.0, 0.0)])
+
+
+def ground_under(sample, xy: np.ndarray, yaw: np.ndarray, box, step: float = 0.4) -> tuple[np.ndarray, np.ndarray]:
+    """Lo más alto y lo más bajo del suelo bajo el rectángulo ``box`` de cada objeto (girado ``yaw``).
+
+    ``sample(pts)`` da la altura del suelo en puntos (N, 2). Poner el objeto en lo más alto deja todo lo que toca
+    el suelo encima de él: nada lo atraviesa. La diferencia dice cuánto queda colgando del lado bajo."""
+    xy = np.asarray(xy, float).reshape(-1, 2)
+    yaw = np.broadcast_to(np.asarray(yaw, float), (len(xy),))
+    grid = _box_grid(box, step)
+    c, s = np.cos(yaw)[:, None], np.sin(yaw)[:, None]
+    px = xy[:, 0:1] + c * grid[None, :, 0] - s * grid[None, :, 1]
+    py = xy[:, 1:2] + s * grid[None, :, 0] + c * grid[None, :, 1]
+    z = np.asarray(sample(np.column_stack([px.ravel(), py.ravel()])), float).reshape(len(xy), len(grid))
+    return z.max(axis=1), z.min(axis=1)

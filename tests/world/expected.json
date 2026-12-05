@@ -25,7 +25,7 @@
   "context": "urban",
   "country": "NL",
   "driving_side": "right",
-  "file_mb": 36.0,
+  "file_mb": 35.72,
   "notes": [],
   "relief_m": 5.0,
   "stats": {
@@ -33,10 +33,10 @@
    "bridges": 9,
    "buildings": 780,
    "buildings_from_ml": 0,
-   "furniture": 295,
+   "furniture": 291,
    "roads": 211,
    "trees": 360,
-   "triangles": 526348
+   "triangles": 518752
   },
   "surfaces": {
    "dirt": 0.008,
@@ -170,7 +170,7 @@
   "context": "urban",
   "country": "GB",
   "driving_side": "left",
-  "file_mb": 25.54,
+  "file_mb": 25.67,
   "notes": [],
   "relief_m": 7.0,
   "stats": {
@@ -178,10 +178,10 @@
    "bridges": 13,
    "buildings": 497,
    "buildings_from_ml": 0,
-   "furniture": 113,
+   "furniture": 118,
    "roads": 278,
    "trees": 297,
-   "triangles": 319697
+   "triangles": 322999
   },
   "surfaces": {
    "dirt": 0.009,
@@ -193,7 +193,7 @@
   "context": "urban",
   "country": "US",
   "driving_side": "right",
-  "file_mb": 25.71,
+  "file_mb": 25.73,
   "notes": [],
   "relief_m": 14.5,
   "stats": {
@@ -201,10 +201,10 @@
    "bridges": 40,
    "buildings": 59,
    "buildings_from_ml": 0,
-   "furniture": 122,
+   "furniture": 123,
    "roads": 188,
    "trees": 285,
-   "triangles": 370089
+   "triangles": 370653
   },
   "surfaces": {
    "dirt": 0.072,
@@ -267,7 +267,7 @@
   "context": "urban",
   "country": "FR",
   "driving_side": "right",
-  "file_mb": 40.3,
+  "file_mb": 40.05,
   "notes": [],
   "relief_m": 24.7,
   "stats": {
@@ -275,10 +275,10 @@
    "bridges": 7,
    "buildings": 450,
    "buildings_from_ml": 1,
-   "furniture": 629,
+   "furniture": 625,
    "roads": 261,
    "trees": 591,
-   "triangles": 653980
+   "triangles": 646948
   },
   "surfaces": {
    "concrete": 0.002,
@@ -293,7 +293,7 @@
   "context": "urban",
   "country": "IS",
   "driving_side": "right",
-  "file_mb": 25.68,
+  "file_mb": 25.28,
   "notes": [],
   "relief_m": 15.1,
   "stats": {
@@ -301,10 +301,10 @@
    "bridges": 2,
    "buildings": 323,
    "buildings_from_ml": 1,
-   "furniture": 552,
+   "furniture": 549,
    "roads": 193,
    "trees": 157,
-   "triangles": 294067
+   "triangles": 283023
   },
   "surfaces": {
    "dirt": 0.042,
@@ -416,7 +416,7 @@
   "context": "urban",
   "country": "CL",
   "driving_side": "right",
-  "file_mb": 25.51,
+  "file_mb": 25.52,
   "notes": [],
   "relief_m": 80.3,
   "stats": {
@@ -424,10 +424,10 @@
    "bridges": 2,
    "buildings": 382,
    "buildings_from_ml": 73,
-   "furniture": 179,
+   "furniture": 182,
    "roads": 174,
    "trees": 111,
-   "triangles": 263750
+   "triangles": 263978
   },
   "surfaces": {
    "concrete": 0.011,

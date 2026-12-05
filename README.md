@@ -359,7 +359,11 @@ Todo sale de lo que OpenStreetMap ya sabe del lugar, con reglas que valen en cua
   {"generated_bins": false}` lo apaga). Consulta aparte y opcional; topes `street_items.max` (600) y
   `max_bikes` (200). Nodos `WasteBins`, `BikeParking_*`, `PostBoxes` y `DrinkingFountains`.
   Nada cae sobre un tronco ni dentro de un muro: un bicicletero se corre a lo largo de la vereda hasta
-  caber, o lleva menos bicicletas.
+  caber, o lleva menos bicicletas, y solo va donde el suelo bajo él es casi plano (15 cm de desnivel).
+
+Todo el mobiliario (faroles, bancos, semáforos, autos, basureros, bicicleteros…) se apoya en lo más alto
+del suelo bajo lo que lo toca, sea pata, rueda o base, también al borde de la vereda o en pendiente: nada
+atraviesa el piso. Vale también para los modelos propios de `--models`.
 
   ![Bicicleteros de Ámsterdam junto a los árboles del canal](docs/mobiliario.jpg)
 

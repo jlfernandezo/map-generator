@@ -905,3 +905,26 @@ def test_street_items_keep_clear_of_tree_trunks():
     assert spot is not None and abs(spot[1]) < 1e-9 and abs(spot[0] - 0.4) >= half + streetlife.TRUNK_CLEARANCE
     # Girado 90°, el tronco al costado de la vereda no estorba si queda fuera de las bicicletas.
     assert not streetlife.hits_trunk(0.0, 0.0, math.pi / 2, 0.3, 0.3, np.array([[1.5, 0.0]]))
+
+
+def test_furniture_rests_on_highest_ground_under_it():
+    """Un mueble se apoya en lo más alto del suelo bajo lo que lo toca: ninguna rueda ni pata queda bajo tierra."""
+    from mapgen import streetlife
+    from mapgen.layers import contact_box, ground_under
+
+    rack = streetlife.bike_rack(4, 1)["props"]
+    x0, x1, y0, y1 = contact_box([rack])
+    assert x1 - x0 > 2.0 and y1 - y0 > 1.5  # las ruedas sobresalen de los arcos
+
+    def slope(pts):  # sube 10 cm por metro hacia +x
+        return 0.1 * pts[:, 0]
+
+    high, low = ground_under(slope, [[0.0, 0.0]], [0.0], (x0, x1, y0, y1))
+    assert abs(high[0] - 0.1 * x1) < 1e-6 and abs(low[0] - 0.1 * x0) < 1e-6
+    # El modelo, apoyado en ``high``, no tiene ningún vértice bajo el suelo en los puntos que toca.
+    pts = rack.arrays()[0]
+    wheels = pts[pts[:, 2] < 0.05]
+    assert np.all(high[0] + wheels[:, 2] >= slope(wheels[:, :2]) - 0.11)  # solo los arcos, enterrados 10 cm a propósito
+    # Girado 90°, el largo queda a lo largo de y y la pendiente en x pesa menos.
+    high90, low90 = ground_under(slope, [[0.0, 0.0]], [math.pi / 2], (x0, x1, y0, y1))
+    assert high90[0] - low90[0] < high[0] - low[0]

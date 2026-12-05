@@ -1132,6 +1132,12 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
         z = hf.sample(xy[:, 0], xy[:, 1])
         return z + streets.ground_offset(xy[:, 0], xy[:, 1]) if streets else z
 
+    def seat_z(xy: np.ndarray, yaw, prims) -> np.ndarray:
+        """Altura donde apoyar cada copia de un mueble: la más alta del suelo bajo lo que toca el suelo."""
+        if not len(xy):
+            return np.zeros(0)
+        return layers.ground_under(ground_z, xy, yaw, layers.contact_box([m for m, _ in prims]))[0]
+
     LAMP_COLOUR = props.kelvin_rgb(opts.light_temperature)
 
     def model_prims(key: str, builtin) -> tuple[list, float]:
@@ -1344,6 +1350,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                 continue
             xy = np.array([[row[0], row[1]] for row in rows])
             z = ground_z(xy)
+            yaws = np.array([float(row[2]) for row in rows])
             if kind == "traffic_lights":
                 # Cada semáforo es un nodo propio, con su cruce y su fase en el nombre: un script puede hacerlos funcionar.
                 custom = opts.models_dir and (Path(opts.models_dir) / "traffic_light.glb").is_file()
@@ -1363,6 +1370,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                     # Sin script el modelo queda en un instante creíble: una calle en verde y la que cruza en rojo.
                     for phase, lit in ((0, "green"), (1, "red")):
                         variants[phase] = [(parts["props"], body)] + [(parts[name], lens(name, name == lit)) for name in props.SIGNAL_COLOURS]
+                z = seat_z(xy, yaws, variants[0])
                 phases = signal_phases(rows)
                 children = []
                 for number, (row, (px, py), pz, (junction, phase)) in enumerate(zip(rows, xy, z, phases)):
@@ -1378,6 +1386,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                 prims, _ = model_prims("lamp", lambda: props.street_lamp(float(rules["lamps"]["height"])))
             else:
                 prims, _ = model_prims(MODEL_FILES[kind], BUILTIN_PROPS[kind])
+            z = seat_z(xy, yaws, prims)
             inst = np.column_stack([xy, z, [row[2] for row in rows], np.ones(len(rows)), np.ones(len(rows))])
             nodes.append(Node(NODE_NAMES[kind], prims, inst))
             furniture[kind] = [_godot(px, py, pz) + [round(float(row[2]), 3)] for (px, py), pz, row in zip(xy, z, rows)]
@@ -1430,14 +1439,15 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
         if kept:
             say(0.93, "Estacionando autos")
             xy = np.array([[x, y] for x, y, _ in kept])
-            z = ground_z(xy)
+            z = np.zeros(len(kept))
             groups: dict[int, list] = {}
-            for (x, y, yaw), h in zip(kept, z):
-                groups.setdefault(int(_hash(int(x * 7.0) * 100_003 + int(y * 7.0), 67) * len(streetlife.CAR_KINDS)), []).append([x, y, float(h), yaw, 1.0, 1.0])
-            for kind, rows in sorted(groups.items()):
+            for index, (x, y, yaw) in enumerate(kept):
+                groups.setdefault(int(_hash(int(x * 7.0) * 100_003 + int(y * 7.0), 67) * len(streetlife.CAR_KINDS)), []).append(index)
+            for kind, members in sorted(groups.items()):
                 shape, tone = streetlife.CAR_KINDS[kind]
                 prims, _ = model_prims(f"car_{shape}_{tone + 1}", lambda: streetlife.car(shape, tone))
-                nodes.append(Node(f"ParkedCars_{shape}_{tone + 1}", prims, np.array(rows)))
+                z[members] = seat_z(xy[members], np.array([kept[i][2] for i in members]), prims)
+                nodes.append(Node(f"ParkedCars_{shape}_{tone + 1}", prims, np.array([[*kept[i][:2], float(z[i]), kept[i][2], 1.0, 1.0] for i in members])))
             furniture["parked_cars"] = [_godot(x, y, h) + [round(float(yaw), 3)] for (x, y, yaw), h in zip(kept, z)]
             stats["parked_cars"] = len(kept)
 
@@ -1482,6 +1492,10 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                     def clear(px, py, half=half, depth=depth):
                         if streetlife.hits_trunk(px, py, yaw, half, depth, trunk_xy) or not own_area.contains(Point(px, py)):
                             return False
+                        if half > 0.5:  # algo largo, solo donde el suelo es casi plano: si no, un extremo queda colgando
+                            high, low = layers.ground_under(ground_z, [[px, py]], [yaw], (-half, half, -depth, depth))
+                            if high[0] - low[0] > streetlife.MAX_GROUND_STEP:
+                                return False
                         box = shapely.Polygon(streetlife.footprint(px, py, yaw, half, depth))
                         return walls_tree is None or not len(walls_tree.query(box, predicate="intersects"))
 
@@ -1496,10 +1510,10 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                     keys.append(key)
             placed = fitted
         if placed:
-            z = ground_z(np.array([[x, y] for _, x, y, _, _ in placed]))
+            z = np.zeros(len(placed))
             groups: dict[str, list] = {}
-            for (kind, x, y, yaw, tags), key, h in zip(placed, keys, z):
-                groups.setdefault(key, []).append([x, y, float(h), yaw, 1.0, 1.0])
+            for index, key in enumerate(keys):
+                groups.setdefault(key, []).append(index)
             colour = streetlife.POST_BOX_COLOURS.get(country, (0.7, 0.08, 0.06))
             builders = {"waste_basket": ("WasteBins", "waste_bin", streetlife.waste_bin), "post_box": ("PostBoxes", "post_box", lambda: streetlife.post_box(colour)),
                         "drinking_water": ("DrinkingFountains", "drinking_fountain", streetlife.drinking_fountain)}  # fmt: skip
@@ -1510,7 +1524,9 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                 else:
                     name, model, build = builders[key]
                 prims, _ = model_prims(model, build)
-                nodes.append(Node(name, prims, np.array(rows)))
+                xy = np.array([placed[i][1:3] for i in rows])
+                z[rows] = seat_z(xy, np.array([placed[i][3] for i in rows]), prims)
+                nodes.append(Node(name, prims, np.array([[*placed[i][1:3], float(z[i]), placed[i][3], 1.0, 1.0] for i in rows])))
             for kind in ("waste_basket", "bicycle_parking", "post_box", "drinking_water"):
                 rows = [(x, y, h, yaw) for (k, x, y, yaw, _), h in zip(placed, z) if k == kind]
                 if rows:
