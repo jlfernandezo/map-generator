@@ -1,0 +1,5 @@
+# Los mismos finales de línea en todos los sistemas: las pruebas comparan archivos byte a byte.
+* text=auto eol=lf
+*.png binary
+*.jpg binary
+*.glb binary
