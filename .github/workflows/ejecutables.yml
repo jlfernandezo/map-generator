@@ -1,0 +1,77 @@
+name: Ejecutables
+
+# Arma mapgen como un solo archivo para Windows y Linux, lo prueba y lo deja como artefacto.
+# Con una etiqueta vX.Y.Z además publica ambos en la página de versiones.
+on:
+  push:
+    tags: ["v*"]
+    branches: ["**"]
+    paths:
+      - "packaging/**"
+      - ".github/workflows/ejecutables.yml"
+      - "pyproject.toml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  ejecutable:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-22.04 # el más antiguo disponible: el ejecutable corre en distribuciones más viejas
+            nombre: linux-x64
+            archivo: mapgen
+          - os: windows-latest
+            nombre: windows-x64
+            archivo: mapgen.exe
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Instalar
+        run: python -m pip install . pyinstaller pytest
+      - name: Pruebas
+        run: python -m pytest -q
+      - name: Armar el ejecutable
+        run: python packaging/build.py
+      - name: Probar el ejecutable
+        shell: bash
+        run: |
+          ./dist/${{ matrix.archivo }} --version
+          ./dist/${{ matrix.archivo }} doctor --no-network
+          ./dist/${{ matrix.archivo }} rules > /dev/null
+          python packaging/smoke.py ./dist/${{ matrix.archivo }}
+      - name: Empaquetar
+        shell: bash
+        run: |
+          mkdir -p paquete/mapgen-${{ matrix.nombre }}
+          cp dist/${{ matrix.archivo }} README.md paquete/mapgen-${{ matrix.nombre }}/
+          cp -r docs/godot/addons paquete/mapgen-${{ matrix.nombre }}/addons
+          # El complemento lleva su propio ejecutable: basta copiar addons/ al proyecto de Godot.
+          mkdir -p paquete/mapgen-${{ matrix.nombre }}/addons/mapgen/bin
+          cp dist/${{ matrix.archivo }} paquete/mapgen-${{ matrix.nombre }}/addons/mapgen/bin/
+          cd paquete
+          if [ "${{ runner.os }}" = "Windows" ]; then
+            7z a -tzip ../mapgen-${{ matrix.nombre }}.zip mapgen-${{ matrix.nombre }} > /dev/null
+          else
+            tar czf ../mapgen-${{ matrix.nombre }}.tar.gz mapgen-${{ matrix.nombre }}
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mapgen-${{ matrix.nombre }}
+          path: |
+            mapgen-${{ matrix.nombre }}.zip
+            mapgen-${{ matrix.nombre }}.tar.gz
+          if-no-files-found: error
+      - name: Publicar en la versión
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            mapgen-${{ matrix.nombre }}.zip
+            mapgen-${{ matrix.nombre }}.tar.gz

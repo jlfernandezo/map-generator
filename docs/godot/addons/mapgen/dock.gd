@@ -47,8 +47,8 @@ func _ready() -> void:
 	_offline = _check("Sin conexión (solo lo ya descargado)", false)
 	var settings := EditorInterface.get_editor_settings() if Engine.is_editor_hint() else null
 	var saved := str(settings.get_setting(SETTING_PYTHON)) if settings != null and settings.has_setting(SETTING_PYTHON) else ""
-	_python = _line("Python", saved if saved != "" else Generator.new().python)
-	_python.tooltip_text = "El comando o la ruta del Python donde está instalado mapgen (pip install mapgen)."
+	_python = _line("Programa", saved if saved != "" else Generator.new().python)
+	_python.tooltip_text = "La ruta del ejecutable de mapgen, o el comando de Python donde mapgen está instalado."
 	_button = Button.new()
 	_button.text = "Generar mapa"
 	_button.pressed.connect(_generate)

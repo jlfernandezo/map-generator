@@ -89,6 +89,31 @@ biblioteca, la caché o todos los espejos de OpenStreetMap a la vez. Los demás 
 opcionales (sin elevación el terreno sale plano, sin fotos las fachadas van sin color real) y se
 marcan `falla` en minúscula. Con `--no-network` no prueba la red y con `--cache-dir` revisa otra carpeta.
 
+### Ejecutables para Windows y Linux (sin instalar Python)
+
+Cada versión publicada trae dos paquetes listos para usar:
+
+- `mapgen-windows-x64.zip` con `mapgen.exe`
+- `mapgen-linux-x64.tar.gz` con `mapgen`
+
+Es un solo archivo que ya contiene Python, las bibliotecas y la interfaz web. Se usa igual que el comando
+instalado: `mapgen serve`, `mapgen generate …`, `mapgen doctor`. El paquete incluye además la carpeta
+`addons/` con el complemento de Godot y el mismo ejecutable en `addons/mapgen/bin/`: al copiarla a tu
+proyecto, el panel de Godot genera mapas sin que haya Python en el equipo.
+
+Los arma el flujo [`.github/workflows/ejecutables.yml`](.github/workflows/ejecutables.yml) en un Windows
+y un Linux reales (corre las pruebas, arma el ejecutable y lo prueba). Se publican al crear una etiqueta
+`vX.Y.Z`; entre versiones quedan como artefactos de cada ejecución en la pestaña *Actions*. Para armar el
+tuyo, en el sistema de destino:
+
+```bash
+pip install . pyinstaller
+```
+
+```bash
+python packaging/build.py
+```
+
 ## Uso
 
 ### Con mapa (interfaz web)
@@ -521,8 +546,9 @@ a menos de `near_distance` del nodo `target`.
 ## Complemento para Godot
 
 [`docs/godot/addons/mapgen`](docs/godot/addons/mapgen) es un complemento para Godot 4.5: copia la carpeta
-a `addons/mapgen` de tu proyecto y actívalo en *Proyecto → Configuración → Complementos*. Necesita
-Python con mapgen instalado en el mismo equipo.
+a `addons/mapgen` de tu proyecto y actívalo en *Proyecto → Configuración → Complementos*. Usa el
+ejecutable de `addons/mapgen/bin/` si está (así viene en los paquetes para Windows y Linux); si no,
+el Python del equipo con mapgen instalado.
 
 Agrega el panel **Mapgen** al editor:
 
@@ -532,8 +558,7 @@ Agrega el panel **Mapgen** al editor:
    `MapgenNight` (día y noche) y `MapgenTraffic` (semáforos en marcha), ya conectados.
 
 El panel ofrece el tipo de suelo, luces de noche y su color, copias como MultiMesh, fotos de calle y
-modo sin conexión. Si Python no está en la ruta del sistema, indica su comando o ruta en el campo
-*Python*. El token de Mapillary no se pide en el panel: se toma de la variable de entorno, como en la
+modo sin conexión. El campo *Programa* acepta la ruta del ejecutable de mapgen o el comando de Python. El token de Mapillary no se pide en el panel: se toma de la variable de entorno, como en la
 línea de comandos.
 
 El complemento trae además:

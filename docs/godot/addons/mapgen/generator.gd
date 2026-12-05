@@ -7,8 +7,9 @@ extends RefCounted
 ##   var result := gen.run({"lat": -33.4376, "lon": -70.6512, "radius": 200, "output": "/ruta/mapa.glb"})
 ##   if result.ok: print(result.summary.stats)
 
-## Cómo se invoca Python en este equipo. Se puede cambiar por una ruta completa.
-var python := "python" if OS.get_name() == "Windows" else "python3"
+## El programa que genera: el ejecutable de mapgen (no necesita Python) o el comando de Python donde
+## mapgen está instalado. Si el ejecutable está en `addons/mapgen/bin/`, se usa ese.
+var python := default_program()
 ## Recibe (fracción de 0 a 1, mensaje) mientras se genera. Se llama desde el hilo que ejecuta `run`.
 var on_progress := Callable()
 
@@ -43,9 +44,23 @@ const VALUES := {
 }
 
 
-## Los argumentos de `python -m mapgen generate` para un diccionario de opciones.
+static func default_program() -> String:
+	var windows := OS.get_name() == "Windows"
+	var bundled := "res://addons/mapgen/bin/" + ("mapgen.exe" if windows else "mapgen")
+	if FileAccess.file_exists(bundled):
+		return ProjectSettings.globalize_path(bundled)
+	return "python" if windows else "python3"
+
+
+## ¿`program` es el ejecutable de mapgen (y no un intérprete de Python)?
+static func is_executable(program: String) -> bool:
+	return program.get_file().get_basename().to_lower().begins_with("mapgen")
+
+
+## Los argumentos para un diccionario de opciones: `mapgen generate …` o `python -m mapgen generate …`.
 func build_args(options: Dictionary) -> PackedStringArray:
-	var args := PackedStringArray(["-m", "mapgen", "generate", "--radius", str(options.get("radius", 250)), "--output", str(options["output"])])
+	var args := PackedStringArray([] if is_executable(python) else ["-m", "mapgen"])
+	args.append_array(PackedStringArray(["generate", "--radius", str(options.get("radius", 250)), "--output", str(options["output"])]))
 	for key in FLAGS:
 		if options.get(key, false):
 			args.append(FLAGS[key])
@@ -83,7 +98,7 @@ func run(options: Dictionary) -> Dictionary:
 		return {"ok": false, "error": wrong, "log": ""}
 	var pipe := OS.execute_with_pipe(python, build_args(options))
 	if pipe.is_empty():
-		return {"ok": false, "error": "No se pudo ejecutar «%s». Instala Python y mapgen (pip install mapgen) o indica la ruta de Python." % python, "log": ""}
+		return {"ok": false, "error": "No se pudo ejecutar «%s». Indica la ruta del ejecutable de mapgen o del Python donde está instalado." % python, "log": ""}
 	var stderr: FileAccess = pipe["stderr"]
 	var stdio: FileAccess = pipe["stdio"]
 	var log := PackedStringArray()
@@ -113,7 +128,7 @@ func run(options: Dictionary) -> Dictionary:
 	if code != 0:
 		var error := "mapgen terminó con un error"
 		if log.is_empty():
-			error = "No se pudo ejecutar «%s». Instala Python e indica aquí su comando o su ruta." % python
+			error = "No se pudo ejecutar «%s». Indica la ruta del ejecutable de mapgen o del Python donde está instalado." % python
 		for line in log:
 			if line.begins_with("Error:"):
 				error = line.trim_prefix("Error:").strip_edges()
