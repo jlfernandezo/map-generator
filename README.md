@@ -607,6 +607,16 @@ Si la clasificación no convence, `--climate` la fija a mano (`temperate`, `arid
 
 ![Palmeras, árboles de hoja ancha y coníferas](docs/arboles.jpg)
 
+**Troncos y alcorques.** El grosor del tronco sigue la altura y la especie: un árbol de calle de 9 m tiene un
+tronco de unos 35 cm, una conífera de 12 m unos 40 cm, una palmera de 11 m unos 45 cm, y la base apenas se
+abre. Al pie de cada árbol plantado en suelo duro a menos de 12 m de una calle (no en pasto, parque, bosque ni
+tierra) va un alcorque: un cuadro de tierra de 1,2 m con borde de piedra, o en tres de cada diez una rejilla de
+fierro, alineado con la calle. Se achica para no tocar la calzada ni un edificio, se omite si no cabe (menos de
+70 cm) o si el suelo bajo él tiene un escalón, y sigue la pendiente. Nodos `TreePits` y `TreePitGrates`
+(material `TreePits`); `"street_trees": {"pit": 0}` los apaga.
+
+![Árboles de calle en París con su alcorque de tierra o rejilla](docs/alcorques.jpg)
+
 Los modelos incluidos se generan por código, así que no tienen licencias de terceros. Si prefieres los
 tuyos, deja archivos `.glb` en una carpeta y pásala con `--models`:
 
@@ -623,6 +633,7 @@ tuyos, deja archivos `.glb` en una carpeta y pásala con `--models`:
 | `bench.glb` | Bancas | Respaldo hacia −Z |
 | `bus_shelter.glb` | Paraderos | Abierto hacia +Z |
 | `bollard.glb` | Bolardos | — |
+| `tree_pit.glb`, `tree_pit_grate.glb` | Alcorques (1 m de lado, se escalan) | Lados paralelos a X e Y |
 
 Los modelos van con Y hacia arriba, en metros y con la base en el origen. Los árboles se escalan a la
 altura de cada ejemplar. Se lee la geometría con su color o textura base; no animaciones.
@@ -1236,8 +1247,7 @@ elegir un nodo de `entry_nodes("car")` como origen y uno de `exit_nodes("car")` 
 
 ## Límites conocidos
 
-- **Detalle urbano:** los autos estacionados no siguen la pendiente de la calle (quedan horizontales) ni
-  tienen colisión, y en una playa se ordenan según el rectángulo que la contiene, no según sus pasillos
+- **Detalle urbano:** los autos estacionados no tienen colisión, y en una playa se ordenan según el rectángulo que la contiene, no según sus pasillos
   reales. Los letreros usan una sola letra y un tamaño; un local sin nombre en OSM no tiene letrero. Los
   cables solo existen donde OSM tiene el tendido dibujado.
 
@@ -1268,6 +1278,9 @@ elegir un nodo de `entry_nodes("car")` como origen y uno de `exit_nodes("car")` 
 
 - **El clima es una aproximación gruesa.** Sale de la latitud, la altura y una tabla de grandes regiones,
   no de datos de clima: en los bordes de una región o en un microclima puede errar. `--climate` lo corrige.
+- **Los botes dependen de OSM.** Solo aparecen donde hay una marina, un borde de amarre o un amarre
+  mapeado, y son de tres formas genéricas. Los muelles verticales se deciden por el suelo de la orilla:
+  un muelle de piedra junto a un parque queda como talud, y la altura del canto es una estimación.
 - **El nivel del agua sale de la elevación,** que tiene varios metros de error: un lago puede quedar algo
   más alto o más bajo que el real, y una esclusa o presa de menos de 2,5 m de desnivel se pierde.
 - **Las vitrinas van en todos los muros del edificio,** no solo en el que da a la calle, y dependen de que
@@ -1288,7 +1301,6 @@ elegir un nodo de `entry_nodes("car")` como origen y uno de `exit_nodes("car")` 
   30 m de altura lo que se ve encima de la planta ya no es su techo: quedan con un gris neutro.
 - **La elevación tiene unos 30 m de detalle real.** Sirve para cerros y pendientes, no para escalinatas ni muros.
   Los lomos falsos que dejan los edificios se aplanan con una [regla ajustable](docs/reglas.md#relieve-falso-terrainflatten).
-- **Puentes y túneles** no se modelan: los puentes siguen el terreno y los túneles se omiten.
 - **Cobertura dispareja.** Donde OSM tiene pocos datos, edificios y árboles salen de fuentes automáticas:
   las plantas pueden estar corridas un par de metros o faltar bajo árboles, la altura es estimada, y un
   árbol plantado marca dónde hay copa, no cada tronco real.

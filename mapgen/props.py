@@ -169,12 +169,17 @@ def branch(bark: MeshBuilder, start, end, r0: float, r1: float, rng: np.random.G
     return path
 
 
+# Radio del tronco a la altura del pecho como fracción de la altura del árbol: un árbol de calle de 9 m tiene un
+# tronco de unos 35 cm, una conífera de 12 m unos 40 cm, una palmera de 11 m unos 45 cm.
+TRUNK_RATIO = {"broadleaf": 0.02, "conifer": 0.017, "palm": 0.021, "cypress": 0.014, "acacia": 0.024}
+
+
 def _trunk(bark: MeshBuilder, height: float, base_r: float, lean, rng: np.random.Generator, sides: int = 8, top_r: float = 0.6) -> np.ndarray:
     """Tronco con raíces que se abren en la base y una leve curva."""
     ts = np.array([0.0, 0.06, 0.3, 0.65, 1.0])
     wobble = rng.uniform(-0.05, 0.05, (len(ts), 2)) * height * np.sin(np.pi * ts)[:, None]
     path = np.column_stack([lean[0] * ts**1.5 + wobble[:, 0], lean[1] * ts**1.5 + wobble[:, 1], -0.4 + (height + 0.4) * ts])
-    radii = base_r * np.array([1.75, 1.2, 1.0, 0.82, top_r])
+    radii = base_r * np.array([1.45, 1.12, 1.0, 0.84, top_r])  # raíces apenas abiertas: caben en un alcorque
     tube(bark, path, radii, sides, BARK, uv_scale=0.4)
     return path
 
@@ -184,7 +189,7 @@ def tree_broadleaf(seed: int, height: float = 9.0) -> Model:
     rng = np.random.default_rng(seed)
     leaves, bark, cards = MeshBuilder(), MeshBuilder(), MeshBuilder()
     trunk_h = height * rng.uniform(0.3, 0.4)
-    base_r = height * 0.03
+    base_r = height * TRUNK_RATIO["broadleaf"]
     top = _trunk(bark, trunk_h, base_r, rng.uniform(-0.25, 0.25, 2), rng)[-1]
     spread = rng.uniform(0.3, 0.38)  # cada variante tiene su porte: más ancha o más alta
     crown_r = np.array([height * spread, height * spread, (height - trunk_h) * 0.56])
@@ -221,7 +226,7 @@ def tree_conifer(seed: int, height: float = 12.0) -> Model:
     """Conífera: tronco recto y pisos de ramas que caen un poco, cada una con sus agujas."""
     rng = np.random.default_rng(seed)
     leaves, bark, cards = MeshBuilder(), MeshBuilder(), MeshBuilder()
-    tube(bark, [[0, 0, -0.4], [0, 0, height * 0.5], [0, 0, height * 0.96]], [height * 0.024, height * 0.014, height * 0.003], 7, BARK, uv_scale=0.4)
+    tube(bark, [[0, 0, -0.4], [0, 0, height * 0.5], [0, 0, height * 0.96]], [height * TRUNK_RATIO["conifer"], height * TRUNK_RATIO["conifer"] * 0.6, height * 0.003], 7, BARK, uv_scale=0.4)
     start = height * rng.uniform(0.14, 0.22)
     tint = np.array([0.72, 0.85, 0.78]) * rng.uniform(0.85, 1.05)
     widest = height * rng.uniform(0.19, 0.24)
@@ -270,7 +275,7 @@ def tree_palm(seed: int, height: float = 11.0) -> Model:
     bend = rng.uniform(-0.6, 0.6, 2)
     steps = np.linspace(0, 1, 7)
     path = np.column_stack([bend[0] * steps**2, bend[1] * steps**2, -0.4 + (height * 0.86 + 0.4) * steps])
-    radii = height * np.array([0.04, 0.03, 0.026, 0.024, 0.023, 0.024, 0.03])  # se ensancha en la base y bajo las hojas
+    radii = height * TRUNK_RATIO["palm"] * np.array([1.4, 1.1, 0.95, 0.88, 0.85, 0.88, 1.1])  # se ensancha en la base y bajo las hojas
     tube(bark, path, radii, 8, (0.7, 0.66, 0.6), uv_scale=0.5)
     top = path[-1]
     fronds = 15 + seed % 3
@@ -310,7 +315,7 @@ def tree_cypress(seed: int, height: float = 12.0) -> Model:
     leaves, bark, cards = MeshBuilder(), MeshBuilder(), MeshBuilder()
     poplar = seed % 2 == 0
     trunk_h = height * (0.14 if poplar else 0.07)
-    tube(bark, [[0, 0, -0.4], [0, 0, trunk_h + height * 0.2]], [height * 0.022, height * 0.014], 6, BARK, uv_scale=0.4)
+    tube(bark, [[0, 0, -0.4], [0, 0, trunk_h + height * 0.2]], [height * TRUNK_RATIO["cypress"], height * TRUNK_RATIO["cypress"] * 0.6], 6, BARK, uv_scale=0.4)
     radius = height * (0.11 if poplar else 0.075)
     tint = (np.array([0.80, 0.95, 0.70]) if poplar else np.array([0.46, 0.62, 0.50])) * rng.uniform(0.9, 1.05)
     body = height - trunk_h
@@ -333,7 +338,7 @@ def tree_acacia(seed: int, height: float = 7.0) -> Model:
     rng = np.random.default_rng(seed)
     bark, cards = MeshBuilder(), MeshBuilder()
     fork = height * rng.uniform(0.28, 0.4)
-    base_r = height * 0.035
+    base_r = height * TRUNK_RATIO["acacia"]
     top = _trunk(bark, fork, base_r, rng.uniform(-0.3, 0.3, 2), rng, 7, top_r=0.8)[-1]
     spread = height * rng.uniform(0.46, 0.6)
     tint = np.array([0.98, 0.95, 0.52]) * rng.uniform(0.8, 1.0)
@@ -455,6 +460,23 @@ def bollard() -> Model:
     m = MeshBuilder()
     tube(m, [[0, 0, -0.2], [0, 0, 0.85], [0, 0, 0.95]], [0.07, 0.07, 0.04], 8, (0.2, 0.2, 0.21), cap=True)
     return {"props": m}
+
+
+def tree_pit(grate: bool = False) -> Model:
+    """Alcorque de 1 m de lado (se escala a su medida): tierra, o rejilla de fierro, rodeada de un borde de piedra.
+    La tierra queda 2 cm bajo el borde, que asoma 3 cm sobre la vereda."""
+    ground, rim = MeshBuilder(), MeshBuilder()
+    inner = 0.43
+    if grate:
+        box_mesh(ground, (-inner, -inner, -0.01), (inner, inner, 0.0), (0.16, 0.16, 0.17))
+        for k in np.linspace(-inner + 0.06, inner - 0.06, 7):  # barras
+            box_mesh(rim, (k - 0.012, -inner, 0.0), (k + 0.012, inner, 0.012), (0.22, 0.22, 0.23))
+    else:
+        box_mesh(ground, (-inner, -inner, -0.03), (inner, inner, -0.02), (0.30, 0.22, 0.15))
+    stone = (0.62, 0.61, 0.58)
+    for lo, hi in (((-0.5, -0.5), (0.5, -inner)), ((-0.5, inner), (0.5, 0.5)), ((-0.5, -inner), (-inner, inner)), ((inner, -inner), (0.5, inner))):
+        box_mesh(rim, (lo[0], lo[1], -0.05), (hi[0], hi[1], 0.03), stone)
+    return {"soil": ground, "props": rim}
 
 
 TREE_SPECIES = {

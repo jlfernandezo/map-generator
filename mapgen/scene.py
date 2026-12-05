@@ -1204,6 +1204,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                 "props": lambda: material("Props", roughness=0.55, metallic=0.3),
                 "paint": lambda: material("CarPaint", roughness=0.35, metallic=0.35),
                 "hull": lambda: material("BoatHull", roughness=0.3, metallic=0.1),
+                "soil": lambda: material("TreePits", roughness=0.95),
                 "glow": lambda: material("LampGlow", roughness=0.4, emissive=LAMP_COLOUR, emissive_strength=3.0) if opts.night_lights
                 else material("Props", roughness=0.55, metallic=0.3),
             }
@@ -1289,6 +1290,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             z = ground_z(xy)
             groups: dict[tuple[str, int], list] = {}
             planted_mix = veg.planted_mix()
+            chosen = []
             for index, ((px, py, tags, origin, key), pz) in enumerate(zip(planted, z)):
                 # Lo plantado a mano (calles, parques, árboles sueltos) nunca es matorral; el monte sí puede serlo.
                 wild = origin in ("wood", "scrub") or (origin == "imagery" and not urban)  # en ciudad, lo que se ve son árboles plantados
@@ -1297,6 +1299,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                 species = props.species_for(tags, chance, opts.lat, mix)
                 if (origin == "scrub" and species != "shrub" and _hash(index, 11) < 0.85) or origin == "border":
                     species = "shrub"
+                chosen.append(species)
                 low, high = veg.heights(species)
                 height = (layers.parse_length(tags.get("height")) if origin not in ("scrub", "border") else None) or float(rng.uniform(low, high))
                 height = min(max(height, 0.6 if species == "shrub" else 2.5), 45.0)
@@ -1313,6 +1316,46 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                 inst[:, 4], inst[:, 5] = scale * inst[:, 4], scale
                 nodes.append(Node(f"Trees_{species}_{variant + 1}", prims, inst))
             stats["trees"] = len(planted)
+            # Alcorques: al pie de los árboles plantados en la vereda, alineados con la calle y sin tocar la calzada.
+            tree_rule = rules["street_trees"]
+            if streets is not None and urban and float(tree_rule["pit"]) > 0 and streets.carriage is not None and not streets.carriage.is_empty:
+                # En suelo duro junto a la calle: no en pasto, parque, bosque ni tierra (ahí el árbol sale del suelo).
+                origin = np.array([p[3] for p in planted])
+                soft = unary_union([f.geom for f in features if f.kind in ("park", "wood") or (f.kind == "ground" and ground_class(f.tags) not in (None, "paved", "concrete"))]
+                                   + list(ground_cover.get("grass", [])) + list(ground_cover.get("dirt", [])))
+                pick = ~np.isin(origin, ["scrub", "border", "wood", "park"])
+                pick &= shapely.distance(streets.carriage, shapely.points(xy)) < 12.0
+                if not soft.is_empty:
+                    pick &= ~shapely.contains_xy(soft, xy[:, 0], xy[:, 1])
+                pick &= np.array(chosen) != "shrub"
+                if pick.any():
+                    pts = shapely.points(xy[pick])
+                    gap = shapely.distance(streets.carriage, pts)
+                    if footprints:
+                        gap = np.minimum(gap, shapely.distance(unary_union(footprints), pts))
+                    size = np.minimum(float(tree_rule["pit"]), 2.0 * (gap - 0.12))
+                    near = shapely.get_coordinates(shapely.shortest_line(pts, streets.carriage))[1::2]
+                    yaw = np.arctan2(near[:, 1] - xy[pick][:, 1], near[:, 0] - xy[pick][:, 0])
+                    fits = size >= 0.7
+                    if fits.any():
+                        pit_xy, pit_yaw, pit_size = xy[pick][fits], yaw[fits], size[fits]
+                        placed_pits = 0
+                        grate = np.array([_hash(int(x * 7.0) * 100_003 + int(y * 7.0), 73) < float(tree_rule["grates"]) for x, y in pit_xy])
+                        for with_grate in (False, True):
+                            members = np.nonzero(grate == with_grate)[0]
+                            if not len(members):
+                                continue
+                            key = "tree_pit_grate" if with_grate else "tree_pit"
+                            prims, _ = model_prims(key, lambda g=with_grate: props.tree_pit(g))
+                            z, gx, gy, bump = layers.ground_plane(ground_z, pit_xy[members], pit_yaw[members], layers.contact_box([m for m, _ in prims]))
+                            flat = bump <= streetlife.MAX_GROUND_STEP  # sobre un escalón de la vereda quedaría una esquina en el aire
+                            members, seat = members[flat], np.column_stack([z, gx, gy])[flat]
+                            if not len(members):
+                                continue
+                            placed_pits += len(members)
+                            nodes.append(Node("TreePitGrates" if with_grate else "TreePits", prims,
+                                              np.column_stack([pit_xy[members], seat[:, 0], pit_yaw[members], pit_size[members], np.ones(len(members)), seat[:, 1:]])))
+                        stats["tree_pits"] = placed_pits
 
     # ---- matas de pasto en parques y prados: lo que más cambia el suelo visto a la altura de los ojos
     grass_rule = rules["grass"]

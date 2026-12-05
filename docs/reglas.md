@@ -60,6 +60,7 @@ Ejemplo: avenidas con veredas más anchas y árboles cada 12 m, y calles residen
 | `lamps.offset`, `lamps.height` | Distancia al borde de la calzada y altura del farol | 0,6 m y 8,5 m |
 | `lamps.prefer_osm` | Usar los faroles de OSM; la regla solo rellena donde no hay uno a menos de 20 m | sí |
 | `street_trees.offset` | Distancia del árbol de vereda al borde de la calzada | 1 m |
+| `street_trees.pit`, `grates` | Lado del alcorque al pie de los árboles en suelo duro junto a la calle (0 lo apaga); fracción con rejilla de fierro | 1,2 m, 0,3 |
 
 ## De dónde sale cada elemento
 

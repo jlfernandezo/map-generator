@@ -9,7 +9,7 @@ import pytest
 import shapely
 from shapely.geometry import LineString, Point, Polygon, box
 
-from mapgen import scene, water
+from mapgen import props, scene, water
 from mapgen.osm import Feature
 from mapgen.terrain import HeightField
 
@@ -956,3 +956,44 @@ def test_cars_and_racks_follow_the_slope():
     # Sin pendiente queda igual que antes: solo el giro.
     assert np.allclose(instance_rotations(np.array([[0, 0, 0, 0.4, 1, 1, 0, 0]])), instance_rotations(np.array([[0, 0, 0, 0.4, 1, 1]])))
     assert Node("x").instances is None
+
+
+def test_tree_trunks_have_real_proportions():
+    """Un árbol de calle de 9 m tiene un tronco de unos 35 cm, no de medio metro; la base apenas se abre."""
+    for species, (build, height, _) in props.TREE_SPECIES.items():
+        if species == "shrub":
+            continue
+        bark = build(1)["bark"].arrays()[0]
+        low = bark[(bark[:, 2] > 1.0) & (bark[:, 2] < 1.6)]  # a la altura del pecho
+        if not len(low):
+            continue
+        radius = np.median(np.hypot(low[:, 0] - low[:, 0].mean(), low[:, 1] - low[:, 1].mean()))
+        assert 0.08 < radius / height * 9.0 < 0.26, species
+        base = bark[bark[:, 2] < 0.05]
+        assert np.hypot(base[:, 0], base[:, 1]).max() < height * 0.045, species
+
+
+def test_tree_pits_sit_at_the_foot_of_street_trees(tmp_path, monkeypatch):
+    model = props.tree_pit()
+    pos = np.concatenate([m.arrays()[0] for m in model.values()])
+    assert np.allclose(pos[:, :2].min(0), -0.5) and np.allclose(pos[:, :2].max(0), 0.5)
+    assert pos[:, 2].max() <= 0.031 and model["soil"].arrays()[0][:, 2].max() < 0.0  # la tierra, bajo el borde
+    assert not props.tree_pit(grate=True)["props"].empty
+
+    class TreeFetcher(FakeFetcher):
+        def post_form(self, urls, data, **kwargs):
+            osm = _urban_osm()
+            road = [_node(LAT - 0.0005, LON - 0.0010), _node(LAT - 0.0005, LON + 0.0010)]
+            osm["elements"].append({"type": "way", "id": 990, "tags": {"highway": "residential"}, "geometry": road})
+            osm["elements"].append({"type": "node", "id": 991, "lat": LAT - 0.0005 + 0.00006, "lon": LON, "tags": {"natural": "tree"}})
+            return json.dumps(osm).encode()
+
+    monkeypatch.setattr(scene, "Fetcher", TreeFetcher)
+    out = tmp_path / "map.glb"
+    rules = {"context": "urban", "street_trees": {"pit": 1.2, "grates": 0.0}}
+    stats = scene.generate(scene.Options(lat=LAT, lon=LON, radius=200, output=str(out), resolution=2.0, chunk_size=200, rules=rules))["stats"]
+    names = {n.get("name") for n in read_glb(out)["nodes"]}
+    assert stats.get("tree_pits", 0) > 0 and "TreePits" in names and "TreePitGrates" not in names
+    off = scene.generate(scene.Options(lat=LAT, lon=LON, radius=200, output=str(out), resolution=2.0, chunk_size=200,
+                                       rules={"context": "urban", "street_trees": {"pit": 0}}))["stats"]
+    assert "tree_pits" not in off
