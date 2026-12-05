@@ -137,6 +137,7 @@ El mapa es un cuadrado de `2 × radio` de lado, centrado en el punto. Opciones m
 |---|---|---|
 | `--radius` | Radio en metros (20 a 5000) | 300 |
 | `--resolution` | Metros por píxel de la textura del suelo | 0.3 |
+| `--no-facade-details` | Fachadas planas, sin relieve, planta baja propia, cornisas ni balcones (archivos más livianos) | con detalle |
 | `--ground` | `tiled`: materiales que se repiten, nítidos de cerca. `catalog`: una imagen pintada por baldosa. `satellite`: la foto satelital pegada | `tiled` |
 | `--textures` | Carpeta con tus propias texturas (`grass.jpg`, `grass_normal.jpg`, `grass_orm.jpg`…) | — |
 | `--texture-size` | Lado en píxeles de cada textura de material | 1024 |
@@ -233,6 +234,36 @@ cercano (0,3 m junto a un tranvía) y llevan una franja amarilla en los bordes q
 Los durmientes son piezas con relieve mientras no pasen de 3.000 (`rails.max_sleeper_meshes`); en una
 estación grande pasan a ser una textura calada, que cuesta dos triángulos por tramo de vía. En la
 estación de Tokio (10,5 km de vía en 500 × 500 m) el ferrocarril completo suma unos 60.000 triángulos; con una pieza por durmiente serían 162.000.
+
+## Fachadas y árboles con más detalle
+
+![La misma calle y la misma plaza, antes y ahora](docs/realismo.jpg)
+
+**Fachadas.** Cada textura de fachada se pinta junto con su relieve: la ventana es un hueco con marco,
+alféizar y dintel, con su sombra, su mapa de normales y su rugosidad (el vidrio brilla, el muro no).
+Además:
+
+- **Variantes.** Vivienda: ventanas verticales con molduras, puertas-ventana, o ventanas apaisadas con
+  equipos de aire. Oficinas: muro cortina (torres), franjas de vidrio, o retícula de hormigón. Cada
+  edificio toma una según su identificador en OSM, así dos generaciones dan lo mismo.
+- **Planta baja propia.** En vivienda, puerta y ventanas con reja (y portón de cochera en las casas);
+  en oficinas, un acceso vidriado. Donde OSM dice que hay comercio siguen yendo las vitrinas.
+- **Molduras de verdad.** Cornisa bajo el techo plano de los edificios de estilo clásico y una faja
+  sobre la planta baja.
+- **Balcones** con losa y baranda en los edificios de puertas-ventana, salvo contra el edificio vecino.
+
+Molduras y balcones van en nodos `Details_…`, sin colisión y fuera de la versión liviana de los mapas
+por partes. `--no-facade-details` deja las fachadas planas de antes.
+
+**Árboles.** Tronco con raíces, ramas que se dividen y copas hechas de ramilletes de hojas caladas
+(una sola textura con transparencia para todas las especies), con relleno oscuro al centro. Las
+palmeras llevan hojas de folíolos y las coníferas, pisos de ramas con agujas. Cuando hay tantos árboles
+que se alivianan solos (ver [Archivos livianos](#archivos-livianos)), de la copa se quitan ramilletes
+enteros y los que quedan crecen, en vez de deformarla.
+
+Lo que cuesta, medido con los mismos datos: Santiago centro (radio 250 m) pasa de 14,1 a 19,9 MB y de
+186 a 262 mil triángulos; Ámsterdam (radio 300 m) de 20,8 a 32 MB. De ese aumento, unos 4 MB son
+texturas, que en un mapa por partes se guardan una sola vez.
 
 ## Color de fachadas desde fotos
 

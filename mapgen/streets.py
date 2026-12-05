@@ -566,7 +566,9 @@ def build_streets(
         wide = area.buffer(1.0, join_style="mitre")
         sidewalks = unary_union([merged.intersection(wide).difference(blocked), medians]).difference(unary_union([grass, tracks]))
         sidewalks = unary_union([p for p in layers.polygons_of(sidewalks.buffer(-0.25).buffer(0.25, quad_segs=2)) if p.area > 3.0])
-        sidewalks = sidewalks.intersection(area).difference(unary_union([carriage, grass, tracks])) if not sidewalks.is_empty else sidewalks
+        if not sidewalks.is_empty:
+            # El recorte puede dejar líneas sueltas en el borde: solo valen las superficies.
+            sidewalks = unary_union(layers.polygons_of(sidewalks.intersection(area))).difference(unary_union([carriage, grass, tracks]))
 
     # ---- cruces y pasos peatonales
     junctions = junction_points(roads)

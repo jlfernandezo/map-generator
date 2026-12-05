@@ -199,7 +199,7 @@ def test_new_species_from_tags_and_models_stay_low_poly():
     assert {props.species_for({}, v / 20, 10.0, mix) for v in range(20)} == {"acacia", "shrub"}
     assert props.species_for({"leaf_type": "needleleaved"}, 0.1, 10.0, mix) == "conifer"
     triangles = {name: sum(mesh.triangle_count for mesh in build(1).values()) for name, (build, _, _) in props.TREE_SPECIES.items()}
-    assert triangles["shrub"] <= 60 and triangles["cypress"] < 250 and triangles["acacia"] <= triangles["broadleaf"]
+    assert triangles["shrub"] <= 60 and triangles["cypress"] < 450 and triangles["acacia"] <= triangles["broadleaf"] <= 900
     for name in ("cypress", "acacia"):
         build, height, _ = props.TREE_SPECIES[name]
         xyz = np.concatenate([mesh.arrays()[0] for mesh in build(2).values()])
@@ -388,3 +388,81 @@ def test_scene_building_details_by_day_and_night(tmp_path, monkeypatch):
     desert = scene.generate(scene.Options(**base, climate="arid_hot"))
     snowy = scene.generate(scene.Options(**base, climate="boreal"))
     assert desert["stats"]["building_details"]["pitched_roofs"] < snowy["stats"]["building_details"]["pitched_roofs"]
+
+
+def test_facade_sheets_have_relief_and_differ_by_variant():
+    import io
+
+    from PIL import Image
+
+    from mapgen import facades
+
+    seen = []
+    for style, makers in facades.VARIANTS.items():
+        for make in makers:
+            sheet = make()
+            color, normal, orm = (np.asarray(Image.open(io.BytesIO(data)).convert("RGB"), dtype=float) for data in (sheet.color, sheet.normal, sheet.orm))
+            assert color.shape[:2] == normal.shape[:2] == (1024, 1024) and orm.shape[0] == 512
+            assert normal[..., 2].mean() > 200 and normal[..., 0].std() > 3  # mira hacia afuera, con relieve en los huecos
+            assert orm[..., 1].min() < 60 and orm[..., 1].max() > orm[..., 1].min() + 60  # vidrio liso, muro áspero
+            seen.append(color.mean())
+    assert len({round(v, 1) for v in seen}) == len(seen)
+    house, block, lobby = facades.ground_floor("house"), facades.ground_floor("residential"), facades.ground_floor("office")
+    assert house.color != block.color != lobby.color and Image.open(io.BytesIO(house.color)).size == (1024, 256)
+    assert facades.residential(0) is facades.residential(0)  # se pinta una sola vez
+
+
+def _street_block_osm():
+    """Una fila de edificios de vivienda de cinco pisos, pegados, y una torre de oficinas."""
+    data = fake_osm()
+    step = 0.00016
+    for k in range(4):
+        data["elements"].append({"type": "way", "id": 70 + k, "tags": {"building": "apartments", "building:levels": "5"},
+                                 "geometry": _square(LAT + 0.0012, LON - 0.0012 + k * step * 2, step)})  # fmt: skip
+    return data
+
+
+class BlockFetcher(FakeFetcher):
+    def post_form(self, urls, data, **kwargs):
+        return json.dumps(_street_block_osm()).encode()
+
+
+def test_scene_facade_details_can_be_switched_off(tmp_path, monkeypatch):
+    monkeypatch.setattr(scene, "Fetcher", BlockFetcher)
+    out = tmp_path / "map.glb"
+    base = dict(lat=LAT, lon=LON, radius=200, output=str(out), resolution=2.0, chunk_size=200, rules={"context": "urban"})
+    rich = scene.generate(scene.Options(**base))
+    info = rich["stats"]["building_details"]
+    assert info["ground_floors"] >= 4 and info["cornices"] >= 1 and info["balconies"] >= 1
+    doc = read_glb(out)
+    names = [n["name"] for n in doc["nodes"]]
+    assert any(n.startswith("Details_") for n in names) and not any(n.startswith("Details_") and n.endswith("-col") for n in names)
+    materials = {m["name"]: m for m in doc["materials"]}
+    facade = [m for name, m in materials.items() if name.startswith("Facade_Residential")]
+    assert len(facade) >= 2 and all("normalTexture" in m and "metallicRoughnessTexture" in m["pbrMetallicRoughness"] for m in facade)
+    assert {"Facade_Ground", "BuildingTrim"} <= set(materials)
+    plain = scene.generate(scene.Options(**base, facade_details=False))
+    doc = read_glb(out)
+    assert not any(n["name"].startswith("Details_") for n in doc["nodes"]) and plain["stats"]["triangles"] < rich["stats"]["triangles"]
+    assert all("normalTexture" not in m for m in doc["materials"] if m["name"].startswith("Facade_"))
+    assert plain["stats"]["building_details"]["ground_floors"] == 0
+
+
+def test_trees_have_branches_and_cut_out_leaves(tmp_path, monkeypatch):
+    from mapgen import props
+
+    for name in ("broadleaf", "conifer", "palm", "cypress", "acacia"):
+        build, height, variants = props.TREE_SPECIES[name]
+        model = build(1)
+        assert model["cards"].triangle_count >= 200 and model["bark"].triangle_count >= 10
+        uv = model["cards"].arrays()[2]
+        assert uv.min() >= 0.0 and uv.max() <= 1.0  # cada lámina usa un dibujo de la lámina, sin repetir
+        assert np.ptp(np.concatenate([m.arrays()[0] for m in model.values()])[:, 2]) > 0.8 * height
+        other = build(2)
+        assert not np.array_equal(model["cards"].arrays()[0][:12], other["cards"].arrays()[0][:12])
+    monkeypatch.setattr(scene, "Fetcher", FakeFetcher)
+    out = tmp_path / "map.glb"
+    scene.generate(scene.Options(lat=LAT, lon=LON, radius=200, output=str(out), resolution=2.0))
+    materials = {m["name"]: m for m in read_glb(out)["materials"]}
+    assert materials["LeafCards"]["alphaMode"] == "MASK" and not materials["LeafCards"]["doubleSided"]
+    assert "normalTexture" in materials["Bark"]

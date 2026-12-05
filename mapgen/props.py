@@ -109,139 +109,253 @@ def box_mesh(mesh: MeshBuilder, lo, hi, colour):
 
 
 # --------------------------------------------------------------------- árboles
+#
+# Un árbol tiene tronco y ramas de verdad (``bark``), un relleno oscuro y opaco en el centro de la copa
+# (``leaves``) y, alrededor, ramilletes de hojas caladas (``cards``): cada uno son dos láminas cruzadas con un
+# dibujo de ``textures.leaf_cards``. Las normales de las hojas apuntan hacia afuera de la copa, así la luz
+# la redondea como a un volumen y no delata las láminas.
 
 BARK = (0.75, 0.70, 0.66)
+CARD_CELLS = {"broad": (0.0, 0.0), "fine": (0.5, 0.0), "needles": (0.0, 0.5), "frond": (0.5, 0.5)}  # esquina de cada dibujo en la lámina
+
+
+def _unit(v):
+    v = np.asarray(v, dtype=np.float64)
+    return v / max(1e-9, float(np.linalg.norm(v)))
+
+
+def card(mesh: MeshBuilder, corners, normals, colours, cell: str, flip_u: bool = False):
+    """Una lámina de hojas, visible por los dos lados con la misma luz. ``corners``: abajo-izq, abajo-der, arriba-der, arriba-izq."""
+    u0, v0 = CARD_CELLS[cell]
+    pad = 0.004
+    ua, ub = (u0 + 0.5 - pad, u0 + pad) if flip_u else (u0 + pad, u0 + 0.5 - pad)
+    uv = [[ua, v0 + 0.5 - pad], [ub, v0 + 0.5 - pad], [ub, v0 + pad], [ua, v0 + pad]]
+    mesh.add(corners, normals, [0, 1, 2, 0, 2, 3, 0, 2, 1, 0, 3, 2], uv, colours)
+
+
+def leaf_cluster(mesh: MeshBuilder, centre, size: float, crown_centre, crown_radii, rng: np.random.Generator, tint, cell: str = "broad", flat: float = 0.0):
+    """Ramillete: dos láminas cruzadas en torno a ``centre``. ``flat`` (0 a 1) las acuesta, para copas en parasol."""
+    centre = np.asarray(centre, dtype=np.float64)
+    turn = rng.uniform(0, np.pi)
+    tilt = rng.uniform(-0.5, 0.5) * (1.0 - flat)
+    up = _unit([math.sin(tilt) * math.cos(turn), math.sin(tilt) * math.sin(turn), math.cos(tilt)])
+    for k in range(2):
+        ang = turn + k * np.pi / 2 + rng.uniform(-0.25, 0.25)
+        across = _unit(np.cross(up, [math.cos(ang), math.sin(ang), 0.0]))
+        rise = up if flat < 0.5 or k == 0 else _unit(np.cross(across, up) + up * 0.25)
+        if flat >= 0.5 and k == 0:
+            rise = _unit(np.cross(across, [0, 0, 1.0]) * 1.0 + np.array([0, 0, 0.2]))
+        half = size / 2 * rng.uniform(0.85, 1.1)
+        corners = np.array([centre - across * half - rise * half, centre + across * half - rise * half, centre + across * half + rise * half, centre - across * half + rise * half])
+        outward = (corners - crown_centre) / np.asarray(crown_radii, dtype=np.float64)
+        depth = np.clip(np.linalg.norm(outward, axis=1, keepdims=True), 0.0, 1.3)
+        normals = outward / np.maximum(1e-6, np.linalg.norm(outward, axis=1, keepdims=True)) * 0.75 + [0, 0, 0.45]
+        normals /= np.linalg.norm(normals, axis=1, keepdims=True)
+        height = np.clip((corners[:, 2:3] - crown_centre[2]) / crown_radii[2], -1.0, 1.0)
+        shade = (0.55 + 0.25 * depth / 1.3 + 0.2 * (height + 1) / 2) * rng.uniform(0.9, 1.08)
+        card(mesh, corners, normals, np.asarray(tint) * shade, cell, flip_u=bool(rng.integers(2)))
+
+
+def branch(bark: MeshBuilder, start, end, r0: float, r1: float, rng: np.random.Generator, sides: int = 5, sag: float = 0.0, fine: bool = True) -> np.ndarray:
+    """Rama curva de ``start`` a ``end``. Devuelve sus puntos, para colgar de ellos ramas menores u hojas."""
+    start, end = np.asarray(start, dtype=np.float64), np.asarray(end, dtype=np.float64)
+    length = float(np.linalg.norm(end - start))
+    mid = (start + end) / 2 + rng.uniform(-0.08, 0.08, 3) * length + [0, 0, sag * length]
+    if fine:
+        path = np.array([start, (start + mid) / 2 + (mid - (start + end) / 2) * 0.6, mid, (mid + end) / 2 + (mid - (start + end) / 2) * 0.4, end])
+    else:
+        path = np.array([start, mid, end])
+    tube(bark, path, np.linspace(r0, r1, len(path)), sides, BARK, uv_scale=0.4)
+    return path
+
+
+def _trunk(bark: MeshBuilder, height: float, base_r: float, lean, rng: np.random.Generator, sides: int = 8, top_r: float = 0.6) -> np.ndarray:
+    """Tronco con raíces que se abren en la base y una leve curva."""
+    ts = np.array([0.0, 0.06, 0.3, 0.65, 1.0])
+    wobble = rng.uniform(-0.05, 0.05, (len(ts), 2)) * height * np.sin(np.pi * ts)[:, None]
+    path = np.column_stack([lean[0] * ts**1.5 + wobble[:, 0], lean[1] * ts**1.5 + wobble[:, 1], -0.4 + (height + 0.4) * ts])
+    radii = base_r * np.array([1.75, 1.2, 1.0, 0.82, top_r])
+    tube(bark, path, radii, sides, BARK, uv_scale=0.4)
+    return path
 
 
 def tree_broadleaf(seed: int, height: float = 9.0) -> Model:
-    """Árbol de hoja ancha: tronco curvo, ramas y una copa hecha de varias masas."""
+    """Árbol de hoja ancha: tronco, ramas que se abren y se dividen, y una copa de ramilletes."""
     rng = np.random.default_rng(seed)
-    leaves, bark = MeshBuilder(), MeshBuilder()
+    leaves, bark, cards = MeshBuilder(), MeshBuilder(), MeshBuilder()
     trunk_h = height * rng.uniform(0.3, 0.4)
-    lean = rng.uniform(-0.25, 0.25, 2)
-    path = [[0, 0, -0.4], [lean[0] * 0.2, lean[1] * 0.2, trunk_h * 0.5], [lean[0], lean[1], trunk_h]]
     base_r = height * 0.03
-    tube(bark, path, [base_r * 1.5, base_r, base_r * 0.8], 7, BARK, uv_scale=0.4)
-    top = np.array(path[-1])
-    crown_r = height * rng.uniform(0.26, 0.33)
+    top = _trunk(bark, trunk_h, base_r, rng.uniform(-0.25, 0.25, 2), rng)[-1]
+    spread = rng.uniform(0.3, 0.38)  # cada variante tiene su porte: más ancha o más alta
+    crown_r = np.array([height * spread, height * spread, (height - trunk_h) * 0.56])
     crown_c = top + [0, 0, (height - trunk_h) * 0.5]
-    tint = np.array([1.0, 1.0, 1.0]) * rng.uniform(0.85, 1.1)
-    blob(leaves, crown_c, [crown_r * 0.85, crown_r * 0.85, (height - trunk_h) * 0.5], rng, tint)
-    for k in range(5):
-        ang = k * 2 * np.pi / 5 + rng.uniform(-0.4, 0.4)
-        reach = crown_r * rng.uniform(0.55, 0.85)
-        centre = crown_c + [math.cos(ang) * reach, math.sin(ang) * reach, rng.uniform(-0.3, 0.2) * crown_r]
-        size = crown_r * rng.uniform(0.5, 0.7)
-        blob(leaves, centre, [size, size, size * rng.uniform(0.75, 0.95)], rng, tint * rng.uniform(0.85, 1.12))
-        tube(bark, [top - [0, 0, trunk_h * 0.15], (top + centre) / 2 + [0, 0, -0.15 * crown_r], centre], [base_r * 0.6, base_r * 0.4, base_r * 0.2], 5, BARK, uv_scale=0.4)
-    return {"leaves": leaves, "bark": bark}
+    tint = np.array([1.0, 1.0, 1.0]) * rng.uniform(0.88, 1.08)
+    blob(leaves, crown_c, crown_r * 0.6, rng, tint * 0.42, lump=0.25, shade_from=0.8, sphere=_COARSE)
+    tips = []
+    limbs = 5 + seed % 2
+    for k in range(limbs):
+        ang = k * 2 * np.pi / limbs + rng.uniform(-0.4, 0.4)
+        reach = rng.uniform(0.5, 0.78)
+        end = crown_c + [math.cos(ang) * crown_r[0] * reach, math.sin(ang) * crown_r[1] * reach, crown_r[2] * rng.uniform(-0.35, 0.35)]
+        path = branch(bark, top - [0, 0, trunk_h * rng.uniform(0.02, 0.2)], end, base_r * 0.62, base_r * 0.22, rng, 4, sag=-0.05)
+        tips.append(end)
+        for at in (2, 3):  # ramas menores
+            out = _unit(rng.normal(0, 1, 3) + _unit(path[at] - crown_c) * 1.2 + [0, 0, 0.5])
+            twig_end = path[at] + out * crown_r[0] * rng.uniform(0.3, 0.5)
+            branch(bark, path[at], twig_end, base_r * 0.25, base_r * 0.08, rng, 3, fine=False)
+            tips.append(twig_end)
+    leader = crown_c + [0, 0, crown_r[2] * 0.6]
+    branch(bark, top, leader, base_r * 0.6, base_r * 0.15, rng, 4, fine=False)
+    tips.append(leader)
+    size = height * 0.24
+    for tip in tips:
+        leaf_cluster(cards, tip, size * rng.uniform(0.9, 1.25), crown_c, crown_r, rng, tint)
+    for _ in range(26):  # la cáscara de la copa
+        d = _unit(rng.normal(0, 1, 3))
+        d[2] = d[2] * 0.9 + 0.1
+        leaf_cluster(cards, crown_c + d * crown_r * rng.uniform(0.72, 0.98), size * rng.uniform(0.8, 1.2), crown_c, crown_r, rng, tint * rng.uniform(0.9, 1.1))
+    return {"leaves": leaves, "bark": bark, "cards": cards}
 
 
 def tree_conifer(seed: int, height: float = 12.0) -> Model:
-    """Conífera: faldas cónicas escalonadas con borde irregular."""
+    """Conífera: tronco recto y pisos de ramas que caen un poco, cada una con sus agujas."""
     rng = np.random.default_rng(seed)
-    leaves, bark = MeshBuilder(), MeshBuilder()
-    tube(bark, [[0, 0, -0.4], [0, 0, height * 0.9]], [height * 0.022, height * 0.004], 6, BARK, uv_scale=0.4)
-    tiers, sides = 5, 9
-    start = height * 0.16
+    leaves, bark, cards = MeshBuilder(), MeshBuilder(), MeshBuilder()
+    tube(bark, [[0, 0, -0.4], [0, 0, height * 0.5], [0, 0, height * 0.96]], [height * 0.024, height * 0.014, height * 0.003], 7, BARK, uv_scale=0.4)
+    start = height * rng.uniform(0.14, 0.22)
     tint = np.array([0.72, 0.85, 0.78]) * rng.uniform(0.85, 1.05)
+    widest = height * rng.uniform(0.19, 0.24)
+    # Cono interior oscuro: tapa el tronco y da cuerpo entre las ramas.
+    sides = 7
+    ang = np.arange(sides + 1) * 2 * np.pi / sides
+    rim = np.column_stack([np.cos(ang) * widest * 0.5, np.sin(ang) * widest * 0.5, np.full(sides + 1, start + height * 0.04)])
+    apex = np.tile([0.0, 0.0, height * 0.97], (sides + 1, 1))
+    cone_n = np.column_stack([np.cos(ang), np.sin(ang), np.full(sides + 1, 0.3)])
+    cone_n /= np.linalg.norm(cone_n, axis=1, keepdims=True)
+    leaves.add(np.vstack([rim, apex]), np.vstack([cone_n, cone_n]), [v for s in range(sides) for v in (s, s + 1, sides + 1 + s)],
+               np.vstack([np.column_stack([ang, np.zeros(sides + 1)]), np.column_stack([ang, np.ones(sides + 1)])]), np.tile(tint * 0.4, (2 * sides + 2, 1)))  # fmt: skip
+    tiers = 9
     for t in range(tiers):
         f = t / (tiers - 1)
-        z0 = start + (height - start) * f * 0.8
-        z1 = min(height, z0 + (height - start) * (0.42 - 0.12 * f))
-        radius = height * 0.2 * (1 - 0.72 * f)
-        ang = np.arange(sides + 1) * 2 * np.pi / sides + rng.uniform(0, 1)
-        wobble = 1 + rng.uniform(-0.18, 0.18, sides + 1)
-        wobble[-1] = wobble[0]
-        droop = rng.uniform(-0.25, 0.05, sides + 1) * radius
-        droop[-1] = droop[0]
-        rim = np.column_stack([np.cos(ang) * radius * wobble, np.sin(ang) * radius * wobble, z0 + droop])
-        apex = np.tile([0.0, 0.0, z1], (sides + 1, 1))
-        slope = radius / max(0.1, z1 - z0)
-        normals = np.column_stack([np.cos(ang), np.sin(ang), np.full(sides + 1, slope)])
-        normals /= np.linalg.norm(normals, axis=1, keepdims=True)
-        uv_rim = np.column_stack([ang / (2 * np.pi) * 4, np.zeros(sides + 1)])
-        uv_apex = np.column_stack([ang / (2 * np.pi) * 4, np.full(sides + 1, 1.2)])
-        idx = [v for s in range(sides) for v in (s, s + 1, sides + 1 + s)]
-        colours = np.vstack([np.tile(tint * 0.6, (sides + 1, 1)), np.tile(tint, (sides + 1, 1))])
-        leaves.add(np.vstack([rim, apex]), np.vstack([normals, normals]), idx, np.vstack([uv_rim, uv_apex]), colours)
-    return {"leaves": leaves, "bark": bark}
+        z = start + (height * 0.93 - start) * f**0.9
+        reach = widest * (1.0 - 0.86 * f) * rng.uniform(0.9, 1.08)
+        count = 7 - int(3 * f)
+        for k in range(count):
+            a = k * 2 * np.pi / count + t * 0.9 + rng.uniform(-0.2, 0.2)
+            out = np.array([math.cos(a), math.sin(a), 0.0])
+            side = np.array([-math.sin(a), math.cos(a), 0.0])
+            droop = reach * rng.uniform(0.18, 0.4) * (1.0 - 0.8 * f)
+            base, tip = np.array([0, 0, z]), np.array([0, 0, z]) + out * reach - [0, 0, droop]
+            half = reach * 0.34
+            shade = tint * rng.uniform(0.85, 1.1)
+            colours = np.array([shade * 0.6, shade, shade, shade * 0.6])
+            lift = _unit(tip - base)
+            normal_low, normal_high = _unit(out * 0.3 + [0, 0, 0.9]), _unit(out * 0.8 + [0, 0, 0.6])
+            # Lámina acostada (la rama vista desde arriba) y otra de canto (vista de lado).
+            card(cards, [base - side * half, tip - side * half, tip + side * half, base + side * half], [normal_low, normal_high, normal_high, normal_low], colours[[0, 1, 2, 3]], "needles")
+            up = _unit(np.cross(side, lift))
+            card(cards, [base - up * half * 0.7, tip - up * half * 0.7, tip + up * half * 0.7, base + up * half * 0.7], [normal_low, normal_high, normal_high, normal_low], colours * 0.9, "needles")
+    return {"leaves": leaves, "bark": bark, "cards": cards}
+
+
+def _card_along(mesh: MeshBuilder, a, b, c, d, normals, colours, cell: str):
+    """Lámina cuyo dibujo corre de la base (a–d) a la punta (b–c)."""
+    card(mesh, [a, b, c, d], normals, colours, cell)
 
 
 def tree_palm(seed: int, height: float = 11.0) -> Model:
-    """Palmera: tronco delgado y curvo, con hojas arqueadas de dos caras."""
+    """Palmera: tronco delgado y curvo, con hojas arqueadas hechas de folíolos."""
     rng = np.random.default_rng(seed)
-    leaves, bark = MeshBuilder(), MeshBuilder()
+    bark, cards = MeshBuilder(), MeshBuilder()
     bend = rng.uniform(-0.6, 0.6, 2)
-    steps = np.linspace(0, 1, 6)
+    steps = np.linspace(0, 1, 7)
     path = np.column_stack([bend[0] * steps**2, bend[1] * steps**2, -0.4 + (height * 0.86 + 0.4) * steps])
-    tube(bark, path, np.linspace(height * 0.03, height * 0.02, 6), 7, (0.7, 0.66, 0.6), uv_scale=0.5)
+    radii = height * np.array([0.04, 0.03, 0.026, 0.024, 0.023, 0.024, 0.03])  # se ensancha en la base y bajo las hojas
+    tube(bark, path, radii, 8, (0.7, 0.66, 0.6), uv_scale=0.5)
     top = path[-1]
-    fronds = 11
+    fronds = 15 + seed % 3
     tint = np.array([0.8, 0.95, 0.7])
+    u0, v0 = CARD_CELLS["frond"]
     for k in range(fronds):
-        ang = k * 2 * np.pi / fronds + rng.uniform(-0.2, 0.2)
-        length = height * rng.uniform(0.26, 0.34)
-        rise = rng.uniform(0.15, 0.75)
+        ang = k * 2.399963 + rng.uniform(-0.2, 0.2)  # ángulo áureo: no se tapan unas a otras
+        old = k < 4  # las de más abajo cuelgan
+        length = height * rng.uniform(0.3, 0.38)
+        rise = rng.uniform(-0.25, 0.1) if old else rng.uniform(0.2, 0.95)
         out = np.array([math.cos(ang), math.sin(ang), 0.0])
         side = np.array([-math.sin(ang), math.cos(ang), 0.0])
         ts = np.linspace(0, 1, 6)
-        spine = top + out * length * ts[:, None] + np.array([0, 0, 1.0]) * (length * (rise * ts - (0.6 + rise) * ts**2))[:, None]
-        width = length * 0.2 * np.sin(np.pi * np.clip(ts * 0.92 + 0.08, 0, 1))
-        left = spine + side * width[:, None] - [0, 0, 0.12 * length] * (width / width.max())[:, None]
-        right = spine - side * width[:, None] - [0, 0, 0.12 * length] * (width / width.max())[:, None]
+        spine = top + out * length * (ts * (0.6 if old else 1.0))[:, None] + np.array([0, 0, 1.0]) * (length * (rise * ts - (0.55 + max(rise, 0.0)) * ts**2))[:, None]
+        width = length * 0.24
+        sink = np.array([0, 0, 0.3 * width])
+        left, right = spine + side * width - sink, spine - side * width - sink
         pts = np.vstack([left, spine, right])
         n = len(ts)
-        uv = np.vstack([np.column_stack([ts * 2, np.zeros(n)]), np.column_stack([ts * 2, np.full(n, 0.5)]), np.column_stack([ts * 2, np.ones(n)])])
+        us = u0 + 0.004 + ts * 0.492
+        uv = np.vstack([np.column_stack([us, np.full(n, v0 + 0.004)]), np.column_stack([us, np.full(n, v0 + 0.25)]), np.column_stack([us, np.full(n, v0 + 0.496)])])
         idx = []
         for i in range(n - 1):
             for a, b in ((0, n), (n, 2 * n)):
                 idx += [a + i, b + i, a + i + 1, a + i + 1, b + i, b + i + 1]
         idx = np.array(idx)
-        colours = np.tile(tint * rng.uniform(0.8, 1.1), (len(pts), 1)) * (0.65 + 0.35 * np.tile(ts, 3))[:, None]
-        up = np.tile([0.0, 0.0, 1.0], (len(pts), 1))
-        leaves.add(pts, up, idx, uv, colours)
-        leaves.add(pts, -up, idx.reshape(-1, 3)[:, ::-1].ravel(), uv, colours * 0.7)  # cara de abajo
-    return {"leaves": leaves, "bark": bark}
+        shade = tint * rng.uniform(0.8, 1.1) * (0.7 if old else 1.0)
+        colours = np.tile(shade, (len(pts), 1)) * (0.7 + 0.3 * np.tile(ts, 3))[:, None]
+        normals = np.tile(_unit(out * 0.35 + [0, 0, 1.0]), (len(pts), 1))
+        cards.add(pts, normals, np.concatenate([idx, idx.reshape(-1, 3)[:, ::-1].ravel()]), uv, colours)
+    return {"bark": bark, "cards": cards}
 
 
 def tree_cypress(seed: int, height: float = 12.0) -> Model:
     """Árbol angosto y alto: ciprés, o álamo de hilera en la variante más ancha y clara."""
     rng = np.random.default_rng(seed)
-    leaves, bark = MeshBuilder(), MeshBuilder()
+    leaves, bark, cards = MeshBuilder(), MeshBuilder(), MeshBuilder()
     poplar = seed % 2 == 0
     trunk_h = height * (0.14 if poplar else 0.07)
     tube(bark, [[0, 0, -0.4], [0, 0, trunk_h + height * 0.2]], [height * 0.022, height * 0.014], 6, BARK, uv_scale=0.4)
     radius = height * (0.11 if poplar else 0.075)
     tint = (np.array([0.80, 0.95, 0.70]) if poplar else np.array([0.46, 0.62, 0.50])) * rng.uniform(0.9, 1.05)
     body = height - trunk_h
-    # Dos masas alargadas, una sobre otra: la de arriba más fina, para que termine en punta.
-    blob(leaves, [0, 0, trunk_h + body * 0.36], [radius, radius, body * 0.38], rng, tint, lump=0.12, shade_from=0.6)
-    blob(leaves, [rng.uniform(-0.1, 0.1) * radius, rng.uniform(-0.1, 0.1) * radius, trunk_h + body * 0.68], [radius * 0.72, radius * 0.72, body * 0.33], rng, tint * 1.05, lump=0.12, shade_from=0.7)
-    return {"leaves": leaves, "bark": bark}
+    centre = np.array([0.0, 0.0, trunk_h + body * 0.5])
+    radii = np.array([radius, radius, body * 0.5])
+    # Cuerpo oscuro y, encima, ramilletes que rompen el contorno liso.
+    blob(leaves, [0, 0, trunk_h + body * 0.36], [radius * 0.8, radius * 0.8, body * 0.36], rng, tint * 0.8, lump=0.12, shade_from=0.6)
+    blob(leaves, [0, 0, trunk_h + body * 0.68], [radius * 0.55, radius * 0.55, body * 0.3], rng, tint * 0.85, lump=0.12, shade_from=0.7)
+    for k in range(30):
+        f = (k + rng.uniform(0, 1)) / 30
+        ang = k * 2.399963
+        wide = radius * (0.25 + 0.75 * math.sin(np.pi * min(1.0, 0.12 + 0.85 * (1 - f) ** 0.8))) * 0.7
+        spot = np.array([math.cos(ang) * wide, math.sin(ang) * wide, trunk_h + body * (0.04 + 0.94 * f)])
+        leaf_cluster(cards, spot, radius * rng.uniform(0.9, 1.2), centre, radii, rng, tint * rng.uniform(0.9, 1.1), "broad" if poplar else "needles")
+    return {"leaves": leaves, "bark": bark, "cards": cards}
 
 
 def tree_acacia(seed: int, height: float = 7.0) -> Model:
     """Árbol de clima seco: tronco que se abre en ramas y copa ancha y plana (acacia, algarrobo, espino)."""
     rng = np.random.default_rng(seed)
-    leaves, bark = MeshBuilder(), MeshBuilder()
+    bark, cards = MeshBuilder(), MeshBuilder()
     fork = height * rng.uniform(0.28, 0.4)
-    lean = rng.uniform(-0.3, 0.3, 2)
     base_r = height * 0.035
-    tube(bark, [[0, 0, -0.4], [lean[0] * 0.3, lean[1] * 0.3, fork * 0.6], [lean[0], lean[1], fork]], [base_r * 1.4, base_r, base_r * 0.85], 6, BARK, uv_scale=0.4)
-    top = np.array([lean[0], lean[1], fork])
+    top = _trunk(bark, fork, base_r, rng.uniform(-0.3, 0.3, 2), rng, 7, top_r=0.8)[-1]
     spread = height * rng.uniform(0.46, 0.6)
     tint = np.array([0.98, 0.95, 0.52]) * rng.uniform(0.8, 1.0)
-    branches = 3 + seed % 2
-    for k in range(branches):
-        ang = k * 2 * np.pi / branches + rng.uniform(-0.5, 0.5)
-        reach = spread * rng.uniform(0.45, 0.7)
-        tip = top + [math.cos(ang) * reach, math.sin(ang) * reach, (height - fork) * rng.uniform(0.72, 0.86)]
-        tube(bark, [top - [0, 0, 0.1], (top + tip) / 2 + [0, 0, 0.08 * height], tip], [base_r * 0.7, base_r * 0.45, base_r * 0.25], 5, BARK, uv_scale=0.4)
-        size = spread * rng.uniform(0.5, 0.68)
-        blob(leaves, tip + [0, 0, height * 0.04], [size, size, height * rng.uniform(0.11, 0.15)], rng, tint * rng.uniform(0.88, 1.1), lump=0.2, shade_from=0.5)
-    blob(leaves, top + [0, 0, (height - fork) * 0.9], [spread * 0.6, spread * 0.6, height * 0.13], rng, tint, lump=0.2, shade_from=0.5)
-    return {"leaves": leaves, "bark": bark}
+    crown_c = top + [0, 0, (height - fork) * 0.8]
+    crown_r = np.array([spread, spread, height * 0.16])
+    limbs = 4 + seed % 2
+    for k in range(limbs):
+        ang = k * 2 * np.pi / limbs + rng.uniform(-0.5, 0.5)
+        reach = spread * rng.uniform(0.5, 0.8)
+        tip = top + [math.cos(ang) * reach, math.sin(ang) * reach, (height - fork) * rng.uniform(0.7, 0.85)]
+        path = branch(bark, top - [0, 0, 0.1], tip, base_r * 0.7, base_r * 0.22, rng, 4, sag=0.08)
+        ends = [tip]
+        for at in (2, 3):
+            out = _unit(rng.normal(0, 1, 3) * [1, 1, 0.2] + _unit(path[at] - top) * [1, 1, 0])
+            twig_end = path[at] + out * spread * rng.uniform(0.3, 0.45) + [0, 0, (tip[2] - path[at][2]) * 0.9]
+            branch(bark, path[at], twig_end, base_r * 0.28, base_r * 0.1, rng, 3, fine=False)
+            ends.append(twig_end)
+        for end in ends:
+            for _ in range(3):
+                spot = end + rng.uniform(-1, 1, 3) * [spread * 0.25, spread * 0.25, height * 0.03] + [0, 0, height * 0.04]
+                leaf_cluster(cards, spot, spread * rng.uniform(0.55, 0.75), crown_c, crown_r, rng, tint * rng.uniform(0.88, 1.1), "fine", flat=0.8)
+    return {"bark": bark, "cards": cards}
 
 
 def shrub(seed: int, height: float = 1.5) -> Model:

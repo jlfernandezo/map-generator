@@ -12,6 +12,54 @@ MIN_RATIO = 0.25  # nunca se quita más que esto: bajo ese punto un árbol deja 
 MAX_TRIANGLES = 40000  # los modelos más pesados no se simplifican (el método es exacto pero lento)
 
 
+def thin_out(mesh: MeshBuilder, ratio: float) -> MeshBuilder | None:
+    """Aliviana una malla hecha de muchas piezas sueltas (láminas de hojas, ramas) quitando piezas enteras.
+
+    Colapsar aristas no sirve ahí: cada lámina es un cuadrado suelto y no tiene qué colapsar. Se dejan piezas
+    repartidas parejo, y las láminas que quedan se agrandan para tapar el hueco de las que salen. La pieza más
+    grande (el tronco) no se toca. Devuelve ``None`` si la malla no es de ese tipo.
+    """
+    pos, nrm, uv, col, idx = weld(*mesh.arrays())
+    tris = idx.reshape(-1, 3)
+    parent = np.arange(len(pos))
+
+    def find(v: int) -> int:
+        while parent[v] != v:
+            parent[v] = parent[parent[v]]
+            v = parent[v]
+        return v
+
+    for a, b, c in tris:
+        ra, rb, rc = find(int(a)), find(int(b)), find(int(c))
+        parent[rb] = ra
+        parent[rc] = ra
+    roots = np.array([find(int(v)) for v in range(len(pos))])
+    tri_root = roots[tris[:, 0]]
+    names, counts = np.unique(tri_root, return_counts=True)
+    if len(names) < 6 or np.median(counts) > 48:
+        return None
+    order = np.argsort(tri_root, kind="stable")
+    starts = np.concatenate([[0], np.cumsum(counts)])
+    pieces = [order[starts[k] : starts[k + 1]] for k in range(len(names))]
+    biggest = int(np.argmax(counts))
+    keep_whole = [biggest] if counts[biggest] > 2 * np.median(counts) else []
+    others = [k for k in range(len(names)) if k not in keep_whole]
+    budget = max(0.0, len(tris) * ratio - sum(counts[k] for k in keep_whole))
+    wanted = int(np.clip(round(budget / max(1.0, float(np.mean(counts[others])))), min(4, len(others)), len(others)))
+    chosen = [others[int(i)] for i in np.unique(np.linspace(0, len(others) - 1, wanted).round())] if wanted else []
+    grow = min(1.7, (len(others) / max(1, len(chosen))) ** 0.5)
+    out = MeshBuilder()
+    for k in keep_whole + chosen:
+        local = tris[pieces[k]]
+        used, inverse = np.unique(local, return_inverse=True)
+        points = pos[used].astype(np.float64)
+        if k not in keep_whole and len(used) <= 8:  # una lámina: crece en torno a su centro
+            centre = points.mean(axis=0)
+            points = centre + (points - centre) * grow
+        out.add(points, nrm[used], inverse.reshape(-1), uv[used], col[used])
+    return out
+
+
 def simplify(mesh: MeshBuilder, ratio: float) -> MeshBuilder:
     """Devuelve la malla con cerca de ``ratio`` de sus triángulos, colapsando las aristas que menos cambian la forma.
 
@@ -21,6 +69,9 @@ def simplify(mesh: MeshBuilder, ratio: float) -> MeshBuilder:
     """
     if mesh.empty or ratio >= 0.999 or mesh.triangle_count > MAX_TRIANGLES:
         return mesh
+    thinned = thin_out(mesh, ratio)
+    if thinned is not None:
+        return thinned
     pos, nrm, uv, col, idx = weld(*mesh.arrays())
     points = pos.astype(np.float64)
     tris = [tuple(int(v) for v in t) for t in idx.reshape(-1, 3)]

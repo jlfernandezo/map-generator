@@ -794,7 +794,7 @@ def test_tiled_ground_uses_shared_materials_and_overlays(tmp_path, monkeypatch):
     meta = scene.generate(scene.Options(lat=LAT, lon=LON, radius=250, output=str(out), cache_dir=str(tmp_path), photos=False, texture_size=64))
     doc = read_glb(out)
     assert meta["ground"]["mode"] == "tiled"
-    textured = [m for m in doc["materials"] if "normalTexture" in m]
+    textured = [m for m in doc["materials"] if "normalTexture" in m and m["name"] != "Bark"]  # la corteza solo lleva relieve
     assert textured and all("metallicRoughnessTexture" in m["pbrMetallicRoughness"] for m in textured)
     assert len(doc["images"]) < 60  # materiales compartidos, no una imagen por trozo de terreno
     assert any("Poly Haven" in line for line in meta["attribution"])
@@ -1283,7 +1283,8 @@ def test_lighten_copies_only_touches_big_groups():
     from mapgen import lod
 
     tree = props.tree_broadleaf(1)
-    forest = Node("Trees", [(tree["leaves"], 0), (tree["bark"], 1)], np.zeros((1000, 6)))
+    whole = sum(mesh.triangle_count for mesh in tree.values())
+    forest = Node("Trees", [(tree["leaves"], 0), (tree["bark"], 1), (tree["cards"], 3)], np.zeros((1000, 6)))
     lamp = props.street_lamp()
     lamps = Node("Lamps", [(mesh, 2) for mesh in lamp.values() if not mesh.empty], np.zeros((5, 6)))
     lamp_triangles = sum(mesh.triangle_count for mesh, _ in lamps.primitives)
@@ -1292,7 +1293,12 @@ def test_lighten_copies_only_touches_big_groups():
     result = lod.lighten_copies([forest, lamps], 200_000)
     assert result["after"] < result["before"] * 0.5
     assert sum(mesh.triangle_count for mesh, _ in lamps.primitives) == lamp_triangles
-    assert sum(mesh.triangle_count for mesh, _ in forest.primitives) >= 608 * lod.MIN_RATIO * 0.9
+    light = sum(mesh.triangle_count for mesh, _ in forest.primitives)
+    assert whole * lod.MIN_RATIO * 0.8 <= light <= whole * 0.45
+    # De la copa quedan láminas enteras, más grandes; del tronco y las ramas, el tronco siempre.
+    cards = forest.primitives[2][0]
+    assert cards.triangle_count % 4 == 0 and 0 < cards.triangle_count < tree["cards"].triangle_count * 0.4
+    assert np.ptp(cards.arrays()[0], axis=0).max() > 0.8 * np.ptp(tree["cards"].arrays()[0], axis=0).max()
 
 
 def test_baked_copies_are_grouped_in_space(tmp_path):

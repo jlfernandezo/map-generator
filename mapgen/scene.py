@@ -15,12 +15,12 @@ from typing import Callable
 import numpy as np
 from PIL import Image
 import shapely
-from shapely.geometry import LineString, box
+from shapely.geometry import LineString, Point, box
 from shapely.ops import unary_union
 
 from . import footprints as ml_footprints
 from . import catalog as material_catalog
-from . import barriers, climate, ground, landmarks, layers, lod, photos, props, textures
+from . import barriers, climate, facades, ground, landmarks, layers, lod, photos, props, textures
 from . import places, roadgraph
 from . import tiles as tile_export
 from . import water as water_levels
@@ -78,7 +78,8 @@ class Options:
     roof_satellite_max_height: float = 30.0  # sobre esta altura el techo usa textura genérica
     collision: bool = True  # sufijo -col: Godot genera la colisión al importar
     photos: bool = True  # color de fachadas desde fotos a nivel de calle
-    roof_details: bool = True  # pretiles, equipos sobre techos planos grandes, zócalo comercial y balizas
+    roof_details: bool = True
+    facade_details: bool = True  # fachadas con relieve, variantes, planta baja propia, cornisas y balcones  # pretiles, equipos sobre techos planos grandes, zócalo comercial y balizas
     ml_buildings: bool = True  # completar con huellas detectadas en imágenes los edificios que OSM no tiene
     landmarks: bool = True  # edificios emblemáticos: tipo, foto de referencia y datos de Wikidata
     save_references: bool = False  # guardar las fotos de referencia junto al modelo
@@ -585,19 +586,32 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
         say(0.66, "Construyendo edificios")
         roof_mat = lambda: material("Roof_Generic", image=textures.roof_generic(), repeat=True, roughness=0.95)
 
-        def facade_material(style: str, floodlit: bool = False) -> int:
+        def facade_material(style: str, floodlit: bool = False, variant: int = 0) -> int:
             make, _, _, roughness, metallic = textures.FACADE_STYLES[style]
             floodlit = floodlit and opts.night_lights
-            name = "Facade_" + style.capitalize() + ("_Lit" if floodlit else "")
+            name = "Facade_" + style.capitalize() + (f"_{variant + 1}" if variant else "") + ("_Lit" if floodlit else "")
             if name in named:
                 return named[name]
-            image = make()
+            if opts.facade_details:
+                # Con relieve: el vidrio brilla y el muro no, y cada hueco tiene su sombra.
+                sheet = facades.VARIANTS[style][variant]() if style in facades.VARIANTS else facades.from_plain(make(), rough=roughness)
+                image, relief = sheet.color, dict(normal_image=sheet.normal, orm_image=sheet.orm)
+                roughness, metallic = 1.0, 1.0  # los da la textura
+            else:
+                image, relief = make(), {}
             glow = {}
             if opts.night_lights:
                 windows = textures.window_glow(image, len(named))
                 # Un edificio emblemático se ve iluminado con focos: toda la fachada brilla un poco, cálida.
                 glow = dict(emissive=(1.0, 1.0, 1.0), emissive_image=textures.floodlit(image, windows) if floodlit else windows)
-            return material(name, image=image, repeat=True, roughness=roughness, metallic=metallic, **glow)
+            return material(name, image=image, repeat=True, roughness=roughness, metallic=metallic, **relief, **glow)
+
+        def ground_floor_material(kind: str) -> int:
+            name = {"office": "Facade_Lobby", "house": "Facade_Ground_House"}.get(kind, "Facade_Ground")
+            if name not in named:
+                sheet = facades.ground_floor(kind)
+                return material(name, image=sheet.color, normal_image=sheet.normal, orm_image=sheet.orm, repeat=True, roughness=1.0, metallic=1.0)
+            return named[name]
 
         def shopfront_material() -> int:
             glow = dict(emissive=(1.0, 1.0, 1.0), emissive_image=textures.shopfront_glow(), emissive_strength=1.6) if opts.night_lights else {}
@@ -610,12 +624,23 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             hit_pt, hit_rec = shapely.STRtree(footprints).query(shop_points, predicate="dwithin", distance=1.5)
             with_shop.update(int(i) for i in hit_rec)
         footprint_tree = shapely.STRtree(footprints)
-        details = {"shopfronts": 0, "parapets": 0, "rooftop_units": 0, "beacons": 0, "floodlit": 0, "pitched_roofs": 0}
+        details = {"shopfronts": 0, "parapets": 0, "rooftop_units": 0, "beacons": 0, "floodlit": 0, "pitched_roofs": 0,
+                   "ground_floors": 0, "cornices": 0, "balconies": 0}  # fmt: skip
 
         builders: dict[tuple[int, int], MeshBuilder] = {}
+        trims: dict[tuple[int, int], MeshBuilder] = {}  # molduras y balcones: sin colisión y fuera de la vista lejana
 
         def builder(chunk_index: int, mat: int) -> MeshBuilder:
             return builders.setdefault((chunk_index, mat), MeshBuilder())
+
+        def trim(chunk_index: int, mat: int) -> MeshBuilder:
+            return trims.setdefault((chunk_index, mat), MeshBuilder())
+
+        def clear_of_buildings(own: int):
+            """¿Está libre el punto? Un balcón no se pone contra el edificio de al lado."""
+            def free(x: float, y: float) -> bool:
+                return all(int(i) == own for i in footprint_tree.query(Point(x, y), predicate="intersects"))
+            return free
 
         def chunk_at(x: float, y: float) -> int:
             cx = min(n_chunks - 1, max(0, int((x + r) / chunk_len)))
@@ -675,7 +700,19 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             # Con focos solo lo que de verdad se ilumina así: templos, palacios, museos; no una torre de 200 m.
             lit = bool(lm) and not lm.inherited and lm.category in ("worship", "heritage", "civic", "museum", "stadium") and height <= 80.0
             details["floodlit"] += int(lit and opts.night_lights)
-            walls = builder(home, facade_material(style, lit))
+            floors_here = max(1, round((eave - ref) / level_height))
+            variant = 0
+            if opts.facade_details and not lm and style in facades.VARIANTS:
+                pick = _hash(feat.osm_id, 31)
+                if style == "office":
+                    # El muro cortina es de torres; lo bajo suele ser de franjas o de retícula de hormigón.
+                    variant = 0 if height > 40 or (photo and photo["glass"]) else int(pick * 3)
+                elif floors_here >= 3:
+                    variant = int(pick * 3)
+                else:
+                    variant = 0 if pick < 0.55 else 2  # una casa no lleva puertas-ventana en altura
+            rec["facade_variant"] = variant + 1
+            walls = builder(home, facade_material(style, lit, variant))
             wall_base = base
             if opts.roof_details and number in with_shop and min_height <= 0 and style != "industrial" and eave - ref >= layers.SHOPFRONT_HEIGHT + 1.5:
                 # Zócalo comercial: vitrinas y letreros en el primer piso; el resto de la fachada parte encima.
@@ -685,7 +722,31 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                 if base < wall_base - layers.SHOPFRONT_HEIGHT:
                     layers.add_parapet(walls, poly, base, wall_base - layers.SHOPFRONT_HEIGHT - base, colour * 0.8)  # cimiento en pendiente
                 details["shopfronts"] += 1
-            layers.add_walls(walls, poly, wall_base, eave, ref, colour, feat.osm_id, style, bay_width, level_height)
+            elif opts.facade_details and not lm and style in ("residential", "office") and min_height <= 0 and eave - ref >= 0.8 * level_height:
+                # Planta baja propia: puerta, ventanas con reja y portón en vivienda; acceso vidriado en oficinas.
+                wall_base = min(eave, ref + level_height * (1.1 if style == "office" else 1.0))
+                band = builder(home, ground_floor_material(style if style == "office" or floors_here >= 3 else "house"))
+                layers.add_shopfront(band, poly, ref, wall_base, colour if style == "residential" else 0.6 + 0.4 * colour, feat.osm_id, bay_width)
+                if base < ref:
+                    layers.add_parapet(walls, poly, base, ref - base, colour * 0.8)  # cimiento en pendiente
+                details["ground_floors"] += 1
+            if wall_base < eave - 0.05:
+                layers.add_walls(walls, poly, wall_base, eave, ref, colour, feat.osm_id, style, bay_width, level_height)
+            if opts.facade_details and not lm and min_height <= 0 and poly.area >= 30.0:
+                plain = trim(home, material("BuildingTrim", roughness=0.85))
+                classic = style in ("residential", "brick", "institutional") and variant != 2
+                if wall_base > ref + 2.0 and eave - wall_base > 2.0 and style != "industrial":
+                    layers.add_band(plain, poly, wall_base - 0.12, wall_base + 0.1, 0.07 if classic else 0.04, colour * 0.93, top=False)
+                if rise <= 0 and classic and height >= 6.0:
+                    layers.add_band(plain, poly, top - 0.5, top - 0.08, 0.22, colour * 1.04)
+                    details["cornices"] += 1
+                if style == "residential" and variant == facades.BALCONY_VARIANT:
+                    spots = layers.balcony_spots(poly, ref, eave, feat.osm_id, bay_width, level_height, 1, clear_of_buildings(number))
+                    if spots:
+                        rail = trim(home, material("Fences", image=textures.fence(), image_mime="image/png", repeat=True, roughness=0.6, metallic=0.3, double_sided=True, alpha_cutoff=0.5))
+                        for point, along, width, z in spots:
+                            layers.add_balcony(plain, rail, point, along, width, z, colour * 0.9)
+                        details["balconies"] += len(spots)
             if min_height > 0:
                 # Parte elevada (un puente entre edificios, un voladizo): se cierra por abajo.
                 verts, idx = layers.triangulate(poly)
@@ -767,6 +828,9 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             prims = [(mesh, mat) for (ci, mat), mesh in sorted(builders.items(), key=lambda kv: kv[0]) if ci == index]
             if prims:
                 nodes.append(Node(f"Buildings_{chunk.name}{col}", prims))
+            prims = [(mesh, mat) for (ci, mat), mesh in sorted(trims.items(), key=lambda kv: kv[0]) if ci == index and not mesh.empty]
+            if prims:
+                nodes.append(Node(f"Details_{chunk.name}", prims))
         stats["building_details"] = details
         key = lambda lm: (lm.name, lm.wikidata) if (lm.name or lm.wikidata) else id(lm)
         own = [lm for lm in marks if not lm.inherited]
@@ -926,7 +990,8 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
         else:
             mat_index = {
                 "leaves": lambda: material("Leaves", image=textures.leaves(), repeat=True, roughness=0.9, double_sided=True),
-                "bark": lambda: material("Bark", image=textures.bark(), repeat=True, roughness=0.95),
+                "cards": lambda: material("LeafCards", image=textures.leaf_cards(), image_mime="image/png", roughness=0.85, alpha_cutoff=0.45),
+                "bark": lambda: material("Bark", image=textures.bark(), normal_image=textures.bark_relief(), repeat=True, roughness=0.95),
                 "props": lambda: material("Props", roughness=0.55, metallic=0.3),
                 "glow": lambda: material("LampGlow", roughness=0.4, emissive=LAMP_COLOUR, emissive_strength=3.0) if opts.night_lights
                 else material("Props", roughness=0.55, metallic=0.3),

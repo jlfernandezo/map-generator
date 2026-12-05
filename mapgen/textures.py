@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import functools
 import io
+import math
 import zlib
 
 import numpy as np
@@ -532,3 +533,117 @@ def window_glow(facade: bytes, seed: int = 0, lit: float = 0.42) -> bytes:
     buf = io.BytesIO()
     glow.save(buf, format="JPEG", quality=85, optimize=True)
     return buf.getvalue()
+
+
+# ---------------------------------------------------------------- hojas caladas para las copas
+#
+# Una lámina de 2 × 2 dibujos con transparencia. Cada tarjeta de una copa muestra uno:
+#   (0, 0) ramillete de hojas anchas     (1, 0) ramillete de hojitas finas (acacias, copas livianas)
+#   (0, 1) rama de conífera con agujas   (1, 1) hoja de palmera
+LEAF_CELLS = {"broad": (0, 0), "fine": (1, 0), "needles": (0, 1), "frond": (1, 1)}
+LEAF_GREEN = (50, 92, 34)  # verde medio de las hojas: el color de cada especie lo da el color por vértice
+
+
+def _leaf(draw_rgb, draw_a, x, y, length, width, angle, colour):
+    """Una hoja: lente apuntada, girada ``angle`` radianes, con la base en (x, y)."""
+    ts = np.linspace(0.0, 1.0, 7)
+    half = width * np.sin(np.pi * ts) ** 0.8 / 2
+    outline = np.concatenate([np.column_stack([ts * length, half]), np.column_stack([ts[::-1] * length, -half[::-1]])])
+    c, s = math.cos(angle), math.sin(angle)
+    pts = [(x + px * c - py * s, y + px * s + py * c) for px, py in outline]
+    draw_rgb.polygon(pts, fill=colour)
+    draw_a.polygon(pts, fill=255)
+    tip = (x + length * c, y + length * s)
+    draw_rgb.line([(x, y), tip], fill=tuple(int(v * 1.25) for v in colour), width=1)  # nervio
+
+
+@functools.lru_cache(maxsize=None)
+def leaf_cards(size: int = 768) -> bytes:
+    """Lámina de hojas caladas (PNG con transparencia). Ver ``LEAF_CELLS``."""
+    rng = np.random.default_rng(131)
+    scale = 2  # se dibuja al doble y se reduce, para bordes suaves
+    full, cell = size * scale, size * scale // 2
+    rgb = Image.new("RGB", (full, full), LEAF_GREEN)
+    alpha = Image.new("L", (full, full), 0)
+    d_rgb, d_a = ImageDraw.Draw(rgb), ImageDraw.Draw(alpha)
+
+    def green(tone: float):
+        return (int(LEAF_GREEN[0] * tone + rng.uniform(0, 10)), int(min(255, LEAF_GREEN[1] * tone)), int(LEAF_GREEN[2] * tone))
+
+    def twig(points, width):
+        d_rgb.line(points, fill=(74, 58, 40), width=width)
+        d_a.line(points, fill=255, width=width)
+
+    # Hojas anchas: ramitas que salen del centro, cada una con hojas alternas; las de atrás más oscuras.
+    ox, oy = 0, 0
+    for layer, tone_base in ((0, 0.62), (1, 0.95), (2, 1.25)):
+        for _ in range(11):
+            ang = rng.uniform(0, 2 * math.pi)
+            reach = cell * rng.uniform(0.2, 0.43)
+            steps = 6
+            base = (ox + cell / 2 + math.cos(ang) * cell * 0.03, oy + cell / 2 + math.sin(ang) * cell * 0.03)
+            end = (base[0] + math.cos(ang) * reach, base[1] + math.sin(ang) * reach)
+            if layer == 0:
+                twig([base, end], max(2, cell // 170))
+            for k in range(0, steps + 1):
+                px, py = base[0] + (end[0] - base[0]) * k / steps, base[1] + (end[1] - base[1]) * k / steps
+                for side in (-1, 1):
+                    length = cell * rng.uniform(0.07, 0.115)
+                    _leaf(d_rgb, d_a, px, py, length, length * rng.uniform(0.42, 0.6), ang + side * rng.uniform(0.6, 1.2), green(tone_base * rng.uniform(0.85, 1.15)))
+    # Hojitas finas: hojas compuestas, con muchos folíolos pequeños a cada lado del eje.
+    ox, oy = cell, 0
+    for layer, tone_base in ((0, 0.65), (1, 1.0), (2, 1.25)):
+        for _ in range(9):
+            ang = rng.uniform(0, 2 * math.pi)
+            reach = cell * rng.uniform(0.25, 0.45)
+            base = (ox + cell / 2, oy + cell / 2)
+            end = (base[0] + math.cos(ang) * reach, base[1] + math.sin(ang) * reach)
+            twig([base, end], max(1, cell // 260))
+            for k in range(2, 15):
+                px, py = base[0] + (end[0] - base[0]) * k / 14, base[1] + (end[1] - base[1]) * k / 14
+                for side in (-1, 1):
+                    length = cell * rng.uniform(0.035, 0.05)
+                    _leaf(d_rgb, d_a, px, py, length, length * 0.42, ang + side * 1.15, green(tone_base * rng.uniform(0.85, 1.15)))
+    # Rama de conífera: eje a lo largo, ramillas a los lados y agujas en cada una. La base queda a la izquierda.
+    ox, oy = 0, cell
+    twig([(ox + cell * 0.02, oy + cell / 2), (ox + cell * 0.97, oy + cell / 2)], max(2, cell // 110))
+    for k in range(1, 15):
+        t = k / 15
+        px = ox + cell * (0.04 + 0.92 * t)
+        for side in (-1, 1):
+            reach = cell * 0.42 * (1 - 0.75 * t) * rng.uniform(0.8, 1.0)
+            ang = side * rng.uniform(0.95, 1.25)
+            end = (px + math.cos(ang) * reach, oy + cell / 2 + math.sin(ang) * reach)
+            twig([(px, oy + cell / 2), end], max(2, cell // 160))
+            for j in range(0, 15):
+                qx, qy = px + (end[0] - px) * j / 14, oy + cell / 2 + (end[1] - oy - cell / 2) * j / 14
+                for turn in (-0.7, 0.7):
+                    length = cell * rng.uniform(0.04, 0.06)
+                    tone = green(rng.uniform(0.6, 1.2))
+                    tip = (qx + math.cos(ang + turn) * length, qy + math.sin(ang + turn) * length)
+                    d_rgb.line([(qx, qy), tip], fill=tone, width=max(3, cell // 110))
+                    d_a.line([(qx, qy), tip], fill=255, width=max(3, cell // 110))
+    # Hoja de palmera: raquis a lo largo y folíolos largos que se acortan hacia la punta.
+    ox, oy = cell, cell
+    twig([(ox + cell * 0.01, oy + cell / 2), (ox + cell * 0.98, oy + cell / 2)], max(3, cell // 90))
+    for k in range(46):
+        t = k / 45
+        px = ox + cell * (0.03 + 0.94 * t)
+        for side in (-1, 1):
+            length = cell * 0.44 * math.sin(math.pi * min(1.0, 0.12 + 0.95 * t)) ** 0.6 * rng.uniform(0.85, 1.0)
+            ang = side * (1.25 - 0.55 * t) + rng.uniform(-0.06, 0.06)
+            _leaf(d_rgb, d_a, px, oy + cell / 2, length, cell * 0.028, ang, green(rng.uniform(0.7, 1.2)))
+    rgb = rgb.resize((size, size), Image.LANCZOS)
+    alpha = alpha.resize((size, size), Image.LANCZOS)
+    out = io.BytesIO()
+    Image.merge("RGBA", (*rgb.split(), alpha)).save(out, format="PNG", optimize=True)
+    return out.getvalue()
+
+
+@functools.lru_cache(maxsize=None)
+def bark_relief(size: int = 256) -> bytes:
+    """Mapa de normales de la corteza: las vetas oscuras son surcos."""
+    arr = np.asarray(Image.open(io.BytesIO(bark(size))).convert("L"), dtype=np.float32)
+    from .catalog import normal_from_height
+
+    return normal_from_height(arr, 4.0)

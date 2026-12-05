@@ -638,6 +638,108 @@ def add_parapet(mesh: MeshBuilder, poly: Polygon, top: float, height: float, col
             mesh.add(quad, -normal, [0, 2, 1, 0, 3, 2], plain, inner)
 
 
+def add_band(mesh: MeshBuilder, poly: Polygon, z0: float, z1: float, out: float, colour, top: bool = True):
+    """Moldura que sobresale ``out`` metros todo alrededor del edificio, entre ``z0`` y ``z1`` (cornisa, zócalo)."""
+    outer = orient(Polygon(poly.exterior), 1.0).buffer(out, join_style="mitre", mitre_limit=2.0)
+    if outer.geom_type != "Polygon" or outer.is_empty:
+        return
+    outer = orient(outer, 1.0)
+    plain = np.full((4, 2), 0.004)
+    shade = np.asarray(colour, dtype=np.float32)
+    ring = np.asarray(outer.exterior.coords)
+    for p0, p1 in zip(ring[:-1], ring[1:]):
+        length = float(np.linalg.norm(p1 - p0))
+        if length < 0.02:
+            continue
+        normal = np.array([(p1[1] - p0[1]) / length, -(p1[0] - p0[0]) / length, 0.0], dtype=np.float32)
+        mesh.add([[p0[0], p0[1], z0], [p1[0], p1[1], z0], [p1[0], p1[1], z1], [p0[0], p0[1], z1]], normal, [0, 1, 2, 0, 2, 3], plain, shade)
+    rim = Polygon(outer.exterior, [poly.exterior])
+    if not rim.is_valid:
+        return
+    verts, idx = triangulate(rim)
+    if len(idx):
+        flat = np.full((len(verts), 2), 0.004)
+        if top:  # una moldura a media altura solo se ve desde abajo
+            mesh.add(np.column_stack([verts, np.full(len(verts), z1)]), UP, idx, flat, shade)
+        mesh.add(np.column_stack([verts, np.full(len(verts), z0)]), -UP, idx.reshape(-1, 3)[:, ::-1].ravel(), flat, shade * 0.6)
+
+
+BALCONY_DEPTH = 0.85
+MAX_BALCONIES = 48  # por edificio
+
+
+def balcony_spots(poly: Polygon, ref: float, top: float, osm_id: int, bay_width: float, level_height: float, first_floor: int = 1, free=None) -> list[tuple]:
+    """Dónde van los balcones: frente a las puertas-ventana, repartidas igual que en ``add_walls``.
+
+    Devuelve (punto en el muro, dirección del muro, ancho, altura del piso). ``free(x, y)`` dice si el
+    punto frente al muro está despejado; sirve para no ponerlos contra el edificio vecino.
+    """
+    floors = max(1, round((top - ref) / level_height))
+    if floors <= first_floor:
+        return []
+    floor_height = (top - ref) / floors
+    every = 2 if _hash01(osm_id, 41) < 0.6 else 3
+    ring = np.asarray(orient(poly, 1.0).exterior.coords)[:-1]
+    if len(ring) < 3:
+        return []
+    nxt = np.roll(ring, -1, axis=0)
+    lengths = np.linalg.norm(nxt - ring, axis=1)
+    spots: list[tuple] = []
+    for run in _wall_runs(ring):
+        total = float(lengths[run].sum())
+        if total < 6.0:
+            continue
+        bays = max(1, round(total / bay_width))
+        width = total / bays
+        starts = np.concatenate([[0.0], np.cumsum(lengths[run])])
+        for bay in range(bays):
+            if (bay + int(_hash01(osm_id, 43) * 2)) % every:
+                continue
+            at = (bay + 0.5) * width
+            k = int(min(len(run) - 1, np.searchsorted(starts, at, side="right") - 1))
+            i = run[k]
+            if lengths[i] < 1e-4 or at - starts[k] < 0.45 * width or starts[k + 1] - at < 0.45 * width:
+                continue  # el módulo dobla una esquina: sin balcón
+            along = (nxt[i] - ring[i]) / lengths[i]
+            point = ring[i] + along * (at - starts[k])
+            outward = np.array([along[1], -along[0]])
+            if free is not None and not free(*(point + outward * (BALCONY_DEPTH + 0.4))):
+                continue
+            for floor in range(first_floor, floors):
+                spots.append((point, along, width * 0.62, ref + floor * floor_height + 0.07 * floor_height))
+                if len(spots) >= MAX_BALCONIES:
+                    return spots
+    return spots
+
+
+def add_balcony(slab: MeshBuilder, rail: MeshBuilder, point, along, width: float, z: float, colour, rail_colour=(0.2, 0.2, 0.21)):
+    """Un balcón: losa en voladizo y baranda de barrotes por el frente y los costados."""
+    along = np.asarray(along, dtype=np.float64)
+    outward = np.array([along[1], -along[0]])
+    centre = np.asarray(point, dtype=np.float64) + outward * (BALCONY_DEPTH / 2)
+    half, shade = width / 2, np.asarray(colour, dtype=np.float32)
+    p = [np.asarray(point, dtype=np.float64) - along * half, np.asarray(point, dtype=np.float64) + along * half]
+    q = [p[1] + outward * BALCONY_DEPTH, p[0] + outward * BALCONY_DEPTH]
+    flat = np.full((4, 2), 0.004)
+    slab.add([[*p[0], z - 0.14], [*p[1], z - 0.14], [*q[0], z - 0.14], [*q[1], z - 0.14]], -UP, [0, 1, 2, 0, 2, 3], flat, shade * 0.6)
+    slab.add([[*p[0], z], [*p[1], z], [*q[0], z], [*q[1], z]], UP, [0, 2, 1, 0, 3, 2], flat, shade)
+    front = np.array([outward[0], outward[1], 0.0], dtype=np.float32)
+    slab.add([[*q[1], z - 0.14], [*q[0], z - 0.14], [*q[0], z], [*q[1], z]], front, [0, 1, 2, 0, 2, 3], flat, shade * 0.85)
+    del centre
+    a = np.asarray(point, dtype=np.float64) - along * width / 2
+    b = a + outward * (BALCONY_DEPTH - 0.04)
+    c = b + along * width
+    d = c - outward * (BALCONY_DEPTH - 0.04)
+    run = 0.0
+    for p0, p1 in ((a, b), (b, c), (c, d)):
+        length = float(np.linalg.norm(p1 - p0))
+        normal = np.array([(p1[1] - p0[1]) / length, -(p1[0] - p0[0]) / length, 0.0], dtype=np.float32)
+        quad = [[p0[0], p0[1], z], [p1[0], p1[1], z], [p1[0], p1[1], z + 1.0], [p0[0], p0[1], z + 1.0]]
+        uv = np.array([[run, 1.0], [run + length, 1.0], [run + length, 0.0], [run, 0.0]]) / [2.0, 1.0]
+        rail.add(quad, normal, [0, 1, 2, 0, 2, 3], uv, rail_colour)
+        run += length
+
+
 def add_oriented_box(mesh: MeshBuilder, centre, axis, half_u: float, half_v: float, z0: float, z1: float, colour, bottom: bool = False):
     """Caja apoyada en ``z0``, con un lado a lo largo de ``axis`` (vector unitario en el plano)."""
     axis = np.asarray(axis, dtype=np.float64)
