@@ -56,8 +56,33 @@ out tags;
   node["highway"~"^(crossing|traffic_signals|street_lamp|bus_stop)$"];
   node["amenity"="bench"];
   node["barrier"="bollard"];
+  node["name"]["amenity"];
+  node["name"]["shop"];
+  node["name"]["tourism"];
+  node["name"]["office"];
+  node["name"]["leisure"];
+  node["name"]["craft"];
+  node["name"]["healthcare"];
+  node["name"]["historic"];
+  node["public_transport"~"^(platform|station|stop_position)$"];
+  node["railway"~"^(station|halt|tram_stop|subway_entrance)$"];
+  node["amenity"~"^(bus_station|ferry_terminal|taxi)$"];
+  node["addr:housenumber"];
 );
-out geom;"""
+out geom;
+(
+  way["name"]["amenity"][!"building"];
+  way["name"]["shop"][!"building"];
+  way["name"]["tourism"][!"building"];
+  way["name"]["office"][!"building"];
+  way["name"]["leisure"][!"building"];
+  way["name"]["historic"][!"building"];
+  way["public_transport"~"^(platform|station)$"][!"building"];
+  relation["name"]["amenity"]["type"="multipolygon"][!"building"];
+  relation["name"]["tourism"]["type"="multipolygon"][!"building"];
+  relation["name"]["leisure"]["type"="multipolygon"][!"building"];
+);
+out tags center;"""
 
 
 @dataclass

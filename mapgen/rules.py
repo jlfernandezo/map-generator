@@ -17,6 +17,9 @@ DEFAULT_RULES: dict = {
     "context": "auto",
     "driving_side": "auto",  # auto: según el país; o "right" / "left"
     "lane_width": 3.3,
+    # Velocidades máximas (km/h) que se asumen en el grafo de calles cuando OSM no trae ``maxspeed``.
+    # Vacío: las generales del país. Claves: urban, rural, motorway, o un tipo de vía (living_street, service, track…).
+    "speeds": {},
     # Por tipo de vía (etiqueta highway):
     #   width        ancho de calzada en metros si OSM no trae lanes ni width
     #   lanes        pistas totales que se asumen
@@ -95,7 +98,7 @@ def _merge(base: dict, extra: dict, where: str = "") -> dict:
     for key, value in extra.items():
         if isinstance(value, dict) and isinstance(base.get(key), dict):
             _merge(base[key], value, f"{where}{key}.")
-        elif key in base or where.startswith("roads.") or where == "buildings.default_roofs.":
+        elif key in base or where.startswith("roads.") or where in ("buildings.default_roofs.", "speeds."):
             base[key] = value
         else:
             raise ValueError(f"Regla desconocida: {where}{key}")

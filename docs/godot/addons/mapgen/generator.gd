@@ -28,6 +28,8 @@ const NEGATED := {
 	"photos": "--no-photos",
 	"landmarks": "--no-landmarks",
 	"collision": "--no-collision",
+	"graph": "--no-graph",
+	"places": "--no-places",
 }
 const VALUES := {
 	"ground": "--ground",
