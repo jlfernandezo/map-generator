@@ -361,9 +361,14 @@ Todo sale de lo que OpenStreetMap ya sabe del lugar, con reglas que valen en cua
   Nada cae sobre un tronco ni dentro de un muro: un bicicletero se corre a lo largo de la vereda hasta
   caber, o lleva menos bicicletas, y solo va donde el suelo bajo él es casi plano (15 cm de desnivel).
 
-Todo el mobiliario (faroles, bancos, semáforos, autos, basureros, bicicleteros…) se apoya en lo más alto
-del suelo bajo lo que lo toca, sea pata, rueda o base, también al borde de la vereda o en pendiente: nada
-atraviesa el piso. Vale también para los modelos propios de `--models`.
+Todo el mobiliario se apoya en el suelo sin atravesarlo, también al borde de la vereda o en pendiente,
+y vale también para los modelos propios de `--models`. Lo que en la realidad sigue la pendiente, los autos
+y los bicicleteros, se inclina con ella: se ajusta un plano al suelo bajo su planta y se sube lo justo para
+que ninguna rueda quede bajo tierra (con un tope de 35 % de inclinación). Lo que se planta a plomo
+(faroles, postes, semáforos, bancos, basureros, buzones) queda vertical, apoyado en lo más alto del suelo
+bajo lo que lo toca.
+
+![Autos estacionados en una calle empinada de San Francisco, inclinados con ella](docs/pendiente.jpg)
 
   ![Bicicleteros de Ámsterdam junto a los árboles del canal](docs/mobiliario.jpg)
 
@@ -911,6 +916,8 @@ Detalles de cómo viene el modelo:
   [`docs/godot/addons/mapgen`](docs/godot/addons/mapgen) a `addons/` de tu proyecto y actívalo en
   *Proyecto → Configuración → Complementos* antes de importar: cada grupo llega como `MultiMeshInstance3D`.
   Importa con el editor abierto; la importación sin ventana (`--headless`) no guarda las posiciones.
+  Las copias que siguen la pendiente (autos, bicicleteros) traen su inclinación en el giro de cada copia,
+  y el complemento la respeta.
 - **Probado en Godot 4.5:** importación sin errores, colisiones, luces, materiales que brillan, los dos
   scripts de ejemplo y el complemento.
 - **Materiales:** `Ground_<suelo>` (`Ground_Grass`, `Ground_Paved`…), `RoadsUnpaved`, `Concrete`, `Facade_*`, `Roof_Tiles`, `Roof_Metal`, `Roof_Slate`, `Roof_Flat`, `Roof_Membrane`, `Roof_Cool`, `Roof_Pavers`, `Roof_Green`, `Roads`, `Sidewalks`, `Markings`, `Water`,

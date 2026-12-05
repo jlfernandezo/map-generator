@@ -1138,6 +1138,13 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             return np.zeros(0)
         return layers.ground_under(ground_z, xy, yaw, layers.contact_box([m for m, _ in prims]))[0]
 
+    def seat_tilted(xy: np.ndarray, yaw, prims) -> np.ndarray:
+        """Columnas (z, dz/dx, dz/dy) para un objeto que sigue la pendiente del suelo: autos, bicicleteros."""
+        if not len(xy):
+            return np.zeros((0, 3))
+        z, gx, gy, _ = layers.ground_plane(ground_z, xy, yaw, layers.contact_box([m for m, _ in prims]))
+        return np.column_stack([z, gx, gy])
+
     LAMP_COLOUR = props.kelvin_rgb(opts.light_temperature)
 
     def model_prims(key: str, builtin) -> tuple[list, float]:
@@ -1446,8 +1453,10 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             for kind, members in sorted(groups.items()):
                 shape, tone = streetlife.CAR_KINDS[kind]
                 prims, _ = model_prims(f"car_{shape}_{tone + 1}", lambda: streetlife.car(shape, tone))
-                z[members] = seat_z(xy[members], np.array([kept[i][2] for i in members]), prims)
-                nodes.append(Node(f"ParkedCars_{shape}_{tone + 1}", prims, np.array([[*kept[i][:2], float(z[i]), kept[i][2], 1.0, 1.0] for i in members])))
+                seat = seat_tilted(xy[members], np.array([kept[i][2] for i in members]), prims)
+                z[members] = seat[:, 0]
+                nodes.append(Node(f"ParkedCars_{shape}_{tone + 1}", prims,
+                                  np.array([[*kept[i][:2], h, kept[i][2], 1.0, 1.0, gx, gy] for i, (h, gx, gy) in zip(members, seat)])))
             furniture["parked_cars"] = [_godot(x, y, h) + [round(float(yaw), 3)] for (x, y, yaw), h in zip(kept, z)]
             stats["parked_cars"] = len(kept)
 
@@ -1492,9 +1501,9 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                     def clear(px, py, half=half, depth=depth):
                         if streetlife.hits_trunk(px, py, yaw, half, depth, trunk_xy) or not own_area.contains(Point(px, py)):
                             return False
-                        if half > 0.5:  # algo largo, solo donde el suelo es casi plano: si no, un extremo queda colgando
-                            high, low = layers.ground_under(ground_z, [[px, py]], [yaw], (-half, half, -depth, depth))
-                            if high[0] - low[0] > streetlife.MAX_GROUND_STEP:
+                        if half > 0.5:  # algo largo sigue la pendiente, pero el suelo bajo él tiene que ser parejo
+                            bump = layers.ground_plane(ground_z, [[px, py]], [yaw], (-half, half, -depth, depth))[3]
+                            if bump[0] > streetlife.MAX_GROUND_STEP:
                                 return False
                         box = shapely.Polygon(streetlife.footprint(px, py, yaw, half, depth))
                         return walls_tree is None or not len(walls_tree.query(box, predicate="intersects"))
@@ -1525,8 +1534,13 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                     name, model, build = builders[key]
                 prims, _ = model_prims(model, build)
                 xy = np.array([placed[i][1:3] for i in rows])
-                z[rows] = seat_z(xy, np.array([placed[i][3] for i in rows]), prims)
-                nodes.append(Node(name, prims, np.array([[*placed[i][1:3], float(z[i]), placed[i][3], 1.0, 1.0] for i in rows])))
+                yaws = np.array([placed[i][3] for i in rows])
+                if key.startswith("bicycle_parking_"):  # el bicicletero sigue la pendiente; lo demás queda a plomo
+                    seat = seat_tilted(xy, yaws, prims)
+                else:
+                    seat = np.column_stack([seat_z(xy, yaws, prims), np.zeros(len(rows)), np.zeros(len(rows))])
+                z[rows] = seat[:, 0]
+                nodes.append(Node(name, prims, np.array([[*placed[i][1:3], h, placed[i][3], 1.0, 1.0, gx, gy] for i, (h, gx, gy) in zip(rows, seat)])))
             for kind in ("waste_basket", "bicycle_parking", "post_box", "drinking_water"):
                 rows = [(x, y, h, yaw) for (k, x, y, yaw, _), h in zip(placed, z) if k == kind]
                 if rows:

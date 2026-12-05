@@ -13,15 +13,38 @@ func _get_supported_extensions() -> PackedStringArray:
 	return PackedStringArray([EXTENSION])
 
 
+## Nombres de los nodos con la extensión, anotados al ir creándose: en Godot 4.5 ``state.get_scene_node()`` ya no
+## los da en ``_import_post`` y el nodo que llega a ``_import_node`` se reemplaza después. Al final se buscan por
+## nombre en la escena terminada.
+var _pending: Array = []
+
+
+func _import_preflight(_state: GLTFState, _extensions: PackedStringArray) -> Error:
+	_pending.clear()
+	return OK
+
+
+func _import_node(_state: GLTFState, _gltf_node: GLTFNode, json: Dictionary, node: Node) -> Error:
+	var extensions: Dictionary = json.get("extensions", {})
+	if extensions.has(EXTENSION):
+		_pending.append([String(node.name), extensions[EXTENSION].get("attributes", {})])
+	return OK
+
+
 func _import_post(state: GLTFState, root: Node) -> Error:
-	var nodes: Array = state.json.get("nodes", [])
-	for index in nodes.size():
-		var extensions: Dictionary = nodes[index].get("extensions", {})
-		if not extensions.has(EXTENSION):
+	var pending := _pending.duplicate()
+	_pending.clear()
+	var by_name := {}
+	for found in root.find_children("*", "", true, false):
+		if found is ImporterMeshInstance3D or found is MeshInstance3D:
+			by_name.get_or_add(String(found.name), []).append(found)
+	for entry in pending:
+		var matches: Array = by_name.get(entry[0], [])
+		if matches.is_empty():
 			continue
-		var attributes: Dictionary = extensions[EXTENSION].get("attributes", {})
-		var node := state.get_scene_node(index)
-		if node == null or not attributes.has("TRANSLATION"):
+		var node: Node = matches.pop_front()
+		var attributes: Dictionary = entry[1]
+		if not attributes.has("TRANSLATION"):
 			continue
 		var mesh: Mesh = null
 		if node is ImporterMeshInstance3D:
@@ -30,9 +53,9 @@ func _import_post(state: GLTFState, root: Node) -> Error:
 			mesh = node.mesh
 		if mesh == null:
 			continue
-		var places := _floats(state, attributes["TRANSLATION"], 3)
-		var turns := _floats(state, attributes.get("ROTATION", -1), 4)
-		var sizes := _floats(state, attributes.get("SCALE", -1), 3)
+		var places := _floats(state, int(attributes["TRANSLATION"]), 3)
+		var turns := _floats(state, int(attributes.get("ROTATION", -1)), 4)
+		var sizes := _floats(state, int(attributes.get("SCALE", -1)), 3)
 		var count := places.size() / 3
 		var multimesh := MultiMesh.new()
 		multimesh.transform_format = MultiMesh.TRANSFORM_3D

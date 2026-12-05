@@ -84,7 +84,8 @@ class MeshBuilder:
 class Node:
     name: str
     primitives: list[tuple[MeshBuilder, int]] = field(default_factory=list)  # (malla, índice de material)
-    # Copias del mismo modelo: filas (x, y, z, giro en radianes, escala horizontal, escala vertical).
+    # Copias del mismo modelo: filas (x, y, z, giro en radianes, escala horizontal, escala vertical) y, si la
+    # copia sigue la pendiente del suelo, dos columnas más: la pendiente dz/dx y dz/dy bajo ella.
     instances: np.ndarray | None = None
     # Luces (KHR_lights_punctual): dicts con x, y, z, color, intensity, range y, para focos, cone (grados); apuntan hacia abajo.
     lights: list[dict] | None = None
@@ -93,13 +94,56 @@ class Node:
     extras: dict | None = None
 
 
+def instance_rotations(instances: np.ndarray) -> np.ndarray:
+    """Matrices de giro (N, 3, 3), con Z arriba, de cada copia: primero el giro, después la inclinación.
+
+    La inclinación lleva el eje vertical del modelo a la normal del suelo, con pendiente (dz/dx, dz/dy)."""
+    inst = np.asarray(instances, dtype=np.float64).reshape(-1, max(6, np.shape(instances)[-1] if len(instances) else 6))
+    c, s = np.cos(inst[:, 3]), np.sin(inst[:, 3])
+    zero, one = np.zeros(len(inst)), np.ones(len(inst))
+    yaw = np.stack([np.stack([c, -s, zero], -1), np.stack([s, c, zero], -1), np.stack([zero, zero, one], -1)], 1)
+    if inst.shape[1] < 8:
+        return yaw
+    n = np.stack([-inst[:, 6], -inst[:, 7], one], -1)
+    n /= np.linalg.norm(n, axis=1, keepdims=True)
+    # Rodrigues: giro que lleva (0, 0, 1) a n, en torno a (0, 0, 1) × n.
+    k = np.stack([-n[:, 1], n[:, 0], zero], -1)
+    sin_a, cos_a = np.linalg.norm(k, axis=1), n[:, 2]
+    k = np.divide(k, sin_a[:, None], out=np.zeros_like(k), where=sin_a[:, None] > 1e-12)
+    cross = np.zeros((len(inst), 3, 3))
+    cross[:, 0, 1], cross[:, 0, 2], cross[:, 1, 0], cross[:, 1, 2], cross[:, 2, 0], cross[:, 2, 1] = -k[:, 2], k[:, 1], k[:, 2], -k[:, 0], -k[:, 1], k[:, 0]
+    tilt = np.eye(3)[None] + sin_a[:, None, None] * cross + (1 - cos_a)[:, None, None] * (cross @ cross)
+    return tilt @ yaw
+
+
+def _quaternions(rot: np.ndarray) -> np.ndarray:
+    """Cuaterniones (x, y, z, w) de matrices de giro (N, 3, 3)."""
+    out = np.zeros((len(rot), 4))
+    for i, m in enumerate(rot):
+        t = np.trace(m)
+        if t > 0:
+            r = np.sqrt(1 + t) * 2
+            out[i] = [(m[2, 1] - m[1, 2]) / r, (m[0, 2] - m[2, 0]) / r, (m[1, 0] - m[0, 1]) / r, r / 4]
+        else:
+            a = int(np.argmax(np.diag(m)))
+            b, c = (a + 1) % 3, (a + 2) % 3
+            r = np.sqrt(1 + m[a, a] - m[b, b] - m[c, c]) * 2
+            q = np.zeros(4)
+            q[a], q[b], q[c], q[3] = r / 4, (m[b, a] + m[a, b]) / r, (m[c, a] + m[a, c]) / r, (m[c, b] - m[b, c]) / r
+            out[i] = q
+    return out
+
+
+GLTF_AXES = np.array([[1.0, 0.0, 0.0], [0.0, 0.0, 1.0], [0.0, -1.0, 0.0]])  # (x, y, z) con Z arriba -> (x, z, -y)
+
+
 def bake_instances(mesh: MeshBuilder, instances: np.ndarray) -> MeshBuilder:
     """Una sola malla con todas las copias, para motores sin instanciado."""
     pos, nrm, uv, col, idx = mesh.arrays()
     out = MeshBuilder()
-    for x, y, z, yaw, sxy, sz in np.asarray(instances, dtype=np.float64):
-        c, s = np.cos(yaw), np.sin(yaw)
-        rot = np.array([[c, -s, 0], [s, c, 0], [0, 0, 1]])
+    inst = np.asarray(instances, dtype=np.float64)
+    for row, rot in zip(inst, instance_rotations(inst)):
+        x, y, z, _, sxy, sz = row[:6]
         out.add((pos * [sxy, sxy, sz]) @ rot.T + [x, y, z], nrm @ rot.T, idx, uv, col)
     return out
 
@@ -390,15 +434,16 @@ def write_glb(
         entry = {"name": node.name, "mesh": len(gl_meshes) - 1}
         if instances is not None and instancing:
             inst = np.asarray(instances, dtype=np.float64)
-            half = inst[:, 3] / 2
-            zeros = np.zeros(len(inst))
+            if inst.shape[1] >= 8:
+                rotation = _quaternions(GLTF_AXES[None] @ instance_rotations(inst) @ GLTF_AXES.T[None])
+            else:
+                half, zeros = inst[:, 3] / 2, np.zeros(len(inst))
+                rotation = np.stack([zeros, np.sin(half), zeros, np.cos(half)], axis=1)
             entry["extensions"] = {
                 "EXT_mesh_gpu_instancing": {
                     "attributes": {
                         "TRANSLATION": add_accessor(_to_gltf_axes(inst[:, :3]), 5126, "VEC3", None),
-                        "ROTATION": add_accessor(
-                            np.stack([zeros, np.sin(half), zeros, np.cos(half)], axis=1).astype(np.float32), 5126, "VEC4", None
-                        ),
+                        "ROTATION": add_accessor(rotation.astype(np.float32), 5126, "VEC4", None),
                         "SCALE": add_accessor(np.stack([inst[:, 4], inst[:, 5], inst[:, 4]], axis=1).astype(np.float32), 5126, "VEC3", None),
                     }
                 }

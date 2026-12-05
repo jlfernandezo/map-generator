@@ -1299,3 +1299,29 @@ def ground_under(sample, xy: np.ndarray, yaw: np.ndarray, box, step: float = 0.4
     py = xy[:, 1:2] + s * grid[None, :, 0] + c * grid[None, :, 1]
     z = np.asarray(sample(np.column_stack([px.ravel(), py.ravel()])), float).reshape(len(xy), len(grid))
     return z.max(axis=1), z.min(axis=1)
+
+
+MAX_TILT = 0.35  # pendiente máxima que se le da a un objeto (35 %): más allá queda horizontal en ese sentido
+
+
+def ground_plane(sample, xy, yaw, box, step: float = 0.4, max_slope: float = MAX_TILT):
+    """Plano del suelo bajo cada objeto, para que lo siga (un auto, un bicicletero).
+
+    Ajusta un plano por mínimos cuadrados al suelo bajo el rectángulo ``box`` (girado ``yaw``) y lo sube lo justo
+    para que ningún punto de ese rectángulo quede bajo tierra. Da (z en el centro, dz/dx, dz/dy, rugosidad): la
+    rugosidad es cuánto se aparta el suelo del plano, lo que queda colgando en algún punto."""
+    xy = np.asarray(xy, float).reshape(-1, 2)
+    yaw = np.broadcast_to(np.asarray(yaw, float), (len(xy),))
+    grid = _box_grid(box, step)
+    c, s = np.cos(yaw)[:, None], np.sin(yaw)[:, None]
+    dx = c * grid[None, :, 0] - s * grid[None, :, 1]
+    dy = s * grid[None, :, 0] + c * grid[None, :, 1]
+    z = np.asarray(sample(np.column_stack([(xy[:, 0:1] + dx).ravel(), (xy[:, 1:2] + dy).ravel()])), float).reshape(dx.shape)
+    design = np.stack([np.ones_like(dx), dx, dy], -1)
+    normal = np.einsum("ngi,ngj->nij", design, design) + np.eye(3)[None] * 1e-9
+    coef = np.linalg.solve(normal, np.einsum("ngi,ng->ni", design, z)[..., None])[..., 0]
+    slope = coef[:, 1:]
+    size = np.linalg.norm(slope, axis=1, keepdims=True)
+    slope = np.where(size > max_slope, slope * max_slope / np.maximum(size, 1e-12), slope)
+    rest = z - slope[:, 0:1] * dx - slope[:, 1:2] * dy
+    return rest.max(axis=1), slope[:, 0], slope[:, 1], rest.max(axis=1) - rest.min(axis=1)

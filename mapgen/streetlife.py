@@ -515,7 +515,7 @@ def bike_rack(bikes: int, seed: int) -> dict:
 RACK_SLOT = 0.75
 RACK_DEPTH = 0.9  # media bicicleta a cada lado de los arcos
 TRUNK_CLEARANCE = 0.45
-MAX_GROUND_STEP = 0.15  # desnivel máximo bajo un objeto largo (bicicletero)
+MAX_GROUND_STEP = 0.15  # cuánto puede apartarse el suelo del plano bajo un objeto largo (bicicletero)
 
 
 def rack_half_length(bikes: int) -> float:

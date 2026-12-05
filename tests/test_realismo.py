@@ -928,3 +928,31 @@ def test_furniture_rests_on_highest_ground_under_it():
     # Girado 90°, el largo queda a lo largo de y y la pendiente en x pesa menos.
     high90, low90 = ground_under(slope, [[0.0, 0.0]], [math.pi / 2], (x0, x1, y0, y1))
     assert high90[0] - low90[0] < high[0] - low[0]
+
+
+def test_cars_and_racks_follow_the_slope():
+    """Un objeto que sigue la pendiente se inclina con el suelo y ningún punto de su planta queda bajo tierra."""
+    from mapgen.gltf import GLTF_AXES, MeshBuilder, Node, _quaternions, bake_instances, instance_rotations
+    from mapgen.layers import ground_plane
+
+    def hill(pts):  # 12 % hacia +x, 5 % hacia -y, con una vereda de 15 cm desde y > 1
+        return 0.12 * pts[:, 0] - 0.05 * pts[:, 1] + np.where(pts[:, 1] > 1.0, 0.15, 0.0)
+
+    box = (-2.2, 2.2, -0.9, 0.9)
+    z, gx, gy, bump = ground_plane(hill, [[3.0, 0.0]], [0.4], box)
+    assert abs(gx[0] - 0.12) < 0.03 and abs(gy[0] + 0.05) < 0.1 and bump[0] < 0.2
+    # Una caja con la planta del auto, apoyada así, no tiene ningún vértice de abajo bajo el suelo.
+    m = MeshBuilder()
+    xs, ys = np.meshgrid(np.linspace(box[0], box[1], 12), np.linspace(box[2], box[3], 6))
+    pts = np.column_stack([xs.ravel(), ys.ravel(), np.zeros(xs.size)])
+    m.add(pts, np.tile([0.0, 0.0, 1.0], (len(pts), 1)), np.zeros((0, 3), dtype=np.uint32), np.zeros((len(pts), 2)), np.ones((len(pts), 3)))
+    placed = bake_instances(m, np.array([[3.0, 0.0, z[0], 0.4, 1.0, 1.0, gx[0], gy[0]]])).arrays()[0]
+    assert np.all(placed[:, 2] >= hill(placed[:, :2]) - 0.02)
+    # La normal del modelo es la del plano, y en glTF el giro es un cuaternión unitario.
+    up = instance_rotations(np.array([[0, 0, 0, 0.4, 1, 1, gx[0], gy[0]]]))[0] @ [0, 0, 1]
+    assert np.allclose(up, np.array([-gx[0], -gy[0], 1]) / np.linalg.norm([-gx[0], -gy[0], 1]))
+    q = _quaternions(GLTF_AXES[None] @ instance_rotations(np.array([[0, 0, 0, 0.4, 1, 1, gx[0], gy[0]]])) @ GLTF_AXES.T[None])
+    assert abs(np.linalg.norm(q) - 1) < 1e-9
+    # Sin pendiente queda igual que antes: solo el giro.
+    assert np.allclose(instance_rotations(np.array([[0, 0, 0, 0.4, 1, 1, 0, 0]])), instance_rotations(np.array([[0, 0, 0, 0.4, 1, 1]])))
+    assert Node("x").instances is None
