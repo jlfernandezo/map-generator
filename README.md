@@ -277,7 +277,14 @@ palmeras llevan hojas de folíolos y las coníferas, pisos de ramas con agujas. 
 que se alivianan solos (ver [Archivos livianos](#archivos-livianos)), de la copa se quitan ramilletes
 enteros y los que quedan crecen, en vez de deformarla.
 
-**Techos.** Sobre los techos planos va lo que suele haber: salida de la escalera, estanque de agua en
+![Techos con desgaste, palmeras que no pierden la copa de lejos, alero con caballete y hastial liso](docs/techos.jpg)
+
+**Techos.** Ningún techo es de un solo color: llevan manchas y desgaste que cambian a lo largo del techo
+(con la misma lógica, sin costuras, que el suelo), una franja más sucia junto al pretil en los planos y la
+parte baja más oscura junto al alero en los inclinados. Los inclinados llevan caballete sobre la
+cumbrera y las limatesas y, si el edificio no está pegado a otro, alero: el techo sobresale 30–45 cm
+con su plafón y una tabla en el borde. El hastial bajo un techo a dos aguas es muro liso del mismo color
+que la fachada. Sobre los techos planos va lo que suele haber: salida de la escalera, estanque de agua en
 los edificios de vivienda, equipos de aire, ductos, y tragaluces en fila en galpones y grandes
 tiendas. Las casas con techo inclinado llevan chimenea, salvo en climas cálidos. Todo depende del
 uso, la altura y el identificador del edificio, y `--no-roof-details` lo quita.
@@ -856,7 +863,7 @@ El complemento trae además:
 
 ## En Godot 4
 
-1. Copia el `.glb` (y el `.json` si lo vas a usar) dentro de tu proyecto. Godot lo importa solo.
+1. Copia el `.glb` junto con su `.glb.import` (y el `.json` si lo vas a usar) dentro de tu proyecto. Godot lo importa solo.
 2. Arrastra el `.glb` a una escena.
 
 Detalles de cómo viene el modelo:
@@ -878,6 +885,12 @@ Detalles de cómo viene el modelo:
   scripts de ejemplo y el complemento.
 - **Materiales:** `Ground_<suelo>` (`Ground_Grass`, `Ground_Paved`…), `RoadsUnpaved`, `Concrete`, `Facade_*`, `Roof_Tiles`, `Roof_Metal`, `Roof_Slate`, `Roof_Flat`, `Roads`, `Sidewalks`, `Markings`, `Water`,
   `Leaves`, `Bark` y `Props`. El color de cada edificio, árbol y mueble va en el color por vértice.
+- **El `.glb.import` que va al lado:** al importar, Godot simplifica cada malla para verla de lejos (LOD).
+  Con las copas y el pasto, hechos de láminas caladas, esa simplificación las borra: a 150 m las palmeras
+  quedan en palos. mapgen deja junto a cada `.glb` un `.glb.import` que apaga el LOD solo en `Trees_*` y
+  `Grass_*`; edificios, terreno y calles lo conservan. Si el `.import` ya existe (Godot lo escribe al
+  importar), solo se completa cuando no tiene ajustes por malla, y no se toca si tú ya los cambiaste. Si
+  copiaste el `.glb` sin él, en la pestaña *Import* pon *Generate LODs* en *Disable* para esas mallas.
 - **Texturas grandes:** para mapas extensos, en la pestaña *Import* del `.glb` conviene dejar las texturas
   en *VRAM Compressed*.
 

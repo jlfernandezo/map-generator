@@ -715,7 +715,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                 sign_material = material("ShopSigns", image=sheet, image_mime="image/png", roughness=0.6, **glow)
             road_lines = unary_union([f.geom for f in features if f.kind == "road"]) if shop_signs else None
         details = {"shopfronts": 0, "parapets": 0, "rooftop_units": 0, "beacons": 0, "floodlit": 0, "pitched_roofs": 0,
-                   "ground_floors": 0, "cornices": 0, "balconies": 0, "roof_extras": 0, "chimneys": 0, "shop_signs": 0, "awnings": 0, "party_walls": 0}  # fmt: skip
+                   "ground_floors": 0, "cornices": 0, "balconies": 0, "roof_extras": 0, "chimneys": 0, "shop_signs": 0, "awnings": 0, "party_walls": 0, "eaves": 0, "ridges": 0}  # fmt: skip
 
         builders: dict[tuple[int, int], MeshBuilder] = {}
         trims: dict[tuple[int, int], MeshBuilder] = {}  # molduras y balcones: sin colisión y fuera de la vista lejana
@@ -881,7 +881,10 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             roof_cell = float(np.clip(math.sqrt(poly.area) / 10.0, 0.8, 3.0))
             units: list = []
             if rise > 0:
-                layers.add_roof_gables(walls, poly, profile, eave, colour, roof_cell, faces)
+                if opts.facade_details:  # el hastial es muro liso: el de los medianeros, no un rincón de la fachada
+                    layers.add_roof_gables(builder(home, blind_material(style)), poly, profile, eave, colour, roof_cell, faces, facades.BLIND_SIZE_M)
+                else:
+                    layers.add_roof_gables(walls, poly, profile, eave, colour, roof_cell, faces)
                 rec["roof"] = shape
                 details["pitched_roofs"] += 1
             elif opts.roof_details and not lm:
@@ -916,6 +919,14 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                 for bx, by in layers.beacon_points(poly) if poly.area >= 150.0 else [(spot.x, spot.y)]:
                     layers.add_oriented_box(beacons, (bx, by), (1.0, 0.0), 0.45, 0.45, top - 0.2, top + 1.3, (1.0, 1.0, 1.0))
                     details["beacons"] += 1
+            # Alero: un techo inclinado sobresale del muro, salvo si está pegado a otro edificio.
+            roof_poly = poly
+            if rise > 0 and faces and opts.roof_details and not lm and min_height <= 0 and blind is None:
+                reach = 0.45 if homely else 0.3
+                wider = poly.buffer(reach, join_style="mitre", mitre_limit=2.0)
+                if all(int(j) == number for j in footprint_tree.query(wider.buffer(0.1), predicate="intersects")):
+                    roof_poly = wider
+                    details["eaves"] += 1
             roof_tint = layers.parse_colour(feat.tags.get("roof:colour") or feat.tags.get("roof:color"))
             satellite_roof = not catalog and height <= opts.roof_satellite_max_height and roof_tint is None
             if catalog:
@@ -940,9 +951,9 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                 aligned = lambda v, c=centre, a=long_axis, b=short_axis, k=roof_size: np.stack([(v[:, :2] - c) @ a, (v[:, :2] - c) @ b], axis=1) / k
             for index, chunk in enumerate(chunks):
                 if satellite_roof:
-                    part = shapely.clip_by_rect(poly, chunk.x0, chunk.y0, chunk.x1, chunk.y1)
+                    part = shapely.clip_by_rect(roof_poly, chunk.x0, chunk.y0, chunk.x1, chunk.y1)
                 else:
-                    part = poly if index == home else None
+                    part = roof_poly if index == home else None
                 for roof_part in layers.polygons_of(part):
                     if satellite_roof:
                         target, uv_fn, tint = builder(index, chunk.material), (lambda v, c=chunk: c.uv(v[:, 0], v[:, 1])), None
@@ -952,11 +963,15 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                         target, uv_fn = builder(index, roof_mat()), (lambda v: v / 6.0)
                         tint = roof_tint if roof_tint is not None else colour * 0.9
                     if rise > 0:
-                        layers.add_shaped_roof(target, roof_part, profile, eave, uv_fn, tint, roof_cell, faces)
+                        layers.add_shaped_roof(target, roof_part, profile, eave, uv_fn, tint, roof_cell, faces, wear=tint is not None)
+                        if tint is not None and index == home and opts.roof_details:
+                            ridges = layers.ridge_lines(roof_poly, faces)
+                            layers.add_ridges(target, ridges, profile, eave, uv_fn(np.array([[0.0, 0.0]]))[0], np.asarray(tint, dtype=np.float32) * 0.82)
+                            details["ridges"] += len(ridges)
                         continue
-                    verts, idx = layers.triangulate(roof_part)
-                    if len(idx):
-                        target.add(np.column_stack([verts, np.full(len(verts), top)]), layers.UP, idx, uv_fn(verts), tint)
+                    layers.add_flat_roof(target, roof_part, top, uv_fn, tint, poly, wear=tint is not None)
+            if roof_poly is not poly:
+                layers.add_eaves(trim(home, material("BuildingTrim", roughness=0.85)), poly, roof_poly, profile, eave, colour * 0.9, faces)
             stats["buildings"] += 1
         for index, chunk in enumerate(chunks):
             prims = [(mesh, mat) for (ci, mat), mesh in sorted(builders.items(), key=lambda kv: kv[0]) if ci == index and not mesh.empty]

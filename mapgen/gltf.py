@@ -468,6 +468,45 @@ def write_glb(
         fh.write(json_bytes)
         fh.write(struct.pack("<I4s", len(buffer), b"BIN\x00"))
         fh.write(buffer)
+    write_godot_import(path, [m["name"] for m in gl_meshes])
+
+
+# Follaje hecho de láminas caladas: el LOD automático de Godot (que crea al importar cualquier .glb) las junta
+# hasta borrarlas, y de lejos las palmeras quedan en palos. Para estas mallas se apaga; el resto lo conserva.
+NO_LOD_PREFIXES = ("Trees_", "Grass_", "Shrubs_", "Scrub_")
+
+
+def godot_import_text(mesh_names: list[str], scene_name: str = "Map") -> str | None:
+    """Bloque ``_subresources`` del ``.glb.import`` de Godot que apaga el LOD de las mallas de follaje."""
+    names = sorted({n for n in mesh_names if n.startswith(NO_LOD_PREFIXES)})
+    if not names:
+        return None
+    rows = ",\n".join(f'"{scene_name}_{n}": {{\n"generate/lods": 2\n}}' for n in names)
+    return '_subresources={\n"meshes": {\n' + rows + "\n}\n}"
+
+
+def write_godot_import(path: str, mesh_names: list[str]) -> None:
+    """Deja junto al .glb su ``.import`` de Godot con el LOD del follaje apagado.
+
+    Godot respeta un ``.import`` que ya existe. Si el archivo ya está (con su uid), solo se cambia un
+    ``_subresources={}`` vacío; uno con ajustes propios no se toca."""
+    block = godot_import_text(mesh_names)
+    if block is None:
+        return
+    target = str(path) + ".import"
+    try:
+        with open(target, encoding="utf-8") as fh:
+            text = fh.read()
+    except OSError:
+        text = None
+    if text is None:
+        text = '[remap]\n\nimporter="scene"\n\n[params]\n\n' + block + "\n"
+    elif "_subresources={}" in text:
+        text = text.replace("_subresources={}", block, 1)
+    else:
+        return
+    with open(target, "w", encoding="utf-8") as fh:
+        fh.write(text)
 
 
 # ------------------------------------------------------------------- lectura

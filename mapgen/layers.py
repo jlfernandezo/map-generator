@@ -568,20 +568,21 @@ def roof_profile(poly: Polygon, shape: str, tags: dict, height: float, pitch: fl
         d = shapely.distance(shapely.points(np.asarray(xy)), boundary)
         return np.clip(d / inradius, 0.0, 1.0)
 
+    # Las aguas planas siguen bajando fuera de la planta (hasta -1): así el alero continúa la pendiente.
     if shape == "gabled":
-        fn = lambda xy: rise * np.clip(1.0 - np.abs(across(xy)), 0.0, 1.0)
+        fn = lambda xy: rise * np.clip(1.0 - np.abs(across(xy)), -1.0, 1.0)
     elif shape == "round":
         fn = lambda xy: rise * np.sqrt(np.clip(1.0 - across(xy) ** 2, 0.0, 1.0))
     elif shape == "skillion":
-        fn = lambda xy: rise * np.clip((across(xy) + 1.0) / 2.0, 0.0, 1.0)
+        fn = lambda xy: rise * np.clip((across(xy) + 1.0) / 2.0, -1.0, 1.5)
     elif shape == "dome":
         fn = lambda xy: rise * np.sqrt(np.clip(1.0 - (1.0 - inward(xy)) ** 2, 0.0, 1.0))
     elif shape == "hipped" and simple:
         # Cuatro aguas sobre el rectángulo envolvente: sube con la distancia al lado más cercano.
         ratio = half_long / max(half_short, 1e-6)
-        fn = lambda xy: rise * np.clip(np.minimum(1.0 - np.abs(across(xy)), ratio * (1.0 - np.abs(along(xy)))), 0.0, 1.0)
+        fn = lambda xy: rise * np.clip(np.minimum(1.0 - np.abs(across(xy)), ratio * (1.0 - np.abs(along(xy)))), -1.0, 1.0)
     elif shape == "pyramidal" and simple:
-        fn = lambda xy: rise * np.clip(np.minimum(1.0 - np.abs(across(xy)), 1.0 - np.abs(along(xy))), 0.0, 1.0)
+        fn = lambda xy: rise * np.clip(np.minimum(1.0 - np.abs(across(xy)), 1.0 - np.abs(along(xy))), -1.0, 1.0)
     elif shape in ("hipped", "pyramidal"):
         fn = lambda xy: rise * inward(xy)
     else:
@@ -624,10 +625,37 @@ def roof_faces(poly: Polygon, shape: str) -> list[Polygon] | None:
     ]
 
 
-def add_shaped_roof(mesh: MeshBuilder, piece: Polygon, profile, eave: float, uv_fn, colour, cell: float, faces: list | None = None):
+ROOF_WEAR_CELL = 7.0  # metros: con esta grilla el color del techo cambia de un lugar a otro
+
+
+def roof_wear(xy: np.ndarray, rise: np.ndarray | None = None, edge: np.ndarray | None = None) -> np.ndarray:
+    """Factor de color por vértice de un techo: manchas y desgaste que cambian a escala de metros, más oscuro
+    junto al alero (agua, musgo) en uno inclinado (``rise``: alto sobre el alero) y junto al pretil en uno plano
+    (``edge``: distancia al borde)."""
+    x, y = xy[:, 0], xy[:, 1]
+    light = 0.55 * world_noise(x, y, 9.0, 11) + 0.45 * world_noise(x, y, 26.0, 12)
+    stain = np.clip(world_noise(x, y, 14.0, 13) * 1.8 - 0.5, 0.0, 1.0)
+    f = (1.0 + 0.16 * light) * (1.0 - 0.2 * stain)
+    if rise is not None:
+        f = f * (0.86 + 0.14 * np.clip(np.asarray(rise) / 1.2, 0.0, 1.0))
+    if edge is not None:
+        f = f * (0.8 + 0.2 * np.clip(np.asarray(edge) / 1.0, 0.0, 1.0))
+    return np.clip(f, 0.0, 1.2).astype(np.float32)
+
+
+def _wear_colours(colour, xy, rise=None, edge=None):
+    if colour is None:
+        return None
+    base = np.asarray(colour, dtype=np.float32).reshape(-1)[:3]
+    return np.clip(roof_wear(xy, rise, edge)[:, None] * base[None, :], 0.0, 1.0)
+
+
+def add_shaped_roof(mesh: MeshBuilder, piece: Polygon, profile, eave: float, uv_fn, colour, cell: float, faces: list | None = None,
+                    wear: bool = False):  # fmt: skip
     """Techo con pendiente sobre ``piece``; cada cara lleva su propia normal.
 
     Con ``faces`` (ver ``roof_faces``) cada agua es un plano exacto; sin ellas, la forma se aproxima cortando en celdas.
+    Con ``wear`` las aguas se cortan además en una grilla gruesa para que el color cambie a lo largo del techo.
     """
     parts: list[Polygon] = []
     if faces:
@@ -641,37 +669,132 @@ def add_shaped_roof(mesh: MeshBuilder, piece: Polygon, profile, eave: float, uv_
             parts = []
     if not parts:
         parts = split_by_grid(piece, piece.bounds, cell)
+    elif wear and colour is not None:
+        parts = [g for part in parts for g in split_by_grid(part, part.bounds, ROOF_WEAR_CELL)]
     for part in parts:
         verts, idx = triangulate(part)
         if not len(idx):
             continue
-        pos = np.column_stack([verts, eave + profile(verts)])[idx]
+        rise = profile(verts)
+        pos = np.column_stack([verts, eave + rise])[idx]
         tri = pos.reshape(-1, 3, 3)
         normal = np.cross(tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0])
         normal /= np.maximum(1e-9, np.linalg.norm(normal, axis=1, keepdims=True))
-        mesh.add(pos, np.repeat(normal, 3, axis=0), np.arange(len(pos)), uv_fn(verts[idx]), colour)
+        tone = _wear_colours(colour, verts[idx], rise[idx]) if wear else colour
+        mesh.add(pos, np.repeat(normal, 3, axis=0), np.arange(len(pos)), uv_fn(verts[idx]), tone)
 
 
-def add_roof_gables(mesh: MeshBuilder, poly: Polygon, profile, eave: float, colour, cell: float, faces: list | None = None):
+def add_flat_roof(mesh: MeshBuilder, piece: Polygon, z: float, uv_fn, colour, outline: Polygon | None = None, wear: bool = True) -> None:
+    """Techo plano con color por vértice: manchas a lo largo del techo y una franja más sucia junto al pretil
+    (``outline``: la planta entera, para medir la distancia al borde)."""
+    if not wear or colour is None:
+        verts, idx = triangulate(piece)
+        if len(idx):
+            mesh.add(np.column_stack([verts, np.full(len(verts), z)]), UP, idx, uv_fn(verts), colour)
+        return
+    edge_line = (outline if outline is not None else piece).boundary
+    rim = piece.difference(piece.buffer(-1.0)) if piece.area > 8.0 else piece
+    inner = piece.difference(rim) if rim is not piece else Polygon()
+    for part in [*polygons_of(rim), *[g for p in polygons_of(inner) for g in split_by_grid(p, p.bounds, ROOF_WEAR_CELL)]]:
+        verts, idx = triangulate(part)
+        if not len(idx):
+            continue
+        edge = shapely.distance(shapely.points(verts), edge_line)
+        mesh.add(np.column_stack([verts, np.full(len(verts), z)]), UP, idx, uv_fn(verts), _wear_colours(colour, verts, edge=edge))
+
+
+def _ring_marks(ring, faces: list | None, cell: float) -> np.ndarray:
+    """Puntos del anillo donde puede cambiar la pendiente del techo: vértices y cruces con el borde de cada agua."""
+    if not faces:
+        return np.asarray(ring.segmentize(cell).coords)
+    marks = [0.0, ring.length]
+    for face in faces:
+        try:
+            hits = ring.intersection(face.boundary)
+        except shapely.errors.GEOSException:
+            continue
+        for geom in getattr(hits, "geoms", [hits]):
+            marks += [float(ring.project(shapely.Point(c))) for c in geom.coords] if not geom.is_empty and geom.geom_type in ("Point", "LineString") else []
+    marks += [float(ring.project(shapely.Point(c))) for c in ring.coords[:-1]]
+    marks = sorted(set(round(v, 3) for v in marks))
+    return np.array([ring.interpolate(d).coords[0] for d in marks])
+
+
+def add_eaves(trim: MeshBuilder, poly: Polygon, outer: Polygon, profile, eave: float, trim_colour, faces: list | None, fascia: float = 0.18) -> None:
+    """Alero: la parte del techo que sobresale (``outer`` menos ``poly``), su tapa de abajo y la tabla del borde.
+
+    El techo mismo se dibuja sobre ``outer``; aquí va lo que se ve desde la calle: el plafón y la tapa frontal."""
+    under = outer.difference(poly)
+    for part in polygons_of(under):
+        verts, idx = triangulate(part)
+        if not len(idx):
+            continue
+        z = eave + profile(verts) - 0.03
+        tri = idx.reshape(-1, 3)[:, ::-1].ravel()  # mira hacia abajo
+        trim.add(np.column_stack([verts, z]), -UP, tri, np.full((len(verts), 2), 0.004), trim_colour)
+    outer = orient(outer, 1.0)
+    for ring in [outer.exterior, *outer.interiors]:
+        xy = _ring_marks(ring, faces, 1.0)
+        top = eave + profile(xy)
+        for k in range(len(xy) - 1):
+            p0, p1 = xy[k], xy[k + 1]
+            length = float(np.linalg.norm(p1 - p0))
+            if length < 1e-4:
+                continue
+            normal = np.array([(p1[1] - p0[1]) / length, -(p1[0] - p0[0]) / length, 0.0], dtype=np.float32)
+            trim.add([[p0[0], p0[1], top[k] - fascia], [p1[0], p1[1], top[k + 1] - fascia], [p1[0], p1[1], top[k + 1] + 0.02], [p0[0], p0[1], top[k] + 0.02]],
+                     normal, [0, 1, 2, 0, 2, 3], np.full((4, 2), 0.004), trim_colour)  # fmt: skip
+
+
+def ridge_lines(piece: Polygon, faces: list | None) -> list[LineString]:
+    """Cumbreras y limatesas: donde se juntan dos aguas, dentro del techo."""
+    if not faces or len(faces) < 2:
+        return []
+    out = []
+    for i in range(len(faces)):
+        for j in range(i + 1, len(faces)):
+            try:
+                seam = faces[i].boundary.intersection(faces[j].boundary).intersection(piece.buffer(-0.05))
+            except shapely.errors.GEOSException:
+                continue
+            for g in getattr(seam, "geoms", [seam]):
+                if g.geom_type == "LineString" and g.length > 0.3:
+                    out.append(g)
+    return out
+
+
+def add_ridges(mesh: MeshBuilder, lines: list, profile, eave: float, uv, colour, width: float = 0.28, height: float = 0.09) -> None:
+    """Caballetes sobre cumbreras y limatesas: un lomo de dos caras inclinadas que sigue la línea."""
+    for line in lines:
+        c = np.asarray(line.coords)
+        for a, b in zip(c[:-1], c[1:]):
+            d = b - a
+            n = float(np.linalg.norm(d))
+            if n < 0.2:
+                continue
+            side = np.array([-d[1], d[0]]) / n * width / 2
+            za, zb = eave + float(profile(np.array([a]))[0]), eave + float(profile(np.array([b]))[0])
+            for s in (1.0, -1.0):
+                pa, pb = a + side * s, b + side * s
+                quad = [[a[0], a[1], za + height], [b[0], b[1], zb + height], [pb[0], pb[1], zb - 0.02], [pa[0], pa[1], za - 0.02]]
+                q = np.asarray(quad, dtype=np.float32)
+                nrm = np.cross(q[1] - q[0], q[3] - q[0])
+                nrm /= max(1e-9, float(np.linalg.norm(nrm)))
+                if nrm[2] < 0:
+                    nrm = -nrm
+                    idx = [0, 1, 2, 0, 2, 3]
+                else:
+                    idx = [0, 2, 1, 0, 3, 2]
+                mesh.add(quad, nrm, idx, np.tile(np.asarray(uv, dtype=np.float32), (4, 1)), colour)
+
+
+def add_roof_gables(mesh: MeshBuilder, poly: Polygon, profile, eave: float, colour, cell: float, faces: list | None = None, metric: float | None = None):
     """Cierra el muro entre el alero y el techo donde este sube sobre el borde (hastiales)."""
     poly = orient(poly, 1.0)
     for ring in [poly.exterior, *poly.interiors]:
-        if faces:
-            # Con aguas planas basta cortar el borde donde cambia de agua: en cada tramo el techo sube recto.
-            marks = [0.0, ring.length]
-            for face in faces:
-                try:
-                    hits = ring.intersection(face.boundary)
-                except shapely.errors.GEOSException:
-                    continue
-                for geom in getattr(hits, "geoms", [hits]):
-                    marks += [float(ring.project(shapely.Point(c))) for c in geom.coords] if not geom.is_empty and geom.geom_type in ("Point", "LineString") else []
-            marks += [float(ring.project(shapely.Point(c))) for c in ring.coords[:-1]]
-            marks = sorted(set(round(v, 3) for v in marks))
-            xy = np.array([ring.interpolate(d).coords[0] for d in marks])
-        else:
-            xy = np.asarray(ring.segmentize(cell).coords)
-        rise = profile(xy)
+        # Con aguas planas basta cortar el borde donde cambia de agua: en cada tramo el techo sube recto.
+        xy = _ring_marks(ring, faces, cell)
+        rise = np.maximum(profile(xy), 0.0)
         for k in range(len(xy) - 1):
             if rise[k] < 0.03 and rise[k + 1] < 0.03:
                 continue
@@ -680,11 +803,17 @@ def add_roof_gables(mesh: MeshBuilder, poly: Polygon, profile, eave: float, colo
             if length < 1e-4:
                 continue
             normal = np.array([(p1[1] - p0[1]) / length, -(p1[0] - p0[0]) / length, 0.0], dtype=np.float32)
+            if metric:  # textura de muro liso que se repite cada ``metric`` metros (ver ``add_blind_wall``)
+                u0 = (abs(p0[0]) * 0.37 + abs(p0[1]) * 0.61) / metric
+                u1 = u0 + length / metric
+                uv = [[u0, -eave / metric], [u1, -eave / metric], [u1, -(eave + rise[k + 1]) / metric], [u0, -(eave + rise[k]) / metric]]
+            else:
+                uv = np.full((4, 2), 0.004)  # zona de muro liso de la textura
             mesh.add(
                 [[p0[0], p0[1], eave], [p1[0], p1[1], eave], [p1[0], p1[1], eave + rise[k + 1]], [p0[0], p0[1], eave + rise[k]]],
                 normal,
                 [0, 1, 2, 0, 2, 3],
-                np.full((4, 2), 0.004),  # zona de muro liso de la textura
+                uv,
                 colour,
             )
 

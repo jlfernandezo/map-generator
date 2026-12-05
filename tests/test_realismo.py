@@ -748,3 +748,71 @@ def test_shopfront_steps_down_a_slope():
     low_end = front[front[:, 0] > 36]
     assert low_end[:, 2].min() <= 10.0 - 0.15 * 40 + 0.05  # llega abajo, al final de la cuesta
     assert not filler.empty  # y sobre la vitrina que bajó entera queda muro liso
+
+
+# ------------------------------------------------------------------- techos
+
+
+def test_roof_wear_varies_and_darkens_eaves_and_edges():
+    from mapgen import layers
+
+    grid = np.mgrid[0:200:5.0, 0:200:5.0].reshape(2, -1).T
+    f = layers.roof_wear(grid)
+    assert np.array_equal(f, layers.roof_wear(grid)) and np.ptp(f) > 0.15  # manchas a lo largo de un techo grande
+    pts = np.array([[10.0, 10.0], [10.0, 10.0]])
+    assert layers.roof_wear(pts, rise=np.array([0.0, 2.0]))[0] < layers.roof_wear(pts, rise=np.array([0.0, 2.0]))[1]
+    assert layers.roof_wear(pts, edge=np.array([0.0, 3.0]))[0] < layers.roof_wear(pts, edge=np.array([0.0, 3.0]))[1]
+
+
+def test_flat_roof_has_dirty_rim():
+    from mapgen import layers
+    from mapgen.gltf import MeshBuilder
+
+    mesh, roof = MeshBuilder(), box(0, 0, 30, 20)
+    layers.add_flat_roof(mesh, roof, 12.0, lambda v: v / 4.0, [0.6, 0.6, 0.6], roof)
+    pos = np.concatenate([np.asarray(p, dtype=np.float32).reshape(-1, 3) for p in mesh._pos])
+    col = np.concatenate([np.asarray(c, dtype=np.float32).reshape(-1, 3) for c in mesh._col])
+    assert np.allclose(pos[:, 2], 12.0) and len(pos) > 12  # cortado en grilla y franja
+    on_edge = (pos[:, 0] < 0.01) | (pos[:, 0] > 29.99) | (pos[:, 1] < 0.01) | (pos[:, 1] > 19.99)
+    assert col[on_edge, 0].mean() < col[~on_edge, 0].mean()
+
+
+def test_pitched_roof_eaves_and_ridges():
+    from mapgen import layers
+    from mapgen.gltf import MeshBuilder
+
+    house = box(0, 0, 10, 6)
+    rise, profile = layers.roof_profile(house, "gabled", {}, 6.0)
+    assert profile(np.array([[5.0, -0.4]]))[0] < 0.0  # el alero sigue la pendiente hacia abajo
+    faces = layers.roof_faces(house, "gabled")
+    outer = house.buffer(0.45, join_style="mitre")
+    ridges = layers.ridge_lines(outer, faces)
+    assert len(ridges) == 1 and ridges[0].length == pytest.approx(10.9, abs=0.2)
+    hip = layers.ridge_lines(house, layers.roof_faces(house, "hipped"))
+    assert len(hip) == 5  # cumbrera y cuatro limatesas
+    trim, top = MeshBuilder(), MeshBuilder()
+    layers.add_eaves(trim, house, outer, profile, 6.0, [0.9, 0.9, 0.9], faces)
+    layers.add_ridges(top, ridges, profile, 6.0, (0.1, 0.1), [0.5, 0.3, 0.3])
+    assert not trim.empty and not top.empty
+    pos = np.concatenate([np.asarray(p, dtype=np.float32).reshape(-1, 3) for p in top._pos])
+    assert pos[:, 2].max() == pytest.approx(6.0 + rise + 0.09, abs=0.02)
+
+
+def test_godot_import_turns_off_lod_for_foliage_only(tmp_path):
+    from mapgen import gltf
+
+    glb = tmp_path / "mapa.glb"
+    gltf.write_godot_import(str(glb), ["Terrain_0_0-col", "Buildings_0_0-col", "Trees_palm_1", "Grass_lawn_1"])
+    text = (tmp_path / "mapa.glb.import").read_text()
+    assert '"Map_Trees_palm_1"' in text and '"Map_Grass_lawn_1"' in text and "Buildings" not in text
+    assert text.count('"generate/lods": 2') == 2
+    # Uno que Godot ya escribió (con su uid) solo se completa; uno con ajustes propios no se toca.
+    (tmp_path / "otro.glb.import").write_text('[remap]\nuid="uid://abc"\n[params]\n_subresources={}\n')
+    gltf.write_godot_import(str(tmp_path / "otro.glb"), ["Trees_palm_1"])
+    done = (tmp_path / "otro.glb.import").read_text()
+    assert 'uid="uid://abc"' in done and '"Map_Trees_palm_1"' in done
+    (tmp_path / "propio.glb.import").write_text('[params]\n_subresources={"meshes": {}}\n')
+    gltf.write_godot_import(str(tmp_path / "propio.glb"), ["Trees_palm_1"])
+    assert (tmp_path / "propio.glb.import").read_text() == '[params]\n_subresources={"meshes": {}}\n'
+    gltf.write_godot_import(str(tmp_path / "nada.glb"), ["Buildings_0_0-col"])
+    assert not (tmp_path / "nada.glb.import").exists()
