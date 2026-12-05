@@ -52,6 +52,9 @@ def _add_generate(sub) -> None:
     p.add_argument("--instancing", action="store_true",
                    help="Árboles y mobiliario como copias de un modelo (archivo mucho más liviano). Godot solo las importa con el complemento docs/godot/addons/mapgen")
     p.add_argument("--no-instancing", action="store_true", help=argparse.SUPPRESS)  # era la opción anterior; hoy es el comportamiento normal
+    p.add_argument("--copy-triangles", type=int, default=500_000,
+                   help="Tope de triángulos para las copias fundidas de árboles y mobiliario; sobre él sus modelos se simplifican. 0 = nunca (500000)")
+    p.add_argument("--no-compact", action="store_true", help="Guardar las mallas sin compactar (todo en 32 bits, como antes)")
     p.add_argument("--no-collision", action="store_true", help="No marcar terreno y edificios para colisión en Godot")
     p.add_argument("--imagery-url", help="Plantilla XYZ de otro proveedor de imagen, con {z} {x} {y}")
     p.add_argument("--imagery-max-zoom", type=int, help="Zoom máximo de ese proveedor")
@@ -108,6 +111,8 @@ def options_from_args(args) -> Options:
         rules_path=args.rules,
         models_dir=args.models,
         instancing=args.instancing and not args.no_instancing,
+        copy_triangles=max(0, args.copy_triangles),
+        compact=not args.no_compact,
         cache_dir=args.cache_dir,
         offline=args.offline,
     )

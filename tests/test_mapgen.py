@@ -1203,3 +1203,116 @@ def test_generate_survives_without_elevation(tmp_path, monkeypatch):
     meta = scene.generate(scene.Options(lat=-33.45, lon=-70.66, radius=120, output=str(tmp_path / "m.glb"), cache_dir="", photos=False, landmarks=False))
     assert any("plano" in note for note in meta["notes"])
     assert meta["terrain"]["max_y"] == meta["terrain"]["min_y"] == 0
+
+
+# ------------------------------------------------------------ archivos livianos
+
+
+def _glb_doc(path):
+    data = open(path, "rb").read()
+    return json.loads(data[20 : 20 + struct.unpack("<I", data[12:16])[0]])
+
+
+def test_compact_glb_welds_and_uses_small_formats(tmp_path):
+    from mapgen.gltf import weld
+
+    mesh = MeshBuilder()
+    quad = [[0, 0, 0], [2, 0, 0], [2, 2, 0], [0, 2, 0]]
+    uv = [[0, 0], [1, 0], [1, 1], [0, 1]]
+    # El mismo cuadrado como dos triángulos sueltos: seis vértices, cuatro distintos.
+    mesh.add([quad[0], quad[1], quad[2]], [0, 0, 1], [0, 1, 2], [uv[0], uv[1], uv[2]], [0.5, 0.25, 1.0])
+    mesh.add([quad[0], quad[2], quad[3]], [0, 0, 1], [0, 1, 2], [uv[0], uv[2], uv[3]], [0.5, 0.25, 1.0])
+    pos, nrm, tex, col, idx = weld(*mesh.arrays())
+    assert len(pos) == 4 and len(idx) == 6
+    assert np.allclose(pos[idx], mesh.arrays()[0][mesh.arrays()[4]])
+
+    small, plain = tmp_path / "small.glb", tmp_path / "plain.glb"
+    write_glb(str(small), [Node("Quad", [(mesh, 0)])], [Material("M")])
+    write_glb(str(plain), [Node("Quad", [(mesh, 0)])], [Material("M")], compact=False)
+    assert small.stat().st_size < plain.stat().st_size
+    doc = _glb_doc(small)
+    assert "extensionsRequired" not in doc  # Godot 4.5 no abre archivos que exijan KHR_mesh_quantization
+    prim = doc["meshes"][0]["primitives"][0]
+    accessor = lambda key: doc["accessors"][prim["attributes"][key]]
+    assert accessor("POSITION")["count"] == 4
+    assert accessor("POSITION")["componentType"] == accessor("NORMAL")["componentType"] == 5126
+    assert accessor("COLOR_0")["componentType"] == 5121 and accessor("COLOR_0")["normalized"]
+    assert accessor("TEXCOORD_0")["componentType"] == 5123 and accessor("TEXCOORD_0")["normalized"]
+    assert doc["accessors"][prim["indices"]]["componentType"] == 5123
+    # Se lee igual que el archivo sin compactar.
+    (back, _), = load_glb(str(small))
+    (ref, _), = load_glb(str(plain))
+    a, b = back.arrays(), ref.arrays()
+    assert np.allclose(a[0][a[4]], b[0][b[4]], atol=1e-6)
+    assert np.allclose(a[2][a[4]], b[2][b[4]], atol=1e-4)
+    assert np.allclose(a[3][a[4]], b[3][b[4]], atol=1 / 255)
+
+
+def test_repeating_uvs_stay_float_and_big_meshes_keep_32_bit_indices(tmp_path):
+    mesh = MeshBuilder()
+    n = 70000
+    pts = np.column_stack([np.arange(n), np.zeros(n), np.zeros(n)])
+    mesh.add(pts, [0, 0, 1], np.arange(n - n % 3), np.column_stack([np.arange(n) * 0.5, np.zeros(n)]))
+    path = tmp_path / "big.glb"
+    write_glb(str(path), [Node("Big", [(mesh, 0)])], [Material("M")])
+    doc = _glb_doc(path)
+    prim = doc["meshes"][0]["primitives"][0]
+    assert doc["accessors"][prim["attributes"]["TEXCOORD_0"]]["componentType"] == 5126
+    assert doc["accessors"][prim["indices"]]["componentType"] == 5125
+
+
+def test_simplify_keeps_shape_and_open_borders():
+    from mapgen import lod
+
+    rng = np.random.default_rng(3)
+    crown = MeshBuilder()
+    props.blob(crown, [0, 0, 5], [2, 2, 1.5], rng, (1, 1, 1))
+    light = lod.simplify(crown, 0.3)
+    assert light.triangle_count <= crown.triangle_count * 0.35
+    before, after = crown.arrays()[0], light.arrays()[0]
+    assert np.allclose(before.min(axis=0), after.min(axis=0), atol=0.8) and np.allclose(before.max(axis=0), after.max(axis=0), atol=0.8)
+    # Cada vértice que queda es uno de los originales, con sus datos.
+    assert all((np.abs(before - p).sum(axis=1) < 1e-6).any() for p in after)
+
+    sheet = MeshBuilder()
+    sheet.add([[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0]], [0, 0, 1], [0, 1, 2, 0, 2, 3])
+    assert lod.simplify(sheet, 0.3).triangle_count == 2  # todo es borde: no se toca
+
+
+def test_lighten_copies_only_touches_big_groups():
+    from mapgen import lod
+
+    tree = props.tree_broadleaf(1)
+    forest = Node("Trees", [(tree["leaves"], 0), (tree["bark"], 1)], np.zeros((1000, 6)))
+    lamp = props.street_lamp()
+    lamps = Node("Lamps", [(mesh, 2) for mesh in lamp.values() if not mesh.empty], np.zeros((5, 6)))
+    lamp_triangles = sum(mesh.triangle_count for mesh, _ in lamps.primitives)
+    untouched = lod.lighten_copies([forest, lamps], 10_000_000)
+    assert untouched["before"] == untouched["after"]
+    result = lod.lighten_copies([forest, lamps], 200_000)
+    assert result["after"] < result["before"] * 0.5
+    assert sum(mesh.triangle_count for mesh, _ in lamps.primitives) == lamp_triangles
+    assert sum(mesh.triangle_count for mesh, _ in forest.primitives) >= 608 * lod.MIN_RATIO * 0.9
+
+
+def test_baked_copies_are_grouped_in_space(tmp_path):
+    from mapgen.gltf import spatial_groups
+
+    rng = np.random.default_rng(1)
+    inst = np.column_stack([rng.uniform(-500, 500, (900, 2)), np.zeros(900), np.zeros(900), np.ones(900), np.ones(900)])
+    groups = spatial_groups(inst, 100)
+    assert sum(len(g) for g in groups) == 900 and max(len(g) for g in groups) <= 100
+    spans = [np.ptp(g[:, :2], axis=0).max() for g in groups]
+    assert max(spans) < 600  # grupos compactos, no franjas a lo largo de todo el mapa
+
+    model = MeshBuilder()
+    props.blob(model, [0, 0, 2], [1, 1, 1], rng, (1, 1, 1))  # 42 vértices por copia
+    path = tmp_path / "forest.glb"
+    write_glb(str(path), [Node("Trees", [(model, 0)], np.vstack([inst] * 3))], [Material("M")], instancing=False)
+    doc = _glb_doc(path)
+    parent = next(n for n in doc["nodes"] if n["name"] == "Trees")
+    assert len(parent["children"]) > 1 and "mesh" not in parent
+    for mesh in doc["meshes"]:
+        for prim in mesh["primitives"]:
+            assert doc["accessors"][prim["indices"]]["componentType"] == 5123
+    assert sum(doc["accessors"][p["indices"]]["count"] for m in doc["meshes"] for p in m["primitives"]) == 2700 * 80 * 3

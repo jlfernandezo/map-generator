@@ -20,7 +20,7 @@ from shapely.ops import unary_union
 
 from . import footprints as ml_footprints
 from . import catalog as material_catalog
-from . import barriers, ground, landmarks, layers, photos, props, textures
+from . import barriers, ground, landmarks, layers, lod, photos, props, textures
 from .fetch import FetchError, Fetcher
 from .geo import Projection, meters_per_pixel
 from .gltf import Material, MeshBuilder, Node, bake_instances, load_glb, split_node, write_glb
@@ -79,6 +79,10 @@ class Options:
     rules: dict | None = None  # reglas sueltas que se aplican encima del archivo
     models_dir: str | None = None  # carpeta con modelos .glb propios
     instancing: bool = False  # árboles y mobiliario como copias (EXT_mesh_gpu_instancing): Godot las necesita con su complemento
+    # Tope de triángulos para todas las copias fundidas (árboles, mobiliario): sobre él, los modelos que más
+    # se repiten se simplifican. 0 = no simplificar. No rige con ``instancing``.
+    copy_triangles: int = 500_000
+    compact: bool = True  # datos de malla en formato compacto (color en bytes, índices de 16 bits, vértices unidos)
     cache_dir: str = ".mapgen-cache"
     offline: bool = False  # no usar la red: solo lo que ya está en la caché
     seed: int = 1
@@ -910,6 +914,14 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
     out = Path(opts.output)
     out.parent.mkdir(parents=True, exist_ok=True)
     extras = {"origin_lat": opts.lat, "origin_lon": opts.lon, "origin_elevation": round(elevation, 2), "attribution": sources}
+    if not opts.instancing and opts.copy_triangles > 0:
+        lightened = lod.lighten_copies(nodes, opts.copy_triangles)
+        if lightened["after"] < lightened["before"]:
+            stats["copies_simplified"] = lightened
+            notes.append(
+                f"Muchas copias de árboles o mobiliario: sus modelos se simplificaron ({lightened['before']} -> {lightened['after']} triángulos) "
+                "para que el archivo no pese de más. Con --instancing se conservan completos."
+            )
     if stats.get("lights") and opts.light_tile > 0:
         # Cada malla recibe solo unas pocas luces en la mayoría de los motores: las superficies grandes se parten.
         pieces: list[Node] = []
@@ -919,7 +931,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             splittable = node.primitives and node.instances is None and not node.children
             pieces.extend(split_node(node, opts.light_tile) if splittable else [node])
         nodes = pieces
-    write_glb(str(out), nodes, materials, extras, instancing=opts.instancing)
+    write_glb(str(out), nodes, materials, extras, instancing=opts.instancing, compact=opts.compact)
     triangles = 0
     for node in [n for top in nodes for n in (top, *top.children)]:
         copies = len(node.instances) if node.instances is not None else 1
