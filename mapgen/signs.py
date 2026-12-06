@@ -1,4 +1,4 @@
-"""Señales de tránsito: PARE, CEDA EL PASO y velocidad máxima.
+"""Señales de tránsito: PARE, CEDA EL PASO, velocidad máxima, no entrar, no estacionar, cruce peatonal y rotonda.
 
 El PARE es octogonal salvo donde el país lo hace de otra forma (``stop_shape`` en ``country_styles``): en Japón es
 un triángulo rojo con la punta hacia abajo.
@@ -21,7 +21,19 @@ from .rules import country_style
 TILE = 128  # píxeles por casillero del atlas
 RED, WHITE, BLACK, BACK = (200, 30, 35, 255), (250, 250, 250, 255), (20, 20, 20, 255), (120, 124, 128, 255)
 # Forma -> (ancho, alto) de la placa en metros.
-SIZES = {"stop": (0.75, 0.75), "stop_triangle": (0.9, 0.8), "give_way": (0.9, 0.8), "speed_vienna": (0.6, 0.6), "speed_mutcd": (0.6, 0.75)}
+SIZES = {"stop": (0.75, 0.75), "stop_triangle": (0.9, 0.8), "give_way": (0.9, 0.8), "speed_vienna": (0.6, 0.6), "speed_mutcd": (0.6, 0.75),
+         "no_entry_vienna": (0.6, 0.6), "no_entry_mutcd": (0.75, 0.75), "no_parking_vienna": (0.6, 0.6), "no_stopping_vienna": (0.6, 0.6),
+         "no_parking_mutcd": (0.45, 0.6), "no_stopping_mutcd": (0.45, 0.6), "crossing_vienna": (0.6, 0.6), "crossing_mutcd": (0.75, 0.75),
+         "roundabout_vienna": (0.6, 0.6), "roundabout_mutcd": (0.75, 0.75)}  # fmt: skip
+BLUE, YELLOW = (25, 85, 165, 255), (250, 205, 30, 255)
+# Tipo de señal -> forma en cada estilo (las de PARE, CEDA y velocidad se eligen aparte).
+SHAPES = {
+    "no_entry": {"vienna": "no_entry_vienna", "mutcd": "no_entry_mutcd"},
+    "no_parking": {"vienna": "no_parking_vienna", "mutcd": "no_parking_mutcd"},
+    "no_stopping": {"vienna": "no_stopping_vienna", "mutcd": "no_stopping_mutcd"},
+    "crossing": {"vienna": "crossing_vienna", "mutcd": "crossing_mutcd"},
+    "roundabout": {"vienna": "roundabout_vienna", "mutcd": "roundabout_mutcd"},
+}
 POLE = (0.45, 0.46, 0.48)
 
 
@@ -46,6 +58,18 @@ def _centred(draw: ImageDraw.ImageDraw, box, word: str, fill, size: int) -> None
 
 def _octagon(c: float, r: float) -> list[tuple[float, float]]:
     return [(c + r * math.cos(math.radians(22.5 + 45 * k)), c + r * math.sin(math.radians(22.5 + 45 * k))) for k in range(8)]
+
+
+def _walker(draw: ImageDraw.ImageDraw, cx: float, top: float, tall: float) -> None:
+    """Silueta simple de una persona caminando, de ``tall`` píxeles de alto con la cabeza en ``top``."""
+    k = tall / 10
+    draw.ellipse((cx - k, top, cx + k, top + 2 * k), fill=BLACK)
+    w = max(2, int(k * 0.9))
+    hip = (cx, top + 6 * k)
+    draw.line((cx, top + 2.2 * k, *hip), fill=BLACK, width=w)
+    draw.line((*hip, cx - 2.2 * k, top + 10 * k), fill=BLACK, width=w)
+    draw.line((*hip, cx + 2.0 * k, top + 10 * k), fill=BLACK, width=w)
+    draw.line((cx - 2.0 * k, top + 5.5 * k, cx, top + 3 * k, cx + 2.0 * k, top + 5 * k), fill=BLACK, width=w)
 
 
 def draw_tile(shape: str, word: str = "", back: bool = False) -> Image.Image:
@@ -75,6 +99,61 @@ def draw_tile(shape: str, word: str = "", back: bool = False) -> Image.Image:
         if not back:
             draw.ellipse((n * 0.14, n * 0.14, n * 0.86, n * 0.86), fill=WHITE)
             _centred(draw, (n * 0.2, n * 0.28, n * 0.8, n * 0.72), word, BLACK, int(n * 0.5))
+    elif shape in ("no_entry_vienna", "no_entry_mutcd"):
+        draw.ellipse((2, 2, n - 2, n - 2), fill=BACK if back else (WHITE if shape.endswith("mutcd") else RED))
+        if not back:
+            draw.ellipse((n * 0.05, n * 0.05, n * 0.95, n * 0.95), fill=RED)
+            draw.rectangle((n * 0.18, n * 0.42, n * 0.82, n * 0.58), fill=WHITE)
+            if shape.endswith("mutcd"):
+                _centred(draw, (n * 0.25, n * 0.2, n * 0.75, n * 0.38), word or "DO NOT", WHITE, int(n * 0.14))
+                _centred(draw, (n * 0.25, n * 0.62, n * 0.75, n * 0.8), "ENTER", WHITE, int(n * 0.14))
+    elif shape in ("no_parking_vienna", "no_stopping_vienna"):
+        draw.ellipse((2, 2, n - 2, n - 2), fill=BACK if back else RED)
+        if not back:
+            draw.ellipse((n * 0.13, n * 0.13, n * 0.87, n * 0.87), fill=BLUE)
+            w = int(n * 0.11)
+            draw.line((n * 0.22, n * 0.22, n * 0.78, n * 0.78), fill=RED, width=w)
+            if shape == "no_stopping_vienna":
+                draw.line((n * 0.78, n * 0.22, n * 0.22, n * 0.78), fill=RED, width=w)
+    elif shape in ("no_parking_mutcd", "no_stopping_mutcd"):
+        draw.rectangle((n * 0.12, 2, n * 0.88, n - 2), fill=BACK if back else BLACK)
+        if not back:
+            draw.rectangle((n * 0.14, n * 0.02, n * 0.86, n * 0.98), fill=WHITE)
+            _centred(draw, (n * 0.18, n * 0.05, n * 0.82, n * 0.25), "NO", RED, int(n * 0.16))
+            _centred(draw, (n * 0.18, n * 0.25, n * 0.82, n * 0.42), "PARKING" if shape == "no_parking_mutcd" else "STOPPING", RED, int(n * 0.12))
+            draw.ellipse((n * 0.28, n * 0.46, n * 0.72, n * 0.9), outline=RED, width=int(n * 0.04))
+            _centred(draw, (n * 0.36, n * 0.52, n * 0.64, n * 0.84), "P", BLACK, int(n * 0.28))
+            draw.line((n * 0.33, n * 0.52, n * 0.67, n * 0.84), fill=RED, width=int(n * 0.04))
+    elif shape in ("crossing_vienna", "crossing_mutcd"):
+        if shape == "crossing_vienna":
+            draw.rectangle((2, 2, n - 2, n - 2), fill=BACK if back else BLUE)
+            if not back:
+                draw.polygon([(c, n * 0.1), (n * 0.92, n * 0.86), (n * 0.08, n * 0.86)], fill=WHITE)
+                _walker(draw, c, n * 0.36, n * 0.4)
+        else:
+            draw.polygon([(c, 2), (n - 2, c), (c, n - 2), (2, c)], fill=BACK if back else BLACK)
+            if not back:
+                draw.polygon([(c, 10), (n - 10, c), (c, n - 10), (10, c)], fill=YELLOW)
+                _walker(draw, c, n * 0.28, n * 0.42)
+    elif shape in ("roundabout_vienna", "roundabout_mutcd"):
+        if shape == "roundabout_vienna":
+            draw.ellipse((2, 2, n - 2, n - 2), fill=BACK if back else BLUE)
+            ink = WHITE
+        else:
+            draw.polygon([(c, 2), (n - 2, c), (c, n - 2), (2, c)], fill=BACK if back else BLACK)
+            if not back:
+                draw.polygon([(c, 10), (n - 10, c), (c, n - 10), (10, c)], fill=YELLOW)
+            ink = BLACK
+        if not back:
+            r = n * 0.24
+            for k in range(3):
+                a0 = 120 * k + 20
+                draw.arc((c - r, c - r, c + r, c + r), a0, a0 + 80, fill=ink, width=int(n * 0.07))
+                # En la imagen el ángulo crece en el sentido del reloj: con tránsito por la derecha se gira al revés.
+                tip, base = (math.radians(a0 + 100), math.radians(a0 + 78)) if word == "cw" else (math.radians(a0 - 20), math.radians(a0 + 2))
+                bx, by = c + r * math.cos(base), c + r * math.sin(base)
+                draw.polygon([(bx + n * 0.08 * math.cos(base), by + n * 0.08 * math.sin(base)), (bx - n * 0.08 * math.cos(base), by - n * 0.08 * math.sin(base)),
+                              (c + r * math.cos(tip), c + r * math.sin(tip))], fill=ink)  # fmt: skip
     else:  # speed_mutcd: rectángulo blanco con borde negro
         draw.rounded_rectangle((n * 0.1, 2, n * 0.9, n - 2), radius=n * 0.06, fill=BACK if back else BLACK)
         if not back:
@@ -98,7 +177,10 @@ def build(rows: list, z, rules: dict) -> tuple[MeshBuilder, MeshBuilder, bytes]:
     stop_shape = "stop_triangle" if style.get("stop_shape") == "triangle" else "stop"
     wanted = []
     for _, _, _, kind, word in rows:
-        shape = stop_shape if kind == "stop" else kind if kind == "give_way" else ("speed_mutcd" if shape_style == "mutcd" else "speed_vienna")
+        if kind in SHAPES:
+            shape = SHAPES[kind]["mutcd" if shape_style == "mutcd" else "vienna"]
+        else:
+            shape = stop_shape if kind == "stop" else kind if kind == "give_way" else ("speed_mutcd" if shape_style == "mutcd" else "speed_vienna")
         wanted.append((shape, stop_text if kind == "stop" else word))
     tiles: dict[tuple[str, str, bool], int] = {}
     for shape, word in wanted:

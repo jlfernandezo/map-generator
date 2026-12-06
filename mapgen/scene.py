@@ -26,7 +26,7 @@ from . import tiles as tile_export
 from . import quays as quay_walls
 from . import water as water_levels
 from . import rails as railways
-from . import power
+from . import earthworks, power
 from . import signs as road_signs
 from .fetch import FetchError, Fetcher
 from .geo import Projection, meters_per_pixel
@@ -348,6 +348,12 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
         hf.heights -= elevation  # el punto elegido queda en altura 0
         if levels is not None:
             levels.shift(-elevation)
+    # Trincheras y terraplenes marcados en OSM: el terreno baja o sube bajo la vía, con taludes a los lados.
+    dug = {"cuttings": 0, "embankments": 0}
+    if earthworks.works(features):
+        dug_out = [rec["poly"].buffer(1.0) for rec in records]
+        dug_out += [f.geom for f in features if f.kind == "water" and f.geom.geom_type in ("Polygon", "MultiPolygon")]
+        dug = earthworks.apply(hf, features, rules, unary_union(dug_out) if dug_out else None)
     if piece:
         piece.stitch(hf)  # el relieve calza con el de los tramos vecinos ya generados
 
@@ -655,6 +661,8 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
 
     stats = {"buildings": 0, "landmarks": 0, "landmarks_with_reference_colour": 0, "buildings_with_photo_colour": 0,
              "buildings_from_ml": 0, "photos": 0, "roads": 0, "trees": 0, "trees_from_imagery": 0, "furniture": 0, "bridges": 0, "barriers": 0, "lights": 0}  # fmt: skip
+    if dug["cuttings"] or dug["embankments"]:
+        stats.update(cuttings=dug["cuttings"], embankments=dug["embankments"])
 
     # ---- edificios: el color desde fotos y luego las mallas
     if not opts.buildings:

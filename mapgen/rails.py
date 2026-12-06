@@ -180,6 +180,15 @@ def ballast_texture(size: int = 256) -> bytes:
     return out.getvalue()
 
 
+SLOPES = (1.5, 1.0, 0.67)  # taludes de tierra, del más tendido al más empinado (base por alto)
+
+
+def _soften(ratio: np.ndarray, window: int = 5) -> np.ndarray:
+    """El talud no salta de inclinación de una muestra a la siguiente: toma el más empinado de las vecinas."""
+    pad = np.pad(ratio, window // 2, mode="edge")
+    return np.min(np.lib.stride_tricks.sliding_window_view(pad, window), axis=1)
+
+
 def _lift_profile(tracks: list[Track], samples: list[np.ndarray], rises: list[float], grade: dict[str, float]) -> list[np.ndarray]:
     """Cuánto sube cada muestra de cada vía sobre el terreno.
 
@@ -322,17 +331,27 @@ def build(tracks: list[Track], features: list[Feature], hf: HeightField, area, r
         bed_top = base + proud * bed_height
         # ---- terraplén de tierra donde la vía va en alto sin ser puente y hay lugar para los taludes
         earth = np.zeros(n, bool)
+        ratio = np.full(n, SLOPES[0])  # metros de base por metro de alto del talud
         if not tram and not own_deck and not shared and lift.max() > 0.05:
-            earth = lift > 0.05
-            reach_all = top_half + 1.5 * (bed_height + lift) + 0.5
-            for side in (-1.0, 1.0):
-                for k in (0.35, 0.7, 1.0):
-                    probe = xy + (side * (top_half + k * (reach_all - top_half)))[:, None] * left
-                    earth &= shapely.contains_xy(area, probe[:, 0], probe[:, 1])
-                    if crowd is not None:
-                        earth &= ~shapely.contains_xy(crowd, probe[:, 0], probe[:, 1])
+            # El talud más tendido que cabe; si ni el más empinado cabe, muro.
+            fits_any = np.zeros(n, bool)
+            for r in SLOPES:
+                reach_all = top_half + r * (bed_height + lift) + 0.5
+                fits = lift > 0.05
+                for side in (-1.0, 1.0):
+                    for k in (0.35, 0.7, 1.0):
+                        probe = xy + (side * (top_half + k * (reach_all - top_half)))[:, None] * left
+                        fits &= shapely.contains_xy(area, probe[:, 0], probe[:, 1])
+                        if crowd is not None:
+                            fits &= ~shapely.contains_xy(crowd, probe[:, 0], probe[:, 1])
+                ratio = np.where(fits & ~fits_any, r, ratio)
+                fits_any |= fits
+            earth = fits_any
             # sin cambios sueltos de muro a tierra: un tramo de tierra tiene al menos tres muestras
             earth = earth & np.roll(earth, 1) & np.roll(earth, -1) | (earth & (np.arange(n) == 0)) | (earth & (np.arange(n) == n - 1))
+            # y el talud cambia de inclinación de a poco
+            if earth.any():
+                ratio = _soften(ratio)
         rail_top = bed_top + FLUSH + proud * (SLEEPER_TOP + RAIL_HEIGHT - FLUSH)
         track.s, track.xy, track.rail_top = s, xy, rail_top
         out.length += float(seg[keep].sum())
@@ -364,14 +383,14 @@ def build(tracks: list[Track], features: list[Feature], hf: HeightField, area, r
             for side, top_edge in ((-1.0, a), (1.0, b)):
                 # Sobre un tablero el balasto termina en su borde; en el suelo baja en talud hasta el terreno.
                 on_deck = ((lift > 0.5) & ~earth) | own_deck
-                reach = np.where(on_deck, top_half + 0.25, top_half + 0.5 * proud + 1.5 * (proud * bed_height + lift))
+                reach = np.where(on_deck, top_half + 0.25, top_half + 0.5 * proud + ratio * (proud * bed_height + lift))
                 foot_xy = xy + (side * reach)[:, None] * left
                 foot_z = np.where(on_deck, base - 0.02, np.minimum(hf.sample(foot_xy[:, 0], foot_xy[:, 1]), terrain) - 0.15)
                 foot = _edge(xy, left, side * reach, foot_z)
                 normal = np.column_stack([side * left, np.ones(n)])
                 if earth.any():
                     # En el terraplén, el balasto llega hasta su propio pie y de ahí baja un talud de tierra con pasto.
-                    mid_reach = np.where(earth, top_half + 0.5 * proud + 1.5 * proud * bed_height, reach)
+                    mid_reach = np.where(earth, top_half + 0.5 * proud + ratio * proud * bed_height, reach)
                     mid = _edge(xy, left, side * mid_reach, np.where(earth, base - 0.02, foot_z))
                     _strip(ballast, top_edge, mid, show, plan_uv(top_edge), plan_uv(mid), BALLAST, normal)
                     grassy = show & earth[:-1] & earth[1:]
@@ -380,7 +399,7 @@ def build(tracks: list[Track], features: list[Feature], hf: HeightField, area, r
                     _strip(ballast, mid, foot, rest, plan_uv(mid), plan_uv(foot), BALLAST, normal)
                 else:
                     _strip(ballast, top_edge, foot, show, plan_uv(top_edge), plan_uv(foot), BALLAST, normal)
-            widest = float((top_half + 0.6 + 1.5 * (bed_height + np.where(earth, lift, 0.0))).max())
+            widest = float((top_half + 0.6 + ratio * (bed_height + np.where(earth, lift, 0.0))).max())
             occupied.append((track.line, 2 * widest))
         # ---- durmientes: se colocan después, cuando se sabe cuántos son
         if not tram:

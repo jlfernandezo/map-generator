@@ -109,6 +109,9 @@ def classify_way(feature: Feature, rules: dict) -> Way | None:
         elif oneway and lanes >= 2 and "link" not in highway:
             lanes = max(1, lanes // 2 + (1 if lanes >= 3 else 0))
             width = max(3.5, width * 0.7)
+        by_lane = [parse_length(v) for v in str(tags.get("width:lanes", "")).split("|")] if tags.get("width:lanes") else []
+        if by_lane and all(v and 1.5 <= v <= 7.0 for v in by_lane):
+            width = sum(by_lane) + 0.6  # el ancho de cada pista, si OSM lo trae, más las orillas
         if explicit and 2.0 <= explicit <= 40.0:
             width = explicit
         side = float(rule["sidewalk"])
@@ -411,21 +414,93 @@ def signal_phases(rows: list, reach: float = 45.0) -> list[tuple[int, int]]:
     return out
 
 
+def centre_lane(w: Way) -> tuple[str, float]:
+    """Pista central compartida por los dos sentidos (``lanes:both_ways``): (tipo, medio ancho).
+
+    ``turn`` es la pista de viraje a la izquierda de ambos sentidos (lo corriente); ``reversible`` es una pista
+    que cambia de sentido según la hora (``turn:lanes:both_ways=none|through``, o la vía entera con
+    ``oneway=reversible``). ``("", 0)`` si no hay."""
+    tags = w.feature.tags
+    if w.oneway:
+        return "", 0.0
+    if tags.get("oneway") == "reversible":
+        return "reversible", 0.0
+    both = int(parse_length(tags.get("lanes:both_ways")) or 0)
+    if both < 1 or w.lanes < 3:
+        return "", 0.0
+    turn = str(tags.get("turn:lanes:both_ways", "left")).lower()
+    kind = "turn" if "left" in turn or "right" in turn else "reversible"
+    width = parse_length(str(tags.get("width:lanes:both_ways", "")).split("|")[0]) or 0.0
+    return kind, (width if 2.0 <= width <= 6.0 else min(3.3, w.width / w.lanes)) / 2
+
+
+def lane_widths(w: Way, direction: int = 1) -> list[float] | None:
+    """Ancho de cada pista según ``width:lanes`` (de izquierda a derecha de quien avanza), si OSM lo trae y calza."""
+    tags = w.feature.tags
+    key = "width:lanes" if w.oneway else "width:lanes:forward" if direction > 0 else "width:lanes:backward"
+    raw = tags.get(key)
+    if not raw:
+        return None
+    values = [parse_length(v) for v in str(raw).split("|")]
+    if not values or any(v is None or not 1.5 <= v <= 7.0 for v in values):
+        return None
+    return [float(v) for v in values]
+
+
+def side_lanes(w: Way) -> tuple[int, int]:
+    """Pistas (adelante, atrás) de una vía de doble sentido, sin contar la central."""
+    tags = w.feature.tags
+    total = max(1, w.lanes)
+    both = 1 if centre_lane(w)[1] > 0 else 0
+    rest = max(2, total - both)
+    forward = int(parse_length(tags.get("lanes:forward")) or 0) or max(1, rest // 2)
+    backward = int(parse_length(tags.get("lanes:backward")) or 0) or max(1, rest - forward)
+    return forward, backward
+
+
 def paint_offsets(w: Way, marks: dict, lane: float) -> list[tuple[float, bool]]:
-    """Líneas pintadas de una vía: (distancia al eje, continua)."""
-    offsets: list[tuple[float, bool]] = []
+    """Líneas pintadas de una vía: (distancia al eje, continua). Ver ``paint_lines`` para el color."""
+    return [(d, solid) for d, solid, _ in paint_lines(w, marks, lane)]
+
+
+def paint_lines(w: Way, marks: dict, lane: float) -> list[tuple[float, bool, bool]]:
+    """Líneas pintadas de una vía: (distancia al eje, continua, de eje). Las de eje van amarillas donde el país las pinta así."""
+    offsets: list[tuple[float, bool, bool]] = []
     lanes = max(1, w.lanes)
     if w.oneway:
-        offsets += [((k - lanes / 2) * min(lane, w.width / lanes), False) for k in range(1, lanes)]
+        widths = lane_widths(w)
+        if widths and len(widths) == lanes:
+            edge = sum(widths) / 2
+            for k in range(1, lanes):
+                offsets.append((edge - sum(widths[:k]), False, False))
+        else:
+            offsets += [((k - lanes / 2) * min(lane, w.width / lanes), False, False) for k in range(1, lanes)]
     else:
-        per_side = lanes // 2
-        if w.rule.get("centre_line") and lanes >= 2:
-            offsets.append((0.0, lanes >= int(marks["solid_centre_from_lanes"])))
-        lane_w = min(lane, w.width / max(2, lanes))
-        for k in range(1, per_side):
-            offsets += [(k * lane_w, False), (-k * lane_w, False)]
+        kind, half = centre_lane(w)
+        if kind == "turn":
+            # Pista de viraje compartida: a cada lado, una continua por fuera y una segmentada por dentro.
+            for sign in (1.0, -1.0):
+                offsets += [(sign * half, True, True), (sign * (half - 0.25), False, True)]
+        elif kind == "reversible":
+            # Pista reversible: doble segmentada a cada lado (o al eje, si la vía entera cambia de sentido).
+            if half:
+                for sign in (1.0, -1.0):
+                    offsets += [(sign * half, False, True), (sign * (half - 0.25), False, True)]
+            else:
+                offsets += [(0.12, False, True), (-0.12, False, True)]
+        elif w.rule.get("centre_line") and lanes >= 2:
+            offsets.append((0.0, lanes >= int(marks["solid_centre_from_lanes"]), True))
+        forward, backward = side_lanes(w)
+        for sign, count, direction in ((-1.0, forward, 1), (1.0, backward, -1)):
+            widths = lane_widths(w, direction)
+            if widths and len(widths) == count:
+                steps = np.cumsum(widths[::-1] if sign < 0 else widths)[:-1]  # desde el eje hacia afuera
+                offsets += [(sign * (half + float(d)), False, False) for d in steps]
+                continue
+            lane_w = min(lane, (w.width / 2 - half) / max(1, count)) if half or count != lanes // 2 else min(lane, w.width / max(2, lanes))
+            offsets += [(sign * (half + k * lane_w), False, False) for k in range(1, count)]
     if w.rule.get("edge_lines"):
-        offsets += [(w.width / 2 - 0.3, True), (-(w.width / 2 - 0.3), True)]
+        offsets += [(w.width / 2 - 0.3, True, False), (-(w.width / 2 - 0.3), True, False)]
     return offsets
 
 
@@ -452,16 +527,34 @@ def lane_layout(w: Way, direction: int, driving_right: bool, lane: float, count:
     total = max(1, w.lanes)
     if w.oneway:
         n = count or total
+        widths = lane_widths(w)
+        if widths and len(widths) == n:
+            edge = sum(widths) / 2
+            return [(edge - sum(widths[:k]) - widths[k] / 2, widths[k]) for k in range(n)]
         width = min(lane, w.width / n) if n == total else w.width / n
         return [((n / 2 - k - 0.5) * width, width) for k in range(n)]
-    tags = w.feature.tags
-    forward = int(parse_length(tags.get("lanes:forward")) or 0) or max(1, total // 2)
-    backward = int(parse_length(tags.get("lanes:backward")) or 0) or max(1, total - forward)
+    forward, backward = side_lanes(w)
+    _, half = centre_lane(w)
     n = count or (forward if direction > 0 else backward)
-    width = min(lane, w.width / 2 / n)
+    widths = lane_widths(w, direction)
     out = []
+    if widths and len(widths) == n:
+        # De izquierda a derecha de quien avanza; con tránsito por la derecha, la primera es la más cercana al eje.
+        order = widths if driving_right else widths[::-1]
+        inner = half
+        spots = []
+        for wide in order:
+            spots.append((inner + wide / 2, wide))
+            inner += wide
+        if not driving_right:
+            spots = spots[::-1]
+        for dist, wide in spots:
+            own = -dist if driving_right else dist
+            out.append((own * direction, wide))
+        return out
+    width = min(lane, (w.width / 2 - half) / n)
     for k in range(n):
-        own = -(k + 0.5) * width if driving_right else (n - k - 0.5) * width  # en el marco de quien avanza
+        own = -(half + (k + 0.5) * width) if driving_right else half + (n - k - 0.5) * width  # en el marco de quien avanza
         out.append((own * direction, width))
     return out
 
@@ -492,6 +585,80 @@ def apply_lane_tags(w: Way, rules: dict, driving_right: bool, built=None) -> Non
             w.extra_left, w.track_left = extra, track
         else:
             w.extra_right, w.track_right = extra, track
+
+
+NO_PARKING = {"no", "no_parking", "no_standing"}
+NO_STOPPING = {"no_stopping"}
+
+
+def parking_ban(tags: dict, side: str) -> str:
+    """``no_parking``, ``no_stopping`` o ``""``: lo que OSM dice del estacionamiento a un lado de la vía."""
+    keys = (f"parking:{side}", "parking:both", f"parking:{side}:restriction", "parking:both:restriction", f"parking:lane:{side}",
+            "parking:lane:both", f"parking:condition:{side}", "parking:condition:both")  # fmt: skip
+    values = {str(tags.get(k, "")).lower() for k in keys}
+    if values & NO_STOPPING:
+        return "no_stopping"
+    return "no_parking" if values & NO_PARKING else ""
+
+
+def more_signs(roads: list, crossings: list, junctions: dict, spot, free, right_side: float, offset: float) -> list:
+    """Señales que salen de la forma de las calles: no entrar al final de una vía de sentido único, rotonda al llegar
+    a una, cruce peatonal antes de un paso sin semáforo y no estacionar donde OSM lo prohíbe. Filas como las de
+    ``Streets.signs``: (x, y, giro, tipo, texto)."""
+    out: list = []
+    placed: list = []
+
+    def add(w: Way, at: float, direction: int, kind: str, text: str = "", spacing: float = 25.0) -> None:
+        length = w.line.length
+        if not 1.0 < at < length - 1.0:
+            return
+        side = right_side * direction
+        x, y, tx, ty = spot(w, at, side * (w.edge(side) + offset), direction)
+        if not free(x, y):
+            return
+        if any(k == kind and math.hypot(x - px, y - py) < spacing and tx * qx + ty * qy > 0 for px, py, qx, qy, k in placed):
+            return
+        placed.append((x, y, tx, ty, kind))
+        out.append((x, y, math.atan2(ty, tx), kind, text))
+
+    ring = set()
+    for w in roads:
+        if w.feature.tags.get("junction") in ("roundabout", "circular"):
+            ring.update((round(x, 2), round(y, 2)) for x, y in w.line.coords)
+    for w in roads:
+        if w.unpaved or w.highway in ("track", "path", "footway"):
+            continue
+        tags, length = w.feature.tags, w.line.length
+        ends = [(round(x, 2), round(y, 2)) for x, y in (w.line.coords[0], w.line.coords[-1])]
+        on_ring = tags.get("junction") in ("roundabout", "circular")
+        # No entrar: en la salida de una vía de sentido único que llega a un cruce, mirando a quien entraría.
+        if w.oneway and not on_ring and "link" not in w.highway and w.highway not in ("motorway", "trunk") and length > 12.0:
+            forward = -1 if tags.get("oneway") == "-1" else 1
+            exit_end = ends[1] if forward > 0 else ends[0]
+            if exit_end in junctions:
+                add(w, length - 3.0 if forward > 0 else 3.0, -forward, "no_entry")
+        # Rotonda: en cada vía que llega a una, antes de entrar.
+        if not on_ring and ring and length > 25.0:
+            for end, direction in ((ends[1], 1), (ends[0], -1)):
+                if end in ring and (not w.oneway or direction == (-1 if tags.get("oneway") == "-1" else 1)):
+                    add(w, length - 18.0 if direction > 0 else 18.0, direction, "roundabout", "" if right_side < 0 else "cw", 40.0)
+        # No estacionar / no detenerse, al comienzo de la cuadra, del lado que dice OSM.
+        if length > 30.0 and w.highway not in ("motorway", "trunk", "motorway_link", "trunk_link"):
+            for name, sign in (("left", 1.0), ("right", -1.0)):
+                ban = parking_ban(tags, name)
+                if not ban:
+                    continue
+                direction = int(sign * right_side) if not w.oneway else (-1 if tags.get("oneway") == "-1" else 1)
+                if not w.oneway and sign != right_side * direction:
+                    continue
+                add(w, 10.0 if direction > 0 else length - 10.0, direction, ban, "", 60.0)
+    # Cruce peatonal: a unos 30 m antes de cada paso sin semáforo, en los dos sentidos.
+    for w, at in crossings:
+        if w.highway in ("residential", "living_street", "service"):
+            continue
+        for direction in (1,) if w.oneway else (1, -1):
+            add(w, at - 30.0 * direction if w.line.length > 70.0 else at - 4.0 * direction, direction, "crossing", "", 60.0)
+    return out
 
 
 def crosswalk_style(tags: dict, marks: dict, style: dict, signalised: bool) -> str:
@@ -689,6 +856,7 @@ def build_streets(
     stripe, stripe_gap = float(marks["crosswalk_stripe"]), float(marks["crosswalk_gap"])
     cross_at: dict[int, list[float]] = {}  # pasos peatonales de cada vía, en metros desde su inicio
     signalised = []  # pasos con semáforo: (nodo, vía)
+    warned = []  # pasos sin semáforo: (vía, metros desde su inicio), llevan señal de cruce peatonal
     notches = []  # rebajes de solera: (polígono, borde interior, borde exterior)
     ramp_rule = rules["kerb_ramps"]
     for node in crossings:
@@ -713,6 +881,8 @@ def build_streets(
         shapes = [roadmarks.place(s, cx, cy, dx, dy) for s in crosswalk(kind, way.edge(1.0) + way.edge(-1.0), depth, stripe, stripe_gap)]
         (yellow if style.get("crosswalk_colour") == "yellow" else white).extend(shapes)
         cross_at.setdefault(id(way), []).append(at)
+        if not with_signals:
+            warned.append((way, at))
         zones.append(centre.buffer(depth / 2 + 1.0, quad_segs=3))
         if ramp_rule["enabled"]:
             half, deep = min(float(ramp_rule["width"]), depth) / 2, float(ramp_rule["depth"])
@@ -823,8 +993,8 @@ def build_streets(
         if w.unpaved:
             continue
         length = w.line.length
-        for distance, solid in paint_offsets(w, marks, lane):
-            into = yellow if centre_yellow and distance == 0.0 and not w.oneway else white
+        for distance, solid, centre in paint_lines(w, marks, lane):
+            into = yellow if centre_yellow and centre and not w.oneway else white
             stroke(into, w, distance, float(marks["dash"]), 0.0 if solid else float(marks["gap"]), line_width)
         for name, sign in (("left", 1.0), ("right", -1.0)):
             inner = w.width / 2
@@ -903,6 +1073,14 @@ def build_streets(
                             x, y, tx, ty = spot(w, tail, offset, direction)
                             if area.contains(Point(x, y)):
                                 white.append(roadmarks.place(roadmarks.arrow(move, arrow_length), x, y, tx, ty))
+            # Pista central de viraje: flechas de los dos sentidos, de a pares, cada 40 m.
+            if centre_lane(w)[0] == "turn" and length > 40.0:
+                shape = roadmarks.arrow({"left" if driving_right else "right"}, arrow_length)
+                for at in np.arange(15.0, length - 15.0, 40.0):
+                    for direction, shift in ((1, 1.0), (-1, -1.0)):  # espalda con espalda
+                        x, y, tx, ty = spot(w, float(at) + shift, 0.0, direction)
+                        if area.contains(Point(x, y)):
+                            white.append(roadmarks.place(shape, x, y, tx, ty))
 
     # ---- mallas
     def drape(mesh, geom, *args, **kwargs):
@@ -1103,6 +1281,8 @@ def build_streets(
                     continue
                 posted.append((x, y, tx, ty, limit))
                 result.signs.append((x, y, math.atan2(ty, tx), "speed", limit))
+    if sign_rule["enabled"] and sign_rule.get("more", True):
+        result.signs += more_signs(roads, warned, junctions, spot, free, right_side, float(sign_rule["offset"]))
     result.signs = result.signs[: int(sign_rule["max"])]
 
     # ---- nada queda flotando en el agua: lo que OSM dibuja en los balcones de un puente va al borde del tablero
