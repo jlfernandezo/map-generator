@@ -52,9 +52,11 @@ out tags;
   relation["amenity"~"^(hospital|university|college|school)$"]["type"="multipolygon"];
   way["landuse"~"^(harbour|port)$"];
   way["industrial"="port"];
-  way["aeroway"~"^(aerodrome|runway|taxiway|apron)$"];
+  way["aeroway"~"^(aerodrome|runway|taxiway|apron|parking_position)$"];
+  node["aeroway"~"^(parking_position|holding_position)$"];
   relation["aeroway"="aerodrome"]["type"="multipolygon"];
   way["man_made"="pier"];
+  way["man_made"="quay"];
   way["barrier"~"^(fence|handrail|wall|retaining_wall|city_wall|jersey_barrier|guard_rail|hedge)$"];
   node["natural"="tree"];
   node["highway"~"^(crossing|traffic_signals|street_lamp|bus_stop)$"];
@@ -319,6 +321,8 @@ def _classify(tags: dict, is_node: bool) -> str | None:
             return "bench"
         if tags.get("barrier") == "bollard":
             return "bollard"
+        if tags.get("aeroway") in ("parking_position", "holding_position"):
+            return tags["aeroway"]
         if tags.get("highway") in ("stop", "give_way"):
             return tags["highway"]
         return None
@@ -327,10 +331,12 @@ def _classify(tags: dict, is_node: bool) -> str | None:
     if "building" in tags and tags["building"] != "no":
         return "building"
     aeroway = tags.get("aeroway")
-    if aeroway in ("runway", "taxiway", "apron"):
+    if aeroway in ("runway", "taxiway", "apron", "parking_position"):
         return aeroway
     if tags.get("man_made") == "pier":
         return "pier"
+    if tags.get("man_made") == "quay":
+        return "quay"  # borde de muelle dibujado: línea (o el anillo de un área) a lo largo del agua
     if tags.get("railway") == "platform" or (tags.get("public_transport") == "platform" and "highway" not in tags):
         return "platform"  # andén: área cerrada o línea a lo largo del borde
     if "highway" in tags:

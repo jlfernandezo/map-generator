@@ -225,8 +225,8 @@ y se pueden cambiar o ampliar ([docs/reglas.md](docs/reglas.md#estilos-por-país
 
 Cada vía (`railway=rail`, `light_rail`, `subway`, `narrow_gauge`, `tram`) lleva dos rieles a la trocha
 de su etiqueta `gauge` (1.435 mm si falta). El tren va sobre balasto con durmientes; en un paso a nivel
-el balasto baja y los rieles quedan a ras del pavimento. El tranvía va siempre a ras: sobre la calzada
-solo se ven los rieles, y fuera de ella corre sobre una losa. Una línea con `tracks=2` se abre en dos vías.
+el balasto baja y los rieles quedan a ras del pavimento. El tranvía va a ras: sobre la calzada
+solo se ven los rieles, y fuera de ella corre sobre una losa, o sobre pasto o balasto si OSM lo dice. Una línea con `tracks=2` se abre en dos vías.
 
 Una vía con `bridge=*` (o con `layer` sobre cero) que pasa sobre una calle, un sendero u otra vía sube
 5,5 m por nivel, igual que los puentes de calle, con tablero, barandas y pilares. Como un tren no sube
@@ -239,6 +239,39 @@ cercano (0,3 m junto a un tranvía) y llevan una franja amarilla en los bordes q
 Los durmientes son piezas con relieve mientras no pasen de 3.000 (`rails.max_sleeper_meshes`); en una
 estación grande pasan a ser una textura calada, que cuesta dos triángulos por tramo de vía. En la
 estación de Tokio (10,5 km de vía en 500 × 500 m) el ferrocarril completo suma unos 60.000 triángulos; con una pieza por durmiente serían 162.000.
+
+### Trincheras, catenarias, cruces, aeropuertos y muelles
+
+![Terraplén; catenaria; paso a nivel con cruz y barrera; tranvía sobre pasto; semáforos con cabeza peatonal; estacionamiento por pasillos; entrada de metro en una fachada; umbral de pista con su número; muelles de ladrillo y de acero](docs/medidas.jpg)
+
+Más cosas que OpenStreetMap ya anota y ahora se dibujan, con reglas que valen en cualquier país
+(detalle en [docs/reglas.md](docs/reglas.md#trincheras-y-terraplenes-earthworks)):
+
+- **Trincheras y terraplenes.** Una vía o calle con `cutting=*` baja dentro de una zanja con taludes de
+  tierra; con `embankment=*` sube sobre un terraplén. El terreno se modifica antes que todo lo demás, así
+  que calzada, balasto y árboles quedan donde deben. En los extremos la diferencia vuelve a cero con la
+  pendiente de la vía.
+- **Catenarias** sobre las vías electrificadas (`electrified`, `voltage`): postes con ménsula, hilo de
+  contacto en zigzag y, en el tren, sustentador con péndolas. Nodo `RailGear`.
+- **Agujas, topes, señales y pasos a nivel** desde los nodos de OSM: motor de agujas, tope con placa,
+  señal (o señal enana) en su lado, y paso a nivel con cruz de San Andrés, luces y barrera según
+  `crossing:*`.
+- **Tranvía en su propia faja:** sobre pasto (`surface=grass`) o balasto cuando OSM lo dice; si no, a ras.
+- **Pista de viraje central, anchos por pista y pistas reversibles** (`lanes:both_ways`, `width:lanes`).
+- **Más señales:** contramano, rotonda, prohibido estacionar y detenerse, paso de peatones y altura máxima
+  a la entrada de los túneles.
+- **Bocas de túnel** con marco de hormigón, luces en los muros y señal de altura máxima (`maxheight`).
+- **Entradas de metro dentro de un edificio:** una abertura oscura con marco y letrero azul en la fachada.
+- **Semáforos con cabeza peatonal y flecha de viraje** cuando el cruce lo pide.
+- **Estacionamientos por sus pasillos** (`service=parking_aisle`): autos en batería a ambos lados. Cada
+  auto choca como dos cajas (carrocería y cabina).
+- **Letreros a la medida del frente,** y un pictograma del rubro para los locales sin nombre.
+- **Aeropuertos con su pintura OACI:** pista con teclas de umbral, su número en cada cabecera (de `ref`,
+  o del rumbo si falta) y punto de visada, rodaje con línea
+  amarilla, puntos de espera (`holding_position`), puestos de estacionamiento (`parking_position`) y el
+  borde de la plataforma.
+- **Muelles según OSM:** un `man_made=quay` hace muelle aunque detrás haya pasto, y el muro es del
+  material anotado (ladrillo, piedra, hormigón, madera o acero).
 
 ## Fachadas, árboles, techos y pavimento con más detalle
 
@@ -613,12 +646,13 @@ sobre la elevación.
 edificios, plazas, `man_made=quay` o `embankment`), la orilla deja de ser un talud: el suelo llega plano
 hasta el canto y ahí cae un muro de piedra hasta bajo el agua (`mapgen/quays.py`). La altura del canto es
 la del suelo a 9 m tierra adentro, entre 0,8 y 3 m sobre el agua. Parques, playas, humedales, pasto y
-bosque a la orilla conservan su talud natural, y donde el muro termina baja hasta el agua en 6 m (salvo en el
-borde del mapa, donde el muelle sigue más allá). El muro es de sillares, o de ladrillo si casi un tercio de
-los edificios lo es, con una franja oscura y verdosa donde se moja, y un remate de hormigón. Ningún suelo ni
+bosque a la orilla conservan su talud natural, salvo que un `man_made=quay` corra a menos de 4 m, y donde el muro termina baja hasta el agua en 6 m (salvo en el
+borde del mapa, donde el muelle sigue más allá). El muro es del material que anota OSM en el muelle o en el muro
+que corre junto a él (`material` o `wall:material`: ladrillo, piedra, hormigón, madera o acero); sin dato,
+de sillares, o de ladrillo si casi un tercio de los edificios lo es, con una franja oscura y verdosa donde se moja, y un remate de hormigón. Ningún suelo ni
 pavimento se extiende sobre el agua ni hace rampa desde lo alto del muelle hacia el fondo. Los muros y muros de
 contención de OSM que corren a menos de 3 m de un muelle ya dibujado no se repiten, y ningún cierre se levanta
-dentro del agua; las barandas sí se dejan. Nodos `QuayWalls*`; el resumen trae `quays_m` y `quay_runs`.
+dentro del agua; las barandas sí se dejan. Nodos `QuayWalls*`; el resumen trae `quays_m`, `quay_runs` y `quay_materials`.
 `"quays": {"enabled": false}` lo apaga.
 
 **Superficie del agua.** El material `Water` lleva un mapa de normales de olas cruzadas que se repite cada
@@ -976,7 +1010,7 @@ En `mapgen serve`, la sección **Corredor** carga el trazado, dibuja la franja c
 mapa (cambian al mover el ancho, el largo o los tramos excluidos) y genera; la vista 3D muestra la línea
 armada.
 
-En Godot, el mismo `addons/mapgen/mapgen_streamer.gd` de los mapas por partes lee `corredor.json`:
+En Godot, el panel del complemento también genera corredores (ver [Complemento para Godot](#complemento-para-godot)), y el mismo `addons/mapgen/mapgen_streamer.gd` de los mapas por partes lee `corredor.json`:
 indícalo en `manifest` y carga, descarga y pone cada tramo en su lugar según la distancia a `target`.
 Para armarlo a mano, instancia cada `parte_NNN.glb` y pon su `position` en el `offset` del índice.
 
@@ -1013,6 +1047,11 @@ Agrega el panel **Mapgen** al editor:
 2. **Generar mapa** llama a mapgen, muestra el avance y deja el `.glb` en `res://maps`.
 3. **Añadir a la escena** pone el mapa en la escena abierta y, si corresponde, le cuelga los nodos
    `MapgenNight` (día y noche) y `MapgenTraffic` (semáforos en marcha), ya conectados.
+
+En *Qué generar* también se puede elegir **un corredor a lo largo de una línea**: indica el trazado
+(GeoJSON o lista de puntos lat,lon) y el ancho a cada lado. El panel llama a `mapgen corridor`, deja los
+tramos en una carpeta dentro de `res://maps`, y *Añadir a la escena* pone un `mapgen_streamer.gd` con
+su `corredor.json` ya indicado (solo falta elegir el jugador o la cámara en `target`).
 
 El panel ofrece el tipo de suelo, luces de noche y su color, copias como MultiMesh, fotos de calle y
 modo sin conexión. El campo *Programa* acepta la ruta del ejecutable de mapgen o el comando de Python. El token de Mapillary no se pide en el panel: se toma de la variable de entorno, como en la
@@ -1171,6 +1210,10 @@ se cava la boca (nodo `TunnelPortals`):
   no van árboles, faroles, señales ni mobiliario.
 - Si no cabe una boca entera bajo el suelo, la vía queda como antes: un cajón de hormigón asomado se ve peor.
 
+La boca lleva un marco de hormigón (pilares y dintel), luces en los muros y, si el túnel tiene
+`maxheight`, la señal de altura máxima antes de entrar. Una entrada de metro (`railway=subway_entrance`)
+que cae dentro de un edificio se dibuja en su fachada: abertura oscura, marco y letrero azul.
+
 Se desactiva con la regla `portals.enabled`. Un paso cubierto bajo un edificio (`tunnel=building_passage`)
 no lleva boca.
 
@@ -1232,7 +1275,10 @@ OpenStreetMap dibuja el semáforo en la esquina misma, cada calle que llega reci
 cruce. Sin script el modelo queda en un instante creíble (fase 0 en verde, fase 1 en rojo), de día y
 de noche. Con [`mapgen_traffic.gd`](docs/godot/addons/mapgen/mapgen_traffic.gd) funcionan: verde, amarillo
 y rojo por cruce, con las calles que se cruzan en contrafase y cada cruce desfasado del vecino. El
-`.json` trae la lista en `traffic_signals` (nombre, posición, giro, cruce y fase).
+`.json` trae la lista en `traffic_signals` (nombre, posición, giro, cruce y fase). Donde el cruce tiene paso
+de cebra o se juntan dos o más vías, el semáforo lleva también una cabeza peatonal (`TrafficWalk…`, en rojo
+mientras su fase está en verde), y una flecha de viraje si alguna pista solo gira hacia el lado lejano;
+`traffic_signals` lo indica en `pedestrian` y `turn_arrow`.
 
 ## Datos para el juego: grafo de calles, lugares y direcciones
 
@@ -1410,15 +1456,14 @@ elegir un nodo de `entry_nodes("car")` como origen y uno de `exit_nodes("car")` 
 
 ## Límites conocidos
 
-- **Detalle urbano:** los autos estacionados chocan como una caja, y en una playa se ordenan según el rectángulo que la contiene, no según sus pasillos
-  reales. Los letreros usan una sola letra y un tamaño; un local sin nombre en OSM no tiene letrero. Los
-  cables solo existen donde OSM tiene el tendido dibujado.
+- **Detalle urbano:** una playa sin sus pasillos dibujados ordena los autos según el rectángulo que la
+  contiene. Los letreros usan una sola letra; el pictograma de un local sin nombre cubre los rubros más
+  comunes y los demás llevan uno genérico. Los cables solo existen donde OSM tiene el tendido dibujado.
 
 - **Corredor:** el nivel de un lago o un río se calcula por tramo, así que un cuerpo de agua que cruza un
   corte puede quedar con unos centímetros de diferencia entre un lado y otro (el terreno y las calles sí
   calzan). El suelo base y el contexto (ciudad o campo) también se deciden por tramo. Los vecinos se cosen
-  al generarse en orden: si rehaces un solo tramo, usa `--restart` para rehacer la línea completa. El
-  panel del complemento de Godot todavía no genera corredores (sí la línea de comandos y la interfaz web).
+  al generarse en orden: si rehaces un solo tramo, usa `--restart` para rehacer la línea completa.
 - **El grafo de calles une las vías donde OpenStreetMap las une.** Una calle mal conectada en OSM queda
   suelta también en el grafo, y un mapa chico puede cortar una calle de sentido único de modo que no se
   pueda volver a ella sin salir del mapa.
@@ -1429,24 +1474,27 @@ elegir un nodo de `entry_nodes("car")` como origen y uno de `exit_nodes("car")` 
   no trae `maxspeed`. Los lugares y direcciones son tan completos como lo sea OSM en la zona.
 
 - **Godot se probó con *Compatibility* y *Forward+*** (4.5, sin tarjeta gráfica): en *Mobile*, la intensidad de las luces puede necesitar ajuste con `lamp_energy`.
-- **Los semáforos no distinguen giros ni peatones:** cada cruce tiene solo dos fases. Las ventanas encendidas se repiten con la textura de la fachada (dos patrones por estilo).
+- **Los semáforos tienen solo dos fases por cruce:** la cabeza peatonal y la flecha siguen la fase de su calle, sin fase exclusiva de viraje ni de peatones. Las ventanas encendidas se repiten con la textura de la fachada (dos patrones por estilo).
 
 - **Bocas de túnel:** solo donde el túnel se junta en OSM con una vía a cielo abierto y hay lugar para la
-  zanja. La boca es genérica (sin portón, letrero ni luces) y una entrada de metro dentro de un edificio
-  no se dibuja.
-- **El terreno no se excava bajo las vías:** una vía en trinchera queda a nivel. El terraplén es de tierra
-  solo donde cabe entero; si no, es un muro.
-- **El tranvía siempre va a ras**, aunque en la realidad corra sobre balasto o pasto en su propia faja. No hay catenarias, desvíos con agujas ni topes.
-- **Las flechas y las pistas especiales dependen de OSM.** Donde nadie anotó `turn:lanes`, ciclovías o estacionamientos, la calle queda solo con sus líneas de pista. Las pistas de viraje central (`lanes:both_ways`) no se distinguen.
-- **Señales:** solo PARE, ceda el paso y velocidad máxima, sin distinguir tamaños ni variantes locales (el PARE japonés triangular, por ejemplo).
+  zanja. El marco es genérico, sin portón ni nombre del túnel.
+- **Trincheras y terraplenes:** la profundidad y la altura son las de la regla, no las reales (OSM no las
+  anota); una trinchera de un solo lado (`cutting=left|right`) baja la mitad en ambos lados, y el talud es
+  siempre de tierra. El terraplén de un puente ferroviario es de tierra solo donde cabe; si no, es un muro.
+- **Ferrocarril:** las señales y los postes de catenaria van al lado que indica el sentido de las calles
+  del país (OSM rara vez dice de qué lado circulan los trenes), las señales muestran siempre verde y las
+  barreras de los pasos a nivel están siempre levantadas.
+- **Las flechas y las pistas especiales dependen de OSM.** Donde nadie anotó `turn:lanes`, `lanes:both_ways`, ciclovías o estacionamientos, la calle queda solo con sus líneas de pista.
+- **Señales:** PARE, ceda el paso, velocidad, contramano, rotonda, estacionamiento, paso de peatones y altura máxima, en estilo Viena o MUTCD; sin variantes locales (el PARE japonés triangular, por ejemplo).
 - **Un bandejón solo aparece entre dos calzadas dibujadas por separado** en OSM; una avenida dibujada como una sola línea no lo tiene.
 - **Un puente corto sobre otra calle queda empinado** si sus accesos tienen cruces pegados al puente y no hay dónde hacer la rampa.
 
 - **El clima es una aproximación gruesa.** Sale de la latitud, la altura y una tabla de grandes regiones,
   no de datos de clima: en los bordes de una región o en un microclima puede errar. `--climate` lo corrige.
 - **Los botes dependen de OSM.** Solo aparecen donde hay una marina, un borde de amarre o un amarre
-  mapeado, y son de tres formas genéricas. Los muelles verticales se deciden por el suelo de la orilla:
-  un muelle de piedra junto a un parque queda como talud, y la altura del canto es una estimación.
+  mapeado, y son de tres formas genéricas. Los muelles verticales se deciden por el suelo de la orilla
+  o por un `man_made=quay` cercano; sin él, un muelle de piedra junto a un parque queda como talud. La
+  altura del canto es una estimación, y el muro de madera o acero es liso, sin pilotes ni tablestacas en relieve.
 - **El nivel del agua sale de la elevación,** que tiene varios metros de error: un lago puede quedar algo
   más alto o más bajo que el real, y una esclusa o presa de menos de 2,5 m de desnivel se pierde.
 - **Las vitrinas dependen de OSM:** van donde el comercio está etiquetado en el edificio o en un punto
@@ -1456,7 +1504,7 @@ elegir un nodo de `entry_nodes("car")` como origen y uno de `exit_nodes("car")` 
 - **Un edificio emblemático no queda idéntico al real.** Mejora su tipo de fachada, color, altura y techo,
   pero no se reconstruyen torres, columnas ni ornamentos que no estén dibujados en OSM.
 - **No todos tienen ficha.** Sin ficha en Wikidata o sin foto exterior de día, el edificio queda con el color de la paleta.
-- **Las plataformas de aeropuerto** son suelo de hormigón liso: no se dibujan sus marcas ni las posiciones de los aviones.
+- **Aeropuertos:** la pintura sigue el patrón OACI general (sin letreros de rodaje); sin `ref`, el número de pista sale del rumbo geográfico, que puede diferir del magnético en un número, y un puesto de estacionamiento dibujado como punto solo tiene línea guía si hay una calle de rodaje a menos de 150 m. No hay aviones.
 - **El color real depende de que haya fotos.** Sin token de Mapillary, en la mayoría de los países habrá pocas o ninguna.
 - **Las veredas siguen la regla, no la realidad.** Su ancho es el de la regla o la etiqueta de OSM, no una medición.
 - **La altura depende de OSM.** Donde no hay altura ni número de pisos, se estima por el tipo y el tamaño del edificio.

@@ -1,11 +1,19 @@
 @tool
 extends VBoxContainer
-## Panel del editor: coordenadas y radio, botón de generar y botón de añadir a la escena.
+## Panel del editor: un punto y un radio, o un corredor a lo largo de una línea (el trazado de un tren, un
+## metro o una carretera); botón de generar y botón de añadir a la escena.
 
 const Generator := preload("res://addons/mapgen/generator.gd")
 const SETTING_PYTHON := "mapgen/python"
 const GROUNDS := ["tiled", "catalog", "satellite"]
+const MODES := ["point", "corridor"]
 
+var _mode: OptionButton
+var _path: LineEdit
+var _width: SpinBox
+var _point_rows: Array = []
+var _corridor_rows: Array = []
+var _dialog: FileDialog
 var _lat: LineEdit
 var _lon: LineEdit
 var _radius: SpinBox
@@ -29,11 +37,32 @@ var _last_glb := ""
 func _ready() -> void:
 	if get_child_count() > 0:
 		return
+	_mode = OptionButton.new()
+	for item in ["Un punto y un radio", "Un corredor a lo largo de una línea"]:
+		_mode.add_item(item)
+	_mode.item_selected.connect(_mode_changed)
+	_row("Qué generar", _mode)
 	_lat = _line("Latitud", "-33.4376")
 	_lon = _line("Longitud", "-70.6512")
 	_lat.tooltip_text = "También puedes pegar aquí «latitud, longitud» copiado de un mapa."
 	_lat.text_changed.connect(_split_pasted)
 	_radius = _spin("Radio (m)", 20, 5000, 250, 10)
+	_point_rows = [_lat.get_parent(), _lon.get_parent(), _radius.get_parent()]
+	_path = _line("Trazado", "")
+	_path.tooltip_text = "GeoJSON con la línea (LineString o MultiLineString), o una lista de puntos lat,lon en .json o .csv."
+	var browse := Button.new()
+	browse.text = "…"
+	browse.pressed.connect(_browse)
+	_path.get_parent().add_child(browse)
+	_width = _spin("Ancho a cada lado (m)", 20, 2000, 200, 10)
+	_corridor_rows = [_path.get_parent(), _width.get_parent()]
+	_dialog = FileDialog.new()
+	_dialog.file_mode = FileDialog.FILE_MODE_OPEN_FILE
+	_dialog.access = FileDialog.ACCESS_FILESYSTEM
+	_dialog.filters = PackedStringArray(["*.geojson, *.json ; Trazado", "*.csv ; Puntos lat,lon"])
+	_dialog.file_selected.connect(func(path: String) -> void: _path.text = path)
+	add_child(_dialog)
+	_mode_changed(0)
 	_name = _line("Nombre", "mapa")
 	_folder = _line("Carpeta", "res://maps")
 	_ground = OptionButton.new()
@@ -73,7 +102,7 @@ func _exit_tree() -> void:
 		_thread.wait_to_finish()
 
 
-func _row(title: String, control: Control) -> void:
+func _row(title: String, control: Control) -> HBoxContainer:
 	var row := HBoxContainer.new()
 	var label := Label.new()
 	label.text = title
@@ -82,6 +111,7 @@ func _row(title: String, control: Control) -> void:
 	control.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(control)
 	add_child(row)
+	return row
 
 
 func _line(title: String, value: String) -> LineEdit:
@@ -109,6 +139,19 @@ func _check(title: String, value: bool) -> CheckBox:
 	return box
 
 
+func _mode_changed(index: int) -> void:
+	for row in _point_rows:
+		row.visible = index == 0
+	for row in _corridor_rows:
+		row.visible = index == 1
+	if _button != null:
+		_button.text = "Generar corredor" if index == 1 else "Generar mapa"
+
+
+func _browse() -> void:
+	_dialog.popup_centered_ratio(0.6)
+
+
 func _split_pasted(text: String) -> void:
 	var parts := text.split(",")
 	if parts.size() == 2 and parts[0].strip_edges().is_valid_float() and parts[1].strip_edges().is_valid_float():
@@ -122,12 +165,26 @@ func options() -> Dictionary:
 	if file == "":
 		file = "mapa"
 	var folder := _folder.text.strip_edges().trim_suffix("/")
-	return {
+	if MODES[_mode.selected] == "corridor":
+		# Un corredor es una carpeta: un .glb por tramo y el índice corredor.json, que lee mapgen_streamer.gd.
+		return _common().merged({
+			"mode": "corridor",
+			"path": ProjectSettings.globalize_path(_path.text.strip_edges()),
+			"corridor_width": _width.value,
+			"output": ProjectSettings.globalize_path(folder + "/" + file),
+			"resource": folder + "/" + file + "/corredor.json",
+		})
+	return _common().merged({
 		"lat": _lat.text.strip_edges().to_float(),
 		"lon": _lon.text.strip_edges().to_float(),
 		"radius": _radius.value,
 		"output": ProjectSettings.globalize_path(folder + "/" + file + ".glb"),
 		"resource": folder + "/" + file + ".glb",
+	})
+
+
+func _common() -> Dictionary:
+	return {
 		"ground": GROUNDS[_ground.selected],
 		"night_lights": _night.button_pressed,
 		"light_temperature": int(_kelvin.value),
@@ -142,7 +199,8 @@ func options() -> Dictionary:
 func _generate() -> void:
 	if _thread != null and _thread.is_started():
 		return
-	if not _lat.text.strip_edges().is_valid_float() or not _lon.text.strip_edges().is_valid_float():
+	var corridor := MODES[_mode.selected] == "corridor"
+	if not corridor and (not _lat.text.strip_edges().is_valid_float() or not _lon.text.strip_edges().is_valid_float()):
 		_status.text = "Las coordenadas deben ser números, por ejemplo -33.4376 y -70.6512."
 		return
 	var opts := options()
@@ -154,7 +212,7 @@ func _generate() -> void:
 		return
 	if Engine.is_editor_hint():
 		EditorInterface.get_editor_settings().set_setting(SETTING_PYTHON, generator.python)
-	DirAccess.make_dir_recursive_absolute(str(opts["output"]).get_base_dir())
+	DirAccess.make_dir_recursive_absolute(str(opts["output"]) if corridor else str(opts["output"]).get_base_dir())
 	generator.on_progress = func(fraction: float, message: String) -> void: _progress.call_deferred(fraction, message)
 	_button.disabled = true
 	_add.disabled = true
@@ -179,6 +237,13 @@ func _finished(result: Dictionary, opts: Dictionary) -> void:
 		_status.text = "No se pudo generar: " + str(result["error"])
 		push_warning("mapgen: " + str(result["error"]) + "\n" + str(result["log"]))
 		return
+	_last_glb = str(opts["resource"])
+	_add.disabled = false
+	if Generator.is_corridor(opts):
+		_status.text = "Listo: corredor de %d tramos." % int(result["summary"].get("pieces", 0))
+		if Engine.is_editor_hint():
+			EditorInterface.get_resource_filesystem().scan()
+		return
 	var stats: Dictionary = result["summary"].get("stats", {})
 	var notes: Array = result["summary"].get("notes", [])
 	_status.text = "Listo: %d edificios, %d calles, %d árboles, %.1f MB." % [stats.get("buildings", 0), stats.get("roads", 0), stats.get("trees", 0), stats.get("file_mb", 0.0)]
@@ -195,6 +260,16 @@ func _add_to_scene() -> void:
 	var root := EditorInterface.get_edited_scene_root()
 	if root == null:
 		_status.text = "Abre o crea una escena 3D primero."
+		return
+	if _last_glb.ends_with(".json"):
+		# Un corredor se pone como un cargador por partes: cada tramo aparece en su lugar al acercarse la cámara.
+		var streamer := Node3D.new()
+		streamer.name = _last_glb.get_base_dir().get_file().to_pascal_case()
+		streamer.set_script(load("res://addons/mapgen/mapgen_streamer.gd"))
+		streamer.set("manifest", _last_glb)
+		root.add_child(streamer, true)
+		streamer.owner = root
+		_status.text = "Corredor añadido: indica en «target» al jugador o la cámara."
 		return
 	if not ResourceLoader.exists(_last_glb):
 		_status.text = "Godot todavía está importando el mapa; prueba de nuevo en unos segundos."

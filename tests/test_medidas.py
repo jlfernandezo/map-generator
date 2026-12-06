@@ -241,3 +241,117 @@ def test_shop_signs_size_and_icons():
     assert wide == streetlife.SIGN_MAX and narrow == pytest.approx(3.0) and streetlife.frontage_width(box(0, 0, 2.5, 2.5), 1) == streetlife.SIGN_MIN
     png, _ = streetlife.sign_atlas([streetlife.ICON + "cup", "Bar"], [0, 1])
     assert png[:4] == b"\x89PNG"
+
+
+# ------------------------------------------------------------------ aeropuertos
+
+
+def _airfield():
+    from shapely.geometry import Polygon
+
+    return [
+        Feature("runway", LineString([(-1200, -200), (1200, -200)]), {"aeroway": "runway", "width": "45"}),
+        Feature("taxiway", LineString([(-600, -100), (600, -100)]), {"aeroway": "taxiway", "width": "23"}),
+        Feature("taxiway", LineString([(0, -100), (0, -200)]), {"aeroway": "taxiway", "width": "23"}),
+        Feature("holding_position", Point(0, -150), {"aeroway": "holding_position"}),
+        Feature("apron", Polygon([(-300, -80), (300, -80), (300, 100), (-300, 100)]), {"aeroway": "apron"}),
+        Feature("parking_position", Point(-100, 30), {"aeroway": "parking_position", "ref": "1"}),
+        Feature("parking_position", LineString([(200, -90), (200, 60)]), {"aeroway": "parking_position"}),
+    ]
+
+
+def test_airfield_paints_icao_marks():
+    from mapgen import airfield
+
+    got = airfield.marks(_airfield(), box(-2000, -2000, 2000, 2000))
+    assert got["counts"] == {"runways": 1, "taxiways": 2, "holding_positions": 1, "stands": 2, "aprons": 1}
+    white, yellow = got["white"], got["yellow"]
+    # Teclas de piano en ambos umbrales, sin línea central entre ellas.
+    for x in (-1200 + airfield.PIANO_SETBACK + 15, 1200 - airfield.PIANO_SETBACK - 15):
+        hits = [white.intersects(Point(x, -200 + s * (3.0 + airfield.PIANO_BAR / 2))) for s in (-1, 1)]
+        assert all(hits)
+        assert not white.intersects(Point(x, -200))
+    # Franjas del punto de visada a 400 m y bordes blancos.
+    assert white.intersects(Point(-1200 + airfield.AIM_AT + 20, -200 + 10.5))
+    assert white.intersects(Point(0, -200 + 21.5))
+    # Rodaje: línea central amarilla, punto de espera de lado a lado, guía del puesto y barra de detención.
+    assert yellow.intersects(Point(-300, -100)) and not white.intersects(Point(-300, -100))
+    assert yellow.intersects(Point(8, -150.0)) and yellow.intersects(Point(-8, -150.45))
+    assert yellow.intersects(Point(-100, -70)) and yellow.intersects(Point(-101.5, 30))
+    assert yellow.intersects(Point(200, 0))
+    assert yellow.intersects(Point(0, -79.0))  # línea a un metro del borde de la plataforma
+
+
+def test_osm_reads_stands_holding_points_and_quays():
+    from mapgen.osm import _classify
+
+    assert _classify({"aeroway": "parking_position"}, True) == "parking_position"
+    assert _classify({"aeroway": "holding_position"}, True) == "holding_position"
+    assert _classify({"aeroway": "parking_position"}, False) == "parking_position"
+    assert _classify({"man_made": "quay"}, False) == "quay"
+
+
+# ------------------------------------------------------------------ Godot: corredores
+
+
+def test_godot_panel_can_generate_a_corridor_with_args_the_cli_accepts(tmp_path):
+    import re
+    from pathlib import Path
+
+    addon = Path(__file__).parent.parent / "docs/godot/addons/mapgen"
+    gen = (addon / "generator.gd").read_text(encoding="utf-8")
+    dock = (addon / "dock.gd").read_text(encoding="utf-8")
+    assert '"corridor", "--path"' in gen and "--corridor-width" in gen and "is_corridor" in gen
+    assert '"mode": "corridor"' in dock and "mapgen_streamer.gd" in dock and "corredor.json" in dock
+    assert " | {" not in dock  # GDScript no une diccionarios con |
+    # Las opciones que arma generator.gd existen en la línea de comandos.
+    from mapgen import cli
+
+    for flag in set(re.findall(r'"(--[a-z-]+)"', gen)) - {"--"}:
+        assert flag in Path(cli.__file__).read_text(encoding="utf-8"), flag
+    path = tmp_path / "linea.json"
+    path.write_text("[[-33.45, -70.66], [-33.44, -70.65]]", encoding="utf-8")
+    import argparse
+
+    seen = {}
+    real = argparse.ArgumentParser.parse_args
+
+    def spy(self, args=None, namespace=None):
+        ns = real(self, args, namespace)
+        seen["ns"] = ns
+        raise SystemExit(0)
+
+    argparse.ArgumentParser.parse_args = spy
+    try:
+        with pytest.raises(SystemExit):
+            cli.main(["corridor", "--path", str(path), "--output", str(tmp_path / "c"), "--corridor-width", "150", "--chunk-along", "400", "--instancing"])
+    finally:
+        argparse.ArgumentParser.parse_args = real
+    assert seen["ns"].command == "corridor" and seen["ns"].corridor_width == 150.0
+
+
+def test_runway_numbers_at_each_threshold():
+    from mapgen import airfield
+
+    ew = LineString([(-1200, 0), (1200, 0)])
+    assert airfield.designators(None, ew) == ("09", "27")
+    assert airfield.designators("27R/09L", ew) == ("09L", "27R")
+    assert airfield.designators("5/23", ew) == ("09", "27")  # no calza con el rumbo: se usa el rumbo
+    assert airfield.designators(None, LineString([(0, -900), (0, 900)])) == ("36", "18")
+    assert airfield.heading_number(1.0, 1.0) == 5
+    white = shapely_union(airfield.runway_marks(ew, 45.0, "09L/27R"))
+    start = airfield.PIANO_SETBACK + airfield.PIANO_LENGTH + airfield.DESIGNATION_GAP
+    # «L» junto al umbral oeste y «09» más allá; del otro lado lo mismo con «R» y «27».
+    assert white.intersects(box(-1200 + start, -6, -1200 + start + airfield.DIGIT_HEIGHT, 6))
+    beyond = start + airfield.DIGIT_HEIGHT + 6
+    assert white.intersects(box(-1200 + beyond, -6, -1200 + beyond + airfield.DIGIT_HEIGHT, 6))
+    assert white.intersects(box(1200 - beyond - airfield.DIGIT_HEIGHT, -6, 1200 - beyond, 6))
+    # la línea central empieza pasado el número
+    assert not white.intersects(box(-1200, -0.3, -1200 + airfield.designation_length("09L/27R", ew) - 0.5, 0.3).difference(
+        box(-1200 + start - 1, -6, -1200 + beyond + airfield.DIGIT_HEIGHT + 1, 6)))
+
+
+def shapely_union(polys):
+    from shapely.ops import unary_union
+
+    return unary_union(polys)

@@ -214,6 +214,25 @@ Dónde va cada cosa:
   segregada (a la altura de la vereda) y vereda.
 - **Señales.** Al lado por el que se conduce, de frente a quien llega.
 
+### Pista central, anchos por pista y más señales
+
+- **Pista de viraje central** (`lanes:both_ways=1` con `turn:lanes:both_ways=left`): se pinta con dos
+  líneas a cada lado (continua por fuera, a trazos por dentro) y flechas de viraje espalda con espalda
+  cada 40 m. Sin `turn:lanes:both_ways` es una pista **reversible**, con doble línea a trazos.
+- **Anchos por pista** (`width:lanes`, `width:lanes:forward` y `:backward`): las líneas van donde dicen
+  los anchos y la calzada mide su suma más las bandas laterales.
+- **Señales** además de PARE, ceda el paso y velocidad: contramano (`oneway` visto desde su final),
+  rotonda (con el giro según el lado del tránsito), prohibido estacionar o detenerse (`parking:*` o
+  `parking:lane:*` = `no_parking`, `no_stopping`, `no`), paso de peatones (antes de un cruce sin
+  semáforo) y altura máxima en la boca de un túnel (`maxheight`). Cada una en el estilo de su país
+  (Viena o MUTCD).
+- **Semáforos** con cabeza peatonal donde el cruce tiene paso de cebra o se juntan dos o más vías, y con
+  flecha de viraje cuando alguna pista solo gira hacia el lado lejano.
+- **Estacionamientos:** si la playa tiene sus pasillos dibujados (`service=parking_aisle`), los autos se
+  ponen en batería a ambos lados de cada pasillo, de frente a él; si no, según el rectángulo de la playa.
+- **Letreros de local:** su ancho sale del frente del edificio (entre 1,8 y 5 m, repartido entre los
+  locales); un local sin nombre lleva un pictograma de su rubro (panadería, farmacia, café…).
+
 ### Estilos por país (`country_styles`)
 
 `country` (por omisión `auto`: el país del punto elegido) escoge una fila de `country_styles`. `default`
@@ -254,6 +273,58 @@ corregir un país:
 No se dibujan las vías en túnel (`tunnel`, `covered`, `layer` negativo) ni los andenes subterráneos
 (`layer` o `level` negativos, `indoor=yes`). Un andén de `public_transport=platform` sin vía a menos
 de 8 m es una parada de bus y queda como vereda.
+
+### Trincheras y terraplenes (`earthworks`)
+
+Donde OSM marca una vía o calle con `cutting=*` o `embankment=*`, el terreno se excava o se rellena bajo
+ella antes de dibujar nada, y todo lo demás (calzada, balasto, árboles) cae solo en la zanja o sobre el
+terraplén (ver `mapgen/earthworks.py`).
+
+| Regla | Qué controla | Por omisión |
+|---|---|---|
+| `cutting_depth`, `embankment_height` | Cuánto baja la trinchera o sube el terraplén de una vía férrea | 5 m y 4 m |
+| `road_share` | Fracción de esa diferencia para una calle | 0,7 |
+| `slope` | Talud de tierra a cada lado: metros de base por metro de alto | 1,5 |
+| `rail_grade`, `road_grade` | Pendiente con que la diferencia vuelve a cero en los extremos del tramo | 3 % y 6 % |
+
+`left` o `right` (un solo lado) dejan la mitad de la diferencia. No se toca el terreno bajo edificios ni
+agua, ni en puentes y túneles. El terraplén de un puente ferroviario usa el talud más suave que cabe
+(1,5, 1,0 o 0,67) antes de pasar a muro.
+
+### Catenarias, desvíos, topes, señales y pasos a nivel (`rail_gear`)
+
+| Regla | Qué controla | Por omisión |
+|---|---|---|
+| `catenary` | Dibujar postes y cables donde la vía está electrificada (`electrified=contact_line` o `yes`, o `voltage`) | sí |
+| `mast_spacing`, `tram_mast_spacing` | Distancia entre postes en tren y en tranvía | 50 m y 30 m |
+| `max_masts` | Tope de postes por mapa | 3.000 |
+
+Los postes van al lado de la vía, donde no tapan una calle, un edificio ni otra vía; el hilo de contacto
+va en zigzag y en el tren lleva sustentador con péndolas. De los nodos de OSM salen: la caja del motor de
+agujas (`railway=switch`), el tope con su placa (`buffer_stop`), la señal con su cabeza y luz verde
+(`signal`, en el lado de `railway:signal:direction` y `position`; enana si solo tiene señales de
+maniobra) y el paso a nivel (`level_crossing`): poste a la derecha del conductor con cruz de San Andrés
+(`crossing:saltire`), luces rojas (`crossing:light`) y barrera levantada (`crossing:barrier`).
+
+El tranvía va sobre pasto si OSM dice `surface=grass` (o `railway:surface`), sobre balasto si dice grava,
+balasto, `railway:track_ballast=yes` o `embedded=no`, y a ras en losa en los demás casos.
+
+## Aeropuertos y muelles
+
+**Pintura de aeródromo** (OACI, igual en todo el mundo; ver `mapgen/airfield.py`): en la pista
+(`aeroway=runway`), línea central blanca a trazos, bordes continuos, teclas de piano en cada umbral, el
+número de pista en cada cabecera (cifras de 9 m, con su letra L, C o R más cerca del umbral) y franjas del
+punto de visada a 400 m. El número sale de `ref` («09/27», «17L/35R»: cada parte va a la cabecera cuyo
+rumbo más se le parece); sin `ref`, o si no calza con la pista, del rumbo en decenas de grados; en las calles de rodaje (`taxiway`), línea central amarilla y bordes
+dobles si pasan de 15 m; en cada `aeroway=holding_position`, cuatro líneas de lado a lado; en cada
+`aeroway=parking_position`, su línea guía amarilla (si es una vía) o una guía desde la calle de rodaje
+más cercana (si es un nodo, a menos de 150 m) y una barra de detención; y una línea amarilla a un metro
+del borde de cada plataforma (`apron`).
+
+**Muelles** (`quays`): un tramo de orilla es muelle si a pocos metros tierra adentro hay suelo duro, o si
+corre a menos de 4 m de un `man_made=quay` (aunque detrás haya pasto). El muro es del material de ese
+muelle o del muro mapeado junto a él (`material` o `wall:material`): ladrillo, piedra, hormigón, madera o
+tablestaca de acero; sin dato, ladrillo donde la mayoría de los edificios lo son y sillería en los demás.
 
 ## Tendido eléctrico (`mapgen/power.py`)
 
@@ -334,6 +405,6 @@ reticulado, o tubular con `structure=tubular`.
 
 ## Lo que todavía no cubren las reglas
 
-- Pistas de viraje central (`lanes:both_ways`), anchos por pista (`width:lanes`) y sentidos reversibles.
-- Catenarias y señales distintas de PARE, ceda el paso y velocidad.
-- Taludes de tierra y trincheras: el terreno no se modifica bajo las vías ni las calles.
+- Señales locales poco comunes (el PARE triangular japonés, avisos de obras, paneles de destino).
+- Marcas de calzada con texto («SLOW», «BUS»).
+- Muros de contención fuera del agua donde OSM no los dibuja: el talud de una trinchera es siempre de tierra.

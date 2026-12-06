@@ -9,6 +9,10 @@ Regla, igual en cualquier parte:
 * un tramo de orilla es muelle si el mapa es urbano, el agua es ancha (no una zanja) y a pocos metros tierra
   adentro hay suelo duro (calle, edificio, plaza, ``man_made=quay``) y no suelo blando (parque, pasto, playa,
   bosque, humedal);
+* un tramo de orilla a pocos metros de un ``man_made=quay`` es muelle aunque tierra adentro haya pasto o árboles;
+* el muro es del material que dice el muelle o el muro mapeado junto a él (``material`` o ``wall:material``):
+  ladrillo, piedra, hormigón, madera o tablestaca de acero; sin dato, el de la ciudad (ladrillo si la mayoría de
+  sus edificios lo son, sillería si no);
 * el borde del muelle queda a la altura del suelo de alrededor, entre 0,8 y 3 m sobre el agua;
 * las celdas del terreno que cruzan la orilla se recortan justo en ella: tierra plana arriba, fondo abajo y entre
   ambos el muro.
@@ -44,6 +48,53 @@ TAPER = 6.0  # en los extremos de un tramo el muelle baja hasta el agua en esta 
 EDGE_MARGIN = 1.0  # lo que está a menos de esto del muelle va arriba, aunque caiga sobre el agua (un muro que corre por el borde)
 WET_BAND = 0.7  # franja oscura y verdosa sobre el agua, donde el muro se moja
 QUAY_STRIP = 3.0  # un muro de OSM a menos de esto de un muelle es el mismo muelle
+MAPPED_REACH = 4.0  # la orilla a menos de esto de un ``man_made=quay`` es muelle, haya lo que haya detrás
+MATERIALS = {
+    "brick": "brick", "bricks": "brick", "clinker": "brick",
+    "stone": "stone", "granite": "stone", "sandstone": "stone", "limestone": "stone", "basalt": "stone", "masonry": "stone",
+    "concrete": "concrete", "reinforced_concrete": "concrete", "concrete_block": "concrete", "gabion": "stone",
+    "wood": "wood", "timber": "wood",
+    "steel": "steel", "metal": "steel", "sheet_piling": "steel", "sheet_pile": "steel",
+}  # fmt: skip
+
+
+def material_of(tags: dict) -> str:
+    """Material del muro según ``material`` o ``wall:material`` (o "" si no dice o no se conoce)."""
+    for key in ("material", "wall:material", "quay:material"):
+        value = str(tags.get(key, "")).lower().strip()
+        if value in MATERIALS:
+            return MATERIALS[value]
+    return ""
+
+
+def mapped(features: list) -> tuple[object, list]:
+    """Los muelles dibujados en OSM: (zona a ``MAPPED_REACH`` de alguno, [(zona, material)] de los que lo dicen).
+
+    El material también se lee de los muros mapeados (``barrier=wall|retaining_wall``) que corren por la orilla."""
+    near, tagged = [], []
+    for f in features:
+        tags = f.tags
+        is_quay = f.kind == "quay" or tags.get("man_made") == "quay"
+        is_wall = tags.get("barrier") in ("wall", "retaining_wall")
+        if not (is_quay or is_wall):
+            continue
+        edge = f.geom.boundary if f.geom.geom_type in ("Polygon", "MultiPolygon") else f.geom
+        if is_quay:
+            near.append(edge.buffer(MAPPED_REACH))
+        mat = material_of(tags)
+        if mat:
+            tagged.append((edge.buffer(QUAY_STRIP), mat))
+    return (unary_union(near) if near else None), tagged
+
+
+def _run_material(points: np.ndarray, tagged: list) -> str:
+    """El material que más puntos del tramo tienen cerca, si alguno."""
+    best, count = "", 0
+    for zone, mat in tagged:
+        n = int(shapely.contains_xy(zone, points[:, 0], points[:, 1]).sum())
+        if n > count:
+            best, count = mat, n
+    return best if count * 3 >= len(points) else ""  # al menos un tercio del tramo
 
 
 @dataclass
@@ -54,6 +105,7 @@ class Run:
     land: np.ndarray  # (N, 2) normal unitaria hacia tierra
     level: np.ndarray  # (N,)
     top: np.ndarray  # (N,)
+    material: str = ""  # "brick", "stone", "concrete", "wood", "steel" o "" (el de la ciudad)
 
     @property
     def length(self) -> float:
@@ -158,8 +210,12 @@ def _land_heights(hf: HeightField, wet: np.ndarray, radius: int = 3) -> np.ndarr
     return np.where(count > 0, total / np.maximum(count, 1e-9), np.nan)
 
 
-def plan(levels, hf: HeightField, area, hard, soft, step: float) -> Quays | None:
-    """Encuentra los muelles y deja listas las alturas. ``hard`` y ``soft`` son geometrías de suelo duro y blando."""
+def plan(levels, hf: HeightField, area, hard, soft, step: float, features: list | None = None) -> Quays | None:
+    """Encuentra los muelles y deja listas las alturas. ``hard`` y ``soft`` son geometrías de suelo duro y blando;
+    ``features``, si se dan, aportan los ``man_made=quay`` dibujados y el material de los muros."""
+    forced, tagged = mapped(features or [])
+    if forced is not None:
+        shapely.prepare(forced)
     from .water import _touched_vertices
 
     water = levels.geom
@@ -196,7 +252,8 @@ def plan(levels, hf: HeightField, area, hard, soft, step: float) -> Quays | None
             ok &= ~shapely.intersects_xy(edge_of_map, pts[:, 0], pts[:, 1])  # el borde del mapa no es orilla
             is_hard = shapely.contains_xy(hard, probe[:, 0], probe[:, 1]) if hard is not None else np.zeros(n, bool)
             is_soft = shapely.contains_xy(soft, probe[:, 0], probe[:, 1]) if soft is not None else np.zeros(n, bool)
-            flags = _fill_gaps(ok & is_hard & ~is_soft, int(GAP / SAMPLE), closed=True) & ok
+            is_mapped = shapely.contains_xy(forced, pts[:, 0], pts[:, 1]) if forced is not None else np.zeros(n, bool)
+            flags = _fill_gaps(ok & ((is_hard & ~is_soft) | is_mapped), int(GAP / SAMPLE), closed=True) & ok
             for a, b in _runs_on_ring(flags, closed=True):
                 idx = np.arange(a, a + (b - a) % n + 1) % n
                 if len(idx) < 2 or (len(idx) - 1) * SAMPLE < MIN_RUN:
@@ -224,7 +281,7 @@ def plan(levels, hf: HeightField, area, hard, soft, step: float) -> Quays | None
                     end = np.minimum(start, finish) / TAPER
                     ease = np.clip(end, 0.0, 1.0) ** 2 * (3 - 2 * np.clip(end, 0.0, 1.0))
                     top = level + 0.1 + (top - level - 0.1) * ease
-                runs.append(Run(p, nl, level, top))
+                runs.append(Run(p, nl, level, top, _run_material(p, tagged)))
     if not runs:
         return None
 
@@ -287,10 +344,14 @@ def cut_cell_pieces(quays: Quays, i: int, j: int):
     return polygons_of(cell.difference(quays.water)), polygons_of(cell.intersection(quays.water))
 
 
-def walls(quays: Quays, tile_m: float) -> tuple[MeshBuilder, MeshBuilder]:
-    """El muro de cada muelle, desde el borde hasta bajo el agua, y la piedra de remate encima."""
+def walls(quays: Quays, tile_m: float, material: str | None = None) -> tuple[MeshBuilder, MeshBuilder]:
+    """El muro de cada muelle, desde el borde hasta bajo el agua, y la piedra de remate encima.
+
+    Con ``material``, solo los tramos de ese material (ver ``Run.material``)."""
     wall, coping = MeshBuilder(), MeshBuilder()
     for run in quays.runs:
+        if material is not None and run.material != material:
+            continue
         p, nl, level, _ = run.points, run.land, run.level, run.top
         top = quays.field.sample(p[:, 0] + nl[:, 0] * 0.05, p[:, 1] + nl[:, 1] * 0.05)
         bottom = level - FLOOR_BELOW - 0.3

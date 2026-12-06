@@ -6,6 +6,10 @@ extends RefCounted
 ##   var gen := preload("res://addons/mapgen/generator.gd").new()
 ##   var result := gen.run({"lat": -33.4376, "lon": -70.6512, "radius": 200, "output": "/ruta/mapa.glb"})
 ##   if result.ok: print(result.summary.stats)
+##
+## Con `"mode": "corridor"` genera una franja a lo largo de una línea (`mapgen corridor`): `path` es el
+## trazado (GeoJSON o lista de puntos lat,lon), `corridor_width` el ancho a cada lado, `output` la carpeta
+## (sin extensión) y el resumen trae `index`, la ruta de su `corredor.json`.
 
 ## El programa que genera: el ejecutable de mapgen (no necesita Python) o el comando de Python donde
 ## mapgen está instalado. Si el ejecutable está en `addons/mapgen/bin/`, se usa ese.
@@ -58,10 +62,20 @@ static func is_executable(program: String) -> bool:
 	return program.get_file().get_basename().to_lower().begins_with("mapgen")
 
 
-## Los argumentos para un diccionario de opciones: `mapgen generate …` o `python -m mapgen generate …`.
+## Los argumentos para un diccionario de opciones: `mapgen generate …` o `python -m mapgen generate …`
+## (o `mapgen corridor …` si `mode` es "corridor").
 func build_args(options: Dictionary) -> PackedStringArray:
 	var args := PackedStringArray([] if is_executable(python) else ["-m", "mapgen"])
-	args.append_array(PackedStringArray(["generate", "--radius", str(options.get("radius", 250)), "--output", str(options["output"])]))
+	var corridor := is_corridor(options)
+	if corridor:
+		args.append_array(PackedStringArray(["corridor", "--path", str(options["path"]), "--output", str(options["output"]),
+			"--corridor-width", str(options.get("corridor_width", 200)), "--chunk-along", str(options.get("chunk_along", 400))]))
+		if str(options.get("origin", "")) != "":
+			args.append_array(PackedStringArray(["--origin", str(options["origin"])]))
+		if str(options.get("skip", "")) != "":
+			args.append_array(PackedStringArray(["--skip", str(options["skip"])]))
+	else:
+		args.append_array(PackedStringArray(["generate", "--radius", str(options.get("radius", 250)), "--output", str(options["output"])]))
 	for key in FLAGS:
 		if options.get(key, false):
 			args.append(FLAGS[key])
@@ -72,13 +86,30 @@ func build_args(options: Dictionary) -> PackedStringArray:
 		if options.has(key) and str(options[key]) != "":
 			args.append(VALUES[key])
 			args.append(str(options[key]))
-	# Tras "--" van las coordenadas: así una latitud negativa no se confunde con una opción.
-	args.append_array(PackedStringArray(["--", str(options["lat"]), str(options["lon"])]))
+	if not corridor:
+		# Tras "--" van las coordenadas: así una latitud negativa no se confunde con una opción.
+		args.append_array(PackedStringArray(["--", str(options["lat"]), str(options["lon"])]))
 	return args
+
+
+static func is_corridor(options: Dictionary) -> bool:
+	return str(options.get("mode", "point")) == "corridor"
 
 
 ## Qué le falta al diccionario de opciones, o "" si está bien.
 func problem(options: Dictionary) -> String:
+	if is_corridor(options):
+		var path := str(options.get("path", ""))
+		if path == "":
+			return "Falta el archivo con el trazado del corredor"
+		if not FileAccess.file_exists(path):
+			return "No se encuentra el trazado: " + path
+		var width := float(options.get("corridor_width", 200))
+		if width < 20.0 or width > 2000.0:
+			return "El ancho del corredor debe estar entre 20 y 2000 metros"
+		if str(options.get("output", "")) == "":
+			return "Falta dónde guardar el corredor"
+		return ""
 	if not options.has("lat") or not options.has("lon"):
 		return "Faltan las coordenadas"
 	if absf(float(options["lat"])) > 85.0 or absf(float(options["lon"])) > 180.0:

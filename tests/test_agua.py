@@ -156,3 +156,26 @@ def test_boat_models_float_with_their_hull_in_the_water():
         length, beam, freeboard, _ = boats.SHAPES[shape]
         assert hull[:, 2].min() < -0.1 and abs(hull[:, 2].max() - freeboard) < 0.4
         assert abs(np.ptp(hull[:, 0]) - length) < 0.1 and np.ptp(hull[:, 1]) <= beam + 1e-6
+
+
+def test_a_mapped_quay_makes_a_wall_even_behind_a_park_and_takes_its_material():
+    hf, levels, area, hard, step = _canal()
+    north = Feature("quay", LineString([(-60.0, 6.0), (60.0, 6.0)]), {"man_made": "quay", "material": "sandstone"}, 1)
+    south_wall = Feature("barrier", LineString([(-60.0, -6.0), (60.0, -6.0)]), {"barrier": "retaining_wall", "material": "steel"}, 2)
+    park_north = box(-60.0, 6.0, 60.0, 60.0)
+    plan = quays.plan(levels, hf, area, hard, park_north, step, [north, south_wall])
+    assert plan is not None and len(plan.runs) == 2  # el parque no gana: OSM dice que ahí hay muelle
+    by_side = {("north" if run.points[:, 1].mean() > 0 else "south"): run.material for run in plan.runs}
+    assert by_side == {"north": "stone", "south": "steel"}
+    wall, _ = quays.walls(plan, 3.6, "steel")
+    assert not wall.empty and wall.arrays()[0][:, 1].max() < 0  # solo el tramo de acero
+    # sin el muelle dibujado, el parque deja la orilla natural en ese lado
+    alone = quays.plan(levels, hf, area, hard, park_north, step)
+    assert alone is not None and len(alone.runs) == 1 and alone.runs[0].material == ""
+
+
+def test_quay_material_names():
+    assert quays.material_of({"material": "Brick"}) == "brick"
+    assert quays.material_of({"wall:material": "reinforced_concrete"}) == "concrete"
+    assert quays.material_of({"material": "timber"}) == "wood"
+    assert quays.material_of({"material": "unobtainium"}) == ""

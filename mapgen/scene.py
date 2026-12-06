@@ -23,6 +23,7 @@ from . import catalog as material_catalog
 from . import barriers, climate, facades, ground, iconic, landmarks, layers, lod, photos, props, textures
 from . import boats, colliders, places, portals as tunnel_portals, roadgraph, streetlife
 from . import tiles as tile_export
+from . import airfield as airfield_marks
 from . import quays as quay_walls
 from . import water as water_levels
 from . import rails as railways
@@ -34,7 +35,7 @@ from .gltf import Material, MeshBuilder, Node, bake_instances, load_glb, split_n
 from .imagery import PROVIDERS, Imagery
 from .osm import Feature, LEFT_HAND_TRAFFIC, country_of, fetch_moorings, fetch_osm, fetch_power, fetch_rail_items, fetch_street_items, ground_class, parse_osm, sea_polygons
 from .rules import load_rules
-from .streets import classify_way, signal_phases, _add_curb, _add_flat, build_streets, stripe_pieces
+from .streets import classify_way, signal_phases, _add_curb, _add_flat, build_streets
 from .terrain import HeightField, fetch_heightfield, flat_heightfield
 
 MAX_RADIUS = 5000.0
@@ -411,7 +412,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
     quays = None
     if opts.water and levels is not None and urban and rules["quays"]["enabled"]:
         hard, soft = quay_walls.hard_and_soft(features, records, ground_class)
-        quays = quay_walls.plan(levels, hf, area, hard, soft, step)
+        quays = quay_walls.plan(levels, hf, area, hard, soft, step, features)
         if quays is not None:
             hf = quays.field
             levels.hf = hf
@@ -1216,18 +1217,36 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                                      normal_image=material_catalog.normal_from_height(ripples * 255.0, strength=0.45))  # fmt: skip
                 nodes.append(Node("Water", [(mesh, water_mat)]))
     if quays is not None:
-        # Muro de muelle: ladrillo donde la ciudad es de ladrillo, sillería en las demás.
+        # Muro de muelle: del material que dice OSM; sin dato, ladrillo donde la ciudad es de ladrillo y sillería en las demás.
         brick = sum(rec.get("style") == "brick" for rec in records) >= 0.3 * max(1, len(records))
-        if brick:
-            sheet, tile_m, tone = facades.blind_wall("brick"), facades.BLIND_SIZE_M, (0.6, 0.36, 0.28)
-        else:
-            sheet, tile_m, tone = facades.quay_stone(), facades.QUAY_SIZE_M, (0.6, 0.58, 0.54)
-        wall, coping = quay_walls.walls(quays, tile_m)
-        wall._col = [np.asarray(c, dtype=np.float32) * np.asarray(tone, dtype=np.float32) for c in wall._col]
-        wall_mat = material("QuayWalls" + ("_Brick" if brick else ""), image=sheet.color, normal_image=sheet.normal, orm_image=sheet.orm,
-                            repeat=True, roughness=1.0, metallic=1.0)  # fmt: skip
+        default = "brick" if brick else "stone"
+        for run in quays.runs:
+            run.material = run.material or default
         coping_mat = pbr("Concrete", "concrete", lambda: dict(image=textures.concrete(), repeat=True, roughness=0.9))[0]
-        nodes.append(Node(f"QuayWalls{col}", [(wall, wall_mat), (coping, coping_mat)]))
+        prims = []
+        for kind in sorted({run.material for run in quays.runs}):
+            if kind == "brick":
+                sheet, tile_m, tone = facades.blind_wall("brick"), facades.BLIND_SIZE_M, (0.6, 0.36, 0.28)
+            elif kind == "stone":
+                sheet, tile_m, tone = facades.quay_stone(), facades.QUAY_SIZE_M, (0.6, 0.58, 0.54)
+            else:
+                sheet, tile_m, tone = None, 3.0, {"concrete": (0.62, 0.61, 0.58), "wood": (0.42, 0.3, 0.2), "steel": (0.3, 0.32, 0.33)}[kind]
+            wall, coping = quay_walls.walls(quays, tile_m, kind)
+            if wall.empty:
+                continue
+            wall._col = [np.asarray(c, dtype=np.float32) * np.asarray(tone, dtype=np.float32) for c in wall._col]
+            if sheet is not None:
+                wall_mat = material("QuayWalls" + ("_Brick" if kind == "brick" else ""), image=sheet.color, normal_image=sheet.normal,
+                                    orm_image=sheet.orm, repeat=True, roughness=1.0, metallic=1.0)  # fmt: skip
+            elif kind == "concrete":
+                wall_mat = material("QuayWalls_Concrete", image=textures.concrete(), repeat=True, roughness=0.9)
+            else:
+                wall_mat = material("QuayWalls_" + kind.title(), color=(1.0, 1.0, 1.0, 1.0), roughness=0.8 if kind == "wood" else 0.5,
+                                    metallic=0.0 if kind == "wood" else 0.6)  # fmt: skip
+            prims += [(wall, wall_mat), (coping, coping_mat)]
+        if prims:
+            nodes.append(Node(f"QuayWalls{col}", prims))
+        stats["quay_materials"] = sorted({run.material for run in quays.runs})
         stats.update(quay_walls.summary(quays))
 
     if portal_plan is not None:
@@ -1359,18 +1378,21 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
     airfield_geom = shapely.Polygon()
     if opts.roads and airfield:
         airfield_geom = layers.buffer_lines(airfield, area).intersection(area)
-        mesh, paint = MeshBuilder(), MeshBuilder()
+        mesh = MeshBuilder()
         layers.drape(mesh, airfield_geom, hf, bounds, drape_cell, 0.04, 6.0)
-        for f in features:
-            if f.kind == "runway":
-                for line in getattr(f.geom.intersection(area), "geoms", [f.geom.intersection(area)]):
-                    if isinstance(line, LineString):
-                        _add_flat(paint, stripe_pieces(line, 30.0, 20.0, 0.9), hf, 0.07)
         concrete = pbr("Concrete", "concrete", lambda: dict(image=textures.concrete(), repeat=True, roughness=0.9))[0]
         if not mesh.empty:
             nodes.append(Node(f"Airfield{col}", [(mesh, concrete)]))
-        if not paint.empty:
-            nodes.append(Node("AirfieldMarkings", [(paint, material("Markings", color=(0.92, 0.92, 0.88, 1.0), roughness=0.6))]))
+    if opts.roads and any(f.kind in ("runway", "taxiway", "apron") for f in features):
+        # Pintura OACI: blanca en pistas, amarilla en rodaje, puestos y plataformas (ver ``mapgen.airfield``).
+        painted = airfield_marks.marks(features, area)
+        for key, colour in (("white", (0.92, 0.92, 0.88, 1.0)), ("yellow", (0.93, 0.72, 0.12, 1.0))):
+            paint = MeshBuilder()
+            _add_flat(paint, layers.polygons_of(painted[key]), hf, 0.07)
+            if not paint.empty:
+                name = "Markings" if key == "white" else "MarkingsYellow"
+                nodes.append(Node("AirfieldMarkings" + ("" if key == "white" else "Yellow"), [(paint, material(name, color=colour, roughness=0.6))]))
+        stats["airfield_marks"] = painted["counts"]
     piers = [f for f in features if f.kind == "pier"]
     if opts.water and piers:
         shapes = [f.geom if f.geom.geom_type == "Polygon" else f.geom.buffer((layers.parse_length(f.tags.get("width")) or 5.0) / 2, cap_style="flat") for f in piers]
