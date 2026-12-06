@@ -1,6 +1,7 @@
 """Bocas de túnel: una zanja que baja desde la superficie hasta donde la vía de OSM entra bajo tierra."""
 
 import numpy as np
+import pytest
 import shapely
 from shapely.geometry import LineString, Point, box
 
@@ -92,3 +93,21 @@ def test_the_street_graph_follows_the_ramp_down():
     mid = p.axis[len(p.axis) // 2]
     assert abs(float(field.sample(np.array([mid[0]]), np.array([mid[1]]))[0]) - p.floor[len(p.axis) // 2]) < 0.05
     assert float(field.sample(np.array([-100.0]), np.array([50.0]))[0]) == 10.0
+
+
+def test_a_road_tunnel_mouth_gets_warning_stripes_and_lamps():
+    plan, hf = _ramp_scene({"highway": "service"})
+    meshes = portals.build(plan, hf)
+    p = plan.portals[0]
+    if p.width < 4.0:  # una rampa de servicio angosta no lleva franjas: se prueba con una calle
+        hf = _flat()
+        approach = Feature("road", LineString([(-80.0, 0.0), (0.0, 0.0)]), {"highway": "residential"}, 1)
+        tunnel = Feature("road", LineString([(0.0, 0.0), (60.0, 0.0)]), {"highway": "residential", "tunnel": "yes", "layer": "-1"}, 2)
+        plan = portals.plan([approach, tunnel], hf, box(-110.0, -110.0, 110.0, 110.0), [], rules=load_rules())
+        meshes, p = portals.build(plan, hf), plan.portals[0]
+    stripes, lamps = meshes["stripes"].arrays(), meshes["lamps"].arrays()
+    lid = p.floor[-1] + p.clearance
+    assert np.allclose(stripes[0][:, 2].min(), lid) and stripes[0][:, 2].max() == pytest.approx(lid + portals.STRIPE)
+    colours = np.unique(np.round(stripes[3][:, :3].astype(float), 2), axis=0)
+    assert any(np.allclose(c, portals.STRIPE_YELLOW, atol=0.01) for c in colours) and any(np.allclose(c, portals.STRIPE_BLACK, atol=0.01) for c in colours)
+    assert (lamps[1][:, 2] < -0.99).all() and (lamps[0][:, 0] > 0).all()  # miran hacia abajo, dentro del túnel

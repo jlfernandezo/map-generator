@@ -314,17 +314,48 @@ CONCRETE = (0.66, 0.65, 0.62)
 FLOOR = (0.36, 0.36, 0.37)
 DARK = (0.03, 0.03, 0.035)
 RAIL = (0.22, 0.25, 0.24)
+STRIPE_YELLOW = (0.88, 0.7, 0.08)
+STRIPE_BLACK = (0.08, 0.08, 0.08)
+STRIPE = 0.45  # alto de la franja de advertencia sobre la boca de un túnel de autos
+LAMP = (1.0, 0.72, 0.3)
 
 
 def build(plan: Plan, hf: HeightField) -> dict[str, MeshBuilder]:
-    """Mallas de las bocas: ``concrete`` (muros, piso, escalones), ``dark`` (el interior del túnel) y ``rail``."""
-    concrete, dark, rail = MeshBuilder(), MeshBuilder(), MeshBuilder()
+    """Mallas de las bocas: ``concrete`` (muros, piso, escalones), ``dark`` (el interior del túnel), ``rail``, ``stripes``
+    (franjas amarillas y negras sobre la boca de un túnel de autos) y ``lamps`` (sus luces, en el cielo del túnel)."""
+    concrete, dark, rail, stripes, lamps = MeshBuilder(), MeshBuilder(), MeshBuilder(), MeshBuilder(), MeshBuilder()
     for p in plan.portals:
         if p.kind == "door":
             _build_door(p, concrete, dark)
         else:
             _build_trench(p, hf, concrete, dark, rail)
-    return {"concrete": concrete, "dark": dark, "rail": rail}
+            if p.kind == "ramp" and p.width >= 4.0:
+                _warn(p, stripes, lamps)
+    return {"concrete": concrete, "dark": dark, "rail": rail, "stripes": stripes, "lamps": lamps}
+
+
+def _warn(p: Portal, stripes: MeshBuilder, lamps: MeshBuilder) -> None:
+    """Franja de advertencia al pie del muro sobre la boca y una hilera de luces hacia adentro."""
+    d, n = _frames(p.axis)
+    end, ahead, left = p.axis[-1], d[-1], n[-1]
+    lid = float(p.floor[-1]) + p.clearance
+    half = p.width / 2
+    front = end - ahead * 0.02
+    count = max(2, int(round(p.width / 0.6)))
+    edges = np.linspace(-half, half, count + 1)
+    for k in range(count):
+        a, b = front + left * edges[k], front + left * edges[k + 1]
+        colour = STRIPE_YELLOW if k % 2 == 0 else STRIPE_BLACK
+        # Franjas sesgadas: cada una corre medio paso a lo ancho entre abajo y arriba.
+        shift = left * (edges[1] - edges[0]) * 0.5
+        _quad(stripes, [*a, lid], [*b, lid], [*(b + shift), lid + STRIPE], [*(a + shift), lid + STRIPE], colour, flip=True)
+    for at in np.arange(1.5, INSIDE, 3.0):
+        c = end + ahead * at
+        for side in (-1.0, 1.0):
+            q = c + left * side * (half - 0.6)
+            z = lid - 0.03
+            corners = [q - ahead * 0.5 - left * 0.08, q + ahead * 0.5 - left * 0.08, q + ahead * 0.5 + left * 0.08, q - ahead * 0.5 + left * 0.08]
+            _quad(lamps, *[[*c, z] for c in corners], LAMP, flip=True)  # mira hacia abajo
 
 
 def _frames(axis: np.ndarray):

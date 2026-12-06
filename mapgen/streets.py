@@ -974,7 +974,10 @@ def build_streets(
     # ---- puentes: tablero, veredas, barandas, pilares y su pintura
     bridge_mesh = MeshBuilder()
     under = unary_union([w.line for w in roads] + rails) if roads or rails else None
-    bridges.build(spans, hf, curb, road_mesh, walk_mesh, bridge_mesh, under)
+    ramp_earth = MeshBuilder()
+    others = [w.line.buffer(w.width / 2 + 0.5) for w in roads if w.line is not None and not w.line.is_empty]
+    crowd = unary_union([*footprints, *others, *([water] if water is not None and not getattr(water, "is_empty", True) else [])]) if footprints or others else None
+    bridges.build(spans, hf, curb, road_mesh, walk_mesh, bridge_mesh, under, ramp_earth, crowd)
     for span in spans:
         widest = max(span.ways, key=lambda w: w.width)
         if span.kind != "road" or widest.unpaved:
@@ -994,7 +997,7 @@ def build_streets(
     result.meshes = {
         "Decals": decal_mesh,
         "Roads": road_mesh, "RoadsUnpaved": gravel_mesh, "Sidewalks": walk_mesh, "Paths": path_mesh, "PlazaBands": plaza_mesh, "Markings": mark_mesh,
-        "ColouredLanes": colour_mesh, "Medians": median_mesh, "Bridges": bridge_mesh,
+        "ColouredLanes": colour_mesh, "Medians": median_mesh, "Bridges": bridge_mesh, "RampEmbankments": ramp_earth,
     }  # fmt: skip
 
     # ---- mobiliario

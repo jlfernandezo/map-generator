@@ -70,6 +70,7 @@ DEFAULT_RULES: dict = {
     # paraderos y a parte de las bancas cuando OSM no trae ninguno cerca.
     "quays": {"enabled": True},
     "portals": {"enabled": True},
+    "details": {"enabled": True, "osm": True, "max_headstones": 3000},
     "boats": {"enabled": True, "max": 400},
     "street_items": {"enabled": True, "generated_bins": True, "max": 600, "max_bikes": 200},
     "markings": {
@@ -142,14 +143,15 @@ DEFAULT_RULES: dict = {
     #   signs, stop_text                forma de las señales y texto del PARE
     "country_styles": {
         "default": {"crosswalk": "zebra", "crosswalk_signals": "zebra", "crosswalk_colour": "white", "centre": "white",
-                    "cycle": "green", "bus": "none", "signs": "vienna", "stop_text": "STOP"},
-        "US": {"crosswalk": "ladder", "crosswalk_signals": "lines", "centre": "yellow", "signs": "mutcd"},
-        "CA": {"crosswalk": "ladder", "crosswalk_signals": "lines", "centre": "yellow", "signs": "mutcd"},
+                    "cycle": "green", "bus": "none", "signs": "vienna", "stop_text": "STOP", "stop_shape": "octagon", "street_names": "blue"},
+        "US": {"crosswalk": "ladder", "crosswalk_signals": "lines", "centre": "yellow", "signs": "mutcd", "street_names": "green"},
+        "CA": {"crosswalk": "ladder", "crosswalk_signals": "lines", "centre": "yellow", "signs": "mutcd", "street_names": "green"},
         "DE": {"crosswalk_signals": "dashes", "cycle": "red"}, "AT": {"crosswalk_signals": "dashes", "cycle": "red"},
-        "GB": {"crosswalk_signals": "dashes", "cycle": "red", "bus": "red"}, "IE": {"crosswalk_signals": "dashes", "cycle": "red", "bus": "red"},
+        "GB": {"crosswalk_signals": "dashes", "cycle": "red", "bus": "red", "street_names": "white"},
+        "IE": {"crosswalk_signals": "dashes", "cycle": "red", "bus": "red"}, "AU": {"street_names": "green"},
         "CH": {"crosswalk_colour": "yellow", "cycle": "red"},
         "NL": {"cycle": "red"}, "BE": {"cycle": "red"}, "LU": {"cycle": "red"}, "PL": {"cycle": "red"}, "CZ": {"cycle": "red"},
-        "HU": {"cycle": "red"}, "PT": {"cycle": "red"}, "DK": {"cycle": "blue"}, "JP": {"cycle": "blue"},
+        "HU": {"cycle": "red"}, "PT": {"cycle": "red"}, "DK": {"cycle": "blue"}, "JP": {"cycle": "blue", "stop_shape": "triangle"},
         "NO": {"centre": "yellow", "cycle": "red"}, "KR": {"centre": "yellow"}, "CN": {"centre": "yellow"}, "TW": {"centre": "yellow"},
         "TH": {"centre": "yellow"}, "PH": {"centre": "yellow"},
         "MX": {"centre": "yellow", "stop_text": "ALTO"}, "GT": {"centre": "yellow", "stop_text": "ALTO"},

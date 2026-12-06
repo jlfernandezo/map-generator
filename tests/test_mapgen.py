@@ -241,7 +241,7 @@ def test_streets_build_sidewalks_markings_and_furniture():
     assert 900 < out.sidewalks.area < 1700
     assert out.ground_offset([50.0], [5.5])[0] == pytest.approx(0.2)  # sobre la vereda
     assert out.ground_offset([50.0], [0.0])[0] == 0.0  # sobre la calzada
-    assert all(not mesh.empty for name, mesh in out.meshes.items() if name not in ("Paths", "RoadsUnpaved", "Bridges", "ColouredLanes", "Medians", "PlazaBands"))
+    assert all(not mesh.empty for name, mesh in out.meshes.items() if name not in ("Paths", "RoadsUnpaved", "Bridges", "RampEmbankments", "ColouredLanes", "Medians", "PlazaBands"))
     assert len(out.props["traffic_lights"]) == 2 and len(out.props["benches"]) == 1
     assert len(out.props["lamps"]) >= 6
     for x, y, *_ in out.props["lamps"] + out.props["traffic_lights"]:
@@ -878,6 +878,26 @@ def test_overpass_rises_over_the_road_below_with_ramps_on_the_approaches():
     assert out.decks.contains(Point(0, 0)) and out.carriage.contains(Point(-60, 0))
     # Un farol al borde del tablero se apoya arriba; uno junto a la calle de abajo, en el suelo.
     assert out.ground_offset([12.0], [5.5])[0] > 5.0 and out.ground_offset([8.5], [40.0])[0] < 0.5
+    # Con campo libre, los accesos bajos van sobre un talud de tierra; cerca del puente, entre muros.
+    earth = out.meshes["RampEmbankments"].arrays()[0]
+    assert len(earth) and np.abs(earth[:, 0]).min() > 20 and earth[:, 2].max() <= bridges.EARTH_MAX + 0.5
+    reach = np.abs(earth[:, 1]).max()
+    assert reach > 6.0  # el pie del talud se abre hacia afuera
+
+
+def test_ramp_embankment_turns_to_walls_next_to_a_building():
+    feats = [
+        Feature("road", LineString([(-250, 0), (-20, 0)]), {"highway": "secondary"}, 1),
+        Feature("road", LineString([(-20, 0), (20, 0)]), {"highway": "secondary", "bridge": "yes", "layer": "1"}, 2),
+        Feature("road", LineString([(20, 0), (250, 0)]), {"highway": "secondary"}, 3),
+        Feature("road", LineString([(0, -200), (0, 200)]), {"highway": "primary"}, 4),
+    ]
+    area = box(-280, -280, 280, 280)
+    free = streets.build_streets(feats, _flat(), area, load_rules(), [], Polygon(), 8.0)
+    blocks = [box(-100, 7, 100, 30), box(-100, -30, 100, -7)]
+    tight = streets.build_streets(feats, _flat(), area, load_rules(), blocks, Polygon(), 8.0)
+    assert tight.meshes["RampEmbankments"].triangle_count < free.meshes["RampEmbankments"].triangle_count / 3
+    assert tight.meshes["Bridges"].triangle_count > free.meshes["Bridges"].triangle_count
 
 
 def test_bridge_spans_a_valley_and_a_river_but_stays_low_without_a_crossing():

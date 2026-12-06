@@ -27,6 +27,8 @@ CLEARANCE = 5.5  # altura libre sobre una calle o vía férrea, por nivel
 WATER_CLEARANCE = 2.0
 WATER_MARGIN = 1.3  # mínimo sobre el agua en cualquier punto del puente
 GRADE = 0.07  # pendiente de las rampas
+SLOPE = 1.5  # talud de tierra de un acceso: metros hacia afuera por metro de alto
+EARTH_MAX = 4.0  # más alto que esto, el acceso va entre muros
 THICKNESS = 0.9  # espesor del tablero
 PARAPET = 1.0  # alto de la baranda
 LEDGE = 0.25  # ancho de la baranda
@@ -255,8 +257,28 @@ def _rail(span: Span, across: np.ndarray, z: np.ndarray) -> np.ndarray:
     return np.column_stack([span.xy + across[:, None] * span.left, z])
 
 
-def build(spans: list[Span], hf: HeightField, curb: float, deck: MeshBuilder, walk: MeshBuilder, structure: MeshBuilder, avoid=None) -> None:
-    """Agrega la geometría de cada puente: calzada a ``deck``, veredas a ``walk`` y hormigón a ``structure``."""
+def _earth_sides(span: Span, hf: HeightField, side: float, outer: np.ndarray, crowd) -> np.ndarray:
+    """Muestras del acceso donde cabe un talud de tierra (1:1,5) en vez de muro: rampa baja y nada en el pie."""
+    lift = np.maximum(0.0, span.z - span.ground)
+    ok = ~span.on_bridge & (lift > 0.05) & (lift < EARTH_MAX)
+    if crowd is None or not ok.any():
+        return ok
+    foot = span.xy + (outer + side * (lift * SLOPE + 0.5))[:, None] * span.left
+    mid = span.xy + (outer + side * (lift * SLOPE * 0.5 + 0.3))[:, None] * span.left
+    clear = (shapely.distance(crowd, shapely.points(foot)) > 0.3) & (shapely.distance(crowd, shapely.points(mid)) > 0.3)
+    ok &= clear
+    # Ni muro ni talud a saltos: lo que queda solo entre muros pasa a muro.
+    keep = ok.copy()
+    keep[1:-1] = ok[1:-1] & (ok[:-2] | ok[2:])
+    return keep
+
+
+def build(spans: list[Span], hf: HeightField, curb: float, deck: MeshBuilder, walk: MeshBuilder, structure: MeshBuilder, avoid=None,
+          earth: MeshBuilder | None = None, crowd=None) -> None:  # fmt: skip
+    """Agrega la geometría de cada puente: calzada a ``deck``, veredas a ``walk`` y hormigón a ``structure``.
+
+    Con ``earth``, el acceso de una calle va sobre un talud de pasto donde cabe (sin ``crowd``, edificios u otras vías,
+    al pie), y con muros solo donde no; las barandas siguen solo sobre el puente y los muros."""
     up, down = np.array([0.0, 0.0, 1.0]), np.array([0.0, 0.0, -1.0])
     for span in spans:
         keep = span.inside
@@ -280,6 +302,18 @@ def build(spans: list[Span], hf: HeightField, curb: float, deck: MeshBuilder, wa
             open_side = span.open_left if side > 0 else span.open_right
             if open_side is not None:
                 raised = raised & ~(open_side[:-1] & open_side[1:])
+            if earth is not None and span.kind == "road":
+                soft = _earth_sides(span, hf, side, outer, crowd)
+                slope = keep & soft[:-1] & soft[1:]
+                if slope.any():
+                    lift = np.maximum(0.0, top - span.ground)
+                    reach = outer + side * lift * SLOPE
+                    foot_xy = span.xy + reach[:, None] * span.left
+                    foot = np.minimum(hf.sample(foot_xy[:, 0], foot_xy[:, 1]), span.ground) - 0.15
+                    facing = np.column_stack([side * span.left * 0.55, np.full(len(span.s), 0.83)])
+                    _band(earth, _rail(span, outer, top), _rail(span, reach, foot), slope, facing, "plan", scale=3.0)
+                    raised = raised & ~slope
+                    rail_height = np.where(soft, 0.0, rail_height)
             crown = top + rail_height
             _band(structure, _rail(span, outer, top), _rail(span, outer, crown), raised, -side * left3, "side", CONCRETE)
             _band(structure, _rail(span, outer, crown), _rail(span, ledge, crown), raised, up, "plan", CONCRETE)

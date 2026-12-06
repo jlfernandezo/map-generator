@@ -18,7 +18,7 @@ import shapely
 from shapely.geometry import LineString, Point, box
 from shapely.ops import nearest_points, unary_union
 
-from . import footprints as ml_footprints
+from . import extras as city_extras, footprints as ml_footprints
 from . import catalog as material_catalog
 from . import barriers, climate, facades, ground, landmarks, layers, lod, photos, props, textures
 from . import boats, colliders, places, portals as tunnel_portals, roadgraph, streetlife
@@ -827,6 +827,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             rise, profile = layers.roof_profile(poly, shape, feat.tags, top - ref, pitch) if shape != "flat" else (0.0, None)
             faces = layers.roof_faces(poly, shape) if rise > 0 else None
             eave = top - rise
+            rec["top"], rec["rise"] = top, rise  # para lo que va sobre el techo (paneles solares)
             _, bay_width, level_height, _, _ = textures.FACADE_STYLES[style]
             # Con focos solo lo que de verdad se ilumina así: templos, palacios, museos; no una torre de 200 m.
             lit = bool(lm) and not lm.inherited and lm.category in ("worship", "heritage", "civic", "museum", "stadium") and height <= 80.0
@@ -1103,6 +1104,10 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             prims.append((meshes["dark"], material("TunnelDark", color=(0.02, 0.02, 0.022, 1.0), roughness=1.0)))
         if not meshes["rail"].empty:
             prims.append((meshes["rail"], material("Railings", color=(0.22, 0.25, 0.24, 1.0), roughness=0.5, metallic=0.6)))
+        if not meshes["stripes"].empty:
+            prims.append((meshes["stripes"], material("WarningStripes", roughness=0.6)))
+        if not meshes["lamps"].empty:
+            prims.append((meshes["lamps"], material("TunnelLamps", color=(1.0, 0.8, 0.5, 1.0), roughness=0.4, emissive=tunnel_portals.LAMP, emissive_strength=2.0)))
         nodes.append(Node(f"TunnelPortals{col}", [pr for pr in prims if not pr[0].empty]))
         stats["tunnel_portals"] = len(portal_plan.portals)
 
@@ -1154,6 +1159,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             "ColouredLanes": ("ColouredLanes", dict(roughness=0.85), True),
             "Medians": ("Medians", None, True),
             "Bridges": ("Concrete", concrete_spec, True),
+            "RampEmbankments": ("Embankments", None, True),
             "Ballast": ("Ballast", dict(image=railways.ballast_texture(), repeat=True, roughness=1.0), True),
             "Sleepers": ("Sleepers", sleeper_spec, False),
             "RailSteel": ("RailSteel", dict(color=(0.9, 0.9, 0.9, 1.0), roughness=0.35, metallic=0.85), False),
@@ -1272,6 +1278,60 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
         top = max(float(mesh.arrays()[0][:, 2].max()) for mesh, _ in prims)
         return prims, top
 
+    # ---- detalles de la ciudad: líneas de playas y canchas, juegos, tumbas, fuentes y monumentos
+    detail_rule = rules["details"]
+    details: list = []
+    details_keep = None
+    if opts.urban_details and detail_rule["enabled"]:
+        say(0.835, "Pintando canchas y poniendo monumentos")
+        if detail_rule["osm"]:
+            details = city_extras.fetch_details(fetcher, *geo_box, proj)
+        city_extras.MAX_HEADSTONES = int(detail_rule["max_headstones"])
+        built = unary_union(footprints) if footprints else None
+        road_carriage = streets.carriage if streets is not None and streets.carriage is not None and not streets.carriage.is_empty else None
+        def ground_xy(xs, ys):
+            return ground_z(np.column_stack([np.atleast_1d(xs), np.atleast_1d(ys)]))
+
+        made = city_extras.build(features, details, hf, own_area, built, carriage=road_carriage, ground=ground_xy)
+        details_keep = made["keep_out"]
+        if not made["objects"].empty:
+            nodes.append(Node(f"CityDetails{col}", [(made["objects"], material("CityDetails", roughness=0.7))]))
+        if not made["paint"].empty:
+            nodes.append(Node("GroundLines", [(made["paint"], material("Markings", color=(0.92, 0.92, 0.88, 1.0), roughness=0.6))]))
+        if not made["courts"].empty:
+            nodes.append(Node(f"Courts{col}", [(made["courts"], material("Courts", roughness=0.8))]))
+        if not made["water"].empty:
+            nodes.append(Node("FountainWater", [(made["water"], material("FountainWater", color=(0.1, 0.24, 0.27, 1.0), roughness=0.05))]))
+        if streets is not None and details_keep is not None:
+            shapely.prepare(details_keep)
+            for kind, rows in streets.props.items():
+                streets.props[kind] = [row for row in rows if not details_keep.contains(Point(row[0], row[1]))]
+        stats.update({f"details_{k}": v for k, v in made["counts"].items() if v})
+        if opts.roads and streets is not None:
+            street_made = city_extras.build_street(features, details, hf, own_area, rules, road_carriage, built, ground_xy)
+            if not street_made["objects"].empty:
+                nodes.append(Node(f"StreetDetails{col}", [(street_made["objects"], material("CityDetails", roughness=0.7))]))
+            if street_made["names"]:
+                xy = np.array([[x, y] for x, y, _ in street_made["names"]])
+                poles, plates, atlas = road_signs.name_blades(street_made["names"], ground_z(xy), rules)
+                nodes.append(Node("StreetNames", [(poles, material("Props", roughness=0.55, metallic=0.3)),
+                                                  (plates, material("StreetNameSigns", image=atlas, image_mime="image/png", roughness=0.5))]))  # fmt: skip
+            if street_made["keep_out"] is not None:
+                details_keep = street_made["keep_out"] if details_keep is None else details_keep.union(street_made["keep_out"])
+                shapely.prepare(details_keep)
+                for kind, rows in streets.props.items():
+                    streets.props[kind] = [row for row in rows if not details_keep.contains(Point(row[0], row[1]))]
+            stats.update({k: v for k, v in street_made["counts"].items() if v})
+        built_up = city_extras.build_structures(details, features, hf, own_area, records if opts.buildings else None, ground_xy, opts.lat > 0, built)
+        if not built_up["objects"].empty or not built_up["steps"].empty:
+            prims = [(m, material("CityDetails", roughness=0.7)) for m in (built_up["objects"], built_up["steps"]) if not m.empty]
+            nodes.append(Node(f"Structures{col}", prims))
+        if not built_up["panels"].empty:
+            nodes.append(Node("SolarPanels", [(built_up["panels"], material("SolarPanels", roughness=0.15, metallic=0.4))]))
+        if built_up["keep_out"] is not None:
+            details_keep = built_up["keep_out"] if details_keep is None else details_keep.union(built_up["keep_out"])
+        stats.update({k: v for k, v in built_up["counts"].items() if v})
+
     # ---- árboles
     tree_points = []
     trunk_xy = np.zeros((0, 2))  # dónde quedó cada árbol: al pie crece pasto que la cortadora no alcanza
@@ -1289,7 +1349,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
         if streets:
             planted += [(x, y, {}, "street", None) for x, y, _ in streets.props.get("street_trees", [])]
         blocked = unary_union([*footprints, water_geom, airfield_geom, *([streets.carriage, streets.decks] if streets else []),
-                               *([portal_plan.hole.buffer(0.5)] if portal_plan is not None else [])])  # fmt: skip
+                               *([portal_plan.hole.buffer(0.5)] if portal_plan is not None else []), *([details_keep] if details_keep is not None else [])])  # fmt: skip
         budget = max(0, opts.max_trees - len(planted))
         for kind, spacing in (("wood", veg.profile["wood"]), ("park", veg.profile["park"])):
             for f in features:
@@ -1436,7 +1496,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
         beds = [f.geom for f in features if f.kind == "ground" and f.tags.get("landuse") == "flowerbed"]
         if lawns or meadows or beds:
             say(0.89, "Sembrando pasto")
-            keep_out = [*footprints, water_geom, airfield_geom, *([portal_plan.hole] if portal_plan is not None else [])]
+            keep_out = [*footprints, water_geom, airfield_geom, *([portal_plan.hole] if portal_plan is not None else []), *([details_keep] if details_keep is not None else [])]
             if streets:
                 keep_out += [streets.carriage, streets.decks, streets.sidewalks, streets._raised]
                 if streets.paths is not None:

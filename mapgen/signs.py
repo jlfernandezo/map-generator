@@ -1,5 +1,8 @@
 """Señales de tránsito: PARE, CEDA EL PASO y velocidad máxima.
 
+El PARE es octogonal salvo donde el país lo hace de otra forma (``stop_shape`` en ``country_styles``): en Japón es
+un triángulo rojo con la punta hacia abajo.
+
 Cada señal es un poste con una placa plana. Todas las placas comparten una sola textura (un atlas con
 un casillero por dibujo distinto), así que el conjunto entero es una malla y un material.
 """
@@ -18,7 +21,7 @@ from .rules import country_style
 TILE = 128  # píxeles por casillero del atlas
 RED, WHITE, BLACK, BACK = (200, 30, 35, 255), (250, 250, 250, 255), (20, 20, 20, 255), (120, 124, 128, 255)
 # Forma -> (ancho, alto) de la placa en metros.
-SIZES = {"stop": (0.75, 0.75), "give_way": (0.9, 0.8), "speed_vienna": (0.6, 0.6), "speed_mutcd": (0.6, 0.75)}
+SIZES = {"stop": (0.75, 0.75), "stop_triangle": (0.9, 0.8), "give_way": (0.9, 0.8), "speed_vienna": (0.6, 0.6), "speed_mutcd": (0.6, 0.75)}
 POLE = (0.45, 0.46, 0.48)
 
 
@@ -56,6 +59,12 @@ def draw_tile(shape: str, word: str = "", back: bool = False) -> Image.Image:
         if not back:
             draw.polygon(_octagon(c, c - 12), fill=RED)
             _centred(draw, (n * 0.14, n * 0.3, n * 0.86, n * 0.7), word or "STOP", WHITE, int(n * 0.36))
+    elif shape == "stop_triangle":
+        outer = [(4, n * 0.06), (n - 4, n * 0.06), (c, n * 0.96)]
+        draw.polygon(outer, fill=BACK if back else WHITE)
+        if not back:
+            draw.polygon([(n * 0.09, n * 0.1), (n * 0.91, n * 0.1), (c, n * 0.9)], fill=RED)
+            _centred(draw, (n * 0.25, n * 0.18, n * 0.75, n * 0.44), word or "STOP", WHITE, int(n * 0.2))
     elif shape == "give_way":
         outer = [(4, n * 0.08), (n - 4, n * 0.08), (c, n * 0.96)]
         draw.polygon(outer, fill=BACK if back else RED)
@@ -86,9 +95,10 @@ def build(rows: list, z, rules: dict) -> tuple[MeshBuilder, MeshBuilder, bytes]:
     shape_style = style.get("signs", "vienna") if rule["style"] == "auto" else rule["style"]
     stop_text = style.get("stop_text", "STOP") if rule["stop_text"] == "auto" else str(rule["stop_text"])
     height = float(rule["height"])
+    stop_shape = "stop_triangle" if style.get("stop_shape") == "triangle" else "stop"
     wanted = []
     for _, _, _, kind, word in rows:
-        shape = kind if kind in ("stop", "give_way") else ("speed_mutcd" if shape_style == "mutcd" else "speed_vienna")
+        shape = stop_shape if kind == "stop" else kind if kind == "give_way" else ("speed_mutcd" if shape_style == "mutcd" else "speed_vienna")
         wanted.append((shape, stop_text if kind == "stop" else word))
     tiles: dict[tuple[str, str, bool], int] = {}
     for shape, word in wanted:
@@ -133,4 +143,75 @@ def build(rows: list, z, rules: dict) -> tuple[MeshBuilder, MeshBuilder, bytes]:
             low, high = ground + height - tall / 2, ground + height + tall / 2
             normal = np.array([-flip * tx, -flip * ty, 0.0])
             plates.add([[*a, low], [*b, low], [*b, high], [*a, high]], normal, quad, uv(tiles[(shape, "" if back else word, back)]))
+    return poles, plates, out.getvalue()
+
+
+NAME_TILE = (512, 64)  # píxeles de un letrero de nombre de calle
+NAME_COLOURS = {"blue": ((25, 55, 120, 255), WHITE), "green": ((20, 100, 55, 255), WHITE), "white": (WHITE, BLACK)}
+NAME_HEIGHT = (2.55, 2.8)  # altura de la primera y la segunda placa
+MAX_NAMES = 256
+
+
+def name_blades(rows: list, z, rules: dict) -> tuple[MeshBuilder, MeshBuilder, bytes]:
+    """Postes con el nombre de las calles en una esquina: (postes, placas, atlas PNG).
+
+    ``rows`` son (x, y, [(giro, nombre), …]); cada placa corre a lo largo de su calle y se lee por las dos caras.
+    El color sale de ``street_names`` en ``country_styles`` (azul, verde o blanco)."""
+    style = country_style(rules)
+    back, ink = NAME_COLOURS.get(str(style.get("street_names", "blue")), NAME_COLOURS["blue"])
+    names = []
+    for _, _, blades in rows:
+        for _, name in blades:
+            if name not in names and len(names) < MAX_NAMES:
+                names.append(name)
+    tw, th = NAME_TILE
+    columns = max(1, min(4, len(names)))
+    lines = max(1, math.ceil(len(names) / columns))
+    atlas = Image.new("RGBA", (columns * tw, lines * th), back)
+    for k, name in enumerate(names):
+        img = Image.new("RGBA", (tw * 2, th * 2), back)
+        draw = ImageDraw.Draw(img)
+        draw.rectangle((6, 6, tw * 2 - 7, th * 2 - 7), outline=ink, width=4)
+        _centred(draw, (24, 16, tw * 2 - 24, th * 2 - 16), name, ink, int(th * 1.2))
+        atlas.paste(img.resize((tw, th), Image.LANCZOS), ((k % columns) * tw, (k // columns) * th))
+    out = io.BytesIO()
+    atlas.save(out, format="PNG")
+
+    def uv(index: int, mirror: bool) -> np.ndarray:
+        u0, v0 = (index % columns) / columns, (index // columns) / lines
+        u1, v1 = u0 + 1 / columns, v0 + 1 / lines
+        if mirror:
+            u0, u1 = u1, u0
+        return np.array([[u0, v1], [u1, v1], [u1, v0], [u0, v0]])
+
+    poles, plates = MeshBuilder(), MeshBuilder()
+    for (x, y, blades), ground in zip(rows, np.asarray(z, dtype=np.float64)):
+        top = ground + NAME_HEIGHT[1] + 0.2
+        r = 0.035
+        for k in range(4):
+            a0, a1 = k * math.pi / 2 + math.pi / 4, (k + 1) * math.pi / 2 + math.pi / 4
+            p0 = (x + r * math.cos(a0), y + r * math.sin(a0))
+            p1 = (x + r * math.cos(a1), y + r * math.sin(a1))
+            mid = (a0 + a1) / 2
+            poles.add([[*p0, ground - 0.3], [*p1, ground - 0.3], [*p1, top], [*p0, top]], np.array([math.cos(mid), math.sin(mid), 0.0]),
+                      [0, 1, 2, 0, 2, 3], None, POLE)  # fmt: skip
+        for level, (yaw, name) in enumerate(blades[:2]):
+            if name not in names:
+                continue
+            length = min(1.3, 0.45 + 0.045 * len(name))
+            tall = length * th / tw * 1.6
+            ux, uy = math.cos(yaw), math.sin(yaw)
+            nx, ny = -uy, ux
+            low = ground + NAME_HEIGHT[level] - tall / 2
+            high = low + tall
+            index = names.index(name)
+            for face in (1.0, -1.0):
+                off = 0.01 * face
+                a = (x - ux * length / 2 + nx * off, y - uy * length / 2 + ny * off)
+                b = (x + ux * length / 2 + nx * off, y + uy * length / 2 + ny * off)
+                if face < 0:
+                    a, b = b, a
+                quad = [[*a, low], [*b, low], [*b, high], [*a, high]]
+                # Visto desde su cara, ``a`` queda a la derecha: el texto empieza en ``b``.
+                plates.add(quad, np.array([nx * face, ny * face, 0.0]), [0, 2, 1, 0, 3, 2], uv(index, True))
     return poles, plates, out.getvalue()

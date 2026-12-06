@@ -381,6 +381,47 @@ bajo lo que lo toca.
 Los letreros y toldos van en los nodos `Details_*` (sin colisión, fuera de la vista lejana de los mapas
 por partes), con los materiales `ShopSigns` y `Awnings`; los autos en `ParkedCars_<modelo>_<color>`.
 
+### Plazas, canchas y detalles de la calle
+
+![Tumbas en filas en un cementerio, cancha de tenis, lomo de toro y poste con el nombre de las calles](docs/detalles.jpg)
+
+Más cosas que OSM ya anota, con la misma regla en todo el mundo (regla `details`, apagada junto con
+`--no-urban-details`):
+
+- **Playas de estacionamiento** (`amenity=parking`): las líneas de cada puesto, justo donde se estacionan los
+  autos de `--parked-cars`.
+- **Canchas** (`leisure=pitch`): las líneas según `sport` (fútbol, básquetbol, tenis o pádel), con arcos, aros
+  o red, y la carpeta del color de su `surface` (arcilla, cemento, sintética…); una de pasto queda de pasto.
+- **Plazas de juegos** (`leisure=playground`): columpio, resbalín y balancín, uno por cada 70 m² (hasta cuatro).
+- **Cementerios** (`landuse=cemetery`): lápidas y cruces en filas con pasillos, sin entrar a las capillas;
+  tope `details.max_headstones` (3000).
+- **Fuentes** (`amenity=fountain`): pileta de piedra con agua y un surtidor, del tamaño del área si OSM la dibuja.
+- **Monumentos** (`historic=memorial`/`monument`, `tourism=artwork`): estatua sobre pedestal, obelisco,
+  columna, escultura o estela según `memorial` y `artwork_type`. Las placas (`memorial=plaque`) y lo que está
+  dentro de un edificio no se dibujan.
+- **Lomos de toro** (`traffic_calming`): de lado a lado de la calzada, a franjas amarillas y negras.
+- **Pasos a nivel** (`railway=level_crossing`): una cruz de San Andrés a cada lado, antes de los rieles.
+- **Grifos** (`emergency=fire_hydrant`, del color de su `colour`), en la vereda aunque OSM los deje en la calle.
+- **Accesos al metro** (`railway=subway_entrance`): un poste con un cubo azul.
+- **Nombres de calle**: en cada cruce de dos calles con nombre, un poste en una esquina con dos placas, cada
+  una a lo largo de su calle. Azules por omisión, verdes en Estados Unidos, Canadá y Australia, blancas en
+  el Reino Unido (`street_names` en `country_styles`). Los nombres se escriben sin tildes; uno en otra
+  escritura usa `name:en` o `int_name`, y si no hay, esa esquina queda sin poste.
+- **PARE de Japón**: triángulo rojo con la punta hacia abajo (`stop_shape` en `country_styles`).
+- **Torres y chimeneas** (`man_made`): mástiles y antenas de celosía (a franjas rojas y blancas desde 45 m),
+  chimeneas de ladrillo, estanques de agua elevados, torres de hormigón y astas con su bandera, del alto
+  de `height` o uno típico. Un mástil o un asta sobre un techo plano va arriba del edificio.
+- **Paneles solares** (`generator:source=solar`): en filas inclinadas hacia el sol (al sur en el hemisferio
+  norte, al norte en el sur), sobre los techos planos y en los campos solares. En un techo inclinado no se
+  dibujan.
+- **Escaleras al aire libre** (`highway=steps`): peldaños de unos 16 cm que suben con el terreno, con colisión.
+
+Lo que viene de la consulta aparte (lomos, pasos a nivel, grifos, fuentes, monumentos, accesos al metro,
+torres y paneles solares) es
+opcional: si no responde, el mapa se hace igual. Todo va en los nodos `CityDetails-col`, `StreetDetails-col`,
+`Structures-col` (con colisión), `SolarPanels`, `GroundLines`, `Courts-col`, `FountainWater` y `StreetNames`; los árboles, el pasto y el
+mobiliario no se ponen encima.
+
 ## Color de fachadas desde fotos
 
 La herramienta busca fotos a nivel de calle alrededor del punto, calcula qué edificio aparece en cada
@@ -1035,7 +1076,9 @@ Una vía con `bridge=*` no se apoya en el terreno. Sus extremos quedan a nivel d
 el tablero va recto, de modo que cruza quebradas y ríos encajonados sin bajar. Si por debajo pasa otra
 calle o una vía férrea, sube 5,5 m por cada nivel (`layer`); sobre agua, al menos 2 m. La subida se
 hace con rampas de 7 %: cuando la calle que llega al puente no tiene cruces cerca, la rampa empieza en
-ella, como terraplén con muros; lo que falte se resuelve dentro del puente. Cada puente lleva
+ella, como terraplén: de tierra con pasto (talud 1:1,5) donde hay espacio a los lados y la rampa no pasa
+de 4 m de alto (nodo `RampEmbankments`), y entre muros donde un edificio, otra calle o el agua no dejan
+lugar; lo que falte se resuelve dentro del puente. Cada puente lleva
 barandas, pilares donde queda alto y su demarcación. En el `.json`, las vías sobre puente vienen con
 `"bridge": true` y la altura real de cada punto. Las vías en túnel (`tunnel=yes`) no se dibujan, pero sí
 su boca (ver abajo).
@@ -1057,6 +1100,8 @@ se cava la boca (nodo `TunnelPortals`):
 - **Autos:** una rampa entre muros de hormigón que baja por la vía que llega hasta la boca, oscura,
   con el túnel que sigue hacia adentro. Pendiente de 12 % en calles de servicio y estacionamientos, 8 %
   en calles y 6 % en avenidas y autopistas; altura libre de 2,4 m, 4,2 m y 4,6 m.
+  Sobre la boca de una calle va una franja de advertencia amarilla y negra, y hacia adentro una hilera de
+  luces en el cielo del túnel.
 - **Peatones** (veredas, sendas y escaleras en túnel): una escalera con baranda por los lados y sobre la boca.
 - La boca queda donde el suelo ya tapa la altura libre y la losa. Si la vía que llega no da el largo
   (un cruce, un edificio o el agua antes), la zanja baja por el túnel mismo.

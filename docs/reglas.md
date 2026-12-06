@@ -148,7 +148,7 @@ tendido en el trópico. Con `false` la tabla se usa tal cual en todo el mundo:
 | `parking.bay_parallel`, `bay_other` | Largo de cada cajón a lo largo de la calle | 5,5 m y 2,6 m |
 | `medians.enabled`, `max_width`, `grass_from` | Bandejón entre dos calzadas paralelas de un sentido: separación máxima entre bordes y ancho desde el que lleva pasto | sí, 14 m, 2 m |
 | `kerb_ramps.enabled`, `width`, `depth` | Rebaje de solera frente a cada paso peatonal | sí, 2,4 m × 1,2 m |
-| `signs.enabled`, `style`, `stop_text` | Señales; forma (`auto`, `vienna`, `mutcd`) y texto del PARE | sí, `auto`, `auto` |
+| `signs.enabled`, `style`, `stop_text` | Señales; forma (`auto`, `vienna`, `mutcd`) y texto del PARE (su forma, octógono o triángulo, sale de `stop_shape` del país) | sí, `auto`, `auto` |
 | `signs.speed_limits`, `speed_spacing` | Señales de `maxspeed` y distancia mínima entre dos iguales del mismo sentido | sí, 150 m |
 | `signs.offset`, `height`, `max` | Distancia al borde de la calzada, altura del centro de la placa y tope de señales | 0,7 m, 2,2 m, 400 |
 | `decals.enabled` | Tapas de cámara, rejillas, parches y grietas selladas sobre el asfalto | sí |
@@ -157,6 +157,7 @@ tendido en el trópico. Con `false` la tabla se usa tal cual en todo el mundo:
 | `parked_cars.max`, `occupancy` | Con `--parked-cars`: tope de autos y fracción de los puestos que se ocupa | 500, 0,6 |
 | `quays.enabled` | Muelles verticales donde el agua de la ciudad toca suelo duro | sí |
 | `portals.enabled` | Bocas de túnel: rampa o escalera bajo el suelo hasta donde la vía entra al túnel | sí |
+| `details.enabled`, `osm`, `max_headstones` | Líneas de playas y canchas, juegos, tumbas, fuentes, monumentos, lomos de toro, pasos a nivel, grifos, metro y nombres de calle; si se hace la consulta aparte de OSM; tope de lápidas | sí, sí, 3000 |
 | `boats.enabled`, `max` | Botes amarrados donde OSM marca marinas y amarres; tope de botes | sí, 400 |
 | `street_items.enabled`, `generated_bins`, `max`, `max_bikes` | Basureros, bicicleteros, buzones y bebederos de OSM; si se agregan basureros junto a bancos y paraderos; topes de objetos y de bicicletas | sí, sí, 600, 200 |
 

@@ -99,7 +99,7 @@ def _add_options(p) -> None:
     p.add_argument("--light-intensity", type=float, default=150.0, help="Intensidad de cada luz de farol, en candelas (por omisión: 150)")
     p.add_argument("--light-temperature", type=float, default=3000.0,
                    help="Temperatura de color de los faroles, en Kelvin: 2000 sodio, 3000 cálido, 4000 neutro, 5500 frío (por omisión: 3000)")
-    p.add_argument("--no-urban-details", action="store_true", help="Sin letreros con el nombre de los locales ni toldos")
+    p.add_argument("--no-urban-details", action="store_true", help="Sin letreros con el nombre de los locales, toldos ni detalles de la ciudad (canchas, juegos, tumbas, fuentes, monumentos, nombres de calle…)")
     p.add_argument("--parked-cars", action="store_true", help="Autos estacionados donde OpenStreetMap dice que se estaciona (calles y playas)")
     p.add_argument("--no-power-lines", action="store_true", help="Sin postes, torres ni cables de las líneas eléctricas")
     p.add_argument("--no-facade-details", action="store_true",
