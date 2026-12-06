@@ -366,18 +366,18 @@
   "context": "urban",
   "country": "JP",
   "driving_side": "left",
-  "file_mb": 22.62,
+  "file_mb": 22.55,
   "notes": [],
   "relief_m": 14.6,
   "stats": {
-   "barriers": 4,
+   "barriers": 3,
    "bridges": 5,
    "buildings": 101,
    "buildings_from_ml": 3,
    "furniture": 105,
    "roads": 532,
    "trees": 135,
-   "triangles": 258448
+   "triangles": 257450
   },
   "surfaces": {
    "dirt": 0.012,
