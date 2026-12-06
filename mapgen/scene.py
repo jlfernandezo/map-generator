@@ -26,6 +26,7 @@ from . import tiles as tile_export
 from . import quays as quay_walls
 from . import water as water_levels
 from . import rails as railways
+from . import power
 from . import signs as road_signs
 from .fetch import FetchError, Fetcher
 from .geo import Projection, meters_per_pixel
@@ -1955,7 +1956,8 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
 
     # ---- tendido eléctrico: postes, torres y cables de las líneas que OSM tiene dibujadas
     if opts.power_lines:
-        power_lines, power_poles = fetch_power(fetcher, *geo_box, proj)
+        power_data = fetch_power(fetcher, *geo_box, proj)
+        power_lines, power_poles = power_data.lines, power_data.poles
         supports, spans = [], []
         if power_lines or power_poles:
             walls = shapely.STRtree(footprints) if footprints else None
@@ -1963,19 +1965,163 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                                                       None if walls is None else lambda line: len(walls.query(line, predicate="intersects")) > 0)
         if supports or spans:
             say(0.94, "Tendiendo cables")
-            masts, cables = MeshBuilder(), MeshBuilder()
-            for x, y, across, kind in supports:
-                streetlife.add_power_support(masts, x, y, float(ground_z(np.array([[x, y]]))[0]), across, kind)
-            for a, b, across_a, across_b, style_a, style_b in spans:
+            specs: dict[int, power.Spec] = {}
+
+            def spec_of(info: dict, style: str) -> power.Spec:
+                # Un apoyo, una forma: la misma para todos los vanos que sostiene.
+                if id(info) not in specs:
+                    specs[id(info)] = power.support_spec(info["kind"], info["line"], info["node"], country, info["turn"], info["end"], style)
+                return specs[id(info)]
+
+            masts, cables, insulators = MeshBuilder(), MeshBuilder(), MeshBuilder()
+            kinds: dict[str, int] = {}
+            # Casas para las acometidas y los transformadores: plantas chicas y bajas, enteras.
+            house_recs = [r for r in records if not r.get("skip") and r["min_height"] <= 0 and r["poly"].area <= 350.0 and r["height"] <= 12.0
+                          and r["feat"].tags.get("building") in power.HOUSE_TYPES]  # fmt: skip
+            house_tree = shapely.STRtree([r["poly"] for r in house_recs]) if house_recs else None
+            marked = [f.geom for f in power_data.extra if f.kind == "transformer"]
+            marked_tree = shapely.STRtree(marked) if marked else None
+            served: set[int] = set()
+            # Donde la línea se mete bajo tierra: un extremo de un tramo subterráneo o un nodo ``power=terminal``.
+            ends = [Point(c) for f in power_data.extra if f.kind == "cable" for c in (f.geom.coords[0], f.geom.coords[-1])]
+            ends += [f.geom for f in power_data.extra if f.kind == "terminal"]
+            ends_tree = shapely.STRtree(ends) if ends else None
+            extras_count = {"transformers": 0, "guys": 0, "service_drops": 0}
+
+            def ground1(x: float, y: float) -> float:
+                return float(ground_z(np.array([[x, y]]))[0])
+
+            lights = MeshBuilder()
+            groups: dict[tuple, list] = {}  # firma del apoyo -> (spec, filas de copias)
+            for x, y, across, style, info in supports:
+                spec = spec_of(info, style)
+                zg = ground1(x, y)
+                groups.setdefault(power.signature(spec), [spec, []])[1].append((x, y, zg, math.atan2(across[1], across[0]), across))
+            for k_g, (spec, rows) in enumerate(groups.values()):
+                if len(rows) >= power.INSTANCE_MIN:
+                    # Apoyos iguales: un solo modelo con sus copias (Godot los importa como MultiMesh).
+                    model, model_ins, model_light = MeshBuilder(), MeshBuilder(), MeshBuilder()
+                    power.add_support(model, 0.0, 0.0, 0.0, (1.0, 0.0), spec, model_ins)
+                    beacon = opts.night_lights and power.add_beacon(model_light, 0.0, 0.0, 0.0, spec)
+                    prims_g = [(model, material("PowerPoles", roughness=0.85)), (model_ins, material("Insulators", roughness=0.35))]
+                    if beacon:
+                        prims_g.append((model_light, material("AviationLight", color=(0.9, 0.05, 0.03, 1.0), roughness=0.4, emissive=(1.0, 0.0, 0.0),
+                                                                    emissive_strength=1.2)))  # fmt: skip
+                    name = "PowerTowers" if spec.lattice or spec.design == "monopole" else "PowerPoles"
+                    nodes.append(Node(f"{name}_{spec.design}_{k_g}", [p for p in prims_g if not p[0].empty],
+                                      instances=np.array([[x, y, zg, yaw, 1.0, 1.0] for x, y, zg, yaw, _ in rows])))  # fmt: skip
+                else:
+                    for x, y, zg, _, across in rows:
+                        power.add_support(masts, x, y, zg, across, spec, insulators)
+                        if opts.night_lights:
+                            power.add_beacon(lights, x, y, zg, spec)
+                kinds[spec.design] = kinds.get(spec.design, 0) + len(rows)
+                extras_count["beacons"] = extras_count.get("beacons", 0) + (len(rows) if power.top_of(spec) >= power.BEACON_HEIGHT else 0)
+            for x, y, across, style, info in supports:
+                spec = spec_of(info, style)
+                zg = ground1(x, y)
+                if ends_tree is not None and len(ends_tree.query(Point(x, y).buffer(4.0))):
+                    power.add_down_leads(masts, x, y, zg, across, spec)
+                    extras_count["terminals"] = extras_count.get("terminals", 0) + 1
+                if spec.design not in ("pole", "h_frame") or spec.vclass != "distribution":
+                    continue
+                here = Point(x, y)
+                near = [int(i) for i in house_tree.query(here.buffer(power.DROP_REACH))] if house_tree is not None else []
+                if marked_tree is not None and len(marked_tree.query(here.buffer(3.0))):
+                    info["transformer"] = True
+                if power.wants_transformer(spec, info, int(abs(x) * 7 + abs(y) * 13), len(near)):
+                    power.add_transformer(masts, x, y, zg, across, spec)
+                    extras_count["transformers"] += 1
+                if power.needs_guy(spec, info):
+                    power.add_guy(cables, x, y, zg, spec, info["pull"], ground1)
+                    extras_count["guys"] += 1
+                drops = 0
+                for i in sorted(near, key=lambda i: house_recs[i]["poly"].distance(here)):
+                    if drops >= power.DROPS_PER_POLE or extras_count["service_drops"] >= power.MAX_DROPS:
+                        break
+                    rec = house_recs[i]
+                    if id(rec) in served or not own_area.contains(here):
+                        continue
+                    wall = nearest_points(rec["poly"].exterior, here)[0]
+                    if wall.distance(here) > power.DROP_REACH:
+                        continue
+                    zw = ground1(wall.x, wall.y) + min(rec["height"] - 0.6, 3.6)
+                    power.add_drop(cables, (x, y, zg + spec.height - 0.9), (wall.x, wall.y, zw))
+                    served.add(id(rec))
+                    drops += 1
+                    extras_count["service_drops"] += 1
+            conductors = 0
+            for a, b, across_a, across_b, style_a, style_b, info_a, info_b in spans:
                 inside = [area.contains(Point(a)), area.contains(Point(b))]
                 za, zb = ground_z(np.array([a if inside[0] else b, b if inside[1] else a]))  # fuera del mapa no hay terreno
-                streetlife.add_span(cables, (a[0], a[1], float(za)), (b[0], b[1], float(zb)), across_a, across_b, style_a, style_b,
-                                    steps=8 if all(inside) else 24, inside=None if all(inside) else lambda x, y: area.contains(Point(x, y)))
-            prims = [(masts, material("PowerPoles", roughness=0.85))]
+                conductors += power.add_span(cables, (a[0], a[1], float(za)), (b[0], b[1], float(zb)), across_a, across_b,
+                                             spec_of(info_a, style_a), spec_of(info_b, style_b), steps=8 if all(inside) else 24,
+                                             inside=None if all(inside) else lambda x, y: area.contains(Point(x, y)))  # fmt: skip
+            prims = [(masts, material("PowerPoles", roughness=0.85)), (insulators, material("Insulators", roughness=0.35))]
+            if not lights.empty:
+                prims.append((lights, material("AviationLight", color=(0.9, 0.05, 0.03, 1.0), roughness=0.4, emissive=(1.0, 0.0, 0.0), emissive_strength=1.2)))
             if not cables.empty:
                 prims.append((cables, material("Cables", roughness=0.6)))
-            nodes.append(Node("PowerLines", [p for p in prims if not p[0].empty]))
+            if any(not p[0].empty for p in prims):
+                nodes.append(Node("PowerLines", [p for p in prims if not p[0].empty]))
             stats["power_supports"], stats["power_spans"] = len(supports), len(spans)
+            stats["power_designs"], stats["power_conductors"] = dict(sorted(kinds.items())), conductors
+            stats.update({f"power_{k}": v for k, v in extras_count.items()})
+        # Instalaciones: subestaciones, aerogeneradores, pórticos sueltos y ductos sobre el suelo.
+        plant, plant_fence, plant_white, pipes = MeshBuilder(), MeshBuilder(), MeshBuilder(), MeshBuilder()
+        plant_lights, plant_beacons = MeshBuilder(), MeshBuilder()
+        gravel = []
+        plant_counts = {"substations": 0, "wind_turbines": 0, "pipelines": 0}
+
+        def ground_xy1(x: float, y: float) -> float:
+            return float(ground_z(np.array([[x, y]]))[0])
+
+        for f in power_data.extra:
+            if f.kind == "substation" and own_area.intersects(f.geom) and area.contains(f.geom):
+                made = power.substation(f.geom, ground_xy1, f.tags, f.osm_id)
+                for src, dst in ((made["steel"], plant), (made["fence"], plant_fence), (made["lights"], plant_lights)):
+                    if not src.empty:
+                        pos, nrm, uv, col, idx = src.arrays()
+                        dst.add(pos, nrm, idx, uv, col)
+                if made["gravel"] is not None:
+                    gravel.append(made["gravel"])
+                plant_counts["substations"] += 1
+            elif f.kind == "generator" and f.tags.get("generator:source") == "wind" and own_area.contains(f.geom):
+                turbine, hub = power.wind_turbine(f.tags, f.osm_id)
+                zt = ground_xy1(f.geom.x, f.geom.y)
+                if opts.night_lights:  # baliza sobre la góndola
+                    layers.add_oriented_box(plant_beacons, (f.geom.x, f.geom.y), (1.0, 0.0), 0.3, 0.3, zt + hub + power.nacelle_top(f.tags, hub),
+                                            zt + hub + power.nacelle_top(f.tags, hub) + 0.5, (1.0, 1.0, 1.0))  # fmt: skip
+                yaw = power._hash(f.osm_id, 7) * 2 * math.pi
+                pos, nrm, uv, col, idx = turbine.arrays()
+                c, sn = math.cos(yaw), math.sin(yaw)
+                rot = np.array([[c, -sn, 0.0], [sn, c, 0.0], [0.0, 0.0, 1.0]])
+                plant_white.add(pos @ rot.T + [f.geom.x, f.geom.y, ground_xy1(f.geom.x, f.geom.y)], nrm @ rot.T, idx, uv, col)
+                plant_counts["wind_turbines"] += 1
+            elif f.kind == "portal" and f.geom.geom_type == "LineString" and own_area.contains(f.geom.centroid):
+                p0, p1 = np.asarray(f.geom.coords[0]), np.asarray(f.geom.coords[-1])
+                power.add_gantry(plant, p0, p1, min(ground_xy1(*p0), ground_xy1(*p1)), power._number(f.tags.get("height")) or 12.0)
+            elif f.kind == "pipeline" and own_area.intersects(f.geom):
+                clipped = f.geom.intersection(own_area)
+                for part in getattr(clipped, "geoms", [clipped]):
+                    if part.geom_type == "LineString" and part.length >= 4.0:
+                        power.pipeline(pipes, part, ground_xy1, f.tags)
+                plant_counts["pipelines"] += 1
+        prims = [(plant, material("PowerPlant", roughness=0.7, metallic=0.4)), (plant_fence, material("Fences", roughness=0.8, double_sided=True)),
+                 (plant_white, material("WindTurbines", roughness=0.45)), (pipes, material("Pipelines", roughness=0.5, metallic=0.5))]  # fmt: skip
+        if not plant_lights.empty:
+            glow = dict(emissive=(1.0, 0.9, 0.7), emissive_strength=3.0) if opts.night_lights else {}
+            prims.append((plant_lights, material("PlantLights", roughness=0.4, **glow)))
+        if not plant_beacons.empty:
+            prims.append((plant_beacons, material("AviationLight", color=(0.9, 0.05, 0.03, 1.0), roughness=0.4, emissive=(1.0, 0.0, 0.0), emissive_strength=1.2)))
+        if gravel:
+            gravel_mesh = MeshBuilder()
+            layers.drape(gravel_mesh, unary_union(gravel).intersection(own_area), hf, area.bounds, 4.0, 0.06, 2.0, list(power.GRAVEL))
+            prims.append((gravel_mesh, material("Gravel", roughness=0.95)))
+        prims = [p for p in prims if not p[0].empty]
+        if prims:
+            nodes.append(Node("PowerPlant", prims))
+        stats.update({f"power_{k}": v for k, v in plant_counts.items() if v})
 
     # ---- exportación
     say(0.95, "Escribiendo el modelo")

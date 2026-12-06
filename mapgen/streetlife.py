@@ -389,8 +389,10 @@ def power_layout(lines: list[tuple[str, LineString]], poles: list[tuple[Point, s
     def key(p) -> tuple[int, int]:
         return round(float(p[0]) * 2), round(float(p[1]) * 2)
 
-    tagged = {key((p.x, p.y)): kind for p, kind in poles}
-    for kind, line in lines:
+    tagged = {key((p[0].x, p[0].y)): p[1] for p in poles}
+    node_tags = {key((p[0].x, p[0].y)): (p[2] if len(p) > 2 else {}) for p in poles}
+    for kind, line, *rest in lines:
+        line_tags = rest[0] if rest else {}
         pts = np.asarray(line.coords)[:, :2]
         if len(pts) < 2:
             continue
@@ -416,9 +418,20 @@ def power_layout(lines: list[tuple[str, LineString]], poles: list[tuple[Point, s
         heading[1:] += unit
         heading /= np.maximum(np.linalg.norm(heading, axis=1), 1e-6)[:, None]
         across = np.column_stack([-heading[:, 1], heading[:, 0]])
+        # Cuánto gira la línea en cada apoyo (grados): en los ángulos y en los extremos va una torre de anclaje.
+        turns = np.zeros(len(stops))
+        if len(unit) >= 2:
+            turns[1:-1] = np.degrees(np.arccos(np.clip(np.sum(unit[:-1] * unit[1:], axis=1), -1.0, 1.0)))
+        # Hacia dónde tiran los cables del apoyo (suma de las direcciones a sus vecinos): el tirante va al revés.
+        pulls = np.zeros_like(stops)
+        pulls[:-1] += unit
+        pulls[1:] -= unit
+        infos = [{"kind": kind, "line": line_tags, "node": node_tags.get(key(p), {}), "turn": float(turns[i]),
+                  "end": i in (0, len(stops) - 1) and tagged.get(key(p)) is not None,
+                  "pull": (float(pulls[i, 0]), float(pulls[i, 1]))} for i, p in enumerate(stops)]  # fmt: skip
         for i, p in enumerate(stops):
             if area.contains(Point(p)) and key(p) not in supports:
-                supports[key(p)] = (float(p[0]), float(p[1]), (float(across[i, 0]), float(across[i, 1])), styles[i])
+                supports[key(p)] = (float(p[0]), float(p[1]), (float(across[i, 0]), float(across[i, 1])), styles[i], infos[i])
         for i in range(len(stops) - 1):
             if not 8.0 <= seg_len[i] <= MAX_SPAN[kind]:
                 continue  # dato dudoso: un vano así no existe
@@ -426,11 +439,11 @@ def power_layout(lines: list[tuple[str, LineString]], poles: list[tuple[Point, s
             ends = [area.contains(Point(stops[i])), area.contains(Point(stops[i + 1]))]
             anchor = Point((stops[i] + stops[i + 1]) / 2) if all(ends) else Point(stops[i] if ends[0] else stops[i + 1])
             if any(ends) and own.contains(anchor):
-                spans.append((stops[i], stops[i + 1], across[i], across[i + 1], styles[i], styles[i + 1]))
+                spans.append((stops[i], stops[i + 1], across[i], across[i + 1], styles[i], styles[i + 1], infos[i], infos[i + 1]))
 
     # Postes dibujados sin su línea: se unen con sus vecinos como en una calle cualquiera, de poste en poste.
     lone: list[np.ndarray] = []
-    for p, kind in poles:
+    for p, kind, *_ in poles:
         q = np.array([p.x, p.y])
         if kind == "pole" and area.contains(p) and key(q) not in supports and all(np.linalg.norm(q - o) > 4.0 for o in lone):
             if all(math.hypot(q[0] - s[0], q[1] - s[1]) > 4.0 for s in supports.values()):
@@ -451,14 +464,21 @@ def power_layout(lines: list[tuple[str, LineString]], poles: list[tuple[Point, s
             norm = float(np.linalg.norm(heading))
             heading = heading / norm if norm > 1e-6 else (lone[links[i][0]] - q) / np.linalg.norm(lone[links[i][0]] - q)
             across = (float(-heading[1]), float(heading[0]))
-        supports[key(q)] = (float(q[0]), float(q[1]), across, "pole")
+        pull = sum(((lone[j] - q) / np.linalg.norm(lone[j] - q) for j in links[i]), np.zeros(2))
+        turn = 0.0
+        if len(links[i]) == 2:
+            u0, u1 = (q - lone[links[i][0]]), (lone[links[i][1]] - q)
+            turn = math.degrees(math.acos(float(np.clip(u0 @ u1 / (np.linalg.norm(u0) * np.linalg.norm(u1)), -1, 1))))
+        supports[key(q)] = (float(q[0]), float(q[1]), across, "pole", {"kind": "minor_line", "line": {}, "node": node_tags.get(key(q), {}),
+                                                                       "turn": turn, "end": len(links[i]) == 1,
+                                                                       "pull": (float(pull[0]), float(pull[1]))})  # fmt: skip
     for i, q in enumerate(lone):
         for j in links[i]:
             if i < j and own.contains(Point((q + lone[j]) / 2)):
                 a_across, b_across = np.array(supports[key(q)][2]), np.array(supports[key(lone[j])][2])
                 if a_across @ b_across < 0:  # que los cables no se crucen entre un poste y el siguiente
                     b_across = -b_across
-                spans.append((q, lone[j], a_across, b_across, "pole", "pole"))
+                spans.append((q, lone[j], a_across, b_across, "pole", "pole", supports[key(q)][4], supports[key(lone[j])][4]))
     return [s for s in supports.values() if own.contains(Point(s[0], s[1]))], spans
 
 

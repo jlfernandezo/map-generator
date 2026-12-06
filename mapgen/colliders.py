@@ -12,7 +12,8 @@ import numpy as np
 
 from .gltf import MeshBuilder, Node
 
-# prefijo del nodo -> forma: "box" (la caja del modelo), "trunk" (el tronco) o "pole" (un poste)
+# prefijo del nodo -> forma: "box" (la caja del modelo), "trunk" (el tronco), "pole" (un poste) o "footing" (la base de
+# una torre: lo que ocupan sus patas, hasta FOOTING_HEIGHT; las crucetas quedan arriba, fuera del alcance)
 SHAPES = {
     "Trees_broadleaf": "trunk",
     "Trees_conifer": "trunk",
@@ -30,7 +31,10 @@ SHAPES = {
     "BusShelters": "box",
     "ParkedCars": "box",
     "Boats": "box",
+    "PowerTowers": "footing",
+    "PowerPoles": "pole",
 }
+FOOTING_HEIGHT = 6.0
 TRUNK_HEIGHT = 3.0  # lo que choca de un árbol: el tronco hasta donde alcanza una persona o un auto
 POLE = 0.22
 NAME = "PropColliders-colonly"
@@ -80,7 +84,14 @@ def boxes(nodes: list[Node]) -> np.ndarray:
         (x0, y0, z0), (x1, y1, z1) = local
         rows = np.asarray(node.instances, dtype=np.float64)
         sxy, sz = rows[:, 4], rows[:, 5]
-        if shape == "box":
+        if shape == "footing":
+            low = np.vstack([m.arrays()[0] for m, _ in node.primitives if not m.empty])
+            low = low[low[:, 2] <= z0 + 1.0]
+            (fx0, fy0), (fx1, fy1) = low[:, :2].min(axis=0), low[:, :2].max(axis=0)
+            half_l, half_w = (fx1 - fx0) / 2 * sxy, (fy1 - fy0) / 2 * sxy
+            height = np.minimum((z1 - z0) * sz, FOOTING_HEIGHT)
+            cx, cy = (fx0 + fx1) / 2 * sxy, (fy0 + fy1) / 2 * sxy
+        elif shape == "box":
             half_l, half_w, height = (x1 - x0) / 2 * sxy, (y1 - y0) / 2 * sxy, (z1 - z0) * sz
             cx, cy = (x0 + x1) / 2 * sxy, (y0 + y1) / 2 * sxy
         else:
@@ -97,7 +108,7 @@ def boxes(nodes: list[Node]) -> np.ndarray:
         c, s = np.cos(yaw), np.sin(yaw)
         x = rows[:, 0] + c * cx - s * cy
         y = rows[:, 1] + s * cx + c * cy
-        z = rows[:, 2] + (z0 * sz if shape == "box" else 0.0)
+        z = rows[:, 2] + (z0 * sz if shape in ("box", "footing") else 0.0)
         keep = (half_l > 0.02) & (half_w > 0.02) & (height > 0.05)
         out.append(np.column_stack([x, y, z, yaw, half_l, half_w, height])[keep])
     return np.vstack(out) if out else np.zeros((0, 7))

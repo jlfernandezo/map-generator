@@ -191,36 +191,73 @@ def fetch_moorings(fetcher: Fetcher, south: float, west: float, north: float, ea
 
 POWER_QUERY = """[out:json][timeout:40][bbox:{s},{w},{n},{e}];
 (
-  node["power"~"^(pole|tower)$"];
-  way["power"~"^(line|minor_line)$"];
+  node["power"~"^(pole|tower|portal|transformer|terminal)$"];
+  way["power"~"^(line|minor_line|cable|substation|portal)$"];
+  node["power"="generator"]["generator:source"="wind"];
+  way["man_made"="pipeline"]["location"~"^(overground|overhead|above_ground)$"];
 );
 out geom;"""
 
 
-def fetch_power(fetcher: Fetcher, south: float, west: float, north: float, east: float, proj: Projection) -> tuple[list, list]:
-    """Tendido eléctrico del rectángulo: (líneas como (tipo, LineString), apoyos como (Point, "pole" | "tower")).
+@dataclass
+class PowerData:
+    """Lo que trae la consulta del tendido: líneas aéreas (tipo, LineString, etiquetas), apoyos (Point, tipo,
+    etiquetas) y las demás instalaciones (``Feature``: subestaciones, transformadores, aerogeneradores, tramos
+    subterráneos, ductos)."""
+
+    lines: list = field(default_factory=list)
+    poles: list = field(default_factory=list)
+    extra: list = field(default_factory=list)
+
+    def __iter__(self):  # ``lines, poles = fetch_power(...)`` sigue valiendo
+        return iter((self.lines, self.poles))
+
+
+def fetch_power(fetcher: Fetcher, south: float, west: float, north: float, east: float, proj: Projection) -> PowerData:
+    """Tendido eléctrico del rectángulo (ver :class:`PowerData`).
 
     Va en una consulta aparte y opcional: si no sale, el mapa se hace igual, sin cables.
     """
     query = POWER_QUERY.format(s=f"{south:.6f}", w=f"{west:.6f}", n=f"{north:.6f}", e=f"{east:.6f}")
     key = "overpass:" + query
+    out = PowerData()
     try:
         if getattr(fetcher, "offline", False) and fetcher._read_cache(key, _complete) is None:
-            return [], []  # sin conexión y sin caché: no es una falla, solo no hay cables
+            return out  # sin conexión y sin caché: no es una falla, solo no hay cables
         data = json.loads(fetcher.post_form(OVERPASS_URLS, {"data": query}, cache_key=key, rounds=1, timeout=45.0, check=_complete))
     except (FetchError, ValueError, AttributeError):
-        return [], []
-    lines, poles = [], []
+        return out
     for el in data.get("elements", []):
-        kind = (el.get("tags") or {}).get("power")
-        if el.get("type") == "node" and kind in ("pole", "tower") and "lat" in el:
+        tags = el.get("tags") or {}
+        kind = tags.get("power")
+        etype = el.get("type")
+        osm_id = int(el.get("id", 0))
+        if etype == "node" and "lat" in el:
             x, y = proj.to_local(el["lat"], el["lon"])
-            poles.append((Point(float(x), float(y)), kind))
-        elif el.get("type") == "way" and kind in ("line", "minor_line"):
+            point = Point(float(x), float(y))
+            if kind in ("pole", "tower"):
+                out.poles.append((point, kind, tags))
+            elif kind in ("portal", "transformer", "terminal", "generator"):
+                out.extra.append(Feature(kind, point, tags, osm_id))
+        elif etype == "way":
             pts = _coords(el.get("geometry", []), proj)
-            if len(pts) >= 2 and (el.get("tags") or {}).get("location") not in ("underground", "underwater"):
-                lines.append((kind, LineString(pts)))
-    return lines, poles
+            if len(pts) < 2:
+                continue
+            closed = len(pts) >= 4 and pts[0] == pts[-1]
+            if kind in ("line", "minor_line"):
+                if tags.get("location") in ("underground", "underwater"):
+                    out.extra.append(Feature("cable", LineString(pts), tags, osm_id))
+                else:
+                    out.lines.append((kind, LineString(pts), tags))
+            elif kind == "cable":
+                out.extra.append(Feature("cable", LineString(pts), tags, osm_id))
+            elif kind == "substation" and closed:
+                out.extra += [Feature("substation", poly, tags, osm_id) for poly in _valid_polygons(Polygon(pts))]
+            elif kind == "portal":
+                out.extra.append(Feature("portal", LineString(pts), tags, osm_id))
+            elif tags.get("man_made") == "pipeline":
+                out.extra.append(Feature("pipeline", LineString(pts), tags, osm_id))
+    return out
 
 
 def fetch_osm(fetcher: Fetcher, south: float, west: float, north: float, east: float, depth: int = 0) -> dict:

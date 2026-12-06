@@ -255,6 +255,83 @@ No se dibujan las vías en túnel (`tunnel`, `covered`, `layer` negativo) ni los
 (`layer` o `level` negativos, `indoor=yes`). Un andén de `public_transport=platform` sin vía a menos
 de 8 m es una parada de bus y queda como vereda.
 
+## Tendido eléctrico (`mapgen/power.py`)
+
+Estas reglas no se cambian desde `rules.json`: son constantes del módulo, iguales en todo el mundo.
+Solo se dibuja lo que OSM tiene: una torre o un poste donde hay un nodo `power=tower|pole|portal`, y un
+cable entre dos apoyos de la misma `power=line|minor_line`.
+
+### Clase de tensión
+
+`voltage` se lee en voltios (`220000`) o en kilovoltios (`13.2`); con varios valores (`220000;110000`)
+manda el mayor. Sin `voltage`, una `minor_line` es de distribución y una `line`, de alta tensión.
+
+| Clase | Tensión | Alto por omisión | Cadena de aisladores | Haz por fase |
+|---|---|---|---|---|
+| distribución | < 35 kV | 9 m | 0,25 m (aislador de espiga) | 1 |
+| subtransmisión | 35–150 kV | 20 m | 1,3 m | 1 |
+| alta | 150–400 kV | 32 m | 2,4 m | 1 bajo 220 kV, 2 desde 220 kV |
+| extra alta | ≥ 400 kV | 48 m | 4 m | 3 (4 en 500 kV y desde 600 kV) |
+
+Una `line` sin `voltage` colgada de postes se toma como subtransmisión. `wires=single|double|triple|quad`
+fija el haz. Los circuitos salen de `circuits`, o de `cables` dividido por 3 (los cables sobrantes, como
+el de guarda, no cuentan). El alto viene de `height` del nodo; si no, del de la clase, un 12 % más por
+cada circuito adicional y un 20 % menos en los diseños bajos y anchos (`flat`, `guyed_v`, `h_frame`).
+
+### Diseño del apoyo
+
+1. `design` del nodo (`barrel`, `donau`, `delta`, `flat`/`one-level`, `guyed_v`, `monopole`, `h_frame`, …).
+2. `structure`: `tubular` o `solid` → monoposte; `guyed` → V atirantada.
+3. Si no, según la clase, los circuitos y el país:
+   - distribución: poste;
+   - subtransmisión colgada de postes: poste, o monoposte metálico en los países de la línea siguiente;
+   - subtransmisión en torre: monoposte en EE. UU., Canadá, Australia, Nueva Zelanda, Japón, Corea, Taiwán,
+     Singapur y el Golfo; marco H si es un poste de un circuito; delta con un circuito; barril con más;
+   - alta y extra alta con dos o más circuitos: *Donau* en Europa central (Alemania, Austria, Suiza,
+     Benelux, Dinamarca, Polonia, Chequia, Eslovaquia, Hungría, los Balcanes); barril en el resto;
+   - un circuito: delta, o plana (`flat`) en extra alta.
+
+`material` del nodo manda; si no, los postes son de madera en Norteamérica, Reino Unido, Irlanda, los
+países nórdicos y bálticos, Australia y Nueva Zelanda, y de hormigón en el resto. Las torres son de acero
+reticulado, o tubular con `structure=tubular`.
+
+### Cables, aisladores y anclajes
+
+- Cada fase cuelga de su cruceta por una cadena de aisladores (de suspensión, vertical) y con su haz de
+  subconductores; la catenaria baja en el medio del vano según su largo.
+- Las líneas de alta y extra alta llevan cable de guarda en las puntas de la torre.
+- Un apoyo donde la línea gira 12° o más, o donde termina, es de anclaje: los aisladores van horizontales,
+  en la dirección del cable.
+- Si dos apoyos tienen distinto número de fases, se unen las que alcanzan.
+- Donde una línea termina a menos de 4 m del inicio de un `power=cable` subterráneo, o en un
+  `power=terminal`, bajan los cables por el apoyo hasta el suelo.
+
+### Postes de barrio
+
+- **Tirante:** un poste de fin de línea, o donde la línea gira 20° o más, lleva un cable al suelo del lado
+  contrario al tiro. Las torres no.
+- **Transformador:** donde OSM marca `transformer=*` o un `power=transformer` en el poste; si no, cerca del
+  14 % de los postes con tres o más casas a menos de 28 m (siempre los mismos para el mismo lugar).
+- **Acometidas:** hasta tres cables por poste hacia las casas a menos de 28 m (600 en todo el mapa).
+
+### Instalaciones
+
+- **Subestación** (`power=substation`): ripio, reja, pórticos de barras y transformadores según su área y
+  su tensión; una pequeña o `substation=minor_distribution` lleva un solo transformador. De noche, focos.
+- **Aerogenerador** (`power=generator` con `generator:source=wind`): torre blanca, góndola y tres aspas;
+  `height:hub` y `rotor:diameter` mandan (con solo `height`, el buje queda a esa altura menos el radio).
+- **Ducto aéreo** (`man_made=pipeline` con `location=overground`): tubo sobre soportes cada 8 m, con el
+  color de su `substance` (gas amarillo, agua azul, petróleo negro…) y su `diameter`.
+
+### Noche, copias y colisión
+
+- Un apoyo o un aerogenerador cuya punta está a 45 m o más lleva baliza roja de aviación, encendida de
+  noche (`night_lights`).
+- Los apoyos iguales (mismo diseño, alto, fases y material) se escriben como copias de un solo modelo
+  (`PowerTowers_<diseño>_<n>`, `PowerPoles_<diseño>_<n>`) desde tres iguales; el resto va unido en `PowerLines`.
+- Una torre choca solo con su base (una caja del ancho de las patas y 6 m de alto), no con sus crucetas
+  ni sus cables; un poste, como un cilindro.
+
 ## Lo que todavía no cubren las reglas
 
 - Pistas de viraje central (`lanes:both_ways`), anchos por pista (`width:lanes`) y sentidos reversibles.

@@ -349,11 +349,12 @@ Todo sale de lo que OpenStreetMap ya sabe del lugar, con reglas que valen en cua
   tope. Sus posiciones quedan en `furniture.parked_cars` del `.json`, y con `--models` se reemplazan
   por modelos propios (`car_sedan_1.glb`, `car_hatch_3.glb`, `car_van_2.glb`…). Donde OSM no anota
   estacionamiento no aparece ninguno: no se inventan.
-- **Tendido eléctrico.** Postes, torres y cables colgando de las líneas `power=line` y `power=minor_line`
-  (nodo `PowerLines`). Solo hay apoyo donde OSM tiene dibujado un poste o una torre; los postes sueltos
-  sin línea se unen con sus vecinos si están a una distancia corriente y el cable no cruza un edificio.
-  Los datos vienen en una consulta aparte y opcional: si no responde, el mapa se hace igual, sin cables.
-  En las ciudades el tendido rara vez está en OSM; se nota sobre todo en zonas rurales y suburbanas.
+- **Tendido eléctrico.** Torres, postes y cables de las líneas `power=line` y `power=minor_line`, con el
+  aspecto que les da su tensión y su país (ver [Tendido eléctrico](#tendido-eléctrico)).
+  Solo hay apoyo donde OSM tiene dibujado un poste o una torre; los postes sueltos sin línea se unen con
+  sus vecinos si están a una distancia corriente y el cable no cruza un edificio. Los datos vienen en una
+  consulta aparte y opcional: si no responde, el mapa se hace igual, sin cables. En las ciudades el
+  tendido rara vez está en OSM; se nota sobre todo en zonas rurales y suburbanas.
 
 - **Mobiliario menor.** Basureros (`amenity=waste_basket`), estacionamientos de bicicletas
   (`amenity=bicycle_parking`, con algunas bicicletas según su `capacity`), buzones (`amenity=post_box`,
@@ -1099,6 +1100,33 @@ oclusión ambiental solo existe en *Forward+*; en *Mobile* y *Compatibility* God
 Godot usa un solo ambiente a la vez: si tu escena ya tiene un `WorldEnvironment` o un sol, quítalos o no
 uses este script. Con `mapgen_night.gd`, apaga su `night_environment` y maneja la noche con `hour`.
 Probado en Godot 4.5 con *Compatibility* y *Forward+* (sin tarjeta gráfica); *Mobile* no se probó.
+
+## Tendido eléctrico
+
+![Torres de alta tensión, un poste de madera, una subestación, aerogeneradores, un poste con transformador y acometida, y una escena completa](docs/tendido.jpg)
+
+Cada apoyo se arma con las etiquetas de su línea y de su nodo, en cualquier país:
+
+- **Tensión.** `voltage` decide la clase (distribución, subtransmisión, alta, extra alta), y con ella el
+  alto de la torre, el largo de las cadenas de aisladores y cuántos subconductores lleva cada fase. `height`
+  del nodo manda sobre el alto.
+- **Diseño.** `design` o `structure` del nodo, si están. Si no, se deduce: barril o *Donau* (según el país)
+  con dos circuitos, delta o plana con uno, monoposte tubular donde es lo corriente, marco H o poste en
+  media y baja tensión. Los postes son de madera u hormigón según el país, o lo que diga `material`.
+- **Cables.** Tres fases por circuito (`circuits` o `cables`), con su haz en extra alta, colgando con
+  catenaria; cable de guarda en las puntas de las torres de alta. En las esquinas y al final de la línea
+  las torres son de anclaje, con los aisladores horizontales.
+- **Barrio.** Los postes de esquina y de fin de línea llevan tirante; algunos con casas alrededor llevan
+  transformador, y de ellos salen las acometidas a las casas cercanas.
+- **Instalaciones.** Subestaciones con reja, ripio, pórticos y transformadores; aerogeneradores con su buje
+  y rotor de OSM; ductos aéreos de gas, petróleo o agua sobre soportes; y bajadas de cable donde la
+  línea pasa a ser subterránea.
+- **Noche y rendimiento.** Balizas rojas en lo que pasa de 45 m. Las torres iguales se escriben como copias
+  de un solo modelo, y chocan solo con su base.
+
+Los números exactos están en [`docs/reglas.md`](docs/reglas.md#tendido-eléctrico-mapgenpowerpy). Las estadísticas
+del `.json` cuentan apoyos por diseño (`power_designs`), cables, transformadores, tirantes, acometidas,
+balizas, subestaciones, aerogeneradores y ductos.
 
 ## Puentes y cierres
 
