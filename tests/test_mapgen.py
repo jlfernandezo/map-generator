@@ -1104,8 +1104,9 @@ def test_each_traffic_light_is_its_own_node(tmp_path, monkeypatch):
     assert [k["name"] for k in kids] == [s["name"] for s in signals]
     assert all("translation" in k and "rotation" in k and k["extras"]["phase"] in (0, 1) for k in kids)
     assert kids[0]["translation"] == pytest.approx(signals[0]["position"], abs=0.02)
-    # Una malla por fase, compartida: en una va el verde encendido y en la otra el rojo.
-    assert len({k["mesh"] for k in kids}) == 2
+    # Una malla por fase (y por si lleva flecha o cabezal peatonal), compartida: en una va el verde encendido y en la otra el rojo.
+    kinds = {(k["extras"]["phase"], k["extras"]["turn_arrow"], k["extras"]["pedestrian"]) for k in kids}
+    assert len({k["mesh"] for k in kids}) == len(kinds)
     names = {m["name"] for m in doc["materials"]}
     assert {"TrafficRedOn", "TrafficRedOff", "TrafficAmberOff", "TrafficGreenOn", "TrafficGreenOff"} <= names
     lit = {doc["materials"][p["material"]]["name"] for k in kids if k["extras"]["phase"] == 0 for p in doc["meshes"][k["mesh"]]["primitives"]}
@@ -1826,12 +1827,15 @@ def test_repeated_objects_collide_as_simple_boxes():
     rows = np.array([[10.0, 5.0, 2.0, np.pi / 2, 1.0, 1.0], [30.0, 5.0, 2.0, 0.0, 1.0, 1.0]])
     nodes = [Node("ParkedCars_2", [(car, 0)], rows), Node("Trees_broadleaf_1", [(tree, 0)], rows[:1]), Node("Grass_lawn", [(car, 0)], rows)]
     boxes = colliders.boxes(nodes)
-    assert len(boxes) == 3  # dos autos y un árbol; el pasto no choca
-    cars, trunk = boxes[:2], boxes[2]
-    assert np.allclose(cars[0, :2], (10.0, 5.0), atol=0.3) and abs(cars[0, 4] - 2.2) < 0.3 and cars[0, 6] > 1.2
+    assert len(boxes) == 5  # dos autos (carrocería y cabina) y un árbol; el pasto no choca
+    body, cabin, trunk = boxes[:2], boxes[2:4], boxes[4]
+    assert np.allclose(body[0, :2], (10.0, 5.0), atol=0.3) and abs(body[0, 4] - 2.2) < 0.3
+    # La cabina va sobre la carrocería, es más corta que ella y entre las dos llegan al techo.
+    assert np.allclose(cabin[:, 2], body[:, 2] + body[:, 6]) and (cabin[:, 4] < body[:, 4]).all()
+    assert body[0, 6] + cabin[0, 6] > 1.2
     assert trunk[4] < 0.4 and trunk[6] <= colliders.TRUNK_HEIGHT + 1e-6  # el tronco, no la copa
     node = colliders.node(nodes, 0)
-    assert node.name.endswith("-colonly") and node.primitives[0][0].arrays()[0].shape[0] == 3 * 8
+    assert node.name.endswith("-colonly") and node.primitives[0][0].arrays()[0].shape[0] == 5 * 8
     from mapgen.gltf import split_node
 
     pieces = split_node(Node("PropColliders-colonly", [(colliders.mesh(np.array([[5.0, 5, 0, 0, 1, 1, 2], [550.0, 5, 0, 0, 1, 1, 2]])), 0)]), 100.0)

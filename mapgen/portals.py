@@ -15,6 +15,7 @@ para eso, la vía queda como estaba.
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
 
 import numpy as np
@@ -23,7 +24,7 @@ from shapely.geometry import LineString, Point, Polygon, box
 from shapely.ops import substring, unary_union
 
 from .gltf import MeshBuilder
-from .osm import Feature
+from .osm import Feature, parse_length
 from .terrain import HeightField
 
 WALL = 0.3  # grosor de los muros de la zanja
@@ -48,6 +49,7 @@ class Portal:
     width: float  # ancho libre entre muros
     clearance: float  # altura libre de la boca
     hole: Polygon = field(default_factory=Polygon)  # lo que se recorta del suelo (con los muros)
+    maxheight: float | None = None  # ``maxheight`` del túnel en OSM, si lo trae: va en la señal de la entrada
 
     @property
     def depth(self) -> float:
@@ -173,6 +175,9 @@ def plan(features: list[Feature], hf: HeightField, area, footprints: list, block
                 continue
             if any(found.hole.intersects(p.hole) for p in portals):
                 continue
+            found.maxheight = parse_length(str(tunnel.tags.get("maxheight", "")).split(";")[0]) or None
+            if found.maxheight is not None and not 1.5 <= found.maxheight <= 8.0:
+                found.maxheight = None
             portals.append(found)
             taken.append(end)
             if len(portals) >= MAX_PORTALS:
@@ -318,12 +323,14 @@ STRIPE_YELLOW = (0.88, 0.7, 0.08)
 STRIPE_BLACK = (0.08, 0.08, 0.08)
 STRIPE = 0.45  # alto de la franja de advertencia sobre la boca de un túnel de autos
 LAMP = (1.0, 0.72, 0.3)
+FRAME = (0.58, 0.57, 0.55)
 
 
 def build(plan: Plan, hf: HeightField) -> dict[str, MeshBuilder]:
     """Mallas de las bocas: ``concrete`` (muros, piso, escalones), ``dark`` (el interior del túnel), ``rail``, ``stripes``
-    (franjas amarillas y negras sobre la boca de un túnel de autos) y ``lamps`` (sus luces, en el cielo del túnel)."""
-    concrete, dark, rail, stripes, lamps = MeshBuilder(), MeshBuilder(), MeshBuilder(), MeshBuilder(), MeshBuilder()
+    (franjas amarillas y negras sobre la boca de un túnel de autos), ``lamps`` (sus luces, en el cielo del túnel) y
+    ``wall_lamps`` (los focos sobre el marco de la boca)."""
+    concrete, dark, rail, stripes, lamps, wall_lamps = (MeshBuilder() for _ in range(6))
     for p in plan.portals:
         if p.kind == "door":
             _build_door(p, concrete, dark)
@@ -331,7 +338,8 @@ def build(plan: Plan, hf: HeightField) -> dict[str, MeshBuilder]:
             _build_trench(p, hf, concrete, dark, rail)
             if p.kind == "ramp" and p.width >= 4.0:
                 _warn(p, stripes, lamps)
-    return {"concrete": concrete, "dark": dark, "rail": rail, "stripes": stripes, "lamps": lamps}
+                _frame_mouth(p, concrete, wall_lamps)
+    return {"concrete": concrete, "dark": dark, "rail": rail, "stripes": stripes, "lamps": lamps, "wall_lamps": wall_lamps}
 
 
 def _warn(p: Portal, stripes: MeshBuilder, lamps: MeshBuilder) -> None:
@@ -356,6 +364,39 @@ def _warn(p: Portal, stripes: MeshBuilder, lamps: MeshBuilder) -> None:
             z = lid - 0.03
             corners = [q - ahead * 0.5 - left * 0.08, q + ahead * 0.5 - left * 0.08, q + ahead * 0.5 + left * 0.08, q - ahead * 0.5 + left * 0.08]
             _quad(lamps, *[[*c, z] for c in corners], LAMP, flip=True)  # mira hacia abajo
+
+
+def _frame_mouth(p: Portal, concrete: MeshBuilder, lamps: MeshBuilder) -> None:
+    """Marco de la boca: pilastras a los lados y dintel que sobresalen del muro, y un foco a cada lado arriba."""
+    from .layers import add_oriented_box
+
+    d, n = _frames(p.axis)
+    end, ahead, left = p.axis[-1], d[-1], n[-1]
+    z0, lid, half = float(p.floor[-1]), float(p.floor[-1]) + p.clearance, p.width / 2
+    top = min(lid + 0.6, float(p.ground[-1]) + COPING)  # el marco no asoma sobre el suelo
+    out = 0.35  # cuánto sobresale el marco hacia la zanja
+    face = end - ahead * out / 2
+    for side in (-1.0, 1.0):
+        add_oriented_box(concrete, face + left * side * (half - 0.2), left, 0.25, out / 2, z0, top, FRAME)
+        add_oriented_box(lamps, face + left * side * (half - 0.6) - ahead * (out / 2 + 0.05), left, 0.15, 0.05, lid - 0.35, lid - 0.15, LAMP)
+    if top > lid + 0.05:
+        add_oriented_box(concrete, face, left, half + 0.05, out / 2, lid, top, FRAME)
+
+
+def height_signs(plan: Plan, right_hand: bool, offset: float = 0.8) -> list:
+    """Señal de altura máxima a la entrada de cada rampa de autos: filas (x, y, giro, "max_height", texto)."""
+    rows = []
+    for p in plan.portals if plan is not None else []:
+        if p.kind != "ramp" or len(p.axis) < 2:
+            continue
+        start, nxt = np.asarray(p.axis[0]), np.asarray(p.axis[min(4, len(p.axis) - 1)])
+        toward = nxt - start
+        toward /= max(1e-6, np.linalg.norm(toward))
+        right = np.array([toward[1], -toward[0]])
+        spot = start + (right if right_hand else -right) * (p.width / 2 + WALL + offset)
+        limit = p.maxheight or round(p.clearance - 0.2, 1)
+        rows.append((float(spot[0]), float(spot[1]), math.atan2(toward[1], toward[0]), "max_height", f"{limit:.1f} m".replace(".0 m", " m")))
+    return rows
 
 
 def _frames(axis: np.ndarray):

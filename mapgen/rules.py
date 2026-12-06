@@ -71,6 +71,8 @@ DEFAULT_RULES: dict = {
     "quays": {"enabled": True},
     "portals": {"enabled": True},
     # Trincheras (``cutting``) y terraplenes (``embankment``) de OSM: el terreno se excava o se rellena bajo la vía.
+    # Catenarias, desvíos, topes, señales y pasos a nivel de las vías férreas (ver ``mapgen.railgear``).
+    "rail_gear": {"enabled": True, "catenary": True, "mast_spacing": 50.0, "tram_mast_spacing": 30.0, "max_masts": 3000},
     "earthworks": {"enabled": True, "cutting_depth": 5.0, "embankment_height": 4.0, "road_share": 0.7, "slope": 1.5,
                    "rail_grade": 0.03, "road_grade": 0.06},
     "details": {"enabled": True, "osm": True, "max_headstones": 3000, "house_numbers": True},

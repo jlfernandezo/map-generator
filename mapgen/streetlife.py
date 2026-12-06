@@ -25,6 +25,7 @@ SIGN_COLS = 4
 SIGN_SIZE = (3.2, 0.6)  # metros: misma proporción que el casillero
 SIGN_DEPTH = 0.1
 SIGN_BASE = 2.9  # alto del borde inferior sobre el piso
+SIGN_MIN, SIGN_MAX = 1.8, 5.0  # ancho de un letrero de local según su frente
 MAX_TEXT = 24
 
 # Fondo y letra: colores de letrero corrientes en cualquier parte.
@@ -102,6 +103,95 @@ def sign_text(tags: dict) -> str | None:
     return None
 
 
+ICON = "\x00"  # un texto que empieza así es un pictograma, no un nombre
+# Rubro de OSM (``shop`` o ``amenity``) -> pictograma del letrero de un local sin nombre: dibujos que se entienden en
+# cualquier idioma.
+SIGN_ICONS = {
+    "pharmacy": "cross", "chemist": "cross", "cafe": "cup", "coffee": "cup", "restaurant": "cutlery", "fast_food": "cutlery",
+    "food_court": "cutlery", "bar": "glass", "pub": "glass", "biergarten": "glass", "wine": "glass", "alcohol": "glass",
+    "hairdresser": "scissors", "beauty": "scissors", "supermarket": "cart", "convenience": "cart", "general": "cart",
+    "greengrocer": "cart", "bakery": "bread", "pastry": "bread", "clothes": "hanger", "boutique": "hanger", "shoes": "hanger",
+    "bank": "coins", "atm": "coins", "bureau_de_change": "coins", "fuel": "pump", "car_repair": "wrench", "hardware": "wrench",
+    "doityourself": "wrench", "books": "book", "stationery": "book", "library": "book", "dentist": "tooth",
+}  # fmt: skip
+
+
+def sign_icon(tags: dict) -> str | None:
+    """Pictograma del letrero de un local sin nombre escribible, según su rubro; None si el rubro no tiene uno."""
+    for key in ("shop", "amenity", "healthcare", "craft"):
+        icon = SIGN_ICONS.get(str(tags.get(key, "")).lower())
+        if icon:
+            return ICON + icon
+    return None
+
+
+def _draw_icon(draw: ImageDraw.ImageDraw, name: str, cx: float, cy: float, r: float, ink, back) -> None:
+    """Pictograma simple, centrado en (cx, cy), de radio ``r`` píxeles."""
+    w = max(2, int(r * 0.22))
+    if name == "cross":
+        draw.rectangle([cx - r * 0.3, cy - r, cx + r * 0.3, cy + r], fill=(40, 160, 70))
+        draw.rectangle([cx - r, cy - r * 0.3, cx + r, cy + r * 0.3], fill=(40, 160, 70))
+    elif name == "cup":
+        draw.rounded_rectangle([cx - r * 0.8, cy - r * 0.5, cx + r * 0.4, cy + r * 0.8], radius=r * 0.25, fill=ink)
+        draw.arc([cx + r * 0.1, cy - r * 0.3, cx + r * 0.9, cy + r * 0.5], -90, 90, fill=ink, width=w)
+        for k in (-0.4, 0.0):
+            draw.line([cx + r * k, cy - r * 0.65, cx + r * (k + 0.15), cy - r], fill=ink, width=max(1, w // 2))
+    elif name == "cutlery":
+        draw.line([cx - r * 0.45, cy - r, cx - r * 0.45, cy + r], fill=ink, width=w)
+        for k in (-0.7, -0.45, -0.2):
+            draw.line([cx + r * k, cy - r, cx + r * k, cy - r * 0.35], fill=ink, width=max(1, w // 2))
+        draw.line([cx - r * 0.7, cy - r * 0.35, cx - r * 0.2, cy - r * 0.35], fill=ink, width=max(1, w // 2))
+        draw.ellipse([cx + r * 0.25, cy - r, cx + r * 0.75, cy - r * 0.1], fill=ink)
+        draw.line([cx + r * 0.5, cy - r * 0.2, cx + r * 0.5, cy + r], fill=ink, width=w)
+    elif name == "glass":
+        draw.polygon([(cx - r * 0.7, cy - r), (cx + r * 0.7, cy - r), (cx, cy)], fill=ink)
+        draw.line([cx, cy, cx, cy + r * 0.8], fill=ink, width=w)
+        draw.line([cx - r * 0.45, cy + r * 0.85, cx + r * 0.45, cy + r * 0.85], fill=ink, width=w)
+    elif name == "scissors":
+        for s in (-1.0, 1.0):
+            draw.line([cx - r * 0.7 * s, cy - r, cx + r * 0.35 * s, cy + r * 0.35], fill=ink, width=w)
+            draw.ellipse([cx + r * (0.35 * s - 0.35), cy + r * 0.3, cx + r * (0.35 * s + 0.35), cy + r], outline=ink, width=max(1, w // 2))
+    elif name == "cart":
+        draw.line([cx - r, cy - r * 0.8, cx - r * 0.6, cy - r * 0.8, cx - r * 0.3, cy + r * 0.3, cx + r * 0.8, cy + r * 0.3], fill=ink, width=w)
+        draw.polygon([(cx - r * 0.55, cy - r * 0.5), (cx + r, cy - r * 0.5), (cx + r * 0.8, cy + r * 0.15), (cx - r * 0.35, cy + r * 0.15)], fill=ink)
+        for k in (-0.2, 0.6):
+            draw.ellipse([cx + r * (k - 0.15), cy + r * 0.55, cx + r * (k + 0.15), cy + r * 0.85], fill=ink)
+    elif name == "bread":
+        draw.chord([cx - r, cy - r * 0.6, cx + r, cy + r * 0.9], 180, 360, fill=ink)
+        draw.rectangle([cx - r, cy + r * 0.15, cx + r, cy + r * 0.5], fill=ink)
+        for k in (-0.45, 0.0, 0.45):
+            draw.line([cx + r * (k - 0.15), cy - r * 0.35, cx + r * (k + 0.15), cy + r * 0.05], fill=back, width=max(1, w // 2))
+    elif name == "hanger":
+        draw.arc([cx - r * 0.2, cy - r, cx + r * 0.2, cy - r * 0.55], 180, 450, fill=ink, width=max(1, w // 2))
+        draw.line([cx, cy - r * 0.55, cx - r, cy + r * 0.6, cx + r, cy + r * 0.6, cx, cy - r * 0.55], fill=ink, width=w)
+    elif name == "coins":
+        for k in range(3):
+            y = cy + r * (0.6 - k * 0.5)
+            draw.ellipse([cx - r * 0.8, y - r * 0.3, cx + r * 0.8, y + r * 0.3], fill=ink, outline=back, width=max(1, w // 3))
+    elif name == "pump":
+        draw.rectangle([cx - r * 0.7, cy - r, cx + r * 0.2, cy + r], fill=ink)
+        draw.rectangle([cx - r * 0.5, cy - r * 0.75, cx, cy - r * 0.25], fill=back)
+        draw.line([cx + r * 0.2, cy - r * 0.4, cx + r * 0.7, cy - r * 0.2, cx + r * 0.7, cy + r * 0.5], fill=ink, width=max(1, w // 2))
+    elif name == "wrench":
+        draw.line([cx - r * 0.7, cy + r * 0.7, cx + r * 0.4, cy - r * 0.4], fill=ink, width=int(w * 1.4))
+        draw.ellipse([cx + r * 0.1, cy - r, cx + r, cy - r * 0.1], fill=ink)
+        draw.ellipse([cx + r * 0.45, cy - r * 0.95, cx + r * 0.85, cy - r * 0.55], fill=back)
+    elif name == "book":
+        draw.polygon([(cx - r, cy - r * 0.7), (cx, cy - r * 0.5), (cx, cy + r * 0.9), (cx - r, cy + r * 0.7)], fill=ink)
+        draw.polygon([(cx + r, cy - r * 0.7), (cx + r * 0.08, cy - r * 0.5), (cx + r * 0.08, cy + r * 0.9), (cx + r, cy + r * 0.7)], fill=ink)
+    elif name == "tooth":
+        draw.ellipse([cx - r * 0.8, cy - r, cx + r * 0.8, cy + r * 0.1], fill=ink)
+        draw.polygon([(cx - r * 0.75, cy - r * 0.3), (cx - r * 0.35, cy + r), (cx, cy + r * 0.2), (cx + r * 0.35, cy + r), (cx + r * 0.75, cy - r * 0.3)], fill=ink)
+
+
+def frontage_width(poly: Polygon, shops: int) -> float:
+    """Ancho de letrero para cada uno de ``shops`` locales de un edificio: según el frente que le toca a cada uno."""
+    ring = np.asarray(poly.exterior.coords)
+    longest = float(np.linalg.norm(np.diff(ring, axis=0), axis=1).max()) if len(ring) > 1 else 0.0
+    share = longest / max(1, shops)
+    return float(np.clip(0.6 * share, SIGN_MIN, SIGN_MAX))
+
+
 def sign_rows(count: int) -> int:
     return max(1, -(-count // SIGN_COLS))
 
@@ -123,6 +213,12 @@ def sign_atlas(texts: list[str], seeds: list[int]) -> tuple[bytes, bytes]:
         x0, y0 = (i % SIGN_COLS) * cw, (i // SIGN_COLS) * ch
         draw.rectangle([x0, y0, x0 + cw - 1, y0 + ch - 1], fill=back)
         draw.rectangle([x0 + 3, y0 + 3, x0 + cw - 4, y0 + ch - 4], outline=ink)
+        if text.startswith(ICON):
+            # Pictograma, repetido a los lados del centro para llenar el letrero.
+            r = ch * 0.32
+            for k in (-1, 0, 1):
+                _draw_icon(draw, text[len(ICON):], x0 + cw / 2 + k * cw * 0.3, y0 + ch / 2, r, ink, back)
+            continue
         size = 30
         while True:
             font = _font(size)
@@ -274,10 +370,17 @@ def car(shape: str, colour_index: int) -> dict:
     return {"paint": m}
 
 
-def lot_spots(poly: Polygon, bay: float = 2.6, deep: float = 5.0, aisle: float = 6.0) -> list[tuple[float, float, float]]:
-    """Puestos (x, y, giro) dentro de una playa de estacionamiento: filas dobles separadas por un pasillo."""
+def lot_spots(poly: Polygon, bay: float = 2.6, deep: float = 5.0, aisle: float = 6.0, aisles=None) -> list[tuple[float, float, float]]:
+    """Puestos (x, y, giro) dentro de una playa de estacionamiento.
+
+    Si OSM dibuja sus pasillos (``service=parking_aisle``, en ``aisles``), los puestos van a ambos lados de cada
+    uno, de frente al pasillo. Si no, filas dobles separadas por un pasillo según el rectángulo que la contiene.
+    El giro apunta del fondo del puesto hacia el pasillo."""
     if poly.area < 120.0:
         return []
+    own = [line for line in (aisles or []) if line.intersects(poly)]
+    if own:
+        return aisle_spots(poly, own, bay, deep, aisle)
     box = poly.minimum_rotated_rectangle
     if box.geom_type != "Polygon":
         return []
@@ -302,6 +405,46 @@ def lot_spots(poly: Polygon, bay: float = 2.6, deep: float = 5.0, aisle: float =
         across += deep + (aisle if row % 2 == 0 else 0.3)
         row += 1
     return spots
+
+
+def aisle_spots(poly: Polygon, aisles: list, bay: float = 2.6, deep: float = 5.0, aisle: float = 6.0) -> list[tuple[float, float, float]]:
+    """Puestos a los dos lados de cada pasillo, perpendiculares a él, sin pisar otro pasillo ni salir de la playa."""
+    from shapely.ops import unary_union
+
+    inner = poly.buffer(-0.4)
+    lanes = unary_union([a.buffer(aisle / 2 - 0.2, cap_style="flat") for a in aisles])
+    spots: list[tuple[float, float, float]] = []
+    taken = set()
+    for line in aisles:
+        line = line.intersection(poly.buffer(1.0))
+        for part in getattr(line, "geoms", [line]):
+            if part.geom_type != "LineString" or part.length < bay + 2.0:
+                continue
+            for at in np.arange(1.0 + bay / 2, part.length - 1.0 - bay / 2 + 1e-6, bay):
+                a, b = part.interpolate(max(0.0, at - 0.5)), part.interpolate(min(part.length, at + 0.5))
+                d = np.array([b.x - a.x, b.y - a.y])
+                if np.linalg.norm(d) < 1e-6:
+                    continue
+                d /= np.linalg.norm(d)
+                normal = np.array([-d[1], d[0]])
+                p = part.interpolate(at)
+                for side in (-1.0, 1.0):
+                    c = np.array([p.x, p.y]) + normal * side * (aisle / 2 + deep / 2)
+                    corners = [c + d * s1 * (bay / 2 - 0.1) + normal * s2 * (deep / 2 - 0.1) for s1 in (-1, 1) for s2 in (-1, 1)]
+                    if not all(inner.contains(Point(*q)) for q in corners) or any(lanes.contains(Point(*q)) for q in corners):
+                        continue
+                    key = (int(c[0] // (bay * 0.8)), int(c[1] // (bay * 0.8)))
+                    if key in taken:
+                        continue
+                    taken.add(key)
+                    v = -normal * side  # del fondo hacia el pasillo
+                    spots.append((float(c[0]), float(c[1]), math.atan2(v[1], v[0])))
+    return spots
+
+
+def parking_aisles(features: list) -> list:
+    """Los pasillos de estacionamiento de OSM (``service=parking_aisle``), como líneas."""
+    return [f.geom for f in features if f.kind == "road" and f.tags.get("service") == "parking_aisle" and f.geom.geom_type == "LineString"]
 
 
 # ------------------------------------------------------------------ tendido eléctrico

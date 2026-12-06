@@ -141,6 +141,33 @@ def fetch_street_items(fetcher: Fetcher, south: float, west: float, north: float
     return out
 
 
+RAIL_ITEMS_QUERY = """[out:json][timeout:40][bbox:{s},{w},{n},{e}];
+(
+  node["railway"~"^(switch|buffer_stop|signal|level_crossing)$"];
+);
+out;"""
+RAIL_ITEMS = ("switch", "buffer_stop", "signal", "level_crossing")
+
+
+def fetch_rail_items(fetcher: Fetcher, south: float, west: float, north: float, east: float, proj: Projection) -> list[tuple]:
+    """Desvíos, topes, señales y pasos a nivel: [(tipo, Point, etiquetas)]. Consulta aparte y opcional."""
+    query = RAIL_ITEMS_QUERY.format(s=f"{south:.6f}", w=f"{west:.6f}", n=f"{north:.6f}", e=f"{east:.6f}")
+    key = "overpass:" + query
+    try:
+        if getattr(fetcher, "offline", False) and fetcher._read_cache(key, _complete) is None:
+            return []
+        data = json.loads(fetcher.post_form(OVERPASS_URLS, {"data": query}, cache_key=key, rounds=1, timeout=45.0, check=_complete))
+    except (FetchError, ValueError, AttributeError):
+        return []
+    out = []
+    for el in data.get("elements", []):
+        tags = el.get("tags") or {}
+        if el.get("type") == "node" and tags.get("railway") in RAIL_ITEMS and "lat" in el:
+            x, y = proj.to_local(el["lat"], el["lon"])
+            out.append((tags["railway"], Point(float(x), float(y)), tags))
+    return out
+
+
 MOORINGS_QUERY = """[out:json][timeout:40][bbox:{s},{w},{n},{e}];
 (
   way["leisure"="marina"];

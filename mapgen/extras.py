@@ -29,7 +29,7 @@ from .fetch import FetchError, Fetcher
 from .geo import Projection
 from .gltf import MeshBuilder
 from .osm import OVERPASS_URLS, Feature, _complete
-from .streetlife import lot_spots
+from .streetlife import lot_spots, parking_aisles
 
 DETAILS_QUERY = """[out:json][timeout:40][bbox:{s},{w},{n},{e}];
 (
@@ -133,10 +133,10 @@ def _ring(centre, radius: float, width: float = PAINT_WIDTH, start: float = 0.0,
     return LineString(pts).buffer(width / 2, cap_style="flat")
 
 
-def parking_lines(poly: Polygon, bay: float = 2.6, deep: float = 5.0) -> list:
+def parking_lines(poly: Polygon, bay: float = 2.6, deep: float = 5.0, aisles=None) -> list:
     """Líneas de los puestos de una playa, en los mismos lugares donde ``lot_spots`` estaciona los autos."""
     out = []
-    for x, y, yaw in lot_spots(poly, bay, deep):
+    for x, y, yaw in lot_spots(poly, bay, deep, aisles=aisles):
         v = np.array([math.cos(yaw), math.sin(yaw)])
         u = np.array([-v[1], v[0]])
         c = np.array([x, y])
@@ -610,12 +610,13 @@ def build(features: list[Feature], details: list[Feature], hf, area, blocked=Non
     def put(part: MeshBuilder, x: float, y: float, yaw: float, r: float = 0.6) -> None:
         _place(objects, part, (x, y), yaw, z_at(x, y, r) - 0.02)
 
+    aisle_lines = parking_aisles(features)
     for f in features:
         if f.geom.geom_type != "Polygon" or not f.geom.intersects(area):
             continue
         tags = f.tags
         if tags.get("amenity") == "parking" and "building" not in tags and tags.get("parking") not in ("underground", "multi-storey"):
-            pieces = parking_lines(f.geom)
+            pieces = parking_lines(f.geom, aisles=aisle_lines)
             if pieces:
                 paint += pieces
                 counts["parking_lines"] += 1
@@ -783,6 +784,46 @@ def subway_totem() -> MeshBuilder:
     return m
 
 
+def subway_doorway() -> MeshBuilder:
+    """Acceso al metro en una fachada (mira hacia +x): vano oscuro con marco y el letrero azul encima."""
+    m = MeshBuilder()
+    props.box_mesh(m, [0.0, -1.2, 0.0], [0.05, 1.2, 2.5], (0.04, 0.04, 0.05))  # el vano
+    for y in (-1.3, 1.2):
+        props.box_mesh(m, [0.0, y, 0.0], [0.12, y + 0.1, 2.6], METAL)
+    props.box_mesh(m, [0.0, -1.3, 2.5], [0.12, 1.3, 2.6], METAL)
+    props.box_mesh(m, [0.0, -1.05, 2.75], [0.5, 1.05, 3.25], WHITE)
+    props.box_mesh(m, [0.02, -1.0, 2.8], [0.52, 1.0, 3.2], SUBWAY_BLUE)
+    return m
+
+
+def facade_spot(point: Point, built, roads: list, tree):
+    """El punto de la fachada más cercano a ``point`` y la normal hacia afuera, que mira a la calle si se puede."""
+    from shapely.ops import nearest_points
+
+    polys = [g for g in getattr(built, "geoms", [built]) if g.distance(point) < 0.5]
+    if not polys:
+        return None
+    poly = min(polys, key=lambda g: g.distance(point))
+    edge = nearest_points(poly.exterior, point)[0]
+    hit = _nearest_road(point, roads, tree, 60.0) if tree is not None else None
+    if hit is not None:
+        road_point = hit[0].geom.interpolate(hit[0].geom.project(point))
+        # Si la calle está a la vista, la puerta va en el muro más cercano a ella.
+        toward_road = nearest_points(poly.exterior, road_point)[0]
+        if toward_road.distance(point) < 25.0:
+            edge = toward_road
+    at = poly.exterior.project(edge)
+    a, b = poly.exterior.interpolate(max(0.0, at - 0.5)), poly.exterior.interpolate(min(poly.exterior.length, at + 0.5))
+    d = np.array([b.x - a.x, b.y - a.y])
+    if np.linalg.norm(d) < 1e-6:
+        return None
+    d /= np.linalg.norm(d)
+    outward = np.array([d[1], -d[0]])
+    if poly.contains(Point(edge.x + outward[0] * 0.3, edge.y + outward[1] * 0.3)):
+        outward = -outward
+    return (edge.x + outward[0] * 0.02, edge.y + outward[1] * 0.02), outward
+
+
 def colour_of(tags: dict, default):
     named = {"red": (0.75, 0.12, 0.1), "yellow": (0.88, 0.72, 0.1), "green": (0.2, 0.5, 0.25), "blue": (0.15, 0.3, 0.65),
              "white": (0.9, 0.9, 0.88), "silver": (0.7, 0.72, 0.74), "grey": (0.5, 0.5, 0.5), "gray": (0.5, 0.5, 0.5),
@@ -897,7 +938,7 @@ def build_street(features: list[Feature], details: list[Feature], hf, area, rule
             width = 2 * _road_half(way, rules) - 0.4
             _place(objects, bump(width), (f.geom.x, f.geom.y), math.atan2(d[1], d[0]), ground(f.geom.x, f.geom.y) - 0.01)
             counts["speed_bumps"] += 1
-        elif f.kind == "level_crossing":
+        elif f.kind == "level_crossing" and not ((rules or {}).get("details", {}).get("_level_crossings_drawn") and f.tags.get("railway") == "level_crossing"):
             hit = _nearest_road(f.geom, roads, tree, 4.0)
             if hit is None:
                 continue
@@ -924,8 +965,17 @@ def build_street(features: list[Feature], details: list[Feature], hf, area, rule
             counts["hydrants"] += 1
     for f in details:
         if f.kind == "subway_entrance" and f.geom.geom_type == "Point" and area.contains(f.geom):
-            if built is not None and built.contains(f.geom):
-                continue  # dentro de una estación o de un edificio
+            if built is not None and built.buffer(0.3).contains(f.geom):
+                # Dentro de un edificio: el acceso queda marcado en su fachada, hacia la calle.
+                spot = facade_spot(f.geom, built, roads, tree)
+                if spot is None:
+                    continue
+                (fx, fy), outward = spot
+                _place(objects, subway_doorway(), (fx, fy), math.atan2(outward[1], outward[0]), ground(fx, fy))
+                taken.append(Point(fx, fy).buffer(1.5))
+                counts["subway_entrances"] += 1
+                counts["subway_doorways"] = counts.get("subway_doorways", 0) + 1
+                continue
             p = kerb(f.geom, 0.8)
             if p is None:
                 continue

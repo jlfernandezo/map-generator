@@ -4,7 +4,8 @@ Cada vía de OSM (``railway=rail``, ``light_rail``, ``subway``, ``narrow_gauge``
 
 * el tren va sobre balasto, con durmientes y rieles que sobresalen; al cruzar una calle (paso a nivel)
   el balasto baja y los rieles quedan a ras del pavimento;
-* el tranvía va siempre a ras: sobre la calzada solo se ven los rieles y fuera de ella corre sobre una losa;
+* el tranvía va a ras: sobre la calzada solo se ven los rieles; fuera de ella corre sobre una losa, sobre pasto
+  (``surface=grass``) o sobre balasto como el tren (``railway:track_ballast=yes`` o ``embedded=no``);
 * una vía con ``bridge=*`` que pasa sobre una calle, otra vía o agua sube como los puentes de calle
   (5,5 m por nivel, 2 m sobre agua) y lleva tablero, barandas y pilares. Como un tren no sube rampas de 7 %,
   la altura se reparte hacia las vías vecinas con la pendiente de ``rails.max_grade``: eso es el terraplén;
@@ -76,6 +77,20 @@ class Rails:
     length: float = 0.0  # metros de vía
     platforms: int = 0
     sleepers: int = 0
+
+
+def tram_bed(tags: dict) -> str:
+    """Sobre qué corre un tranvía fuera de la calzada: ``grass`` (pasto entre los rieles), ``ballast`` (como el tren)
+    o ``slab`` (losa de hormigón, lo corriente). Sale de ``surface`` / ``railway:surface``, ``railway:track_ballast``
+    y ``embedded``."""
+    surface = str(tags.get("railway:surface") or tags.get("surface") or "").lower()
+    if surface in ("grass", "grass_paver", "lawn"):
+        return "grass"
+    if surface in ("gravel", "ballast", "fine_gravel") or tags.get("railway:track_ballast") == "yes":
+        return "ballast"
+    if str(tags.get("embedded") or tags.get("railway:embedded") or "").lower() == "no" and surface not in ("concrete", "paved", "asphalt"):
+        return "ballast"
+    return "slab"
 
 
 def _gauge(tags: dict, default: float) -> float:
@@ -245,9 +260,9 @@ def build(tracks: list[Track], features: list[Feature], hf: HeightField, area, r
     out = Rails(tracks=tracks)
     bed_height, shoulder = float(rule["ballast_height"]), float(rule["ballast_shoulder"])
     spacing = float(rule["sleeper_spacing"])
-    ballast, sleepers, steel, slab, structure, platform_mesh, edge_mesh, earth_mesh = (MeshBuilder() for _ in range(8))
+    ballast, sleepers, steel, slab, structure, platform_mesh, edge_mesh, earth_mesh, grass_bed = (MeshBuilder() for _ in range(9))
     out.meshes = {"Ballast": ballast, "Sleepers": sleepers, "RailSteel": steel, "TramBed": slab, "RailBridges": structure, "Platforms": platform_mesh,
-                  "PlatformEdges": edge_mesh, "Embankments": earth_mesh}  # fmt: skip
+                  "PlatformEdges": edge_mesh, "Embankments": earth_mesh, "TramGrass": grass_bed}  # fmt: skip
     carriage = streets.carriage if streets is not None and streets.carriage is not None else Polygon()
     road_decks = streets.decks if streets is not None and streets.decks is not None else Polygon()
     occupied = []
@@ -301,7 +316,8 @@ def build(tracks: list[Track], features: list[Feature], hf: HeightField, area, r
         left = np.column_stack([-tangent[:, 1], tangent[:, 0]])
         inside = shapely.contains_xy(area, xy[:, 0], xy[:, 1])
         keep = inside[:-1] & inside[1:]
-        tram = track.kind == "tram"
+        bed = tram_bed(track.tags) if track.kind == "tram" else "ballast"
+        tram = track.kind == "tram" and bed != "ballast"  # a ras: en la calle, sobre losa o sobre pasto
         half = track.gauge / 2
         sleeper_half = half + 0.55
         top_half = sleeper_half + shoulder
@@ -374,8 +390,9 @@ def build(tracks: list[Track], features: list[Feature], hf: HeightField, area, r
             off_road = ~shapely.contains_xy(carriage, xy[:, 0], xy[:, 1]) if not carriage.is_empty else np.ones(n, bool)
             off_road &= ~riding if not own_deck else True
             show = keep & off_road[:-1] & off_road[1:]
-            a, b = _edge(xy, left, -(half + 0.8), base + 0.02), _edge(xy, left, half + 0.8, base + 0.02)
-            _strip(slab, a, b, show, a[:, :2] / 4.0, b[:, :2] / 4.0)
+            wide = half + (1.2 if bed == "grass" else 0.8)
+            a, b = _edge(xy, left, -wide, base + 0.02), _edge(xy, left, wide, base + 0.02)
+            _strip(grass_bed if bed == "grass" else slab, a, b, show, a[:, :2] / 4.0, b[:, :2] / 4.0)
         else:
             show = keep & (proud[:-1] > 0.05) & (proud[1:] > 0.05)
             a, b = _edge(xy, left, -top_half, bed_top), _edge(xy, left, top_half, bed_top)

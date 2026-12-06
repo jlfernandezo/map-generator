@@ -26,15 +26,15 @@ from . import tiles as tile_export
 from . import quays as quay_walls
 from . import water as water_levels
 from . import rails as railways
-from . import earthworks, power
+from . import earthworks, power, railgear
 from . import signs as road_signs
 from .fetch import FetchError, Fetcher
 from .geo import Projection, meters_per_pixel
 from .gltf import Material, MeshBuilder, Node, bake_instances, load_glb, split_node, write_glb
 from .imagery import PROVIDERS, Imagery
-from .osm import Feature, LEFT_HAND_TRAFFIC, country_of, fetch_moorings, fetch_osm, fetch_power, fetch_street_items, ground_class, parse_osm, sea_polygons
+from .osm import Feature, LEFT_HAND_TRAFFIC, country_of, fetch_moorings, fetch_osm, fetch_power, fetch_rail_items, fetch_street_items, ground_class, parse_osm, sea_polygons
 from .rules import load_rules
-from .streets import signal_phases, _add_curb, _add_flat, build_streets, stripe_pieces
+from .streets import classify_way, signal_phases, _add_curb, _add_flat, build_streets, stripe_pieces
 from .terrain import HeightField, fetch_heightfield, flat_heightfield
 
 MAX_RADIUS = 5000.0
@@ -803,7 +803,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                        if i not in with_point and layers.is_retail(rec["feat"].tags)]  # fmt: skip
             texts, seeds = [], []
             for j, point, tags, osm_id in sorted(wanted, key=lambda w: _hash(w[3], 41)):
-                text = streetlife.sign_text(tags)
+                text = streetlife.sign_text(tags) or streetlife.sign_icon(tags)  # sin nombre: el dibujo de su rubro
                 if text is None or len(texts) >= int(rules["shop_signs"]["max"]):
                     continue
                 trade = tags.get("shop") or tags.get("amenity") or ""
@@ -1016,7 +1016,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                     if not sign_area.contains(point):
                         continue
                     big = rec.get("iconic") == "mall" and shop_id == feat.osm_id and eave - ref >= 9.0
-                    want = float(min(16.0, 0.3 * poly.exterior.length / 4)) if big else streetlife.SIGN_SIZE[0]
+                    want = float(min(16.0, 0.3 * poly.exterior.length / 4)) if big else streetlife.frontage_width(poly, len(shop_signs[number]))
                     found = streetlife.wall_spot(poly, point, want, clear_of_buildings(-1), taken, closed)
                     if found is None:
                         continue
@@ -1240,10 +1240,19 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             prims.append((meshes["rail"], material("Railings", color=(0.22, 0.25, 0.24, 1.0), roughness=0.5, metallic=0.6)))
         if not meshes["stripes"].empty:
             prims.append((meshes["stripes"], material("WarningStripes", roughness=0.6)))
-        if not meshes["lamps"].empty:
-            prims.append((meshes["lamps"], material("TunnelLamps", color=(1.0, 0.8, 0.5, 1.0), roughness=0.4, emissive=tunnel_portals.LAMP, emissive_strength=2.0)))
+        for key in ("lamps", "wall_lamps"):
+            if not meshes[key].empty:
+                prims.append((meshes[key], material("TunnelLamps", color=(1.0, 0.8, 0.5, 1.0), roughness=0.4, emissive=tunnel_portals.LAMP, emissive_strength=2.0)))
         nodes.append(Node(f"TunnelPortals{col}", [pr for pr in prims if not pr[0].empty]))
         stats["tunnel_portals"] = len(portal_plan.portals)
+
+    fetched_details: list = []
+
+    def city_details() -> list:
+        """Detalles de OSM (lomos de toro, pasos a nivel, grifos, monumentos…): se piden una sola vez."""
+        if not fetched_details:
+            fetched_details.append(city_extras.fetch_details(fetcher, *geo_box, proj))
+        return fetched_details[0]
 
     # ---- calles según reglas
     streets = None
@@ -1253,6 +1262,8 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
         streets = build_streets(features, hf, area, rules, footprints, water_geom, drape_cell, urban, looks_unpaved if sat_refs else None,
                                 reserved=railways.corridor(tracks), holes=portal_plan.hole if portal_plan is not None else None)  # fmt: skip
         stats["roads"] = streets.count
+        if portal_plan is not None and rules["signs"]["enabled"]:
+            streets.signs += tunnel_portals.height_signs(portal_plan, rules.get("driving_side", "right") == "right", float(rules["signs"]["offset"]))
         if portal_plan is not None:
             # Nada de faroles, árboles, señales ni mobiliario dentro de la zanja de una boca de túnel.
             pit = portal_plan.hole.buffer(0.4)
@@ -1273,6 +1284,34 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
         # Sobre las vías y los andenes, igual que sobre un puente, no se planta ni se cierra nada.
         streets.decks = unary_union([streets.decks, railway.footprint])
         stats["rail_m"], stats["platforms"] = (int(round(railway.length)), railway.platforms) if opts.rails else (0, 0)
+        if opts.rails and tracks and rules["rail_gear"]["enabled"]:
+            # Catenarias, desvíos, topes, señales y pasos a nivel: los nodos vienen en una consulta aparte y opcional.
+            rail_nodes = [row for row in fetch_rail_items(fetcher, *geo_box, proj) if area.contains(row[1])]
+            if opts.urban_details and rules["details"]["enabled"] and rules["details"]["osm"]:
+                # Los pasos a nivel también vienen en la consulta de detalles: se juntan sin repetir.
+                seen_nodes = {(round(p.x, 1), round(p.y, 1)) for _, p, _ in rail_nodes}
+                rail_nodes += [("level_crossing", f.geom, f.tags) for f in city_details() if f.tags.get("railway") == "level_crossing"
+                               and f.geom.geom_type == "Point" and area.contains(f.geom) and (round(f.geom.x, 1), round(f.geom.y, 1)) not in seen_nodes]  # fmt: skip
+            street_ways = [w for w in (classify_way(f, rules) for f in features if f.kind == "road" and isinstance(f.geom, LineString)) if w is not None and w.kind == "road"]
+            no_mast = unary_union([g for g in (streets.carriage, *footprints) if g is not None and not g.is_empty]) if footprints or streets.carriage is not None else None
+            gear = railgear.build(tracks, rail_nodes, rules, street_ways, rules.get("driving_side", "right") == "right", no_mast)
+            glow = {"LampsRed": (1.0, 0.08, 0.04), "LampsGreen": (0.15, 1.0, 0.3)}
+            gear_prims = []
+            for name, mesh in gear.meshes.items():
+                if mesh.empty:
+                    continue
+                if name in glow:
+                    index = material(name, color=(*glow[name], 1.0), roughness=0.4, emissive=glow[name], emissive_strength=1.5)
+                elif name == "CatenaryWires":
+                    index = material("RailWires", color=(0.25, 0.2, 0.15, 1.0), roughness=0.5, metallic=0.6)
+                else:
+                    index = material("RailGear", roughness=0.6, metallic=0.5)
+                gear_prims.append((mesh, index))
+            if gear_prims:
+                nodes.append(Node("RailGear", gear_prims))
+            rules["details"]["_level_crossings_drawn"] = True  # la cruz de San Andrés ya va con el resto del paso
+            stats.update(catenary_masts=gear.masts, switches=gear.switches, buffer_stops=gear.buffer_stops, rail_signals=gear.signals,
+                         level_crossings=gear.level_crossings)  # fmt: skip
         asphalt = ("asphalt", lambda: dict(image=textures.asphalt(), repeat=True, roughness=0.9))
         paving = ("sidewalk", lambda: dict(image=textures.pavement(), repeat=True, roughness=0.9))
         concrete_spec = ("concrete", lambda: dict(image=textures.concrete(), repeat=True, roughness=0.9))
@@ -1302,6 +1341,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             "Platforms": ("Sidewalks", paving, True),
             "PlatformEdges": ("Markings", paint, False),
             "Embankments": ("Embankments", None, True),
+            "TramGrass": ("TramGrass", None, True),
         }
         stats["bridges"], stats["rail_bridges"] = len(streets.spans), len(railway.spans) if opts.rails else 0
         for name, mesh in streets.meshes.items():
@@ -1419,7 +1459,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
     if opts.urban_details and detail_rule["enabled"]:
         say(0.835, "Pintando canchas y poniendo monumentos")
         if detail_rule["osm"]:
-            details = city_extras.fetch_details(fetcher, *geo_box, proj)
+            details = city_details()
         city_extras.MAX_HEADSTONES = int(detail_rule["max_headstones"])
         built = unary_union(footprints) if footprints else None
         road_carriage = streets.carriage if streets is not None and streets.carriage is not None and not streets.carriage.is_empty else None
@@ -1716,30 +1756,42 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             if kind == "traffic_lights":
                 # Cada semáforo es un nodo propio, con su cruce y su fase en el nombre: un script puede hacerlos funcionar.
                 custom = opts.models_dir and (Path(opts.models_dir) / "traffic_light.glb").is_file()
-                variants = {}
-                if custom:
-                    variants[0] = variants[1] = model_prims("traffic_light", props.traffic_light)[0]
-                else:
-                    parts = props.traffic_light()
-                    body = material("Props", roughness=0.55, metallic=0.3)
+                body = material("Props", roughness=0.55, metallic=0.3)
+                across = 1.0 if rules.get("driving_side", "right") == "right" else -1.0  # la calzada, a la izquierda de quien llega
+                lens_colours = {**props.SIGNAL_COLOURS, **props.EXTRA_LENSES}
 
-                    def lens(name: str, lit: bool) -> int:
-                        colour = props.SIGNAL_COLOURS[name]
-                        if lit:
-                            return material(f"Traffic{name.capitalize()}On", color=(*colour, 1.0), roughness=0.3, emissive=colour, emissive_strength=2.5)
-                        return material(f"Traffic{name.capitalize()}Off", color=(*(c * 0.16 for c in colour), 1.0), roughness=0.3)
+                def lens(name: str, lit: bool) -> int:
+                    colour = lens_colours[name]
+                    label = "".join(part.capitalize() for part in name.split("_"))
+                    if lit:
+                        return material(f"Traffic{label}On", color=(*colour, 1.0), roughness=0.3, emissive=colour, emissive_strength=2.5)
+                    return material(f"Traffic{label}Off", color=(*(c * 0.16 for c in colour), 1.0), roughness=0.3)
 
-                    # Sin script el modelo queda en un instante creíble: una calle en verde y la que cruza en rojo.
-                    for phase, lit in ((0, "green"), (1, "red")):
-                        variants[phase] = [(parts["props"], body)] + [(parts[name], lens(name, name == lit)) for name in props.SIGNAL_COLOURS]
-                z = seat_z(xy, yaws, variants[0])
+                variants: dict = {}
+
+                def variant(phase: int, arrow: bool, walk: bool):
+                    # Sin script el modelo queda en un instante creíble: una calle en verde y la que cruza en rojo; los
+                    # peatones cruzan la calle que está en rojo.
+                    key = (phase, arrow, walk)
+                    if key not in variants:
+                        if custom:
+                            variants[key] = model_prims("traffic_light", props.traffic_light)[0]
+                        else:
+                            parts = props.traffic_light(arrow=arrow, walk=walk, across=across)
+                            lit = {"green" if phase == 0 else "red", "arrow" if phase == 0 else "", "walk_red" if phase == 0 else "walk_green"}
+                            variants[key] = [(parts["props"], body)] + [(parts[name], lens(name, name in lit)) for name in parts if name != "props"]
+                    return variants[key]
+
+                z = seat_z(xy, yaws, variant(0, False, False))
                 phases = signal_phases(rows)
                 children = []
                 for number, (row, (px, py), pz, (junction, phase)) in enumerate(zip(rows, xy, z, phases)):
                     name = f"TrafficLight_j{junction:03d}_p{phase}_{number:03d}"
-                    children.append(Node(name, variants[phase], placement=(float(px), float(py), float(pz), float(row[2])),
-                                         extras={"junction": junction, "phase": phase}))  # fmt: skip
-                    signal_rows.append({"name": name, "position": _godot(px, py, pz), "yaw": round(float(row[2]), 3), "junction": junction, "phase": phase})
+                    arrow, walk = (bool(row[6]), bool(row[7])) if len(row) >= 8 else (False, False)
+                    children.append(Node(name, variant(phase, arrow, walk), placement=(float(px), float(py), float(pz), float(row[2])),
+                                         extras={"junction": junction, "phase": phase, "turn_arrow": arrow, "pedestrian": walk}))  # fmt: skip
+                    signal_rows.append({"name": name, "position": _godot(px, py, pz), "yaw": round(float(row[2]), 3), "junction": junction, "phase": phase,
+                                        "turn_arrow": arrow, "pedestrian": walk})  # fmt: skip
                 nodes.append(Node(NODE_NAMES[kind], children=children))
                 furniture[kind] = [_godot(px, py, pz) + [round(float(row[2]), 3)] for (px, py), pz, row in zip(xy, z, rows)]
                 stats["furniture"] += len(rows)
@@ -1804,9 +1856,10 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
     if opts.parked_cars:
         car_rule = rules["parked_cars"]
         spots = list(streets.parking_spots) if streets else []
+        lot_aisles = streetlife.parking_aisles(features)
         for f in features:
             if f.tags.get("amenity") == "parking" and f.geom.geom_type == "Polygon" and "building" not in f.tags:
-                spots += streetlife.lot_spots(f.geom)
+                spots += streetlife.lot_spots(f.geom, aisles=lot_aisles)
         built = shapely.STRtree(footprints) if footprints else None
         kept, cells = [], set()
         for x, y, yaw in spots:

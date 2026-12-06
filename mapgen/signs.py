@@ -24,7 +24,8 @@ RED, WHITE, BLACK, BACK = (200, 30, 35, 255), (250, 250, 250, 255), (20, 20, 20,
 SIZES = {"stop": (0.75, 0.75), "stop_triangle": (0.9, 0.8), "give_way": (0.9, 0.8), "speed_vienna": (0.6, 0.6), "speed_mutcd": (0.6, 0.75),
          "no_entry_vienna": (0.6, 0.6), "no_entry_mutcd": (0.75, 0.75), "no_parking_vienna": (0.6, 0.6), "no_stopping_vienna": (0.6, 0.6),
          "no_parking_mutcd": (0.45, 0.6), "no_stopping_mutcd": (0.45, 0.6), "crossing_vienna": (0.6, 0.6), "crossing_mutcd": (0.75, 0.75),
-         "roundabout_vienna": (0.6, 0.6), "roundabout_mutcd": (0.75, 0.75)}  # fmt: skip
+         "roundabout_vienna": (0.6, 0.6), "roundabout_mutcd": (0.75, 0.75), "max_height_vienna": (0.6, 0.6),
+         "max_height_mutcd": (0.75, 0.75)}  # fmt: skip
 BLUE, YELLOW = (25, 85, 165, 255), (250, 205, 30, 255)
 # Tipo de señal -> forma en cada estilo (las de PARE, CEDA y velocidad se eligen aparte).
 SHAPES = {
@@ -33,6 +34,7 @@ SHAPES = {
     "no_stopping": {"vienna": "no_stopping_vienna", "mutcd": "no_stopping_mutcd"},
     "crossing": {"vienna": "crossing_vienna", "mutcd": "crossing_mutcd"},
     "roundabout": {"vienna": "roundabout_vienna", "mutcd": "roundabout_mutcd"},
+    "max_height": {"vienna": "max_height_vienna", "mutcd": "max_height_mutcd"},
 }
 POLE = (0.45, 0.46, 0.48)
 
@@ -154,6 +156,21 @@ def draw_tile(shape: str, word: str = "", back: bool = False) -> Image.Image:
                 bx, by = c + r * math.cos(base), c + r * math.sin(base)
                 draw.polygon([(bx + n * 0.08 * math.cos(base), by + n * 0.08 * math.sin(base)), (bx - n * 0.08 * math.cos(base), by - n * 0.08 * math.sin(base)),
                               (c + r * math.cos(tip), c + r * math.sin(tip))], fill=ink)  # fmt: skip
+    elif shape == "max_height_vienna":
+        draw.ellipse((2, 2, n - 2, n - 2), fill=BACK if back else RED)
+        if not back:
+            draw.ellipse((n * 0.14, n * 0.14, n * 0.86, n * 0.86), fill=WHITE)
+            for top in (True, False):
+                y0, y1 = (n * 0.2, n * 0.3) if top else (n * 0.8, n * 0.7)
+                draw.polygon([(c - n * 0.08, y0), (c + n * 0.08, y0), (c, y1)], fill=BLACK)
+            _centred(draw, (n * 0.2, n * 0.33, n * 0.8, n * 0.67), word, BLACK, int(n * 0.3))
+    elif shape == "max_height_mutcd":
+        draw.polygon([(c, 2), (n - 2, c), (c, n - 2), (2, c)], fill=BACK if back else BLACK)
+        if not back:
+            draw.polygon([(c, 10), (n - 10, c), (c, n - 10), (10, c)], fill=YELLOW)
+            draw.polygon([(c - n * 0.07, n * 0.22), (c + n * 0.07, n * 0.22), (c, n * 0.3)], fill=BLACK)
+            draw.polygon([(c - n * 0.07, n * 0.78), (c + n * 0.07, n * 0.78), (c, n * 0.7)], fill=BLACK)
+            _centred(draw, (n * 0.24, n * 0.36, n * 0.76, n * 0.64), word, BLACK, int(n * 0.24))
     else:  # speed_mutcd: rectángulo blanco con borde negro
         draw.rounded_rectangle((n * 0.1, 2, n * 0.9, n - 2), radius=n * 0.06, fill=BACK if back else BLACK)
         if not back:

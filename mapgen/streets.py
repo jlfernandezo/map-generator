@@ -1234,7 +1234,12 @@ def build_streets(
                 y = node.geom.y + dx * reach * side - dy * forward * setback
                 if area.contains(Point(x, y)) and not built_geom.contains(Point(x, y)) and (len(here) > 1 or free(x, y)):
                     # Además del poste: el nodo del cruce y el rumbo de la calle, para agruparlos y darles fase.
-                    signals.append((x, y, math.atan2(dy * forward, dx * forward), node.geom.x, node.geom.y, math.atan2(dy, dx)))
+                    # Flecha de viraje si alguna pista de quien llega solo dobla hacia el otro lado de la calzada.
+                    far = "left" if driving_right else "right"
+                    arrow = any(m == frozenset({far}) for m in roadmarks.turn_lanes(way.feature.tags, int(forward), way.oneway))
+                    # Cabezal peatonal en los cruces de calles y donde hay un paso marcado cerca.
+                    walk = len(here) > 1 or any(c.geom.distance(node.geom) < 15.0 for c in crossings)
+                    signals.append((x, y, math.atan2(dy * forward, dx * forward), node.geom.x, node.geom.y, math.atan2(dy, dx), arrow, walk))
     result.props["traffic_lights"] = signals
 
     benches, shelters, bollards = [], [], []

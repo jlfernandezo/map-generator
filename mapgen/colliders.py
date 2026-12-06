@@ -13,7 +13,8 @@ import numpy as np
 from .gltf import MeshBuilder, Node
 
 # prefijo del nodo -> forma: "box" (la caja del modelo), "trunk" (el tronco), "pole" (un poste) o "footing" (la base de
-# una torre: lo que ocupan sus patas, hasta FOOTING_HEIGHT; las crucetas quedan arriba, fuera del alcance)
+# una torre: lo que ocupan sus patas, hasta FOOTING_HEIGHT; las crucetas quedan arriba, fuera del alcance) o "car" (dos
+# cajas: la carrocería hasta BELT del alto y la cabina, que se mide en la malla sobre esa altura)
 SHAPES = {
     "Trees_broadleaf": "trunk",
     "Trees_conifer": "trunk",
@@ -29,12 +30,13 @@ SHAPES = {
     "BikeParking": "box",
     "Bollards": "box",
     "BusShelters": "box",
-    "ParkedCars": "box",
+    "ParkedCars": "car",
     "Boats": "box",
     "PowerTowers": "footing",
     "PowerPoles": "pole",
 }
 FOOTING_HEIGHT = 6.0
+BELT = 0.55
 TRUNK_HEIGHT = 3.0  # lo que choca de un árbol: el tronco hasta donde alcanza una persona o un auto
 POLE = 0.22
 NAME = "PropColliders-colonly"
@@ -84,6 +86,18 @@ def boxes(nodes: list[Node]) -> np.ndarray:
         (x0, y0, z0), (x1, y1, z1) = local
         rows = np.asarray(node.instances, dtype=np.float64)
         sxy, sz = rows[:, 4], rows[:, 5]
+        if shape == "car":
+            pos = np.vstack([m.arrays()[0] for m, _ in node.primitives if not m.empty])
+            belt = z0 + (z1 - z0) * BELT
+            top = pos[pos[:, 2] >= belt]
+            (cx0, cy0), (cx1, cy1) = (top[:, :2].min(axis=0), top[:, :2].max(axis=0)) if len(top) else ((x0, y0), (x1, y1))
+            yaw = rows[:, 3]
+            c, s = np.cos(yaw), np.sin(yaw)
+            for (bx0, by0, bx1, by1, bz0, bz1) in ((x0, y0, x1, y1, z0, belt), (cx0, cy0, cx1, cy1, belt, z1)):
+                mx, my = (bx0 + bx1) / 2 * sxy, (by0 + by1) / 2 * sxy
+                out.append(np.column_stack([rows[:, 0] + c * mx - s * my, rows[:, 1] + s * mx + c * my, rows[:, 2] + bz0 * sz, yaw,
+                                            (bx1 - bx0) / 2 * sxy, (by1 - by0) / 2 * sxy, (bz1 - bz0) * sz]))  # fmt: skip
+            continue
         if shape == "footing":
             low = np.vstack([m.arrays()[0] for m, _ in node.primitives if not m.empty])
             low = low[low[:, 2] <= z0 + 1.0]

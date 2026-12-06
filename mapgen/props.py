@@ -402,8 +402,12 @@ def street_lamp(height: float = 8.5, arm: float = 1.6) -> Model:
 LAMP_HEAD = 0.22  # la pantalla queda a esta distancia más allá del brazo
 
 
-def traffic_light(height: float = 3.4) -> Model:
-    """Semáforo de poste; las luces miran hacia -x."""
+def traffic_light(height: float = 3.4, arrow: bool = False, walk: bool = False, across: float = 1.0) -> Model:
+    """Semáforo de poste; las luces miran hacia -x.
+
+    ``arrow`` agrega la flecha verde de viraje al lado del cabezal; ``walk``, el cabezal peatonal (rojo arriba, verde
+    abajo) a media altura, mirando a quien cruza la calle: hacia +y con ``across`` = 1 (la calzada queda a la
+    izquierda de quien llega) o hacia -y con -1."""
     m = MeshBuilder()
     tube(m, [[0, 0, -0.3], [0, 0, height]], [0.07, 0.06], 8, (0.12, 0.13, 0.12))
     box_mesh(m, [-0.16, -0.17, height - 1.05], [0.12, 0.17, height + 0.05], (0.05, 0.05, 0.05))
@@ -412,10 +416,32 @@ def traffic_light(height: float = 3.4) -> Model:
         z = height - 0.15 - k * 0.33
         lenses[name] = MeshBuilder()
         box_mesh(lenses[name], [-0.19, -0.1, z - 0.1], [-0.16, 0.1, z + 0.1], (1.0, 1.0, 1.0))
+    if arrow:
+        # Cabezal chico pegado al costado de la calzada, con la flecha a la altura de la luz verde.
+        side = across
+        y0, y1 = sorted((side * 0.17, side * 0.45))
+        z = height - 0.15 - 2 * 0.33
+        box_mesh(m, [-0.16, y0, z - 0.17], [0.12, y1, z + 0.17], (0.05, 0.05, 0.05))
+        lenses["arrow"] = MeshBuilder()
+        mid = side * 0.31
+        box_mesh(lenses["arrow"], [-0.19, mid - 0.09, z - 0.02], [-0.16, mid + 0.09, z + 0.02], (1.0, 1.0, 1.0))
+        tip = side * 0.09
+        lenses["arrow"].add([[-0.19, mid + tip + side * 0.06, z], [-0.19, mid + tip - side * 0.02, z - 0.07], [-0.19, mid + tip - side * 0.02, z + 0.07]],
+                            [-1.0, 0.0, 0.0], [0, 1, 2] if side < 0 else [0, 2, 1], None, (1.0, 1.0, 1.0))  # fmt: skip
+    if walk:
+        # Cabezal peatonal: mira a la vereda de enfrente, a lo largo del paso.
+        y0, y1 = sorted((across * 0.07, across * 0.19))
+        box_mesh(m, [-0.13, y0, 1.9], [0.13, y1, 2.62], (0.05, 0.05, 0.05))
+        for k, name in enumerate(("walk_red", "walk_green")):
+            z = 2.43 - k * 0.34
+            lenses[name] = MeshBuilder()
+            l0, l1 = sorted((across * 0.19, across * 0.215))
+            box_mesh(lenses[name], [-0.1, l0, z - 0.13], [0.1, l1, z + 0.13], (1.0, 1.0, 1.0))
     return {"props": m, **lenses}
 
 
 SIGNAL_COLOURS = {"red": (0.95, 0.08, 0.05), "amber": (1.0, 0.62, 0.05), "green": (0.1, 0.85, 0.25)}
+EXTRA_LENSES = {"arrow": (0.1, 0.85, 0.25), "walk_red": (0.95, 0.12, 0.05), "walk_green": (0.95, 0.95, 0.9)}
 
 
 def kelvin_rgb(kelvin: float) -> tuple[float, float, float]:
