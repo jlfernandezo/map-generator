@@ -997,3 +997,30 @@ def test_tree_pits_sit_at_the_foot_of_street_trees(tmp_path, monkeypatch):
     off = scene.generate(scene.Options(lat=LAT, lon=LON, radius=200, output=str(out), resolution=2.0, chunk_size=200,
                                        rules={"context": "urban", "street_trees": {"pit": 0}}))["stats"]
     assert "tree_pits" not in off
+
+
+def test_bike_racks_never_stand_on_the_carriageway(tmp_path, monkeypatch):
+    """Un bicicletero que OSM deja en medio de la calle pasa a la vereda, y lleva al menos una bicicleta."""
+    road = [_node(LAT - 0.0005, LON - 0.0010), _node(LAT - 0.0005, LON + 0.0010)]
+
+    class RackFetcher(FakeFetcher):
+        def post_form(self, urls, data, **kwargs):
+            if "waste_basket" in data["data"]:
+                return json.dumps({"elements": [{"type": "node", "id": 995, "lat": LAT - 0.0005, "lon": LON + 0.0002,
+                                                 "tags": {"amenity": "bicycle_parking", "capacity": "6"}}]}).encode()  # fmt: skip
+            osm = _urban_osm()
+            osm["elements"].append({"type": "way", "id": 990, "tags": {"highway": "secondary"}, "geometry": road})
+            return json.dumps(osm).encode()
+
+    monkeypatch.setattr(scene, "Fetcher", RackFetcher)
+    out = tmp_path / "map.glb"
+    scene.generate(scene.Options(lat=LAT, lon=LON, radius=200, output=str(out), resolution=2.0, chunk_size=200, rules={"context": "urban"}))
+    racks = json.loads(out.with_suffix(".json").read_text())["furniture"]["bicycle_parkings"]
+    assert len(racks) == 1
+    names = {n.get("name") for n in read_glb(out)["nodes"]}
+    assert "BikeParking_0" not in names and any(str(n).startswith("BikeParking_") for n in names)
+    from mapgen.geo import Projection
+
+    x, _, gz = racks[0][:3]
+    cx, cy = Projection(LAT, LON).to_local(LAT - 0.0005, LON)
+    assert abs(-gz - cy) > 4.5  # lejos del eje: fuera de la calzada (9 m de ancho)

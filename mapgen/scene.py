@@ -1551,6 +1551,9 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
         lines = [f.geom for f in features if f.kind == "road" and f.geom.geom_type == "LineString"]
         road_tree = shapely.STRtree(lines) if lines else None
         walls_tree = shapely.STRtree(footprints) if footprints else None
+        carriage = streets.carriage if streets is not None and streets.carriage is not None and not streets.carriage.is_empty else None
+        if carriage is not None:
+            shapely.prepare(carriage)
 
         def near_road(x: float, y: float):
             if road_tree is None:
@@ -1575,10 +1578,17 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                 if kind == "bicycle_parking":
                     capacity = int(layers.parse_length(tags.get("capacity")) or 4)
                     want = min(bikes_left, int(np.clip(round(min(capacity, 6) * (0.4 + 0.6 * _hash(int(x * 13) + int(y * 7), 71))), 1, 6)))
-                    choices = [(n, streetlife.rack_half_length(n), streetlife.RACK_DEPTH if n else 0.35) for n in range(want, -1, -1)]
+                    # Con al menos una bicicleta: un bicicletero vacío solo si ya no quedan bicicletas que repartir.
+                    choices = [(n, streetlife.rack_half_length(n), streetlife.RACK_DEPTH if n else 0.35) for n in (range(want, 0, -1) if want else [0])]
                 else:
                     choices = [(None, half, depth)]
                 spot = None
+                if carriage is not None and carriage.contains(Point(x, y)):
+                    # OSM lo deja sobre la calzada (un punto mal puesto o el centro de la calle): pasa a la vereda más cercana.
+                    edge = shapely.get_coordinates(shapely.shortest_line(Point(x, y), carriage.boundary))[1]
+                    away = edge - (x, y)
+                    away /= max(float(np.hypot(*away)), 1e-6)
+                    x, y = (float(c) for c in edge + away * (streetlife.RACK_DEPTH + 0.35))
                 for bikes, half, depth in choices:
 
                     def clear(px, py, half=half, depth=depth):
@@ -1589,6 +1599,8 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                             if bump[0] > streetlife.MAX_GROUND_STEP:
                                 return False
                         box = shapely.Polygon(streetlife.footprint(px, py, yaw, half, depth))
+                        if carriage is not None and carriage.intersects(box):
+                            return False  # nada sobre la calzada
                         return walls_tree is None or not len(walls_tree.query(box, predicate="intersects"))
 
                     spot = streetlife.fit_along(x, y, yaw, half, clear)

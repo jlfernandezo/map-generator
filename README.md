@@ -358,8 +358,10 @@ Todo sale de lo que OpenStreetMap ya sabe del lugar, con reglas que valen en cua
   paradero y a uno de cada dos bancos que no tengan uno a menos de 15 m (`"street_items":
   {"generated_bins": false}` lo apaga). Consulta aparte y opcional; topes `street_items.max` (600) y
   `max_bikes` (200). Nodos `WasteBins`, `BikeParking_*`, `PostBoxes` y `DrinkingFountains`.
-  Nada cae sobre un tronco ni dentro de un muro: un bicicletero se corre a lo largo de la vereda hasta
-  caber, o lleva menos bicicletas, y solo va donde el suelo bajo él es casi plano (15 cm de desnivel).
+  Nada cae sobre un tronco, dentro de un muro ni sobre la calzada: lo que OSM deja en medio de la calle pasa
+  a la vereda más cercana, y un bicicletero se corre a lo largo de la vereda hasta caber, o lleva menos
+  bicicletas (siempre al menos una), y solo va donde el suelo bajo él es casi plano (15 cm de desnivel). En
+  una vereda más angosta que su fondo (1,8 m) no se pone.
 
 Todo el mobiliario se apoya en el suelo sin atravesarlo, también al borde de la vereda o en pendiente,
 y vale también para los modelos propios de `--models`. Lo que en la realidad sigue la pendiente, los autos
