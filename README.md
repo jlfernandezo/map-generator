@@ -1088,6 +1088,36 @@ geometría de OpenStreetMap), con `--no-rails`, 200 m por lado y tramos de 400 m
 
 ![Corredor de la Línea 5 en Godot](docs/corredor.jpg)
 
+### Las líneas en superficie del Metro de Santiago
+
+`docs/ejemplos/` trae las líneas 2, 4, 4A y 5 completas (`metro_l2.geojson`, `metro_l4.geojson`,
+`metro_l4a.geojson`, `metro_l5.geojson`, geometría de OpenStreetMap). Cada archivo guarda en
+`properties.skip` los tramos subterráneos, medidos a lo largo de la línea y dejando 150 m de la boca del
+túnel a la vista. Con un mismo `--origin` las cuatro franjas calzan entre sí:
+
+```bash
+for l in l2 l4 l4a l5; do
+  skip=$(python -c "import json;print(json.load(open('docs/ejemplos/metro_$l.geojson'))['properties']['skip'])")
+  mapgen corridor --path docs/ejemplos/metro_$l.geojson --corridor-width 250 --chunk-along 400 \
+    --skip "$skip" --origin=-33.50,-70.63 -o output/metro_$l
+done
+```
+
+| Línea | Largo | En superficie | Tramos de 400 m |
+|---|---|---|---|
+| 2 | 24,6 km | 4,9 km | 12 |
+| 4 | 23,9 km | 13,6 km | 34 |
+| 4A | 8,3 km | 8,2 km | 21 |
+| 5 | 29,1 km | 11,8 km | 33 |
+
+Con 250 m por lado entran los edificios que se ven desde el tren: el campus San Joaquín de la USM y la
+sede de Inacap en Camino Agrícola (a unos 110–130 m de la L5), el Florida Center y Mall Plaza Vespucio
+(junto a Bellavista de La Florida). Lo que queda más lejos va en mapas sueltos con `mapgen generate`,
+por ejemplo el Estadio Monumental (`--radius 300 -- -33.5065 -70.6060`, a 540 m de la L5) y el Templo
+Votivo de Maipú (`--radius 350 -- -33.5108 -70.7655`, sobre la parte subterránea de la L5). La primera
+corrida la manda la descarga de OpenStreetMap: con los servidores públicos saturados cada tramo puede
+tardar varios minutos; si una corrida se corta, repetir el mismo comando sigue desde el último tramo listo.
+
 ## Complemento para Godot
 
 [`docs/godot/addons/mapgen`](docs/godot/addons/mapgen) es un complemento para Godot 4.5: copia la carpeta
