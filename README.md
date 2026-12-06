@@ -408,6 +408,10 @@ Más cosas que OSM ya anota, con la misma regla en todo el mundo (regla `details
   el Reino Unido (`street_names` en `country_styles`). Los nombres se escriben sin tildes; uno en otra
   escritura usa `name:en` o `int_name`, y si no hay, esa esquina queda sin poste.
 - **PARE de Japón**: triángulo rojo con la punta hacia abajo (`stop_shape` en `country_styles`).
+- **Números de casa** (`addr:housenumber` del edificio o de un punto en él): una placa azul con el número
+  a 2,3 m del suelo, en la puerta si OSM la marca en el contorno, o si no en el muro que mira a la calle
+  más cercana (`house_numbers` en `country_styles`: azul, blanca o negra; regla `details.house_numbers`).
+  Nodo `HouseNumbers`; hasta 1500.
 - **Torres y chimeneas** (`man_made`): mástiles y antenas de celosía (a franjas rojas y blancas desde 45 m),
   chimeneas de ladrillo, estanques de agua elevados, torres de hormigón y astas con su bandera, del alto
   de `height` o uno típico. Un mástil o un asta sobre un techo plano va arriba del edificio.
@@ -748,6 +752,12 @@ A pie de calle se dibuja la mitad de triángulos: los grupos lejanos de árboles
 fuera de la vista o de su distancia de dibujo. Hay más llamadas de dibujo (son grupos más chicos),
 pero cada una es liviana. Sin el complemento el mapa se ve igual; solo no se recortan las distancias.
 
+**Oclusores.** Cada edificio de 5 m o más y 40 m² o más aporta una caja simple, metida 40 cm dentro de sus
+muros y del piso al alero, al nodo `BuildingOccluders-occonly`. Godot la importa como `OccluderInstance3D`
+(también el cargador por baldosas), y con *Proyecto → Configuración → Renderizado → Occlusion Culling →
+Use Occlusion Culling* activado deja de dibujar lo que queda detrás de una manzana: a pie de calle, casi
+todo el resto de la ciudad. Se apaga con la regla `occluders.enabled`.
+
 ## Mapas grandes por partes
 
 Un mapa de varios kilómetros en un solo `.glb` obliga al motor a cargarlo y dibujarlo entero. Con
@@ -998,6 +1008,11 @@ El complemento trae además:
 - `mapgen_environment.gd`: sol con sombras, cielo, niebla de distancia y oclusión, según la hora.
   Ver [Ambiente recomendado](#ambiente-recomendado).
 - `mapgen_streamer.gd`: carga y descarga las baldosas de un mapa hecho con `--tiles` alrededor del jugador.
+- `mapgen_navigation.gd` (`MapgenNavigation`): una `NavigationRegion3D` que, como hija del mapa, hornea
+  en un hilo la malla de navegación con lo que choca (terreno, veredas, calles, puentes, edificios y las
+  cajas de los objetos) en `radius` metros alrededor de `center`, o del nodo `follow` (el jugador), y la
+  vuelve a hornear cuando este se aleja `rebake_distance`. Por omisión, para una persona; para autos,
+  radio 1,2 m y `only_paved` (solo calles y veredas). Los agentes la usan con `NavigationAgent3D`.
 - `generator.gd`: para llamar a mapgen desde tu propio código (`run(opciones)` devuelve el resumen).
 - `mapgen_data.gd`: lee el `.json` y el grafo de calles, y responde el nodo más cercano, la ruta más
   corta y los lugares por categoría. Ver [Datos para el juego](#datos-para-el-juego-grafo-de-calles-lugares-y-direcciones).

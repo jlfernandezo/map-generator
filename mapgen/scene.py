@@ -827,7 +827,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             rise, profile = layers.roof_profile(poly, shape, feat.tags, top - ref, pitch) if shape != "flat" else (0.0, None)
             faces = layers.roof_faces(poly, shape) if rise > 0 else None
             eave = top - rise
-            rec["top"], rec["rise"] = top, rise  # para lo que va sobre el techo (paneles solares)
+            rec["top"], rec["rise"], rec["ref"] = top, rise, ref  # para lo que va sobre el techo y para los oclusores
             _, bay_width, level_height, _, _ = textures.FACADE_STYLES[style]
             # Con focos solo lo que de verdad se ilumina así: templos, palacios, museos; no una torre de 200 m.
             lit = bool(lm) and not lm.inherited and lm.category in ("worship", "heritage", "civic", "museum", "stadium") and height <= 80.0
@@ -1331,6 +1331,18 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
         if built_up["keep_out"] is not None:
             details_keep = built_up["keep_out"] if details_keep is None else details_keep.union(built_up["keep_out"])
         stats.update({k: v for k, v in built_up["counts"].items() if v})
+        if detail_rule["house_numbers"] and opts.buildings and records:
+            roads_only = [f for f in features if f.kind == "road"]
+            numbers = city_extras.house_numbers(osm, records, proj, roads_only, ground_xy)
+            if numbers:
+                plates, atlas = road_signs.number_plates(numbers, rules)
+                nodes.append(Node("HouseNumbers", [(plates, material("HouseNumbers", image=atlas, image_mime="image/png", roughness=0.4))]))
+                stats["house_numbers"] = min(len(numbers), road_signs.MAX_NUMBERS)
+    if opts.buildings and rules["occluders"]["enabled"] and records:
+        blockers = city_extras.occluders(records)
+        if not blockers.empty:
+            nodes.append(Node("BuildingOccluders-occonly", [(blockers, material("Occluders", roughness=1.0))]))
+            stats["occluders"] = blockers.triangle_count
 
     # ---- árboles
     tree_points = []

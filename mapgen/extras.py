@@ -1009,3 +1009,124 @@ def build_structures(details: list[Feature], features: list[Feature], hf, area, 
             stairs.add(pos, nrm, idx, uv, col)
             counts["outdoor_steps"] += 1
     return {"objects": objects, "panels": panels, "steps": stairs, "keep_out": unary_union(taken) if taken else None, "counts": counts}
+
+
+# -------------------------------------------------------------------------- números de casa (grupo D)
+
+PLAQUE_HEIGHT = 2.3  # sobre la vereda
+PLAQUE_OUT = 0.12  # separada del muro, para que no se hunda en molduras
+
+
+def _ascii(text: str) -> str | None:
+    import unicodedata
+
+    text = "".join(ch for ch in unicodedata.normalize("NFKD", str(text).translate(FOLD)) if not unicodedata.combining(ch)).strip()
+    return text if text and text.isascii() and len(text) <= 8 else None
+
+
+def house_numbers(osm: dict | None, records: list, proj, roads: list, ground) -> list[tuple[float, float, float, float, str]]:
+    """Placas con el número de cada casa (``addr:housenumber`` del edificio o de un punto en él): (x, y, z, rumbo, texto).
+
+    Va en el muro: donde OSM pone la puerta (un punto en el contorno), o si no, en el muro que mira a la calle más
+    cercana, a un lado de su centro, a 2,3 m del suelo."""
+    usable = [r for r in records if not r.get("skip") and r.get("height", 0) >= 2.5 and r["feat"].kind == "building"]
+    if not usable:
+        return []
+    tree = shapely.STRtree([r["poly"] for r in usable])
+    wanted: dict[int, list] = {}  # índice del edificio -> [(número, punto o None)]
+    for i, r in enumerate(usable):
+        text = _ascii(r["feat"].tags.get("addr:housenumber", "")) if r["feat"].tags.get("addr:housenumber") else None
+        if text:
+            wanted.setdefault(i, []).append((text, None))
+    for el in (osm or {}).get("elements", []):
+        tags = el.get("tags") or {}
+        if el.get("type") != "node" or "addr:housenumber" not in tags or "lat" not in el or "building" in tags:
+            continue
+        text = _ascii(tags["addr:housenumber"])
+        if text is None:
+            continue
+        x, y = proj.to_local(el["lat"], el["lon"])
+        p = Point(float(x), float(y))
+        hits = [int(j) for j in tree.query(p.buffer(2.0))]
+        if not hits:
+            continue
+        j = min(hits, key=lambda k: usable[k]["poly"].distance(p))
+        if usable[j]["poly"].distance(p) > 2.0:
+            continue
+        on_wall = usable[j]["poly"].exterior.distance(p) < 1.5  # la puerta: el punto va en el contorno
+        wanted.setdefault(j, []).append((text, p if on_wall else None))
+    lines = [f.geom for f in roads if f.geom.geom_type == "LineString" and f.tags.get("highway") not in ("steps", "corridor")]
+    road_tree = shapely.STRtree(lines) if lines else None
+    rows = []
+    for j, numbers in wanted.items():
+        poly = shapely.geometry.polygon.orient(usable[j]["poly"], 1.0)
+        ring = np.asarray(poly.exterior.coords)
+        seen = set()
+        for text, at in numbers:
+            if text in seen:
+                continue
+            seen.add(text)
+            if at is not None:
+                d = poly.exterior.project(at)
+                k = int(np.searchsorted(np.cumsum(np.linalg.norm(np.diff(ring, axis=0), axis=1)), d))
+                k = min(k, len(ring) - 2)
+                spot = np.array(poly.exterior.interpolate(d).coords[0])
+            else:
+                edges = [(k, np.linalg.norm(ring[k + 1] - ring[k])) for k in range(len(ring) - 1)]
+                edges = [(k, n) for k, n in edges if n >= 2.5] or edges
+                if road_tree is not None:
+                    centre = poly.centroid
+                    near = lines[int(road_tree.nearest(centre))]
+                    k = min(edges, key=lambda e: near.distance(Point(*(ring[e[0]] + ring[e[0] + 1]) / 2)))[0]
+                else:
+                    k = max(edges, key=lambda e: e[1])[0]
+                a, b = ring[k], ring[k + 1]
+                length = np.linalg.norm(b - a)
+                spot = a + (b - a) * (0.5 + min(0.3, 1.4 / max(length, 1e-6)))  # junto a la puerta, a un lado del centro
+            a, b = ring[k], ring[k + 1]
+            along = (b - a) / max(1e-9, np.linalg.norm(b - a))
+            out = np.array([along[1], -along[0]])  # el contorno va antihorario: afuera queda a la derecha
+            p = spot + out * PLAQUE_OUT
+            z = float(ground(np.array([spot[0] + out[0] * 0.6]), np.array([spot[1] + out[1] * 0.6]))[0]) + PLAQUE_HEIGHT
+            rows.append((float(p[0]), float(p[1]), z, math.atan2(out[1], out[0]), text))
+    return rows
+
+
+# ----------------------------------------------------------------------------------- oclusores (grupo D)
+
+OCCLUDER_MIN_HEIGHT = 5.0
+OCCLUDER_MIN_AREA = 40.0
+OCCLUDER_INSET = 0.4  # dentro de los muros: un oclusor nunca tapa lo que el muro deja ver
+
+
+def occluders(records: list) -> MeshBuilder:
+    """Caja simple de cada edificio grande, metida un poco dentro de sus muros, del piso al alero. Godot la importa
+    como oclusor (sufijo ``-occonly``): lo que queda detrás de una manzana no se dibuja."""
+    m = MeshBuilder()
+    for r in records:
+        if r.get("skip") or r.get("top") is None or r.get("height", 0) < OCCLUDER_MIN_HEIGHT or r["poly"].area < OCCLUDER_MIN_AREA:
+            continue
+        if r.get("min_height", 0) > 0:
+            continue  # voladizos y pasos elevados: por debajo se ve
+        shape = r["poly"].simplify(0.5).buffer(-OCCLUDER_INSET, join_style="mitre")
+        pieces = [p for p in layers.polygons_of(shape) if p.area >= OCCLUDER_MIN_AREA / 2]
+        if not pieces:
+            continue
+        z0 = float(r.get("ref", 0.0)) + 0.3
+        z1 = float(r["top"]) - float(r.get("rise", 0.0)) - 0.2
+        if z1 - z0 < 2.0:
+            continue
+        for poly in pieces:
+            poly = shapely.geometry.polygon.orient(Polygon(poly.exterior), 1.0)  # sin patios: el oclusor es macizo
+            xy = np.asarray(poly.exterior.coords)[:-1]
+            n = len(xy)
+            pos = np.vstack([np.column_stack([xy, np.full(n, z0)]), np.column_stack([xy, np.full(n, z1)])])
+            idx = []
+            for k in range(n):
+                j = (k + 1) % n
+                idx += [k, j, n + j, k, n + j, n + k]
+            verts, tri = layers.triangulate(poly)
+            m.add(pos, layers.UP, idx)
+            if len(tri):
+                m.add(np.column_stack([verts, np.full(len(verts), z1)]), layers.UP, tri)
+    return m

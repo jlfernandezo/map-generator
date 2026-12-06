@@ -194,3 +194,59 @@ def test_outdoor_steps_climb_the_slope_in_even_risers():
     tops = np.unique(np.round(out["steps"].arrays()[0][:, 2], 2))
     risers = np.diff(tops[tops > -0.2])
     assert risers.max() < 0.2 and len(tops) > 15
+
+
+class _Proj:
+    """Proyección de prueba: grados = metros / 100 000."""
+
+    def to_local(self, lat, lon):
+        return lon * 1e5, lat * 1e5
+
+
+def _house(poly, tags, osm_id=1, height=9.0, top=None, ref=0.0):
+    return {"feat": Feature("building", poly, tags, osm_id), "poly": poly, "height": height, "min_height": 0.0,
+            "top": ref + height if top is None else top, "rise": 0.0, "ref": ref}  # fmt: skip
+
+
+def test_house_numbers_go_on_the_wall_that_faces_the_street_or_at_the_door():
+    from shapely.geometry import LineString
+
+    street = Feature("road", LineString([(-50, -5), (50, -5)]), {"highway": "residential"}, 9)
+    a = _house(box(0, 0, 10, 12), {"building": "yes", "addr:housenumber": "12"})
+    b = _house(box(20, 0, 30, 12), {"building": "yes"}, 2)
+    osm = {"elements": [{"type": "node", "id": 5, "lat": 6e-5, "lon": 30e-5, "tags": {"addr:housenumber": "14bis"}},  # en el muro este
+                        {"type": "node", "id": 6, "lat": 6e-5, "lon": 80e-5, "tags": {"addr:housenumber": "99"}}]}  # fmt: skip
+    rows = extras.house_numbers(osm, [a, b], _Proj(), [street], flat(0.0).sample)
+    by = {t: (x, y, z, yaw) for x, y, z, yaw, t in rows}
+    assert set(by) == {"12", "14bis"}
+    x, y, z, yaw = by["12"]
+    assert y < 0 and 0 < x < 10 and z == pytest.approx(extras.PLAQUE_HEIGHT) and math_close(yaw, -np.pi / 2)  # mira a la calle
+    x, y, z, yaw = by["14bis"]
+    assert x > 30 and abs(y - 6) < 0.5 and math_close(yaw, 0.0)  # en la puerta, mirando al este
+    assert extras._ascii("Nº 3") is None or extras._ascii("Nº 3").isascii()
+
+
+def math_close(a, b):
+    return abs((a - b + np.pi) % (2 * np.pi) - np.pi) < 1e-3
+
+
+def test_occluders_stay_inside_the_walls_and_below_the_eaves():
+    big = _house(box(0, 0, 30, 20), {"building": "yes"}, height=15.0, ref=2.0)
+    small = _house(box(50, 0, 54, 4), {"building": "yes"}, 2, height=15.0)
+    low = _house(box(70, 0, 100, 20), {"building": "yes"}, 3, height=3.0)
+    pos = extras.occluders([big, small, low]).arrays()[0]
+    assert len(pos)
+    assert pos[:, 0].min() >= extras.OCCLUDER_INSET - 1e-3 and pos[:, 0].max() <= 30 - extras.OCCLUDER_INSET + 1e-3
+    assert pos[:, 2].min() == pytest.approx(2.3) and pos[:, 2].max() == pytest.approx(17.0 - 0.2)
+    assert pos[:, 0].max() < 50  # la casa chica y la baja no ocultan nada
+
+
+def test_tiles_keep_the_occluder_suffix():
+    from mapgen.gltf import MeshBuilder, Node, split_node
+
+    mesh = MeshBuilder()
+    mesh.add([[0, 0, 0], [400, 0, 0], [400, 10, 0]], np.array([0.0, 0.0, 1.0]), [0, 1, 2])
+    mesh.add([[10, 0, 0], [20, 0, 0], [20, 10, 0]], np.array([0.0, 0.0, 1.0]), [0, 1, 2])
+    pieces = split_node(Node("BuildingOccluders-occonly", [(mesh, 0)]), 40.0)
+    assert len(pieces) > 1
+    assert pieces and all(p.name.endswith("-occonly") for p in pieces)

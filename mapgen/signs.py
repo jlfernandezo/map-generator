@@ -215,3 +215,46 @@ def name_blades(rows: list, z, rules: dict) -> tuple[MeshBuilder, MeshBuilder, b
                 # Visto desde su cara, ``a`` queda a la derecha: el texto empieza en ``b``.
                 plates.add(quad, np.array([nx * face, ny * face, 0.0]), [0, 2, 1, 0, 3, 2], uv(index, True))
     return poles, plates, out.getvalue()
+
+
+NUMBER_TILE = (128, 64)
+NUMBER_COLOURS = {"blue": ((28, 60, 130, 255), WHITE), "white": (WHITE, BLACK), "black": ((25, 25, 25, 255), WHITE)}
+MAX_NUMBERS = 1500
+
+
+def number_plates(rows: list, rules: dict) -> tuple[MeshBuilder, bytes]:
+    """Placas con el número de cada casa: (placas, atlas PNG). ``rows`` son (x, y, z, rumbo de la cara, número); la
+    placa queda pegada al muro, con su centro en (x, y, z), mirando a ``rumbo``. Color: ``house_numbers`` del país."""
+    style = country_style(rules)
+    back, ink = NUMBER_COLOURS.get(str(style.get("house_numbers", "blue")), NUMBER_COLOURS["blue"])
+    numbers: list[str] = []
+    for *_, text in rows[:MAX_NUMBERS]:
+        if text not in numbers:
+            numbers.append(text)
+    tw, th = NUMBER_TILE
+    columns = max(1, min(16, math.ceil(math.sqrt(max(1, len(numbers)) * 2))))
+    lines = max(1, math.ceil(len(numbers) / columns))
+    atlas = Image.new("RGBA", (columns * tw, lines * th), back)
+    for k, text in enumerate(numbers):
+        img = Image.new("RGBA", (tw * 2, th * 2), back)
+        draw = ImageDraw.Draw(img)
+        draw.rounded_rectangle((5, 5, tw * 2 - 6, th * 2 - 6), radius=14, outline=ink, width=5)
+        _centred(draw, (20, 14, tw * 2 - 20, th * 2 - 14), text, ink, int(th * 1.3))
+        atlas.paste(img.resize((tw, th), Image.LANCZOS), ((k % columns) * tw, (k // columns) * th))
+    out = io.BytesIO()
+    atlas.save(out, format="PNG")
+    plates = MeshBuilder()
+    index = {text: k for k, text in enumerate(numbers)}
+    for x, y, z, yaw, text in rows[:MAX_NUMBERS]:
+        k = index[text]
+        u0, v0 = (k % columns) / columns, (k // columns) / lines
+        u1, v1 = u0 + 1 / columns, v0 + 1 / lines
+        wide = 0.24 + 0.06 * min(len(text), 5)
+        tall = 0.18
+        nx, ny = math.cos(yaw), math.sin(yaw)
+        rx, ry = -ny, nx  # derecha de quien mira la placa de frente
+        a = (x - rx * wide / 2, y - ry * wide / 2)
+        b = (x + rx * wide / 2, y + ry * wide / 2)
+        quad = [[*a, z - tall / 2], [*b, z - tall / 2], [*b, z + tall / 2], [*a, z + tall / 2]]
+        plates.add(quad, np.array([nx, ny, 0.0]), [0, 1, 2, 0, 2, 3], np.array([[u0, v1], [u1, v1], [u1, v0], [u0, v0]]))
+    return plates, out.getvalue()

@@ -216,6 +216,24 @@ func _load_file(generation: int, tile: Dictionary, level: int, path: String) -> 
 			body.name = String(node.name).trim_suffix("-colonly")
 			node.replace_by(body)
 			node.free()
+		# Los oclusores de los edificios (-occonly): lo que queda detrás de una manzana no se dibuja.
+		for node in scene.find_children("*-occonly", "MeshInstance3D", true, false):
+			var occluder := ArrayOccluder3D.new()
+			var vertices := PackedVector3Array()
+			var indices := PackedInt32Array()
+			for i in node.mesh.get_surface_count():
+				var arrays: Array = node.mesh.surface_get_arrays(i)
+				var base := vertices.size()
+				vertices.append_array(arrays[Mesh.ARRAY_VERTEX])
+				for index in arrays[Mesh.ARRAY_INDEX]:
+					indices.append(base + index)
+			occluder.set_arrays(vertices, indices)
+			var instance := OccluderInstance3D.new()
+			instance.occluder = occluder
+			instance.transform = node.transform
+			instance.name = String(node.name).trim_suffix("-occonly")
+			node.replace_by(instance)
+			node.free()
 		_share_textures(scene)
 	_mutex.lock()
 	_finished.append([generation, tile, level, scene])

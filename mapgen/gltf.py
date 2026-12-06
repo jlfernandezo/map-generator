@@ -220,8 +220,8 @@ def split_by_tiles(mesh: MeshBuilder, tile: float) -> dict[tuple[int, int], Mesh
 
 
 def split_node(node: Node, tile: float) -> list[Node]:
-    """Un nodo por baldosa (``Nombre_x_y``); el sufijo ``-col`` o ``-colonly`` se conserva al final."""
-    suffix = next((tail for tail in ("-colonly", "-col") if node.name.endswith(tail)), "")
+    """Un nodo por baldosa (``Nombre_x_y``); el sufijo ``-col``, ``-colonly`` u ``-occonly`` se conserva al final."""
+    suffix = next((tail for tail in ("-colonly", "-occonly", "-col") if node.name.endswith(tail)), "")
     base = node.name[: len(node.name) - len(suffix)]
     tiles: dict[tuple[int, int], list] = {}
     for mesh, material in node.primitives:

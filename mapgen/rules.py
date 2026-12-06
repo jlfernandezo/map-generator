@@ -70,7 +70,8 @@ DEFAULT_RULES: dict = {
     # paraderos y a parte de las bancas cuando OSM no trae ninguno cerca.
     "quays": {"enabled": True},
     "portals": {"enabled": True},
-    "details": {"enabled": True, "osm": True, "max_headstones": 3000},
+    "details": {"enabled": True, "osm": True, "max_headstones": 3000, "house_numbers": True},
+    "occluders": {"enabled": True},
     "boats": {"enabled": True, "max": 400},
     "street_items": {"enabled": True, "generated_bins": True, "max": 600, "max_bikes": 200},
     "markings": {
@@ -143,7 +144,7 @@ DEFAULT_RULES: dict = {
     #   signs, stop_text                forma de las señales y texto del PARE
     "country_styles": {
         "default": {"crosswalk": "zebra", "crosswalk_signals": "zebra", "crosswalk_colour": "white", "centre": "white",
-                    "cycle": "green", "bus": "none", "signs": "vienna", "stop_text": "STOP", "stop_shape": "octagon", "street_names": "blue"},
+                    "cycle": "green", "bus": "none", "signs": "vienna", "stop_text": "STOP", "stop_shape": "octagon", "street_names": "blue", "house_numbers": "blue"},
         "US": {"crosswalk": "ladder", "crosswalk_signals": "lines", "centre": "yellow", "signs": "mutcd", "street_names": "green"},
         "CA": {"crosswalk": "ladder", "crosswalk_signals": "lines", "centre": "yellow", "signs": "mutcd", "street_names": "green"},
         "DE": {"crosswalk_signals": "dashes", "cycle": "red"}, "AT": {"crosswalk_signals": "dashes", "cycle": "red"},
