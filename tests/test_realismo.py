@@ -1044,3 +1044,11 @@ def test_shopfronts_only_on_the_walls_that_face_a_street():
     back = layers.street_front_test(shop, far, [box(-5.0, -20.0, 25.0, -5.0)])
     assert back is not None and not back((0.0, 0.0), (20.0, 0.0)) and back((20.0, 0.0), (20.0, 12.0))
     assert layers.street_front_test(shop, None, []) is None
+
+
+def test_class_map_accepts_satellite_crop_one_row_short():
+    from mapgen import ground
+
+    sat = np.full((479, 480, 3), 120, dtype=np.uint8)  # Mercator: el recorte de un cuadrado puede perder una fila
+    out = ground.class_map(sat, 0.0, 0.0, 160.0, 160.0, [], [], [], True, ground.INDEX["grass"])
+    assert out[0].shape == (480, 480)

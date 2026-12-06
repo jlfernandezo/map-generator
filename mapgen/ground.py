@@ -139,6 +139,9 @@ def class_map(sat_rgb, x0, y0, x1, y1, osm_areas, blocked_polys, blocked_lines, 
     puntos decididos por un área de OSM).
     """
     size = sat_rgb.shape[1] if sat_rgb is not None else 256
+    if sat_rgb is not None and sat_rgb.shape[0] != size:
+        # Un cuadrado local no es cuadrado exacto en Mercator: el recorte puede traer una fila de más o de menos.
+        sat_rgb = np.asarray(Image.fromarray(np.asarray(sat_rgb, dtype=np.uint8)).resize((size, size), Image.BILINEAR))
     px_per_m = size / (x1 - x0)
     block = Painter(x0, y0, x1, y1, size)
     for poly in blocked_polys:

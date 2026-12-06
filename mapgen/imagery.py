@@ -73,7 +73,9 @@ class Imagery:
             mosaic.paste(tile, ((x - tx0) * 256, (y - ty0) * 256))
         box = ((fx0 - tx0) * 256, (fy0 - ty0) * 256, (fx1 - tx0) * 256, (fy1 - ty0) * 256)
         width = max(16, int(round(box[2] - box[0])))
-        height = max(16, int(round(box[3] - box[1])))
+        # El alto sigue la proporción del rectángulo local, no la de Mercator (difieren unas milésimas): así un
+        # cuadrado local sale siempre cuadrado y calza con las grillas que se pintan encima.
+        height = max(16, int(round(width * (y1 - y0) / (x1 - x0))))
         scale = min(1.0, max_px / max(width, height))
         size = (max(16, int(round(width * scale))), max(16, int(round(height * scale))))
         return mosaic.resize(size, Image.LANCZOS, box=box)
