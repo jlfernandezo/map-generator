@@ -3,7 +3,7 @@
   "context": "rural",
   "country": "CH",
   "driving_side": "right",
-  "file_mb": 12.55,
+  "file_mb": 12.57,
   "notes": [],
   "relief_m": 353.7,
   "stats": {
@@ -14,7 +14,7 @@
    "furniture": 0,
    "roads": 10,
    "trees": 278,
-   "triangles": 204505
+   "triangles": 205129
   },
   "surfaces": {
    "grass": 0.993,
@@ -25,7 +25,7 @@
   "context": "urban",
   "country": "NL",
   "driving_side": "right",
-  "file_mb": 37.56,
+  "file_mb": 37.81,
   "notes": [],
   "relief_m": 5.0,
   "stats": {
@@ -36,7 +36,7 @@
    "furniture": 287,
    "roads": 211,
    "trees": 360,
-   "triangles": 549085
+   "triangles": 556027
   },
   "surfaces": {
    "dirt": 0.008,
@@ -49,7 +49,7 @@
   "context": "urban",
   "country": "EG",
   "driving_side": "right",
-  "file_mb": 17.47,
+  "file_mb": 18.25,
   "notes": [],
   "relief_m": 47.2,
   "stats": {
@@ -60,7 +60,7 @@
    "furniture": 124,
    "roads": 115,
    "trees": 189,
-   "triangles": 217892
+   "triangles": 221045
   },
   "surfaces": {
    "dirt": 0.017,
@@ -72,7 +72,7 @@
   "context": "rural",
   "country": "CL",
   "driving_side": "right",
-  "file_mb": 39.02,
+  "file_mb": 39.95,
   "notes": [
    "Muchas copias de árboles o mobiliario: sus modelos se simplificaron (2131994 -> 755682 triángulos) para que el archivo no pese de más. Con --instancing se conservan completos."
   ],
@@ -85,7 +85,7 @@
    "furniture": 0,
    "roads": 3,
    "trees": 2843,
-   "triangles": 817233
+   "triangles": 851349
   },
   "surfaces": {
    "dirt": 0.05,
@@ -122,7 +122,7 @@
   "context": "urban",
   "country": "KE",
   "driving_side": "left",
-  "file_mb": 35.35,
+  "file_mb": 35.56,
   "notes": [
    "Muchas copias de árboles o mobiliario: sus modelos se simplificaron (518328 -> 495444 triángulos) para que el archivo no pese de más. Con --instancing se conservan completos."
   ],
@@ -135,7 +135,7 @@
    "furniture": 65,
    "roads": 28,
    "trees": 601,
-   "triangles": 641654
+   "triangles": 649502
   },
   "surfaces": {
    "dirt": 0.295,
@@ -147,7 +147,7 @@
   "context": "urban",
   "country": "NG",
   "driving_side": "right",
-  "file_mb": 17.78,
+  "file_mb": 17.82,
   "notes": [],
   "relief_m": 4.5,
   "stats": {
@@ -158,7 +158,7 @@
    "furniture": 115,
    "roads": 47,
    "trees": 12,
-   "triangles": 181767
+   "triangles": 183291
   },
   "surfaces": {
    "dirt": 0.042,
@@ -170,7 +170,7 @@
   "context": "urban",
   "country": "GB",
   "driving_side": "left",
-  "file_mb": 26.37,
+  "file_mb": 26.44,
   "notes": [],
   "relief_m": 7.0,
   "stats": {
@@ -181,7 +181,7 @@
    "furniture": 117,
    "roads": 278,
    "trees": 297,
-   "triangles": 329436
+   "triangles": 332002
   },
   "surfaces": {
    "dirt": 0.009,
@@ -193,7 +193,7 @@
   "context": "urban",
   "country": "US",
   "driving_side": "right",
-  "file_mb": 27.08,
+  "file_mb": 27.21,
   "notes": [],
   "relief_m": 14.5,
   "stats": {
@@ -204,7 +204,7 @@
    "furniture": 123,
    "roads": 188,
    "trees": 285,
-   "triangles": 385569
+   "triangles": 390185
   },
   "surfaces": {
    "dirt": 0.072,
@@ -218,7 +218,7 @@
   "context": "urban",
   "country": "IN",
   "driving_side": "left",
-  "file_mb": 17.41,
+  "file_mb": 17.48,
   "notes": [],
   "relief_m": 6.3,
   "stats": {
@@ -229,7 +229,7 @@
    "furniture": 125,
    "roads": 92,
    "trees": 91,
-   "triangles": 191926
+   "triangles": 194308
   },
   "surfaces": {
    "dirt": 0.002,
@@ -241,7 +241,7 @@
   "context": "urban",
   "country": "US",
   "driving_side": "right",
-  "file_mb": 38.42,
+  "file_mb": 38.69,
   "notes": [
    "Muchas copias de árboles o mobiliario: sus modelos se simplificaron (603491 -> 511351 triángulos) para que el archivo no pese de más. Con --instancing se conservan completos."
   ],
@@ -254,7 +254,7 @@
    "furniture": 146,
    "roads": 157,
    "trees": 931,
-   "triangles": 670970
+   "triangles": 680382
   },
   "surfaces": {
    "dirt": 0.003,
@@ -267,7 +267,7 @@
   "context": "urban",
   "country": "FR",
   "driving_side": "right",
-  "file_mb": 41.78,
+  "file_mb": 42.2,
   "notes": [],
   "relief_m": 24.7,
   "stats": {
@@ -278,7 +278,7 @@
    "furniture": 619,
    "roads": 261,
    "trees": 591,
-   "triangles": 669650
+   "triangles": 682877
   },
   "surfaces": {
    "concrete": 0.002,
@@ -293,7 +293,7 @@
   "context": "urban",
   "country": "IS",
   "driving_side": "right",
-  "file_mb": 26.01,
+  "file_mb": 26.22,
   "notes": [],
   "relief_m": 15.1,
   "stats": {
@@ -304,7 +304,7 @@
    "furniture": 539,
    "roads": 193,
    "trees": 157,
-   "triangles": 290301
+   "triangles": 297813
   },
   "surfaces": {
    "dirt": 0.042,
@@ -318,7 +318,7 @@
   "context": "urban",
   "country": "CL",
   "driving_side": "right",
-  "file_mb": 20.12,
+  "file_mb": 20.22,
   "notes": [],
   "relief_m": 5.0,
   "stats": {
@@ -329,7 +329,7 @@
    "furniture": 140,
    "roads": 108,
    "trees": 249,
-   "triangles": 263788
+   "triangles": 267266
   },
   "surfaces": {
    "dirt": 0.03,
@@ -341,7 +341,7 @@
   "context": "urban",
   "country": "AU",
   "driving_side": "left",
-  "file_mb": 21.6,
+  "file_mb": 21.78,
   "notes": [],
   "relief_m": 89.9,
   "stats": {
@@ -352,7 +352,7 @@
    "furniture": 134,
    "roads": 122,
    "trees": 373,
-   "triangles": 248186
+   "triangles": 251923
   },
   "surfaces": {
    "forest": 0.017,
@@ -366,7 +366,7 @@
   "context": "urban",
   "country": "JP",
   "driving_side": "left",
-  "file_mb": 22.42,
+  "file_mb": 22.62,
   "notes": [],
   "relief_m": 14.6,
   "stats": {
@@ -377,7 +377,7 @@
    "furniture": 105,
    "roads": 532,
    "trees": 135,
-   "triangles": 253838
+   "triangles": 258448
   },
   "surfaces": {
    "dirt": 0.012,
@@ -389,7 +389,7 @@
   "context": "rural",
   "country": "IT",
   "driving_side": "right",
-  "file_mb": 33.11,
+  "file_mb": 33.77,
   "notes": [
    "Muchas copias de árboles o mobiliario: sus modelos se simplificaron (1399263 -> 550067 triángulos) para que el archivo no pese de más. Con --instancing se conservan completos."
   ],
@@ -402,7 +402,7 @@
    "furniture": 0,
    "roads": 12,
    "trees": 2623,
-   "triangles": 603820
+   "triangles": 627868
   },
   "surfaces": {
    "dirt": 0.021,
@@ -416,7 +416,7 @@
   "context": "urban",
   "country": "CL",
   "driving_side": "right",
-  "file_mb": 25.82,
+  "file_mb": 25.92,
   "notes": [],
   "relief_m": 80.3,
   "stats": {
@@ -427,7 +427,7 @@
    "furniture": 181,
    "roads": 174,
    "trees": 111,
-   "triangles": 264730
+   "triangles": 267664
   },
   "surfaces": {
    "concrete": 0.011,
