@@ -236,8 +236,9 @@ def build(tracks: list[Track], features: list[Feature], hf: HeightField, area, r
     out = Rails(tracks=tracks)
     bed_height, shoulder = float(rule["ballast_height"]), float(rule["ballast_shoulder"])
     spacing = float(rule["sleeper_spacing"])
-    ballast, sleepers, steel, slab, structure, platform_mesh, edge_mesh = (MeshBuilder() for _ in range(7))
-    out.meshes = {"Ballast": ballast, "Sleepers": sleepers, "RailSteel": steel, "TramBed": slab, "RailBridges": structure, "Platforms": platform_mesh, "PlatformEdges": edge_mesh}
+    ballast, sleepers, steel, slab, structure, platform_mesh, edge_mesh, earth_mesh = (MeshBuilder() for _ in range(8))
+    out.meshes = {"Ballast": ballast, "Sleepers": sleepers, "RailSteel": steel, "TramBed": slab, "RailBridges": structure, "Platforms": platform_mesh,
+                  "PlatformEdges": edge_mesh, "Embankments": earth_mesh}  # fmt: skip
     carriage = streets.carriage if streets is not None and streets.carriage is not None else Polygon()
     road_decks = streets.decks if streets is not None and streets.decks is not None else Polygon()
     occupied = []
@@ -273,6 +274,14 @@ def build(tracks: list[Track], features: list[Feature], hf: HeightField, area, r
     deck_tree = shapely.STRtree(lifted_lines) if lifted_lines else None
     avoid = below
     spans = []
+    # Un terraplén de tierra necesita lugar a los lados (1,5 de base por 1 de alto): donde hay edificios, calzada o agua
+    # se queda con muros, como en la ciudad.
+    crowd_parts = [f.geom for f in features if f.kind == "building" and f.geom.geom_type in ("Polygon", "MultiPolygon")]
+    crowd_parts += [g for g in (carriage, road_decks, water) if g is not None and not g.is_empty]
+    crowd_parts += [t.line.buffer(DECK_HALF + 0.5) for t in tracks if t.bridge]  # el tablero de un viaducto vecino
+    crowd = unary_union(crowd_parts) if crowd_parts else None
+    if crowd is not None:
+        shapely.prepare(crowd)
 
     for track, xy, lift, shared in zip(tracks, samples, lifts, on_road_deck):
         n = len(xy)
@@ -311,6 +320,19 @@ def build(tracks: list[Track], features: list[Feature], hf: HeightField, area, r
                 t = np.clip((near - 0.5) / 6.0, 0.0, 1.0)
                 proud = np.where(lift > 0.3, 1.0, t * t * (3.0 - 2.0 * t))
         bed_top = base + proud * bed_height
+        # ---- terraplén de tierra donde la vía va en alto sin ser puente y hay lugar para los taludes
+        earth = np.zeros(n, bool)
+        if not tram and not own_deck and not shared and lift.max() > 0.05:
+            earth = lift > 0.05
+            reach_all = top_half + 1.5 * (bed_height + lift) + 0.5
+            for side in (-1.0, 1.0):
+                for k in (0.35, 0.7, 1.0):
+                    probe = xy + (side * (top_half + k * (reach_all - top_half)))[:, None] * left
+                    earth &= shapely.contains_xy(area, probe[:, 0], probe[:, 1])
+                    if crowd is not None:
+                        earth &= ~shapely.contains_xy(crowd, probe[:, 0], probe[:, 1])
+            # sin cambios sueltos de muro a tierra: un tramo de tierra tiene al menos tres muestras
+            earth = earth & np.roll(earth, 1) & np.roll(earth, -1) | (earth & (np.arange(n) == 0)) | (earth & (np.arange(n) == n - 1))
         rail_top = bed_top + FLUSH + proud * (SLEEPER_TOP + RAIL_HEIGHT - FLUSH)
         track.s, track.xy, track.rail_top = s, xy, rail_top
         out.length += float(seg[keep].sum())
@@ -341,13 +363,25 @@ def build(tracks: list[Track], features: list[Feature], hf: HeightField, area, r
             _strip(ballast, a, b, show, plan_uv(a), plan_uv(b), BALLAST)
             for side, top_edge in ((-1.0, a), (1.0, b)):
                 # Sobre un tablero el balasto termina en su borde; en el suelo baja en talud hasta el terreno.
-                on_deck = (lift > 0.5) | own_deck
+                on_deck = ((lift > 0.5) & ~earth) | own_deck
                 reach = np.where(on_deck, top_half + 0.25, top_half + 0.5 * proud + 1.5 * (proud * bed_height + lift))
                 foot_xy = xy + (side * reach)[:, None] * left
                 foot_z = np.where(on_deck, base - 0.02, np.minimum(hf.sample(foot_xy[:, 0], foot_xy[:, 1]), terrain) - 0.15)
                 foot = _edge(xy, left, side * reach, foot_z)
-                _strip(ballast, top_edge, foot, show, plan_uv(top_edge), plan_uv(foot), BALLAST, np.column_stack([side * left, np.ones(n)]))
-            occupied.append((track.line, float(2 * (top_half + 0.6 + 1.5 * bed_height))))
+                normal = np.column_stack([side * left, np.ones(n)])
+                if earth.any():
+                    # En el terraplén, el balasto llega hasta su propio pie y de ahí baja un talud de tierra con pasto.
+                    mid_reach = np.where(earth, top_half + 0.5 * proud + 1.5 * proud * bed_height, reach)
+                    mid = _edge(xy, left, side * mid_reach, np.where(earth, base - 0.02, foot_z))
+                    _strip(ballast, top_edge, mid, show, plan_uv(top_edge), plan_uv(mid), BALLAST, normal)
+                    grassy = show & earth[:-1] & earth[1:]
+                    _strip(earth_mesh, mid, foot, grassy, plan_uv(mid), plan_uv(foot), None, normal)
+                    rest = show & ~grassy
+                    _strip(ballast, mid, foot, rest, plan_uv(mid), plan_uv(foot), BALLAST, normal)
+                else:
+                    _strip(ballast, top_edge, foot, show, plan_uv(top_edge), plan_uv(foot), BALLAST, normal)
+            widest = float((top_half + 0.6 + 1.5 * (bed_height + np.where(earth, lift, 0.0))).max())
+            occupied.append((track.line, 2 * widest))
         # ---- durmientes: se colocan después, cuando se sabe cuántos son
         if not tram:
             full = keep & (proud[:-1] > 0.5) & (proud[1:] > 0.5)
@@ -355,7 +389,7 @@ def build(tracks: list[Track], features: list[Feature], hf: HeightField, area, r
         # ---- tablero del puente
         if own_deck or (not shared and lift.max() > 0.5):
             zeros = np.zeros(n)
-            covered = keep if own_deck else keep & ((lift[:-1] > 0.05) | (lift[1:] > 0.05))
+            covered = keep if own_deck else keep & ((lift[:-1] > 0.05) | (lift[1:] > 0.05)) & ~(earth[:-1] & earth[1:])
             span = bridges.Span(track.line, "rail", s, xy, left, base, terrain, lift, np.full(n, own_deck), np.full(n, DECK_HALF), zeros, zeros, covered, [], float(lift.max()))
             # Entre dos vías paralelas del mismo viaducto no hay baranda.
             for side, name in ((1.0, "open_left"), (-1.0, "open_right")):

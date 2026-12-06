@@ -230,7 +230,9 @@ solo se ven los rieles, y fuera de ella corre sobre una losa. Una línea con `tr
 
 Una vía con `bridge=*` (o con `layer` sobre cero) que pasa sobre una calle, un sendero u otra vía sube
 5,5 m por nivel, igual que los puentes de calle, con tablero, barandas y pilares. Como un tren no sube
-rampas de 7 %, esa altura baja por las vías vecinas al 3 % entre muros de contención: el terraplén.
+rampas de 7 %, esa altura baja por las vías vecinas al 3 %: el terraplén. Donde hay lugar a los lados es de
+tierra, con taludes de pasto (1,5 de base por 1 de alto, nodo `Embankments`); junto a edificios, calles, agua
+u otro viaducto queda entre muros de contención.
 Los andenes (`railway=platform`, `public_transport=platform`) se levantan 0,9 m sobre el riel más
 cercano (0,3 m junto a un tranvía) y llevan una franja amarilla en los bordes que dan a una vía.
 
@@ -1325,7 +1327,8 @@ elegir un nodo de `entry_nodes("car")` como origen y uno de `exit_nodes("car")` 
 - **Bocas de túnel:** solo donde el túnel se junta en OSM con una vía a cielo abierto y hay lugar para la
   zanja. La boca es genérica (sin portón, letrero ni luces) y una entrada de metro dentro de un edificio
   no se dibuja.
-- **El terraplén ferroviario es un muro**, no un talud de tierra, y el terreno no se excava: una vía en trinchera queda a nivel.
+- **El terreno no se excava bajo las vías:** una vía en trinchera queda a nivel. El terraplén es de tierra
+  solo donde cabe entero; si no, es un muro.
 - **El tranvía siempre va a ras**, aunque en la realidad corra sobre balasto o pasto en su propia faja. No hay catenarias, desvíos con agujas ni topes.
 - **Las flechas y las pistas especiales dependen de OSM.** Donde nadie anotó `turn:lanes`, ciclovías o estacionamientos, la calle queda solo con sus líneas de pista. Las pistas de viraje central (`lanes:both_ways`) no se distinguen.
 - **Señales:** solo PARE, ceda el paso y velocidad máxima, sin distinguir tamaños ni variantes locales (el PARE japonés triangular, por ejemplo).

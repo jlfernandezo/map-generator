@@ -1161,6 +1161,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             "RailBridges": ("Concrete", concrete_spec, True),
             "Platforms": ("Sidewalks", paving, True),
             "PlatformEdges": ("Markings", paint, False),
+            "Embankments": ("Embankments", None, True),
         }
         stats["bridges"], stats["rail_bridges"] = len(streets.spans), len(railway.spans) if opts.rails else 0
         for name, mesh in streets.meshes.items():

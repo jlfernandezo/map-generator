@@ -1816,3 +1816,22 @@ def test_repeated_objects_collide_as_simple_boxes():
 
     pieces = split_node(Node("PropColliders-colonly", [(colliders.mesh(np.array([[5.0, 5, 0, 0, 1, 1, 2], [550.0, 5, 0, 0, 1, 1, 2]])), 0)]), 100.0)
     assert len(pieces) == 2 and all(p.name.endswith("-colonly") for p in pieces)
+
+
+def test_rail_embankments_are_earth_where_there_is_room_and_walls_in_the_city():
+    feats = [
+        Feature("rail", LineString([(-120, 0), (-20, 0)]), {"railway": "rail"}, 1),
+        Feature("rail", LineString([(-20, 0), (20, 0)]), {"railway": "rail", "bridge": "yes", "layer": "1"}, 2),
+        Feature("rail", LineString([(20, 0), (120, 0)]), {"railway": "rail"}, 3),
+        Feature("road", LineString([(0, -40), (0, 120)]), {"highway": "secondary"}, 5),
+    ]
+    out, _ = _rail_scene(feats)
+    earth = out.meshes["Embankments"].arrays()[0]
+    assert len(earth) and earth[:, 2].min() < 0.5 and np.abs(earth[:, 0]).min() > 15.0  # taludes al pie, lejos de la calle
+    walls = out.meshes["RailBridges"].arrays()[0]
+    assert np.abs(walls[:, 0]).max() < 60.0  # los muros quedan junto al puente, donde la calle no deja lugar
+    # Con edificios pegados a la vía de un lado, el terraplén de ese tramo vuelve a ser muro.
+    built = feats + [Feature("building", box(-110, 4, -30, 20), {"building": "yes"}, 9)]
+    out, _ = _rail_scene(built)
+    earth = out.meshes["Embankments"].arrays()[0]
+    assert not len(earth) or not np.any((earth[:, 0] < -35.0) & (earth[:, 0] > -105.0))
