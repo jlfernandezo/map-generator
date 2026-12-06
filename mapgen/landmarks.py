@@ -101,6 +101,8 @@ class Landmark:
     colour: np.ndarray | None = None
     matched_by_name: bool = False  # el enlace con Wikidata se dedujo por nombre y cercanía
     alt_names: tuple = ()  # el mismo nombre en otros idiomas
+    tags: dict = field(default_factory=dict)  # etiquetas del edificio, con las del contorno si es una parte
+    year: float | None = None  # año de construcción (Wikidata P571)
 
     @property
     def image_url(self) -> str:
@@ -144,6 +146,7 @@ def find_landmarks(records: list[dict], areas: list) -> list[Landmark]:
             image = commons[5:]
         mark = Landmark(index, cat, name, qid if qid.startswith("Q") else "", inherited, image)
         # El mismo edificio puede llamarse distinto según el idioma: se comparan todos sus nombres.
+        mark.tags = dict(tags)
         mark.alt_names = tuple(sorted({v for k, v in tags.items() if v and v != name and (k.startswith("name:") or k in ("int_name", "official_name", "alt_name", "short_name"))}))
         found.append(mark)
     return found
@@ -155,6 +158,8 @@ _FIELDS = (
     'SERVICE wikibase:label { bd:serviceParam wikibase:language "en,es". } }'
 )
 _SELECT = "SELECT ?i ?loc ?img ?cat ?h ?floors ?matLabel ?styleLabel WHERE { "
+# El año de construcción va en una consulta aparte: si no responde (o no está en la caché), no se pierde lo demás.
+_YEARS = "SELECT ?i ?year WHERE { VALUES ?i { %s } ?i wdt:P571 ?year }"
 # Nombres en todos los idiomas de los lugares del área, para emparejar en cualquier país.
 _NAMES = 'SELECT ?i ?loc (GROUP_CONCAT(DISTINCT ?l; separator="|") AS ?names) WHERE { '
 
@@ -181,6 +186,12 @@ def _sparql(fetcher: Fetcher, query: str) -> dict[str, dict]:
             try:
                 if key in row:
                     entry.setdefault(key, float(row[key]["value"]))
+            except ValueError:
+                pass
+        if "year" in row:
+            try:  # "1163-01-01T00:00:00Z", o "-0447-..." antes de Cristo
+                text = row["year"]["value"]
+                entry.setdefault("year", float(text[: text.index("-", 1)]))
             except ValueError:
                 pass
         if "names" in row:
@@ -252,6 +263,15 @@ def fetch_wikidata(fetcher: Fetcher, landmarks: list[Landmark], bbox=None, posit
         for start in range(0, len(set(matched)), 150):
             values = " ".join("wd:" + q for q in sorted(set(matched))[start : start + 150])
             data.update(_sparql(fetcher, _SELECT + "VALUES ?i { " + values + " } OPTIONAL { ?i wdt:P625 ?loc } " + _FIELDS))
+    known = sorted({lm.wikidata for lm in landmarks if lm.wikidata in data})
+    for start in range(0, len(known), 150):
+        try:
+            years = _sparql(fetcher, _YEARS % " ".join("wd:" + q for q in known[start : start + 150]))
+        except (FetchError, ValueError, KeyError):
+            break
+        for qid, entry in years.items():
+            if "year" in entry and qid in data:
+                data[qid].setdefault("year", entry["year"])
     for lm in landmarks:
         entry = data.get(lm.wikidata)
         if not entry:
@@ -260,6 +280,7 @@ def fetch_wikidata(fetcher: Fetcher, landmarks: list[Landmark], bbox=None, posit
         lm.commons_category = entry.get("cat", "")
         lm.height, lm.floors = entry.get("h"), entry.get("floors")
         lm.materials, lm.styles = sorted(entry["mat"]), sorted(entry["style"])
+        lm.year = entry.get("year")
 
 
 def colour_from_reference(image: np.ndarray) -> np.ndarray | None:

@@ -205,6 +205,16 @@ DEFAULT_RULES: dict = {
             "house": "hipped", "detached": "hipped", "semidetached_house": "hipped", "bungalow": "hipped",
             "terrace": "gabled", "hut": "gabled", "cabin": "gabled", "barn": "gabled", "farm": "hipped",
         },
+        # Edificios icónicos sin partes en OSM: campanarios, cúpulas, minaretes, aleros de Asia oriental, torres
+        # hindúes, retranqueos y remates de rascacielos, accesos de centros comerciales y arcos (ver mapgen.iconic).
+        "iconic": {
+            "enabled": True,
+            "setback_share": 0.5,   # proporción de torres de 90 m o más que se escalonan (las art déco, siempre)
+            "temples": True,        # campanarios, cúpulas, minaretes, aleros y torres de templos
+            "skyscrapers": True,    # retranqueos, aguja, antena, helipuerto y corona iluminada
+            "malls": True,          # marquesina, acceso vidriado, claraboyas y bolardos
+            "arches": True,         # arcos de triunfo y puertas de ciudad con su vano
+        },
     },
     # Relieve falso: un lomo o un hoyo que sube y vuelve a bajar dentro de window_m metros,
     # con pendiente de hasta max_slope_deg grados, se aplana. Lo demás se respeta.

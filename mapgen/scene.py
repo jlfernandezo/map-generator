@@ -20,7 +20,7 @@ from shapely.ops import nearest_points, unary_union
 
 from . import extras as city_extras, footprints as ml_footprints
 from . import catalog as material_catalog
-from . import barriers, climate, facades, ground, landmarks, layers, lod, photos, props, textures
+from . import barriers, climate, facades, ground, iconic, landmarks, layers, lod, photos, props, textures
 from . import boats, colliders, places, portals as tunnel_portals, roadgraph, streetlife
 from . import tiles as tile_export
 from . import quays as quay_walls
@@ -224,16 +224,33 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
 
     # ---- lista de edificios: se necesita antes del relieve, para reconocer lomos falsos
     records = []
-    for feat in layers.filter_building_parts(features):
+    kept_features = layers.filter_building_parts(features)
+    # Una parte chica (menos de 4 m²) se queda solo si sostiene otra: un pilar bajo el remate de un minarete.
+    # Los pináculos sueltos de un techo gótico no sostienen nada y se descartan como antes.
+    tiny = [f for f in kept_features if "building:part" in f.tags and f.geom.area < 4.0]
+    if tiny:
+        others = [f for f in kept_features if "building:part" in f.tags and f.geom.area >= 4.0]
+        tree_o = shapely.STRtree([f.geom for f in others]) if others else None
+        bases = [layers.building_heights(f.tags, f.osm_id, f.geom.area)[1] for f in others]
+        drop = set()
+        for f in tiny:
+            top = layers.building_heights(f.tags, f.osm_id, f.geom.area)[0]
+            hits = tree_o.query(f.geom.buffer(1.0)) if tree_o is not None else []
+            if not any(abs(bases[int(i)] - top) <= 0.5 for i in hits):
+                drop.add(id(f))
+        kept_features = [f for f in kept_features if id(f) not in drop]
+    for feat in kept_features:
         # En un corredor cada edificio va entero en un solo tramo; los de los vecinos solo sirven de contexto.
         for whole in layers.polygons_of(feat.geom):
             # La altura sin datos se estima con la planta completa: un edificio cortado por el borde del mapa
             # queda igual de alto que su otra mitad en el mapa vecino.
             height, min_height = layers.building_heights(feat.tags, feat.osm_id, whole.area)
             for shape, context in piece.building_parts(whole, area) if piece else [(whole.intersection(area), False)]:
+                # Una parte chica (``building:part``) es un pilar o una columna que sostiene otra parte: se queda.
+                part = "building:part" in feat.tags
                 for poly in layers.polygons_of(shape):
-                    poly = poly.simplify(0.15)
-                    if poly.is_empty or poly.area < 4.0:
+                    poly = poly if part and poly.area < 4.0 else poly.simplify(0.15)
+                    if poly.is_empty or poly.area < (0.04 if part else 4.0) or poly.geom_type != "Polygon":
                         continue
                     records.append({"feat": feat, "poly": poly, "height": height, "min_height": min_height, "skip": context})
     marks: list = []
@@ -261,6 +278,40 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                 elif not lm.inherited and "building:part" not in tags:
                     # Sin ningún dato: un templo o un palacio rara vez tiene un solo piso.
                     rec["height"] = max(rec["height"], 12.0 if lm.category == "worship" else 9.0)
+    # ---- edificios icónicos: qué son y, en las torres altas, sus retranqueos
+    icon_rules = rules["buildings"].get("iconic", {})
+    if opts.buildings and opts.landmarks and icon_rules.get("enabled", True) and records:
+        wanted = {"church": "temples", "orthodox": "temples", "mosque": "temples", "synagogue": "temples", "east_asian": "temples",
+                  "pagoda": "temples", "hindu": "temples", "skyscraper": "skyscrapers", "mall": "malls", "arch": "arches"}  # fmt: skip
+        seen_marks: set = set()
+        part_recs = [(r["poly"], r["height"]) for r in records if "building:part" in r["feat"].tags]
+        part_tree = shapely.STRtree([pp for pp, _ in part_recs]) if part_recs else None
+        for rec in list(records):
+            tags, lm = rec["feat"].tags, rec.get("landmark")
+            if rec.get("skip") or rec["min_height"] > 0 or "building:part" in tags or (lm is not None and lm.inherited):
+                continue
+            merged = lm.tags if lm is not None and lm.tags else tags
+            k = iconic.kind(merged, lm.category if lm is not None else None, rec["height"], rec["poly"].area, country)
+            if k is None or not icon_rules.get(wanted[k], True):
+                continue
+            if lm is not None:
+                if id(lm) in seen_marks:
+                    continue  # un edificio partido en varias plantas lleva sus torres una sola vez
+                seen_marks.add(id(lm))
+            family = iconic.style_family(merged, lm.styles if lm is not None else (), lm.year if lm is not None else None)
+            rec.update(iconic=k, family=family, total_height=lm.height if lm is not None else None)
+            if part_tree is not None and k in ("church", "orthodox", "mosque"):
+                near = part_tree.query(rec["poly"].buffer(3.0))
+                rec["towers_in_osm"] = iconic.tall_parts_near(rec["poly"], rec["height"], [part_recs[int(i)] for i in near])
+            if k == "skyscraper" and not tags.get("roof:shape"):
+                tiers = iconic.setbacks(rec["poly"], rec["height"], family, rec["feat"].osm_id, float(icon_rules.get("setback_share", 0.5)))
+                if len(tiers) > 1:
+                    rec["height"], rec["crown"] = tiers[0][2], False
+                    rec["setbacks"] = len(tiers) - 1
+                    for k_t, (tier_poly, z0, z1) in enumerate(tiers[1:], 1):
+                        records.append({"feat": rec["feat"], "poly": tier_poly, "height": z1, "min_height": z0, "skip": False, "tier": True,
+                                        "iconic": "skyscraper", "family": family, "total_height": rec["total_height"],
+                                        "crown": k_t == len(tiers) - 1})  # fmt: skip
     built_heights = np.zeros((n_cells + 1, n_cells + 1))
     for rec in records:
         x0, y0, x1, y1 = rec["poly"].bounds
@@ -767,6 +818,38 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
         def trim(chunk_index: int, mat: int) -> MeshBuilder:
             return trims.setdefault((chunk_index, mat), MeshBuilder())
 
+        roads_for_icons: list = []
+        icon_rows: list = []
+
+        def road_point(poly):
+            """Punto de la calle más cercana al edificio (para saber dónde está su frente), o ``None``."""
+            if not roads_for_icons:
+                roads_for_icons.append(unary_union([f.geom for f in features if f.kind == "road"]) if any(f.kind == "road" for f in features) else None)
+            lines = roads_for_icons[0]
+            if lines is None or lines.is_empty:
+                return None
+            near = nearest_points(lines, poly.centroid)[0]
+            return (near.x, near.y) if poly.centroid.distance(near) <= 80.0 else None
+
+        def add_icon_pieces(pieces, home: int, kind: str) -> None:
+            """Agrega las piezas de un edificio icónico a las mallas del modelo (las grandes, con colisión)."""
+            glow = {}
+            if opts.night_lights:
+                glow = dict(emissive=(0.75, 0.85, 1.0), emissive_strength=1.6) if kind == "skyscraper" else dict(emissive=(1.0, 0.78, 0.5), emissive_strength=0.8)
+            targets = (
+                (pieces.solid, lambda: builder(home, material("Iconic", roughness=0.75))),
+                (pieces.metal, lambda: builder(home, material("IconicMetal", roughness=0.35, metallic=0.85))),
+                (pieces.glass, lambda: trim(home, material("CrownLights" if kind == "skyscraper" else "IconicGlass", roughness=0.2, metallic=0.1, **glow))),
+                (pieces.paint, lambda: trim(home, material("RoofPaint", roughness=0.85))),
+                (pieces.trim, lambda: trim(home, material("BuildingTrim", roughness=0.85))),
+            )
+            for mesh, target in targets:
+                if not mesh.empty:
+                    pos, nrm, uv, col, idx = mesh.arrays()
+                    target().add(pos, nrm, idx, uv, col)
+            for key, n in pieces.counts.items():
+                details[key] = details.get(key, 0) + n
+
         def clear_of_buildings(own: int):
             """¿Está libre el punto? Un balcón no se pone contra el edificio de al lado."""
             def free(x: float, y: float) -> bool:
@@ -820,10 +903,25 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                     colour, rec["colour_source"] = photo["colour"].astype(np.float32), "fotos de calle"
                     stats["buildings_with_photo_colour"] += 1
             home = chunk_at(poly.centroid.x, poly.centroid.y)
+            if rec.get("iconic") == "arch":
+                pieces = iconic.arch(poly, ref, top, colour)
+                if not pieces.solid.empty:  # el arco, con su vano, reemplaza al bloque
+                    add_icon_pieces(pieces, home, "arch")
+                    icon_rows.append({"kind": "arch", "style": rec.get("family"), "name": feat.tags.get("name", ""), "osm_id": feat.osm_id,
+                                      "x": round(float(poly.centroid.x), 1), "y": round(float(poly.centroid.y), 1), "ground": round(float(ref), 1),
+                                      "height": round(float(top - ref), 1), "parts": ["arches"]})  # fmt: skip
+                    rec["top"], rec["rise"], rec["ref"] = top, 0.0, ref
+                    stats["buildings"] += 1
+                    continue
             seen_roof = roof_seen(poly) if catalog and height <= opts.roof_satellite_max_height else None
             tiled = seen_roof is not None and seen_roof[0] > seen_roof[1] * 1.12 and seen_roof[0] > seen_roof[2] * 1.25
             homely = not lm and default_roofs.get("house", "flat") != "flat" and layers.looks_like_house(feat.tags, poly, height, urban, bool(tiled))
             shape = layers.roof_shape(feat.tags, default_roofs, poly, height, homely)
+            icon = rec.get("iconic")
+            if icon and not feat.tags.get("roof:shape"):
+                wanted_roof = iconic.ICON_ROOFS.get(icon)
+                if wanted_roof == "flat" or (wanted_roof and layers._simple_plan(poly) and height <= 60.0):
+                    shape = wanted_roof
             rise, profile = layers.roof_profile(poly, shape, feat.tags, top - ref, pitch) if shape != "flat" else (0.0, None)
             faces = layers.roof_faces(poly, shape) if rise > 0 else None
             eave = top - rise
@@ -871,7 +969,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                 details["shopfronts"] += 1
             elif opts.facade_details and not lm and style in ("residential", "office") and min_height <= 0 and eave - ref >= 0.8 * level_height:
                 # Planta baja propia: puerta, ventanas con reja y portón en vivienda; acceso vidriado en oficinas.
-                wall_base = min(eave, ref + level_height * (1.1 if style == "office" else 1.0))
+                wall_base = min(eave, ref + level_height * (2.0 if rec.get("iconic") == "skyscraper" else 1.1 if style == "office" else 1.0))
                 shop_low = ref
                 band = builder(home, ground_floor_material(style if style == "office" or floors_here >= 3 else "house"))
                 layers.add_shopfront(band, poly, ref, wall_base, colour if style == "residential" else 0.6 + 0.4 * colour, feat.osm_id, bay_width, blind=blind,
@@ -883,6 +981,22 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             if wall_base < eave - 0.05:
                 details["party_walls"] += layers.add_walls(walls, poly, wall_base, eave, ref, colour, feat.osm_id, style, bay_width, level_height,
                                                            blind, builder(home, blind_material(style)) if blind else None)  # fmt: skip
+            details["setbacks"] = details.get("setbacks", 0) + rec.get("setbacks", 0)
+            pieces = None
+            if icon and icon != "arch" and (icon != "skyscraper" or rec.get("crown", True)):
+                # Lo que distingue al edificio: torres, cúpulas, minaretes, aleros, remate, accesos (ver mapgen.iconic).
+                pieces = iconic.decorate(icon, poly, ref, eave, top, (lm.tags if lm is not None and lm.tags else feat.tags), colour,
+                                         family=rec.get("family"), country=country, seed=feat.osm_id, road_point=road_point(poly),
+                                         total_height=rec.get("total_height"), night=opts.night_lights,
+                                         towers_in_osm=bool(rec.get("towers_in_osm")))  # fmt: skip
+                for tower_poly, z0, z1 in pieces.towers:
+                    # Muro liso de la misma piedra: los vanos del campanario van arriba, aparte.
+                    layers.add_walls(walls, tower_poly, z0, z1, ref, colour, feat.osm_id, style, bay_width, level_height,
+                                     (lambda a, b: True) if opts.facade_details else None, builder(home, blind_material(style)) if opts.facade_details else None)
+                add_icon_pieces(pieces, home, icon)
+                icon_rows.append({"kind": icon, "style": rec.get("family"), "name": (lm.name if lm is not None else feat.tags.get("name", "")),
+                                  "osm_id": feat.osm_id, "x": round(float(poly.centroid.x), 1), "y": round(float(poly.centroid.y), 1),
+                                  "ground": round(float(ref), 1), "height": round(float(top - ref), 1), "parts": sorted(pieces.counts)})  # fmt: skip
             if number in shop_signs and min_height <= 0 and eave - ref >= streetlife.SIGN_BASE + 0.9:
                 taken: list = []
                 for point, cell, shop_id, trade in shop_signs[number]:
@@ -892,10 +1006,17 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                         point = nearest_points(poly.exterior, road_lines)[0]
                     if not sign_area.contains(point):
                         continue
-                    found = streetlife.wall_spot(poly, point, streetlife.SIGN_SIZE[0], clear_of_buildings(-1), taken, closed)
+                    big = rec.get("iconic") == "mall" and shop_id == feat.osm_id and eave - ref >= 9.0
+                    want = float(min(16.0, 0.3 * poly.exterior.length / 4)) if big else streetlife.SIGN_SIZE[0]
+                    found = streetlife.wall_spot(poly, point, want, clear_of_buildings(-1), taken, closed)
                     if found is None:
                         continue
                     centre, along, out, wide = found
+                    if big:  # el nombre del centro comercial, grande y arriba de la marquesina
+                        streetlife.add_sign(trim(home, sign_material), centre, along, out, wide, min(eave - wide * 0.2 - 0.5, ref + 6.0),
+                                            streetlife.sign_uv(cell, len(texts)))
+                        details["mall_signs"] = details.get("mall_signs", 0) + 1
+                        continue
                     # Sobre la misma planta baja escalonada que tiene detrás (ver ``layers.add_shopfront``).
                     zg = float(np.min(hf.sample(np.array([centre[0] - along[0] * wide / 2, centre[0], centre[0] + along[0] * wide / 2]),
                                                 np.array([centre[1] - along[1] * wide / 2, centre[1], centre[1] + along[1] * wide / 2]))))  # fmt: skip
@@ -939,12 +1060,13 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                     layers.add_roof_gables(walls, poly, profile, eave, colour, roof_cell, faces)
                 rec["roof"] = shape
                 details["pitched_roofs"] += 1
-            elif opts.roof_details and not lm:
+            elif opts.roof_details and (not lm or icon == "mall") and not (pieces is not None and pieces.counts.get("helipads")):
                 if height >= 6.5 and poly.area >= 60.0 and style != "industrial":
                     layers.add_parapet(walls, poly, top, 0.45 + 0.5 * _hash(feat.osm_id, 21), colour * 0.92)
                     details["parapets"] += 1
                 big = poly.area >= (350.0 if style in ("office", "retail", "institutional", "industrial") else 600.0)
-                if big and height >= (6.0 if style != "residential" else 12.0):
+                parked = pieces is not None and pieces.counts.get("roof_parking")
+                if big and not parked and height >= (6.0 if style != "residential" else 12.0):
                     units = layers.rooftop_units(poly, feat.osm_id, height, int(np.clip(poly.area / 500.0, 1, 5)))
                     if units:
                         gear = builder(home, material("Rooftop", roughness=0.7, metallic=0.2))
@@ -980,6 +1102,8 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                     roof_poly = wider
                     details["eaves"] += 1
             roof_tint = layers.parse_colour(feat.tags.get("roof:colour") or feat.tags.get("roof:color"))
+            if roof_tint is None:
+                roof_tint = iconic.roof_tint(feat.tags)  # cobre verde, pizarra, plomo, oro... según roof:material
             satellite_roof = not catalog and height <= opts.roof_satellite_max_height and roof_tint is None
             if catalog:
                 # Techo de catálogo: el tipo y el color salen de OSM o de lo que se ve desde arriba.
@@ -1029,7 +1153,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                     layers.add_flat_roof(target, roof_part, top, uv_fn, tint, poly, wear=tint is not None)
             if roof_poly is not poly:
                 layers.add_eaves(trim(home, material("BuildingTrim", roughness=0.85)), poly, roof_poly, profile, eave, colour * 0.9, faces)
-            stats["buildings"] += 1
+            stats["buildings"] += 0 if rec.get("tier") else 1
         for index, chunk in enumerate(chunks):
             prims = [(mesh, mat) for (ci, mat), mesh in sorted(builders.items(), key=lambda kv: kv[0]) if ci == index and not mesh.empty]
             if prims:
@@ -1038,6 +1162,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             if prims:
                 nodes.append(Node(f"Details_{chunk.name}", prims))
         stats["building_details"] = details
+        stats["iconic_buildings"] = icon_rows
         key = lambda lm: (lm.name, lm.wikidata) if (lm.name or lm.wikidata) else id(lm)
         own = [lm for lm in marks if not lm.inherited]
         stats["landmarks"] = len({key(lm) for lm in own})
@@ -1300,6 +1425,11 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             nodes.append(Node("GroundLines", [(made["paint"], material("Markings", color=(0.92, 0.92, 0.88, 1.0), roughness=0.6))]))
         if not made["courts"].empty:
             nodes.append(Node(f"Courts{col}", [(made["courts"], material("Courts", roughness=0.8))]))
+        if not made["bronze"].empty:
+            nodes.append(Node(f"MonumentBronze{col}", [(made["bronze"], material("Bronze", metallic=0.8, roughness=0.45))]))
+        if not made["uplights"].empty:
+            glow = dict(emissive=(1.0, 0.82, 0.55), emissive_strength=2.5) if opts.night_lights else {}
+            nodes.append(Node(f"MonumentLights{col}", [(made["uplights"], material("Uplights", roughness=0.4, **glow))]))
         if not made["water"].empty:
             nodes.append(Node("FountainWater", [(made["water"], material("FountainWater", color=(0.1, 0.24, 0.27, 1.0), roughness=0.05))]))
         if streets is not None and details_keep is not None:

@@ -365,17 +365,17 @@ def _coords(geometry: list, proj: Projection) -> list[tuple[float, float]]:
     return list(zip(x.tolist(), y.tolist()))
 
 
-def _valid_polygons(geom) -> list[Polygon]:
+def _valid_polygons(geom, smallest: float = 0.5) -> list[Polygon]:
     if geom is None or geom.is_empty:
         return []
     if not geom.is_valid:
         geom = shapely.make_valid(geom)
     out = []
     for g in getattr(geom, "geoms", [geom]):
-        if isinstance(g, Polygon) and g.area > 0.5:
+        if isinstance(g, Polygon) and g.area > smallest:
             out.append(g)
         elif hasattr(g, "geoms"):
-            out.extend(_valid_polygons(g))
+            out.extend(_valid_polygons(g, smallest))
     return out
 
 
@@ -417,7 +417,8 @@ def parse_osm(data: dict, proj: Projection) -> list[Feature]:
                     features.append(Feature(kind, poly, tags, osm_id))
             elif kind in AREA_KINDS:
                 if len(pts) >= 4 and pts[0] == pts[-1]:
-                    for poly in _valid_polygons(Polygon(pts)):
+                    # Una parte de edificio chica es un pilar que sostiene otra parte: se queda.
+                    for poly in _valid_polygons(Polygon(pts), 0.04 if kind == "building_part" else 0.5):
                         features.append(Feature(kind, poly, tags, osm_id))
             elif len(pts) >= 2:
                 features.append(Feature(kind, LineString(pts), tags, osm_id))

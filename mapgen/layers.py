@@ -589,9 +589,9 @@ def building_colour(tags: dict, osm_id: int, style: str) -> np.ndarray:
 # --------------------------------------------------------------------- techos
 
 ROOF_ALIASES = {
-    "half-hipped": "hipped", "mansard": "hipped", "gambrel": "gabled", "saltbox": "gabled", "onion": "dome",
+    "half-hipped": "hipped", "mansard": "hipped", "gambrel": "gabled", "saltbox": "gabled", "onion": "onion",
     "cone": "pyramidal", "round": "round", "skillion": "skillion", "gabled": "gabled", "hipped": "hipped",
-    "pyramidal": "pyramidal", "dome": "dome",
+    "pyramidal": "pyramidal", "dome": "dome", "onion": "onion",
 }  # fmt: skip
 
 
@@ -664,7 +664,9 @@ def roof_profile(poly: Polygon, shape: str, tags: dict, height: float, pitch: fl
         rise = (parse_length(tags["roof:levels"]) or 0) * LEVEL_HEIGHT
     if rise is None:
         angle = parse_length(tags.get("roof:angle"))
-        if shape == "dome":
+        if shape == "onion":
+            rise = half_short * 1.6
+        elif shape == "dome":
             rise = half_short
         elif shape == "pyramidal":
             rise = half_short * (math.tan(math.radians(angle)) if angle and 5 <= angle <= 75 else 0.9)
@@ -672,7 +674,7 @@ def roof_profile(poly: Polygon, shape: str, tags: dict, height: float, pitch: fl
             rise = 2 * half_short * math.tan(math.radians(angle)) if angle and 2 <= angle <= 60 else half_short * 0.35
         else:
             rise = half_short * math.tan(math.radians(angle if angle and 5 <= angle <= 70 else pitch))
-        rise = min(rise, 0.45 * height, 9.0 if shape != "dome" else 30.0)
+        rise = min(rise, 0.45 * height, 9.0 if shape not in ("dome", "onion") else 30.0)
     rise = float(min(max(rise, 0.3), height - 1.5)) if height > 2.0 else 0.0
     boundary = poly.boundary
     inradius = max(0.5, float(shapely.distance(poly.representative_point(), boundary)), half_short * 0.5)
@@ -695,6 +697,9 @@ def roof_profile(poly: Polygon, shape: str, tags: dict, height: float, pitch: fl
         fn = lambda xy: rise * np.sqrt(np.clip(1.0 - across(xy) ** 2, 0.0, 1.0))
     elif shape == "skillion":
         fn = lambda xy: rise * np.clip((across(xy) + 1.0) / 2.0, -1.0, 1.5)
+    elif shape == "onion":
+        # Bulbo: sube casi vertical desde el borde, se redondea y termina en punta.
+        fn = lambda xy: rise * (0.72 * np.sqrt(np.clip(1.0 - (1.0 - inward(xy)) ** 2, 0.0, 1.0)) + 0.28 * inward(xy) ** 4)
     elif shape == "dome":
         fn = lambda xy: rise * np.sqrt(np.clip(1.0 - (1.0 - inward(xy)) ** 2, 0.0, 1.0))
     elif shape == "hipped" and simple:

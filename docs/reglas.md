@@ -133,6 +133,46 @@ tendido en el trópico. Con `false` la tabla se usa tal cual en todo el mundo:
 { "buildings": { "roofs_by_climate": false } }
 ```
 
+## Edificios icónicos (`buildings.iconic`)
+
+Templos, rascacielos, centros comerciales y arcos reciben piezas propias. El tipo sale de las etiquetas
+de OSM y del país, nunca de una lista de edificios con nombre:
+
+| Tipo | Cómo se reconoce | Qué recibe |
+|---|---|---|
+| Iglesia | `religion=christian` o `building=church/cathedral/chapel` | Campanario (dos en catedrales y basílicas), remate según el estilo, cúpula en el crucero, portal, rosetón y vitrales que brillan de noche |
+| Ortodoxa | `denomination=*orthodox*`, o iglesia sin denominación en un país ortodoxo | Lo mismo, con cúpulas de bulbo doradas |
+| Mezquita | `religion=muslim` o `building=mosque` | Cúpula sobre tambor con ventanas, media luna, 1, 2 o 4 minaretes según la planta (de lápiz en tierras otomanas), portal apuntado |
+| Templo de Asia oriental | budista o sintoísta en Asia oriental | Aleros con las puntas levantadas; pagoda con pisos si `building=pagoda` |
+| Templo hindú | `religion=hindu/jain` | Shikhara escalonada, amalaka y remate dorado |
+| Sinagoga | `religion=jewish` | Portal |
+| Rascacielos | `building=skyscraper`, o más de 90 m y más de 250 m² | Retranqueos (siempre en art déco), vestíbulo de doble altura, aguja si Wikidata da más altura que el techo, antena, helipuerto en las plantas grandes, corona iluminada de noche |
+| Centro comercial | `shop=mall/department_store` o `building=retail/mall/commercial`, más de 1.500 m² y más de 6 m | Marquesina y acceso vidriado hacia la calle, letrero grande con el nombre, bolardos, claraboyas; líneas de estacionamiento en el techo con `parking=rooftop` |
+| Arco | `building=triumphal_arch`, `historic=city_gate`, `memorial=arch` o un monumento llamado arco de triunfo | Pilares, vano abovedado y ático en vez del bloque |
+
+El estilo (`building:architecture`, o el estilo de Wikidata, o el año de construcción si es de 1930 en
+adelante) elige el remate de las torres: aguja en el gótico, cúpula con linterna en el barroco y el
+neoclásico, bulbo en el bizantino, pirámide en el resto. `roof:material` da el color del techo cuando
+falta `roof:colour` (cobre, pizarra, plomo, oro, zinc...).
+
+Si OSM ya dibuja la torre o el minarete como parte (`building:part` alta y delgada pegada al templo), no
+se agrega otra. Las partes de edificio muy chicas (pilares de un minarete, columnas de una galería) se
+conservan aunque midan menos de medio metro cuadrado.
+
+Cada grupo se puede apagar:
+
+```json
+{ "buildings": { "iconic": { "enabled": true, "temples": true, "skyscrapers": true, "malls": true, "arches": true, "setback_share": 0.5 } } }
+```
+
+`setback_share` es la fracción de rascacielos sin estilo conocido que llevan retranqueos.
+
+Los monumentos puntuales (`historic=memorial/monument`, `tourism=artwork`) llevan gradas, pedestal,
+placa de bronce mirando a la calle más cercana, cadenas alrededor de los grandes y focos en el suelo que
+los iluminan de noche. Una estatua ecuestre (`statue=equestrian`, o la palabra «ecuestre»/«equestrian»
+en el nombre o la descripción) lleva caballo y jinete. Una columna (`memorial=column`) lleva su figura
+arriba.
+
 ## Detalles de la calzada
 
 | Regla | Qué controla | Por omisión |

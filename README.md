@@ -561,6 +561,25 @@ Además:
 
 Todo lo de esta lista se quita con `--no-roof-details`. Los edificios emblemáticos no reciben pretil ni equipos.
 
+### Iglesias, mezquitas, rascacielos, malls y monumentos
+
+Además del material y el color, cada edificio icónico recibe las piezas que lo hacen reconocible, por
+reglas que sirven en cualquier país (detalle en [docs/reglas.md](docs/reglas.md#edificios-icónicos-buildingsiconic)):
+
+- **Templos.** Campanarios con vanos y remate según el estilo (aguja gótica, cúpula barroca, bulbo
+  ortodoxo), cúpula sobre el crucero, portal y rosetón; mezquitas con cúpula sobre tambor y minaretes;
+  pagodas y aleros en Asia oriental; shikhara en los templos hindúes. Si OSM ya dibuja la torre, se usa esa.
+- **Rascacielos.** Retranqueos, vestíbulo de doble altura, aguja, antena o helipuerto, y una corona
+  iluminada de noche.
+- **Centros comerciales.** Marquesina y acceso vidriado hacia la calle, el nombre en grande, bolardos,
+  claraboyas o estacionamiento en el techo.
+- **Monumentos.** Estatuas con brazos y piernas, estatuas ecuestres, obeliscos y columnas sobre gradas,
+  con placa de bronce, cadenas y focos que los iluminan de noche. Los arcos de triunfo tienen su vano.
+
+![Mezquita en El Cairo, rascacielos con retranqueos en Nueva York, catedral en Mumbai y monumentos](docs/iconicos.jpg)
+
+`stats.iconic_buildings` en el `.json` lista cada uno con su tipo, estilo y piezas.
+
 El `.json` lista cada edificio emblemático con su enlace a la foto y a la categoría de Commons con más
 fotos, pensado para quien quiera reemplazarlo después por un modelo hecho a mano. Con `--save-references`
 las fotos quedan además en una carpeta junto al modelo; cada una tiene su propia licencia y autor.

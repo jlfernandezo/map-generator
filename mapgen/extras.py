@@ -319,60 +319,181 @@ def headstone(seed: int) -> MeshBuilder:
     return m
 
 
-def figure(height: float = 2.2) -> MeshBuilder:
-    """Una figura humana estilizada, de bronce: cuerpo, hombros, cabeza."""
-    m = MeshBuilder()
-    rng = np.random.default_rng(int(height * 100))
+def figure(height: float = 2.2, seed: int = 0, mesh: MeshBuilder | None = None, at=(0.0, 0.0, 0.0), colour=BRONZE,
+           seated: bool = False) -> MeshBuilder:
+    """Una figura humana de bronce: piernas, torso, brazos (uno a veces alzado), cuello y cabeza.
+
+    ``seated``: a caballo, con las piernas abiertas a los lados."""
+    m = mesh if mesh is not None else MeshBuilder()
+    rng = np.random.default_rng(int(height * 100) + seed % 997)
     k = height / 1.8
-    props.tube(m, [[0, 0, 0], [0, 0, 0.9 * k], [0, 0, 1.45 * k]], [0.24 * k, 0.2 * k, 0.17 * k], 8, BRONZE)
-    props.tube(m, [[0, -0.25 * k, 1.4 * k], [0, 0.25 * k, 1.4 * k]], 0.07 * k, 6, BRONZE)
-    props.tube(m, [[0, 0.25 * k, 1.4 * k], [0.15 * k, 0.32 * k, 0.95 * k]], 0.055 * k, 5, BRONZE)
-    props.blob(m, [0, 0, 1.62 * k], [0.12 * k, 0.12 * k, 0.14 * k], rng, BRONZE, lump=0.05)
+    x, y, z = at
+    hip = z + (0.0 if seated else 0.85 * k)
+    if seated:
+        for side in (-1, 1):
+            props.tube(m, [[x, y + side * 0.12 * k, hip + 0.05 * k], [x + 0.12 * k, y + side * 0.32 * k, hip - 0.2 * k],
+                           [x + 0.05 * k, y + side * 0.3 * k, hip - 0.6 * k]], [0.08 * k, 0.07 * k, 0.05 * k], 6, colour)
+    else:
+        step = 0.06 * k * (1 if _hash(seed, 17) < 0.5 else -1)
+        for side in (-1, 1):
+            props.tube(m, [[x + side * step, y + side * 0.1 * k, z], [x, y + side * 0.1 * k, hip]], [0.075 * k, 0.09 * k], 6, colour)
+    props.tube(m, [[x, y, hip], [x, y, hip + 0.3 * k], [x, y, hip + 0.6 * k]], [0.17 * k, 0.15 * k, 0.19 * k], 8, colour)
+    shoulder = hip + 0.58 * k
+    props.tube(m, [[x, y - 0.22 * k, shoulder], [x, y + 0.22 * k, shoulder]], 0.075 * k, 6, colour)
+    raised = _hash(seed, 19) < 0.4
+    for side in (-1, 1):
+        if raised and side > 0:
+            path = [[x, y + 0.22 * k, shoulder], [x + 0.1 * k, y + 0.32 * k, shoulder + 0.3 * k], [x + 0.18 * k, y + 0.36 * k, shoulder + 0.6 * k]]
+        else:
+            path = [[x, y + side * 0.22 * k, shoulder], [x + 0.04 * k, y + side * 0.26 * k, shoulder - 0.28 * k],
+                    [x + 0.14 * k, y + side * 0.24 * k, shoulder - 0.5 * k]]
+        props.tube(m, path, [0.055 * k, 0.045 * k, 0.04 * k], 5, colour)
+    props.tube(m, [[x, y, shoulder], [x, y, shoulder + 0.1 * k]], 0.06 * k, 6, colour)
+    props.blob(m, [x, y, shoulder + 0.2 * k], [0.1 * k, 0.09 * k, 0.12 * k], rng, colour, lump=0.04)
     return m
 
 
-def monument(tags: dict, seed: int) -> MeshBuilder:
-    """Estatua sobre pedestal, obelisco o estela, según las etiquetas."""
-    m = MeshBuilder()
+def horse(mesh: MeshBuilder, at=(0.0, 0.0, 0.0), k: float = 1.0, seed: int = 0, colour=BRONZE) -> float:
+    """Un caballo mirando a +x: cuerpo, cuatro patas (una delantera alzada a veces), cuello, cabeza y cola.
+    Devuelve la altura del lomo, donde va el jinete."""
+    x, y, z = at
+    rng = np.random.default_rng(seed % 10_007)
+    back = z + 1.45 * k
+    props.blob(mesh, [x, y, back - 0.25 * k], [0.95 * k, 0.32 * k, 0.36 * k], rng, colour, lump=0.04)
+    rearing = _hash(seed, 23) < 0.35
+    for fx in (-0.7, 0.65):
+        for side in (-1, 1):
+            foot = [x + fx * k, y + side * 0.18 * k, z]
+            if rearing and fx > 0 and side > 0:
+                foot = [x + (fx + 0.35) * k, y + side * 0.18 * k, z + 0.75 * k]
+            props.tube(mesh, [[x + fx * k, y + side * 0.18 * k, back - 0.45 * k], [foot[0] - 0.05 * k, foot[1], (foot[2] + back - 0.45 * k) / 2],
+                              foot], [0.09 * k, 0.06 * k, 0.05 * k], 5, colour)
+    props.tube(mesh, [[x + 0.75 * k, y, back - 0.2 * k], [x + 1.05 * k, y, back + 0.35 * k]], [0.2 * k, 0.13 * k], 6, colour)
+    props.tube(mesh, [[x + 1.0 * k, y, back + 0.42 * k], [x + 1.45 * k, y, back + 0.15 * k]], [0.12 * k, 0.07 * k], 6, colour, cap=True)
+    props.tube(mesh, [[x - 0.95 * k, y, back - 0.15 * k], [x - 1.15 * k, y, back - 0.75 * k]], [0.07 * k, 0.03 * k], 5, colour)
+    return back
+
+
+EQUESTRIAN_WORDS = ("equestrian", "ecuestre", "équestre", "equestre", "reiterstandbild", "ruiterstandbeeld", "konny")
+
+
+def is_equestrian(tags: dict) -> bool:
+    if tags.get("statue") == "equestrian" or tags.get("artwork_type") == "equestrian_statue" or tags.get("memorial:type") == "equestrian":
+        return True
+    text = " ".join(str(tags.get(k, "")) for k in ("name", "description", "artwork_subject", "subject", "statue")).lower()
+    return any(w in text for w in EQUESTRIAN_WORDS)
+
+
+def _stepped_base(m: MeshBuilder, half: float, steps: int, rise: float = 0.18, tread: float = 0.35) -> float:
+    """Gradas de piedra bajo el pedestal: devuelve la altura de la última."""
+    z = 0.0
+    for i in range(steps):
+        h = half + (steps - 1 - i) * tread
+        props.box_mesh(m, [-h, -h, z], [h, h, z + rise], STONE if i % 2 == 0 else DARK_STONE)
+        z += rise
+    return z
+
+
+def _chains(m: MeshBuilder, radius: float, posts: int, seed: int) -> None:
+    """Postes de fierro con cadenas colgando entre ellos, alrededor del monumento."""
+    pts = [(radius * math.cos(2 * math.pi * (i + 0.5) / posts), radius * math.sin(2 * math.pi * (i + 0.5) / posts)) for i in range(posts)]
+    dark = (0.12, 0.12, 0.13)
+    for i, (x, y) in enumerate(pts):
+        props.tube(m, [[x, y, 0], [x, y, 0.75]], [0.07, 0.06], 6, dark, cap=True)
+        nx, ny = pts[(i + 1) % posts]
+        mid = [(x + nx) / 2, (y + ny) / 2, 0.45]
+        props.tube(m, [[x, y, 0.68], mid, [nx, ny, 0.68]], 0.018, 4, dark)
+
+
+def monument_parts(tags: dict, seed: int) -> dict:
+    """Las piezas de un monumento puntual: ``stone`` (pedestal, obelisco, gradas), ``bronze`` (figuras, placa, cadenas),
+    ``lights`` (focos en el suelo que lo iluminan de noche) y ``reach`` (el radio que ocupa)."""
+    stone, bronze, lights = MeshBuilder(), MeshBuilder(), MeshBuilder()
     kind = tags.get("memorial") or tags.get("artwork_type") or ""
     try:
         height = float(str(tags.get("height", "")).split()[0])
     except (ValueError, IndexError):
         height = 0.0
-    if tags.get("historic") == "monument" or kind == "obelisk" or kind == "column":
+    named = bool(tags.get("name") or tags.get("inscription"))
+    reach = 1.2
+    front = 0.0  # la placa mira a +x
+    equestrian = is_equestrian(tags) and kind not in ("obelisk", "column", "stone", "plaque")
+    if equestrian:
+        z = _stepped_base(stone, 2.0, 2)
+        props.box_mesh(stone, [-1.6, -0.75, z], [1.6, 0.75, z + 2.6], STONE)
+        props.box_mesh(stone, [-1.75, -0.9, z + 2.6], [1.75, 0.9, z + 2.85], DARK_STONE)
+        k = max(1.0, (height - z - 2.85) / 3.2) if height else 1.15
+        back = horse(bronze, (0.0, 0.0, z + 2.85), k, seed)
+        figure(1.8 * k, seed, bronze, (-0.05 * k, 0.0, back), seated=True)
+        top, half, reach = z + 2.85, 1.6, 3.6
+        _chains(bronze, 3.1, 8, seed)
+    elif tags.get("historic") == "monument" or kind in ("obelisk", "column"):
         h = height or 9.0
-        props.box_mesh(m, [-1.4, -1.4, 0], [1.4, 1.4, 0.6], STONE)
-        props.box_mesh(m, [-0.9, -0.9, 0.6], [0.9, 0.9, 2.2], STONE)
+        z = _stepped_base(stone, 1.4, 3 if h >= 12 else 2)
+        props.box_mesh(stone, [-1.1, -1.1, z], [1.1, 1.1, z + 0.4], DARK_STONE)
+        props.box_mesh(stone, [-0.9, -0.9, z + 0.4], [0.9, 0.9, z + 2.0], STONE)
+        props.box_mesh(stone, [-1.0, -1.0, z + 2.0], [1.0, 1.0, z + 2.2], DARK_STONE)
+        base = z + 2.2
         if kind == "column":
-            props.tube(m, [[0, 0, 2.2], [0, 0, h]], [0.55, 0.45], 12, STONE, cap=True)
+            props.tube(stone, [[0, 0, base], [0, 0, h - 0.6]], [0.55, 0.45], 12, STONE, cap=False)
+            props.box_mesh(stone, [-0.7, -0.7, h - 0.6], [0.7, 0.7, h - 0.3], DARK_STONE)  # el capitel
+            figure(2.4, seed, bronze, (0.0, 0.0, h - 0.3))
         else:
-            top = np.array([[-0.6, -0.6], [0.6, -0.6], [0.6, 0.6], [-0.6, 0.6]])
-            ring0 = np.column_stack([top, np.full(4, 2.2)])
-            ring1 = np.column_stack([top * 0.55, np.full(4, h - 1.0)])
+            sq = np.array([[-0.6, -0.6], [0.6, -0.6], [0.6, 0.6], [-0.6, 0.6]])
+            ring0 = np.column_stack([sq, np.full(4, base)])
+            ring1 = np.column_stack([sq * 0.55, np.full(4, h - 1.0)])
             for i in range(4):
                 j = (i + 1) % 4
                 quad = [ring0[i], ring0[j], ring1[j], ring1[i]]
                 n = np.cross(quad[1] - quad[0], quad[3] - quad[0])
-                m.add(quad, n / np.linalg.norm(n), [0, 1, 2, 0, 2, 3], None, STONE)
+                stone.add(quad, n / np.linalg.norm(n), [0, 1, 2, 0, 2, 3], None, STONE)
                 tip = [ring1[i], ring1[j], [0.0, 0.0, h]]
                 n = np.cross(np.subtract(tip[1], tip[0]), np.subtract(tip[2], tip[0]))
-                m.add(tip, n / np.linalg.norm(n), [0, 1, 2], None, STONE)
+                stone.add(tip, n / np.linalg.norm(n), [0, 1, 2], None, STONE)
+        top, half, reach = z + 2.0, 0.9, 2.8
+        if h >= 8:
+            _chains(bronze, 2.6, 8, seed)
     elif kind in ("statue", "bust", "sculpture") or tags.get("tourism") == "artwork":
-        base = 1.6 if kind != "sculpture" else 0.4
-        props.box_mesh(m, [-0.8, -0.8, 0], [0.8, 0.8, 0.3], STONE)
-        props.box_mesh(m, [-0.6, -0.6, 0.3], [0.6, 0.6, base], STONE)
-        if kind == "sculpture" or (tags.get("tourism") == "artwork" and kind not in ("statue", "bust")):
+        sculpture = kind == "sculpture" or (tags.get("tourism") == "artwork" and kind not in ("statue", "bust"))
+        z = 0.0 if sculpture else _stepped_base(stone, 0.95, 1)
+        base = z + (0.4 if sculpture else 1.6)
+        props.box_mesh(stone, [-0.8, -0.8, z], [0.8, 0.8, z + 0.3], STONE)
+        props.box_mesh(stone, [-0.6, -0.6, z + 0.3], [0.6, 0.6, base], STONE)
+        if sculpture:
             rng = np.random.default_rng(seed % 10_000)
-            props.blob(m, [0, 0, base + 1.0], [0.6, 0.5, 1.0], rng, (0.5, 0.5, 0.52), lump=0.35)
+            props.blob(stone, [0, 0, base + 1.0], [0.6, 0.5, 1.0], rng, (0.5, 0.5, 0.52), lump=0.35)
+        elif kind == "bust":
+            props.box_mesh(stone, [-0.3, -0.3, base], [0.3, 0.3, base + 0.5], STONE)
+            figure(1.6, seed, bronze, (0.0, 0.0, base + 0.5 - 0.85 * 1.6 / 1.8 - 0.58 * 1.6 / 1.8 + 0.05))
         else:
-            m_fig = figure(height or 2.2)
-            pos, nrm, uv, col, idx = m_fig.arrays()
-            m.add(pos + np.array([0, 0, base]), nrm, idx, uv, col)
+            figure(height or 2.2, seed, bronze, (0.0, 0.0, base))
+        top, half, reach = base, 0.6, 1.4
     elif kind == "plaque":
-        return m  # una placa va en un muro: no se dibuja suelta
+        return {"stone": stone, "bronze": bronze, "lights": lights, "reach": 0.0}  # una placa va en un muro: no se dibuja suelta
     else:  # memorial, estela, piedra
-        props.box_mesh(m, [-0.7, -0.4, 0], [0.7, 0.4, 0.2], STONE)
-        props.box_mesh(m, [-0.5, -0.12, 0.2], [0.5, 0.12, 1.4], DARK_STONE)
+        props.box_mesh(stone, [-0.7, -0.4, 0], [0.7, 0.4, 0.2], STONE)
+        props.box_mesh(stone, [-0.5, -0.12, 0.2], [0.5, 0.12, 1.4], DARK_STONE)
+        if named:
+            props.box_mesh(bronze, [-0.3, 0.12, 0.55], [0.3, 0.135, 1.0], BRONZE)
+        return {"stone": stone, "bronze": bronze, "lights": lights, "reach": 1.0}
+    if named or tags.get("historic"):  # la placa de bronce al frente del pedestal
+        lo = top * 0.35
+        props.box_mesh(bronze, [half, -min(0.45, half * 0.6), lo], [half + 0.03, min(0.45, half * 0.6), lo + 0.5], BRONZE)
+    for i in range(4):  # focos empotrados en el suelo, uno por esquina, apuntando arriba
+        a = math.pi / 4 + i * math.pi / 2
+        x, y = (half + 0.7) * math.cos(a) * 1.2, (half + 0.7) * math.sin(a) * 1.2
+        props.box_mesh(lights, [x - 0.12, y - 0.12, 0.0], [x + 0.12, y + 0.12, 0.08], (1.0, 0.85, 0.6))
+    return {"stone": stone, "bronze": bronze, "lights": lights, "reach": reach}
+
+
+def monument(tags: dict, seed: int) -> MeshBuilder:
+    """Estatua sobre pedestal, obelisco o estela, según las etiquetas (todas las piezas en una malla)."""
+    parts = monument_parts(tags, seed)
+    m = MeshBuilder()
+    for key in ("stone", "bronze"):
+        if not parts[key].empty:
+            pos, nrm, uv, col, idx = parts[key].arrays()
+            m.add(pos, nrm, idx, uv, col)
     return m
 
 
@@ -474,8 +595,11 @@ def build(features: list[Feature], details: list[Feature], hf, area, blocked=Non
     ``ground(xs, ys)`` da la altura del suelo pisable (con veredas); sin ella, la del terreno."""
     ground = ground or hf.sample
     objects, paint_mesh, courts, water = MeshBuilder(), MeshBuilder(), MeshBuilder(), MeshBuilder()
+    bronze, uplights = MeshBuilder(), MeshBuilder()
     paint, taken = [], []
-    counts = {"parking_lines": 0, "pitches": 0, "playgrounds": 0, "headstones": 0, "fountains": 0, "monuments": 0}
+    counts = {"parking_lines": 0, "pitches": 0, "playgrounds": 0, "headstones": 0, "fountains": 0, "monuments": 0, "equestrian": 0}
+    roads = [f for f in features if f.kind == "road" and f.geom.geom_type == "LineString"]
+    road_tree = shapely.STRtree([f.geom for f in roads]) if roads else None
     bounds = area.bounds
 
     def z_at(x: float, y: float, r: float = 0.6) -> float:
@@ -538,16 +662,27 @@ def build(features: list[Feature], details: list[Feature], hf, area, blocked=Non
         elif f.kind == "monument" and f.geom.geom_type == "Point":
             if carriage is not None and carriage.contains(f.geom):
                 continue
-            part = monument(f.tags, f.osm_id)
-            if part.empty:
+            parts = monument_parts(f.tags, f.osm_id)
+            if parts["stone"].empty and parts["bronze"].empty:
                 continue
-            put(part, f.geom.x, f.geom.y, _hash(f.osm_id, 13) * 2 * math.pi, 1.2)
-            taken.append(f.geom.buffer(1.6))
+            yaw = _hash(f.osm_id, 13) * 2 * math.pi
+            road = _nearest_road(f.geom, roads, road_tree, 40.0) if roads else None
+            if road is not None:  # la placa y la figura miran a la calle más cercana
+                near = road[0].geom.interpolate(road[0].geom.project(f.geom))
+                yaw = math.atan2(near.y - f.geom.y, near.x - f.geom.x)
+            z = z_at(f.geom.x, f.geom.y, max(0.6, parts["reach"] * 0.6)) - 0.02
+            for key, target in (("stone", objects), ("bronze", bronze), ("lights", uplights)):
+                if not parts[key].empty:
+                    _place(target, parts[key], (f.geom.x, f.geom.y), yaw, z)
+            taken.append(f.geom.buffer(parts["reach"] + 0.4))
             counts["monuments"] += 1
+            if is_equestrian(f.tags):
+                counts["equestrian"] += 1
     if paint:
         layers.drape(paint_mesh, unary_union(paint).intersection(area), hf, bounds, cell, PAINT_LIFT, 1.0, [0.95, 0.95, 0.92])
     keep_out = unary_union(taken) if taken else None
-    return {"objects": objects, "paint": paint_mesh, "courts": courts, "water": water, "keep_out": keep_out, "counts": counts}
+    return {"objects": objects, "paint": paint_mesh, "courts": courts, "water": water, "keep_out": keep_out, "counts": counts,
+            "bronze": bronze, "uplights": uplights}
 
 
 # ------------------------------------------------------------------------- calle y tránsito (grupo B)
