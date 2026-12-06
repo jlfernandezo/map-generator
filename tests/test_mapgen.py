@@ -1333,6 +1333,9 @@ def test_baked_copies_are_grouped_in_space(tmp_path):
     assert sum(len(g) for g in groups) == 900 and max(len(g) for g in groups) <= 100
     spans = [np.ptp(g[:, :2], axis=0).max() for g in groups]
     assert max(spans) < 600  # grupos compactos, no franjas a lo largo de todo el mapa
+    # con pocas copias igual se parte en trozos de ~150 m: Godot descarta lo que no ve (frustum) y lo lejano
+    wide = spatial_groups(inst, 900)
+    assert len(wide) > 1 and max(np.ptp(g[:, :2], axis=0).max() for g in wide) <= 160
 
     model = MeshBuilder()
     props.blob(model, [0, 0, 2], [1, 1, 1], rng, (1, 1, 1))  # 42 vértices por copia
@@ -1345,6 +1348,27 @@ def test_baked_copies_are_grouped_in_space(tmp_path):
         for prim in mesh["primitives"]:
             assert doc["accessors"][prim["indices"]]["componentType"] == 5123
     assert sum(doc["accessors"][p["indices"]]["count"] for m in doc["meshes"] for p in m["primitives"]) == 2700 * 80 * 3
+
+
+def test_small_things_carry_a_view_range_for_godot(tmp_path):
+    from mapgen.gltf import view_range
+
+    assert view_range("Grass_3") == {"mapgen_range": 80.0, "mapgen_shadow": False}
+    assert view_range("TreePitGrates")["mapgen_range"] == 120.0  # el prefijo más largo gana
+    assert not view_range("Buildings") and not view_range("Trees_broadleaf")
+    model = MeshBuilder()
+    props.blob(model, [0, 0, 1], [1, 1, 1], np.random.default_rng(0), (1, 1, 1))
+    inst = np.array([[0.0, 0.0, 0.0, 0.0, 1.0, 1.0], [5.0, 5.0, 0.0, 0.0, 1.0, 1.0]])
+    path = tmp_path / "bins.glb"
+    write_glb(str(path), [Node("WasteBins", [(model, 0)], inst), Node("Buildings", [(model, 0)])], [Material("M")])
+    doc = _glb_doc(path)
+    ranged = [n for n in doc["nodes"] if n.get("extras", {}).get("mapgen_range")]
+    assert ranged and all(n["name"].startswith("WasteBins") for n in ranged)
+    assert not any(n["name"] == "Buildings" and "mapgen_range" in n.get("extras", {}) for n in doc["nodes"])
+    from pathlib import Path
+
+    addon = Path(__file__).parent.parent / "docs/godot/addons/mapgen"
+    assert (addon / "view_ranges.gd").exists() and "view_ranges.gd" in (addon / "plugin.gd").read_text()
 
 
 # --------------------------------------------------------------- mapa en partes

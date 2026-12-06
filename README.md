@@ -663,9 +663,13 @@ El `.glb` guarda cada dato en el formato más chico que no cambia lo que se ve:
 - los vértices repetidos se unen;
 - el color por vértice va en un byte por canal, las UV en 16 bits cuando caben entre 0 y 1, y los
   índices en 16 bits en las mallas de menos de 65.536 vértices;
-- las copias fundidas de árboles y mobiliario se reparten en grupos compactos en el espacio (bajo un
-  nodo con el nombre de siempre, `Trees_broadleaf_1/Trees_broadleaf_1_00`…): el motor deja de dibujar
-  los grupos que no se ven;
+- las copias de árboles y mobiliario (fundidas o con `--instancing`) se reparten en grupos de 150 m
+  como máximo (bajo un nodo con el nombre de siempre, `Trees_broadleaf_1/Trees_broadleaf_1_00`…): el
+  motor deja de dibujar los grupos que quedan fuera de la vista;
+- lo chico lleva en sus `extras` una distancia de dibujo (`mapgen_range`) y si proyecta sombra
+  (`mapgen_shadow`): pasto 80 m, alcorques 120 m, bolardos 150 m, basureros y bicicleteros 180 m,
+  bancas 220 m, autos estacionados 450 m, botes 700 m; pasto, alcorques y bolardos sin sombra. Con el
+  complemento de Godot pasan a `visibility_range_end` y `cast_shadow` al importar;
 - donde hay bosque, los modelos que más se repiten se simplifican hasta que todas las copias sumen
   cerca de `--copy-triangles` triángulos (500.000). Cada modelo conserva al menos un cuarto de sus
   triángulos y no se tocan bordes ni costuras. `--copy-triangles 0` lo desactiva.
@@ -685,6 +689,19 @@ Medido con `--no-photos` (antes → ahora):
 En ciudad, más de la mitad de lo que queda son las texturas (7 a 10 MB: unas 35 a 45 imágenes de
 1024 px). `--texture-size 512` las deja en cerca de un cuarto. Para bosques, lo más liviano sigue
 siendo `--instancing` con el complemento de Godot.
+
+### Rendimiento en Godot
+
+Medido en París (Pont Neuf, 300 m de radio, Forward+), con el complemento activado:
+
+| Vista | Antes: llamadas de dibujo / triángulos / dibujos de sombra | Ahora |
+|---|---|---|
+| A pie de calle | 153 / 613.000 / 617 | 279 / 302.000 / 972 |
+| Desde lo alto | 200 / 407.000 / — | 389 / 306.000 / 478 |
+
+A pie de calle se dibuja la mitad de triángulos: los grupos lejanos de árboles y mobiliario quedan
+fuera de la vista o de su distancia de dibujo. Hay más llamadas de dibujo (son grupos más chicos),
+pero cada una es liviana. Sin el complemento el mapa se ve igual; solo no se recortan las distancias.
 
 ## Mapas grandes por partes
 
@@ -929,6 +946,8 @@ línea de comandos.
 El complemento trae además:
 
 - `gpu_instancing.gd`: hace que Godot lea los árboles y el mobiliario de `--instancing` como `MultiMeshInstance3D`.
+- `view_ranges.gd`: al importar, da a pasto, alcorques y mobiliario su distancia de dibujo y les quita
+  la sombra donde no aporta (ver [Rendimiento en Godot](#rendimiento-en-godot)).
 - `mapgen_night.gd` y `mapgen_traffic.gd`: los scripts de noche y de semáforos. Como hijos del mapa
   no necesitan configuración; en otro lugar, asígnales el mapa en `map`.
 - `mapgen_environment.gd`: sol con sombras, cielo, niebla de distancia y oclusión, según la hora.

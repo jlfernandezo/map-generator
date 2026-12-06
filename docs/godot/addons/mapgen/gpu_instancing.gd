@@ -13,21 +13,39 @@ func _get_supported_extensions() -> PackedStringArray:
 	return PackedStringArray([EXTENSION])
 
 
+## Distancia de dibujo y sombra que mapgen anota en los ``extras`` de lo chico (pasto, mobiliario, alcorques):
+## más allá de ``mapgen_range`` metros no se dibuja, y lo que no aporta sombra no la proyecta.
+static func apply_view_range(node: Node, extras: Dictionary) -> void:
+	if not (node is GeometryInstance3D or node is ImporterMeshInstance3D):
+		return
+	if extras.has("mapgen_range"):
+		node.set("visibility_range_end", float(extras["mapgen_range"]))
+		node.set("visibility_range_end_margin", 10.0)
+	if extras.has("mapgen_shadow") and not bool(extras["mapgen_shadow"]):
+		node.set("cast_shadow", GeometryInstance3D.SHADOW_CASTING_SETTING_OFF)
+
+
 ## Nombres de los nodos con la extensión, anotados al ir creándose: en Godot 4.5 ``state.get_scene_node()`` ya no
 ## los da en ``_import_post`` y el nodo que llega a ``_import_node`` se reemplaza después. Al final se buscan por
 ## nombre en la escena terminada.
 var _pending: Array = []
+var _ranges: Array = []  # [nombre, extras] con distancia de dibujo o sin sombra: al cargar un mapa con el juego andando
+## (en el editor lo aplica ``view_ranges.gd``, después de que Godot convierte las mallas)
 
 
 func _import_preflight(_state: GLTFState, _extensions: PackedStringArray) -> Error:
 	_pending.clear()
+	_ranges.clear()
 	return OK
 
 
 func _import_node(_state: GLTFState, _gltf_node: GLTFNode, json: Dictionary, node: Node) -> Error:
+	var extras: Dictionary = json.get("extras", {})
+	if extras.has("mapgen_range") or extras.has("mapgen_shadow"):
+		_ranges.append([String(node.name), extras])
 	var extensions: Dictionary = json.get("extensions", {})
 	if extensions.has(EXTENSION):
-		_pending.append([String(node.name), extensions[EXTENSION].get("attributes", {})])
+		_pending.append([String(node.name), extensions[EXTENSION].get("attributes", {}), json.get("extras", {})])
 	return OK
 
 
@@ -38,6 +56,10 @@ func _import_post(state: GLTFState, root: Node) -> Error:
 	for found in root.find_children("*", "", true, false):
 		if found is ImporterMeshInstance3D or found is MeshInstance3D:
 			by_name.get_or_add(String(found.name), []).append(found)
+	for entry in _ranges:
+		for found in by_name.get(entry[0], []):
+			apply_view_range(found, entry[1])
+	_ranges.clear()
 	for entry in pending:
 		var matches: Array = by_name.get(entry[0], [])
 		if matches.is_empty():
@@ -71,6 +93,9 @@ func _import_post(state: GLTFState, root: Node) -> Error:
 		var copies := MultiMeshInstance3D.new()
 		copies.multimesh = multimesh
 		copies.transform = node.transform
+		var extras: Dictionary = entry[2] if entry.size() > 2 else {}
+		copies.set_meta("extras", extras)
+		apply_view_range(copies, extras)
 		var name := node.name
 		node.replace_by(copies)
 		copies.name = name

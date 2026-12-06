@@ -148,16 +148,50 @@ def bake_instances(mesh: MeshBuilder, instances: np.ndarray) -> MeshBuilder:
     return out
 
 
-def spatial_groups(instances: np.ndarray, size: int) -> list[np.ndarray]:
-    """Reparte las copias en grupos compactos en el espacio, de a lo más ``size`` cada uno.
+GROUP_SPAN = 150.0  # lado máximo de un grupo de copias, en metros
 
-    Corta por la mitad a lo largo del lado más largo, una y otra vez. Cada grupo fundido queda como una
-    malla aparte: el motor deja de dibujar las que no se ven y sus índices caben en 16 bits.
+
+# Hasta qué distancia vale la pena dibujar cada cosa chica, y si proyecta sombra. Va en los ``extras`` de cada
+# nodo (``mapgen_range`` en metros, ``mapgen_shadow``); el complemento de Godot lo pasa a ``visibility_range_end``
+# y ``cast_shadow`` al importar. Lo que no está aquí se ve a toda distancia.
+VIEW_RANGES = {
+    "Grass": (80.0, False),
+    "TreePits": (120.0, False),
+    "TreePitGrates": (120.0, False),
+    "WasteBins": (180.0, True),
+    "PostBoxes": (180.0, True),
+    "DrinkingFountains": (180.0, True),
+    "BikeParking": (180.0, True),
+    "Bollards": (150.0, False),
+    "Benches": (220.0, True),
+    "Details": (350.0, True),
+    "Trees_shrub": (300.0, True),
+    "ParkedCars": (450.0, True),
+    "Boats": (700.0, True),
+}
+
+
+def view_range(name: str) -> dict | None:
+    """``extras`` de distancia de dibujo y sombra para un nodo, según el comienzo de su nombre."""
+    for prefix in sorted(VIEW_RANGES, key=len, reverse=True):
+        if name.startswith(prefix):
+            far, shadow = VIEW_RANGES[prefix]
+            return {"mapgen_range": far, "mapgen_shadow": shadow}
+    return None
+
+
+def spatial_groups(instances: np.ndarray, size: int, span: float = GROUP_SPAN) -> list[np.ndarray]:
+    """Reparte las copias en grupos compactos en el espacio, de a lo más ``size`` cada uno y de no más de
+    ``span`` metros de lado.
+
+    Corta por la mitad a lo largo del lado más largo, una y otra vez. Cada grupo queda como una malla (o un
+    conjunto de copias) aparte: el motor deja de dibujar los que no se ven o quedan lejos, y sus índices
+    caben en 16 bits.
     """
     instances = np.asarray(instances, dtype=np.float64)
-    if len(instances) <= max(1, size):
+    spans = instances[:, :2].max(axis=0) - instances[:, :2].min(axis=0) if len(instances) else np.zeros(2)
+    if len(instances) <= 1 or (len(instances) <= max(1, size) and spans.max() <= span):
         return [instances]
-    spans = instances[:, :2].max(axis=0) - instances[:, :2].min(axis=0)
     order = np.argsort(instances[:, int(np.argmax(spans))], kind="stable")
     half = len(order) // 2
     return spatial_groups(instances[order[:half]], size) + spatial_groups(instances[order[half:]], size)
@@ -387,9 +421,9 @@ def write_glb(
             return finish(node, mesh_cache[shared], kids)
         if instances is not None and len(instances) == 0:
             return None
-        if instances is not None and not instancing and compact:
+        if instances is not None and (instancing or compact):
             widest = max((len(mesh.arrays()[0]) for mesh, _ in node.primitives if not mesh.empty), default=0)
-            groups = spatial_groups(instances, 65535 // widest) if widest else []
+            groups = spatial_groups(instances, len(instances) if instancing else 65535 // widest) if widest else []
             if len(groups) > 1:
                 # Un bosque fundido en una sola malla se dibujaría entero siempre: va en grupos bajo un nodo con el nombre de siempre.
                 for number, group in enumerate(groups):
@@ -453,6 +487,10 @@ def write_glb(
 
     def finish(node: Node, mesh_index: int | None, kids: list[int], entry: dict | None = None) -> int:
         entry = entry or {"name": node.name}
+        if mesh_index is not None or "mesh" in entry:
+            seen = view_range(node.name)
+            if seen is not None:
+                entry.setdefault("extras", {}).update(seen)
         if mesh_index is not None:
             entry["mesh"] = mesh_index
         if kids:
@@ -462,7 +500,7 @@ def write_glb(
             entry["translation"] = [float(v) for v in _to_gltf_axes(np.array([[x, y, z]], dtype=np.float64))[0]]
             entry["rotation"] = [0.0, float(np.sin(yaw / 2)), 0.0, float(np.cos(yaw / 2))]
         if node.extras:
-            entry["extras"] = node.extras
+            entry["extras"] = {**entry.get("extras", {}), **node.extras}
         gl_nodes.append(entry)
         return len(gl_nodes) - 1
 
