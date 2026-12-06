@@ -21,7 +21,7 @@ lugar del mundo: los datos son abiertos y de cobertura global.
 | Mobiliario | OpenStreetMap + reglas | Faroles, semáforos, bancas, paraderos, bolardos y señales (PARE, ceda el paso, velocidad máxima) |
 | Agua y mar | OpenStreetMap | Mallas planas; el mar se aplana a nivel 0 |
 | Edificios que faltan | Microsoft Global ML Building Footprints | Donde OSM no tiene un edificio, se usa su planta detectada en imágenes aéreas |
-| Puentes | OpenStreetMap + relieve | Tablero elevado con rampas, barandas y pilares; pasos sobre nivel de varios pisos; los túneles no se dibujan |
+| Puentes y túneles | OpenStreetMap + relieve | Tablero elevado con rampas, barandas y pilares; pasos sobre nivel de varios pisos; bocas de túnel con rampa o escalera |
 | Rejas, muros y setos | OpenStreetMap (`barrier=*`) | Siguen el terreno, con el alto etiquetado; dejan libre el paso de las calles |
 | Árboles | OpenStreetMap + imagen satelital como referencia | Hoja ancha, coníferas y palmeras según la especie etiquetada; relleno de bosques y parques |
 
@@ -1031,7 +1031,8 @@ calle o una vía férrea, sube 5,5 m por cada nivel (`layer`); sobre agua, al me
 hace con rampas de 7 %: cuando la calle que llega al puente no tiene cruces cerca, la rampa empieza en
 ella, como terraplén con muros; lo que falte se resuelve dentro del puente. Cada puente lleva
 barandas, pilares donde queda alto y su demarcación. En el `.json`, las vías sobre puente vienen con
-`"bridge": true` y la altura real de cada punto. Las vías en túnel (`tunnel=yes`) no se dibujan.
+`"bridge": true` y la altura real de cada punto. Las vías en túnel (`tunnel=yes`) no se dibujan, pero sí
+su boca (ver abajo).
 
 Sobre el agua el tablero nunca queda a ras, y los faroles o bancas que OpenStreetMap dibuja en un
 puente se apoyan en él. El catálogo de huellas que completa los edificios faltantes suele confundir
@@ -1039,6 +1040,26 @@ barcos y puentes con edificios: se descarta todo lo que cae sobre agua o está a
 
 Las rejas, muros, muros de contención, setos y defensas camineras (`barrier=*`) se levantan siguiendo
 el terreno, con el alto de la etiqueta `height` o uno típico. Las rejas usan una textura calada.
+
+### Bocas de túnel
+
+![Rampas a estacionamientos subterráneos y bajadas al metro](docs/tuneles.jpg)
+
+Donde una vía de OpenStreetMap entra bajo tierra (`tunnel=yes`) y se junta con una vía a cielo abierto,
+se cava la boca (nodo `TunnelPortals`):
+
+- **Autos:** una rampa entre muros de hormigón que baja por la vía que llega hasta la boca, oscura,
+  con el túnel que sigue hacia adentro. Pendiente de 12 % en calles de servicio y estacionamientos, 8 %
+  en calles y 6 % en avenidas y autopistas; altura libre de 2,4 m, 4,2 m y 4,6 m.
+- **Peatones** (veredas, sendas y escaleras en túnel): una escalera con baranda por los lados y sobre la boca.
+- La boca queda donde el suelo ya tapa la altura libre y la losa. Si la vía que llega no da el largo
+  (un cruce, un edificio o el agua antes), la zanja baja por el túnel mismo.
+- El terreno, el pavimento, el pasto y los parches de suelo tienen un hoyo justo sobre la zanja, y ahí
+  no van árboles, faroles, señales ni mobiliario.
+- Si no cabe una boca entera bajo el suelo, la vía queda como antes: un cajón de hormigón asomado se ve peor.
+
+Se desactiva con la regla `portals.enabled`. Un paso cubierto bajo un edificio (`tunnel=building_passage`)
+no lleva boca.
 
 ## Iluminación de noche
 
@@ -1297,7 +1318,9 @@ elegir un nodo de `entry_nodes("car")` como origen y uno de `exit_nodes("car")` 
 - **Godot se probó con *Compatibility* y *Forward+*** (4.5, sin tarjeta gráfica): en *Mobile*, la intensidad de las luces puede necesitar ajuste con `lamp_energy`.
 - **Los semáforos no distinguen giros ni peatones:** cada cruce tiene solo dos fases. Las ventanas encendidas se repiten con la textura de la fachada (dos patrones por estilo).
 
-- **Los túneles no tienen boca:** la vía simplemente desaparece.
+- **Bocas de túnel:** solo donde el túnel se junta en OSM con una vía a cielo abierto y hay lugar para la
+  zanja. La boca es genérica (sin portón, letrero ni luces) y una entrada de metro dentro de un edificio
+  no se dibuja.
 - **El terraplén ferroviario es un muro**, no un talud de tierra, y el terreno no se excava: una vía en trinchera queda a nivel.
 - **El tranvía siempre va a ras**, aunque en la realidad corra sobre balasto o pasto en su propia faja. No hay catenarias, desvíos con agujas ni topes.
 - **Las flechas y las pistas especiales dependen de OSM.** Donde nadie anotó `turn:lanes`, ciclovías o estacionamientos, la calle queda solo con sus líneas de pista. Las pistas de viraje central (`lanes:both_ways`) no se distinguen.

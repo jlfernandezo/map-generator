@@ -156,6 +156,7 @@ tendido en el trópico. Con `false` la tabla se usa tal cual en todo el mundo:
 | `grass.enabled`, `spacing`, `max` | Matas de pasto en prados del campo y en los bordes de los céspedes; distancia entre matas y tope | sí, 1,2 m, 12 000 |
 | `parked_cars.max`, `occupancy` | Con `--parked-cars`: tope de autos y fracción de los puestos que se ocupa | 500, 0,6 |
 | `quays.enabled` | Muelles verticales donde el agua de la ciudad toca suelo duro | sí |
+| `portals.enabled` | Bocas de túnel: rampa o escalera bajo el suelo hasta donde la vía entra al túnel | sí |
 | `boats.enabled`, `max` | Botes amarrados donde OSM marca marinas y amarres; tope de botes | sí, 400 |
 | `street_items.enabled`, `generated_bins`, `max`, `max_bikes` | Basureros, bicicleteros, buzones y bebederos de OSM; si se agregan basureros junto a bancos y paraderos; topes de objetos y de bicicletas | sí, sí, 600, 200 |
 

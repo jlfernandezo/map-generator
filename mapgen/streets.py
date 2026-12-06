@@ -592,8 +592,10 @@ def build_streets(
     urban: bool = True,
     looks_unpaved=None,
     reserved=None,
+    holes=None,
 ) -> Streets:
-    """Calles completas. ``reserved`` es suelo que ocupa otra cosa (la faja del tranvía): ahí no va vereda ni bandejón."""
+    """Calles completas. ``reserved`` es suelo que ocupa otra cosa (la faja del tranvía): ahí no va vereda ni bandejón.
+    ``holes`` es suelo que se cava (la zanja de una boca de túnel): ahí no se pavimenta nada."""
     result = Streets()
     bounds = area.bounds
     style = country_style(rules)
@@ -903,6 +905,11 @@ def build_streets(
                                 white.append(roadmarks.place(roadmarks.arrow(move, arrow_length), x, y, tx, ty))
 
     # ---- mallas
+    def drape(mesh, geom, *args, **kwargs):
+        if holes is not None and not holes.is_empty and not geom.is_empty:
+            geom = geom.difference(holes)
+        layers.drape(mesh, geom, *args, **kwargs)
+
     road_mesh, walk_mesh, path_mesh, mark_mesh = MeshBuilder(), MeshBuilder(), MeshBuilder(), MeshBuilder()
     colour_mesh, median_mesh = MeshBuilder(), MeshBuilder()
     solid = [w for w in roads if not w.unpaved]
@@ -913,14 +920,14 @@ def build_streets(
         zone = unary_union(bands).intersection(paved)
         if not zone.is_empty:
             paved = paved.difference(zone)
-            layers.drape(colour_mesh, zone, hf, bounds, cell, ROAD_OFFSET, 4.0, list(colour))
-    layers.drape(road_mesh, paved, hf, bounds, cell, ROAD_OFFSET, 4.0, kind="paved")
+            drape(colour_mesh, zone, hf, bounds, cell, ROAD_OFFSET, 4.0, list(colour))
+    drape(road_mesh, paved, hf, bounds, cell, ROAD_OFFSET, 4.0, kind="paved")
     gravel_mesh = MeshBuilder()
     gravel = layers.buffer_lines([(w.line, w.width) for w in roads if w.unpaved], area)
     if not gravel.is_empty:
-        layers.drape(gravel_mesh, gravel.difference(paved) if not paved.is_empty else gravel, hf, bounds, cell, ROAD_OFFSET - 0.02, 3.0)
+        drape(gravel_mesh, gravel.difference(paved) if not paved.is_empty else gravel, hf, bounds, cell, ROAD_OFFSET - 0.02, 3.0)
     if not sidewalks.is_empty:
-        layers.drape(walk_mesh, sidewalks, hf, bounds, cell, sidewalk_top, 2.0, kind="paved")
+        drape(walk_mesh, sidewalks, hf, bounds, cell, sidewalk_top, 2.0, kind="paved")
         _add_curb(walk_mesh, sidewalks, hf, sidewalk_top, -0.15, cell)
     for _, inner, outer in notches:
         # Rebaje de solera: una rampa desde la calzada hasta la vereda.
@@ -928,10 +935,10 @@ def build_streets(
         z = hf.sample(xy[:, 0], xy[:, 1]) + np.array([ROAD_OFFSET + 0.01, ROAD_OFFSET + 0.01, sidewalk_top, sidewalk_top])
         walk_mesh.add(np.column_stack([xy, z]), layers.UP, [0, 1, 2, 0, 2, 3] if Polygon(xy).exterior.is_ccw else [0, 2, 1, 0, 3, 2], xy / 2.0, [0.86, 0.86, 0.86])
     if not grass.is_empty:
-        layers.drape(median_mesh, grass, hf, bounds, cell, sidewalk_top, 3.0)
+        drape(median_mesh, grass, hf, bounds, cell, sidewalk_top, 3.0)
         _add_curb(walk_mesh, grass, hf, sidewalk_top, -0.15, cell)
     if not tracks.is_empty:
-        layers.drape(colour_mesh, tracks, hf, bounds, cell, sidewalk_top, 4.0, list(cycle_colour) if cycle_colour else [0.3, 0.3, 0.3])
+        drape(colour_mesh, tracks, hf, bounds, cell, sidewalk_top, 4.0, list(cycle_colour) if cycle_colour else [0.3, 0.3, 0.3])
         _add_curb(colour_mesh, tracks, hf, sidewalk_top, -0.15, cell)
     walkable = [w for w in paths if not (w.highway == "cycleway" and cycle_colour and cycle_rule["colour_paths"])]
     taken = unary_union([carriage, result._raised])
@@ -941,14 +948,14 @@ def build_streets(
     if not plaza.is_empty:
         # Una plaza se pavimenta entera, no solo la franja de su contorno; y lleva guardas de otra piedra.
         paths_geom = unary_union([paths_geom, plaza])
-        layers.drape(plaza_mesh, plaza_bands(plaza), hf, bounds, cell, 0.095, 2.0, [0.62, 0.6, 0.57], kind="paved")
-    layers.drape(path_mesh, paths_geom, hf, bounds, cell, 0.09, 2.0, kind="paved")
+        drape(plaza_mesh, plaza_bands(plaza), hf, bounds, cell, 0.095, 2.0, [0.62, 0.6, 0.57], kind="paved")
+    drape(path_mesh, paths_geom, hf, bounds, cell, 0.09, 2.0, kind="paved")
     result.paths = paths_geom
     if len(walkable) < len(paths):
         riding = [w for w in paths if w not in walkable]
         path_paint: list = []
         cycle_geom = layers.buffer_lines([(w.line, w.width) for w in riding], area).difference(unary_union([taken, paths_geom]))
-        layers.drape(colour_mesh, cycle_geom, hf, bounds, cell, 0.09, 4.0, list(cycle_colour))
+        drape(colour_mesh, cycle_geom, hf, bounds, cell, 0.09, 4.0, list(cycle_colour))
         for w in riding:
             # Eje segmentado en las ciclovías de doble sentido y un símbolo de bicicleta cada tanto.
             visible = _lines(w.line.intersection(area).difference(taken))

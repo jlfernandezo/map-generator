@@ -69,6 +69,7 @@ DEFAULT_RULES: dict = {
     # Mobiliario menor: basureros, bicicleteros, buzones y bebederos de OSM; y un basurero junto a los
     # paraderos y a parte de las bancas cuando OSM no trae ninguno cerca.
     "quays": {"enabled": True},
+    "portals": {"enabled": True},
     "boats": {"enabled": True, "max": 400},
     "street_items": {"enabled": True, "generated_bins": True, "max": 600, "max_bikes": 200},
     "markings": {

@@ -21,7 +21,7 @@ from shapely.ops import nearest_points, unary_union
 from . import footprints as ml_footprints
 from . import catalog as material_catalog
 from . import barriers, climate, facades, ground, landmarks, layers, lod, photos, props, textures
-from . import boats, places, roadgraph, streetlife
+from . import boats, places, portals as tunnel_portals, roadgraph, streetlife
 from . import tiles as tile_export
 from . import quays as quay_walls
 from . import water as water_levels
@@ -357,6 +357,13 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
         if quays is not None:
             hf = quays.field
             levels.hf = hf
+    # Bocas de túnel: la zanja que baja hasta donde la vía entra bajo tierra. El terreno y los suelos se recortan ahí.
+    portal_plan = None
+    if opts.roads and rules["portals"]["enabled"]:
+        wet_lines = [f.geom.buffer(3.0) for f in features if f.kind == "waterway" and f.geom.geom_type == "LineString"]
+        no_dig = unary_union([open_water, *wet_lines]) if wet_lines or not open_water.is_empty else None
+        portal_plan = tunnel_portals.plan(features, hf, piece.clip if piece else area, [rec["poly"] for rec in records], no_dig,
+                                          quays.cells if quays is not None else None, rules)  # fmt: skip
     bed = HeightField(hf.x0, hf.y0, hf.dx, hf.dy, hf.heights.copy())
     if not open_water.is_empty:
         gx, gy = np.meshgrid(hf.x0 + np.arange(hf.nx) * hf.dx, hf.y0 + np.arange(hf.ny) * hf.dy)
@@ -472,7 +479,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                 chunk.uv_size = base_size
                 chunks.append(chunk)
                 mesh = layers.build_terrain(bed, chunk, cx * cells, (cx + 1) * cells, cy * cells, (cy + 1) * cells, ground_tint(base_class, base_mean),
-                                            ground.CLASSES[base_class], quays=quays)  # fmt: skip
+                                            ground.CLASSES[base_class], quays=quays, portals=portal_plan)  # fmt: skip
                 nodes.append(Node(f"Terrain_{chunk.name}{col}", [(mesh, chunk.material)]))
                 # Parches de los otros suelos: primero las áreas de OSM (borde exacto), después lo leído en la imagen.
                 cell_box = box(x0, y0, x0 + chunk_len, y0 + chunk_len)
@@ -510,6 +517,8 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                     patch = unary_union(parts)
                     if quays is not None:  # junto a un muelle el suelo termina en el canto: no baja al fondo del agua
                         patch = patch.difference(quays.water)
+                    if portal_plan is not None:
+                        patch = patch.difference(portal_plan.hole)
                     layers.drape(patch_mesh, patch, bed, bounds, overlay_cell, 0.025, size_m, ground_tint(index, mean), ground.CLASSES[index])
                     if not patch_mesh.empty:
                         prims.append((patch_mesh, mat))
@@ -531,7 +540,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                 materials.append(Material(f"Satellite_{cx}_{cy}", image=_jpeg(img), roughness=0.95))
             chunk = layers.Chunk(cx, cy, x0, y0, x0 + chunk_len, y0 + chunk_len, len(materials) - 1)
             chunks.append(chunk)
-            mesh = layers.build_terrain(bed, chunk, cx * cells, (cx + 1) * cells, cy * cells, (cy + 1) * cells, quays=quays)
+            mesh = layers.build_terrain(bed, chunk, cx * cells, (cx + 1) * cells, cy * cells, (cy + 1) * cells, quays=quays, portals=portal_plan)
             nodes.append(Node(f"Terrain_{chunk.name}{col}", [(mesh, chunk.material)]))
 
     # ---- clima: decide la vegetación sin etiquetar y el techo normal de las casas
@@ -1086,14 +1095,35 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
         nodes.append(Node(f"QuayWalls{col}", [(wall, wall_mat), (coping, coping_mat)]))
         stats.update(quay_walls.summary(quays))
 
+    if portal_plan is not None:
+        meshes = tunnel_portals.build(portal_plan, hf)
+        concrete_mat = pbr("Concrete", "concrete", lambda: dict(image=textures.concrete(), repeat=True, roughness=0.9))[0]
+        prims = [(meshes["concrete"], concrete_mat)]
+        if not meshes["dark"].empty:
+            prims.append((meshes["dark"], material("TunnelDark", color=(0.02, 0.02, 0.022, 1.0), roughness=1.0)))
+        if not meshes["rail"].empty:
+            prims.append((meshes["rail"], material("Railings", color=(0.22, 0.25, 0.24, 1.0), roughness=0.5, metallic=0.6)))
+        nodes.append(Node(f"TunnelPortals{col}", [pr for pr in prims if not pr[0].empty]))
+        stats["tunnel_portals"] = len(portal_plan.portals)
+
     # ---- calles según reglas
     streets = None
     if opts.roads:
         say(0.74, "Trazando calles y veredas")
         tracks = railways.plan(features, rules)
         streets = build_streets(features, hf, area, rules, footprints, water_geom, drape_cell, urban, looks_unpaved if sat_refs else None,
-                                reserved=railways.corridor(tracks))  # fmt: skip
+                                reserved=railways.corridor(tracks), holes=portal_plan.hole if portal_plan is not None else None)  # fmt: skip
         stats["roads"] = streets.count
+        if portal_plan is not None:
+            # Nada de faroles, árboles, señales ni mobiliario dentro de la zanja de una boca de túnel.
+            pit = portal_plan.hole.buffer(0.4)
+            shapely.prepare(pit)
+
+            def outside(rows):
+                return [row for row in rows if not pit.contains(Point(float(row[0]), float(row[1])))]
+
+            streets.props = {kind: outside(rows) for kind, rows in streets.props.items()}
+            streets.signs = outside(streets.signs)
         if piece:
             streets.props = {kind: piece.rows_inside(rows) for kind, rows in streets.props.items()}
             streets.signs = piece.rows_inside(streets.signs)
@@ -1179,7 +1209,8 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
     # ---- cierres: rejas, muros y setos
     if opts.barriers:
         wet, quay_strip = quay_walls.keep_out(quays)
-        blocked_lines = unary_union([*footprints, *([streets.carriage, streets.decks] if streets else []), *([wet] if wet is not None else [])])
+        blocked_lines = unary_union([*footprints, *([streets.carriage, streets.decks] if streets else []), *([wet] if wet is not None else []),
+                                     *([portal_plan.hole] if portal_plan is not None else [])])  # fmt: skip
         barrier_meshes, stats["barriers"] = barriers.build(features, hf, own_area, blocked_lines, quay_strip)
         prims = []
         for name, mesh in barrier_meshes.items():
@@ -1256,7 +1287,8 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                     planted += [(p.x, p.y, f.tags, "row", f.osm_id) for p in (line.interpolate(d) for d in np.arange(2.0, line.length, 8.0))]
         if streets:
             planted += [(x, y, {}, "street", None) for x, y, _ in streets.props.get("street_trees", [])]
-        blocked = unary_union([*footprints, water_geom, airfield_geom, *([streets.carriage, streets.decks] if streets else [])])
+        blocked = unary_union([*footprints, water_geom, airfield_geom, *([streets.carriage, streets.decks] if streets else []),
+                               *([portal_plan.hole.buffer(0.5)] if portal_plan is not None else [])])  # fmt: skip
         budget = max(0, opts.max_trees - len(planted))
         for kind, spacing in (("wood", veg.profile["wood"]), ("park", veg.profile["park"])):
             for f in features:
@@ -1403,7 +1435,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
         beds = [f.geom for f in features if f.kind == "ground" and f.tags.get("landuse") == "flowerbed"]
         if lawns or meadows or beds:
             say(0.89, "Sembrando pasto")
-            keep_out = [*footprints, water_geom, airfield_geom]
+            keep_out = [*footprints, water_geom, airfield_geom, *([portal_plan.hole] if portal_plan is not None else [])]
             if streets:
                 keep_out += [streets.carriage, streets.decks, streets.sidewalks, streets._raised]
                 if streets.paths is not None:
@@ -1653,6 +1685,8 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                         box = shapely.Polygon(streetlife.footprint(px, py, yaw, half, depth))
                         if carriage is not None and carriage.intersects(box):
                             return False  # nada sobre la calzada
+                        if portal_plan is not None and portal_plan.hole.intersects(box):
+                            return False  # ni dentro de la zanja de una boca de túnel
                         return walls_tree is None or not len(walls_tree.query(box, predicate="intersects"))
 
                     spot = streetlife.fit_along(x, y, yaw, half, clear)
@@ -1895,7 +1929,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
     }
     # ---- datos para el juego: grafo de calles (archivo aparte) y lugares con nombre
     if opts.graph:
-        graph = roadgraph.build(osm, proj, bounds, hf, rules, country, urban, streets, clip=piece.clip if piece else None)
+        graph = roadgraph.build(osm, proj, bounds, tunnel_portals.Field(hf, portal_plan) if portal_plan is not None else hf, rules, country, urban, streets, clip=piece.clip if piece else None)
         meta["graph"] = summary["graph"] = roadgraph.export(out.with_name(out.stem + "_grafo.json"), graph)
     if opts.places:
         found = places.collect(osm, features, proj, own_area, hf, {rec["feat"].osm_id: rec["height"] for rec in records})

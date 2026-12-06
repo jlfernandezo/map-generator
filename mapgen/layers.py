@@ -195,11 +195,13 @@ def _vary(colour, points: np.ndarray, kind: str | None):
     return ground_variation(points[:, 0], points[:, 1], kind) * base
 
 
-def build_terrain(hf: HeightField, chunk: Chunk, i0: int, i1: int, j0: int, j1: int, colour=None, kind: str | None = None, quays=None) -> MeshBuilder:
+def build_terrain(hf: HeightField, chunk: Chunk, i0: int, i1: int, j0: int, j1: int, colour=None, kind: str | None = None, quays=None,
+                  portals=None) -> MeshBuilder:  # fmt: skip
     """Malla del terreno para las celdas [i0, i1] x [j0, j1] de la grilla.
 
     Con ``quays`` (ver ``mapgen.quays``), las celdas que cruza un muelle se recortan en la orilla: tierra plana a la
-    altura del borde y, del lado del agua, el fondo bajo el muro."""
+    altura del borde y, del lado del agua, el fondo bajo el muro. Con ``portals`` (ver ``mapgen.portals``), las celdas
+    sobre la zanja de una boca de túnel quedan con un hoyo: lo de alrededor sigue el terreno, como el resto."""
     xs = hf.x0 + np.arange(i0, i1 + 1) * hf.dx
     ys = hf.y0 + np.arange(j0, j1 + 1) * hf.dy
     gx, gy = np.meshgrid(xs, ys)
@@ -216,6 +218,12 @@ def build_terrain(hf: HeightField, chunk: Chunk, i0: int, i1: int, j0: int, j1: 
     if quays is not None:
         cut = quays.cells[j0:j1, i0:i1].ravel()
         idx = idx[~cut]
+    holed = None
+    if portals is not None:
+        holed = portals.cells[j0:j1, i0:i1].ravel()
+        if cut is not None:
+            holed = holed & ~cut
+        idx = idx[~np.repeat(holed, 1)] if cut is None else _drop_cells(idx, cut, holed)
     mesh = MeshBuilder()
     mesh.add(
         np.stack([gx, gy, gz], axis=-1).reshape(-1, 3),
@@ -237,7 +245,23 @@ def build_terrain(hf: HeightField, chunk: Chunk, i0: int, i1: int, j0: int, j1: 
                         continue
                     z = sample(verts[:, 0], verts[:, 1]) - drop
                     mesh.add(np.column_stack([verts, z]), UP, tri, chunk.uv(verts[:, 0], verts[:, 1]), _vary(colour, verts, kind))
+    if holed is not None and holed.any():
+        from .portals import cut_pieces
+
+        for flat in np.nonzero(holed)[0]:
+            ci, cj = i0 + int(flat % (w - 1)), j0 + int(flat // (w - 1))
+            for poly in cut_pieces(portals, hf, ci, cj):
+                verts, tri = triangulate(poly)
+                if len(tri):
+                    z = hf.sample(verts[:, 0], verts[:, 1])
+                    mesh.add(np.column_stack([verts, z]), UP, tri, chunk.uv(verts[:, 0], verts[:, 1]), _vary(colour, verts, kind))
     return mesh
+
+
+def _drop_cells(idx: np.ndarray, cut: np.ndarray, holed: np.ndarray) -> np.ndarray:
+    """``idx`` ya no tiene las celdas ``cut``: le saca también las ``holed`` (contadas sobre todas las celdas)."""
+    keep = ~holed[~cut]
+    return idx[keep]
 
 
 class FlatField:
