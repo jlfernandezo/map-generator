@@ -223,6 +223,7 @@ DEFAULT_RULES: dict = {
             "skyscrapers": True,    # retranqueos, aguja, antena, helipuerto y corona iluminada
             "malls": True,          # marquesina, acceso vidriado, claraboyas y bolardos
             "arches": True,         # arcos de triunfo y puertas de ciudad con su vano
+            "stadiums": True,       # graderías con filas de asientos y torres de iluminación
         },
     },
     # Relieve falso: un lomo o un hoyo que sube y vuelve a bajar dentro de window_m metros,

@@ -608,6 +608,8 @@ reglas que sirven en cualquier país (detalle en [docs/reglas.md](docs/reglas.md
   iluminada de noche.
 - **Centros comerciales.** Marquesina y acceso vidriado hacia la calle, el nombre en grande, bolardos,
   claraboyas o estacionamiento en el techo. Los mercados cubiertos llevan techo metálico con linterna vidriada.
+  Los estadios (`leisure=stadium`, `building=stadium`/`grandstand`) llevan graderías en pendiente hacia la cancha,
+  filas de asientos y torres de iluminación.
 - **Monumentos.** Estatuas con brazos y piernas, estatuas ecuestres, obeliscos y columnas sobre gradas,
   con placa de bronce, cadenas y focos que los iluminan de noche. Las estatuas colosales van a su altura
   sobre el edificio que les sirve de pedestal. Los arcos de triunfo tienen su vano.

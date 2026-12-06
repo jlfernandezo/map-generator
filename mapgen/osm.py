@@ -222,6 +222,38 @@ def fetch_moorings(fetcher: Fetcher, south: float, west: float, north: float, ea
     return out
 
 
+STADIUMS_QUERY = """[out:json][timeout:40][bbox:{s},{w},{n},{e}];
+(
+  way["leisure"="stadium"];
+  relation["leisure"="stadium"]["type"="multipolygon"];
+);
+out geom;"""
+
+
+def fetch_stadiums(fetcher: Fetcher, south: float, west: float, north: float, east: float, proj: Projection) -> list[Feature]:
+    """Recintos de estadio (``leisure=stadium``) como ``precinct``: los edificios que contienen son sus graderías.
+
+    Consulta aparte y opcional: si no sale, el mapa se hace igual."""
+    query = STADIUMS_QUERY.format(s=f"{south:.6f}", w=f"{west:.6f}", n=f"{north:.6f}", e=f"{east:.6f}")
+    key = "overpass:" + query
+    try:
+        if getattr(fetcher, "offline", False) and fetcher._read_cache(key, _complete) is None:
+            return []
+        data = json.loads(fetcher.post_form(OVERPASS_URLS, {"data": query}, cache_key=key, rounds=1, timeout=45.0, check=_complete))
+    except (FetchError, ValueError, AttributeError):
+        return []
+    out = []
+    for el in data.get("elements", []):
+        tags = el.get("tags") or {}
+        if el.get("type") == "way":
+            pts = _coords(el.get("geometry", []), proj)
+            if len(pts) >= 4 and pts[0] == pts[-1]:
+                out += [Feature("precinct", poly, tags, int(el.get("id", 0))) for poly in _valid_polygons(Polygon(pts))]
+        elif el.get("type") == "relation":
+            out += [Feature("precinct", poly, tags, int(el.get("id", 0))) for poly in _relation_polygons(el, proj)]
+    return out
+
+
 POWER_QUERY = """[out:json][timeout:40][bbox:{s},{w},{n},{e}];
 (
   node["power"~"^(pole|tower|portal|transformer|terminal)$"];

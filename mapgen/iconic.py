@@ -12,6 +12,7 @@ siempre con reglas generales que salen de sus etiquetas de OpenStreetMap, de Wik
 * Centros comerciales: marquesina con acceso vidriado, claraboyas y bolardos.
 * Mercados cubiertos: techo metálico a cuatro aguas con una linterna vidriada a lo largo de la cumbrera.
 * Arcos de triunfo y puertas de ciudad: el vano que los atraviesa.
+* Estadios: graderías con filas de asientos que suben desde la cancha, muro bajo y torres de iluminación.
 
 Si OSM ya dibuja el edificio por partes (``building:part``), no se agrega nada: esas partes mandan.
 """
@@ -123,7 +124,7 @@ def religion(tags: dict, country: str) -> str | None:
 
 def kind(tags: dict, category: str | None, height: float, area: float, country: str) -> str | None:
     """Tipo de edificio icónico: ``church``, ``orthodox``, ``mosque``, ``synagogue``, ``east_asian``, ``pagoda``,
-    ``hindu``, ``skyscraper``, ``mall``, ``market``, ``arch`` o ``None``."""
+    ``hindu``, ``skyscraper``, ``mall``, ``market``, ``stadium``, ``arch`` o ``None``."""
     building = tags.get("building", "")
     if is_arch(tags):
         return "arch"
@@ -144,6 +145,8 @@ def kind(tags: dict, category: str | None, height: float, area: float, country: 
         if rel in ("hindu", "jain"):
             return "hindu"
         return None
+    if (category == "stadium" or building in ("stadium", "grandstand")) and building not in ("", "no", "roof") and area >= 300.0:
+        return "stadium"
     if building == "pagoda" or tags.get("tower:type") == "pagoda":
         return "pagoda"
     if building == "skyscraper" or (height >= 90.0 and area >= 250.0):
@@ -825,6 +828,107 @@ def market(poly: Polygon, ref: float, eave: float, top: float, tags: dict) -> Pi
     quad(p.solid, [[*eaves[2], zt - 0.2], [*eaves[3], zt - 0.2], [*r0, ridge], [*r1, ridge]], metal, both=True)
     p.count("roof_lanterns")
     p.roof_shape = "hipped"
+    return p
+
+
+CONCRETE = np.array([0.60, 0.60, 0.58], dtype=np.float32)
+SEATS = np.array([0.42, 0.44, 0.48], dtype=np.float32)
+STAND_RAKE = 0.5  # alto por metro de fondo de la gradería (unos 27°)
+
+
+def stand_height(poly: Polygon) -> float:
+    """Alto de una gradería sin dato en OSM: el fondo de la gradería (dos veces el área sobre el perímetro, en un
+    anillo) por la pendiente normal de una tribuna."""
+    perimeter = poly.exterior.length + sum(r.length for r in poly.interiors)
+    depth = 2.0 * poly.area / max(perimeter, 1.0) if poly.interiors else math.sqrt(poly.area) * 0.5
+    return float(np.clip(STAND_RAKE * depth, 6.0, 45.0))
+
+
+def stadium(poly: Polygon, ref: float, top: float, tags: dict, pitch_edge=None, seats=None, lights: bool = True) -> Pieces:
+    """Graderías: el techo del edificio se reemplaza por peldaños que suben desde la cancha hasta el borde de afuera.
+
+    El borde bajo es el hueco del anillo (la cancha) o, en una tribuna suelta, ``pitch_edge`` (el borde de la cancha
+    más cercana). Lleva muro bajo hacia la cancha, filas de asientos alternadas y torres de iluminación en las cuatro
+    esquinas de la cancha. Sin borde bajo no hace nada (queda el bloque de siempre)."""
+    p = Pieces()
+    low = shapely.MultiLineString([list(r.coords) for r in poly.interiors]) if poly.interiors else pitch_edge
+    if low is None or low.is_empty:
+        return p
+    from .layers import split_by_grid
+
+    tagged = parse_colour(tags.get("seats:colour") or tags.get("seats:color"))
+    seat = np.asarray(seats if seats is not None else tagged if tagged is not None else SEATS, dtype=np.float32)
+    z_low = ref + 1.2
+    rise = max(2.0, top - z_low)
+    outer = poly.exterior
+    if not poly.interiors:
+        far = max(low.distance(Point(c)) for c in outer.coords)
+    rows = max(3, int(rise / 0.45))
+    cell = float(np.clip(math.sqrt(poly.area) / 40.0, 1.0, 3.0))
+    for piece in split_by_grid(poly, poly.bounds, cell):
+        verts, idx = triangulate(piece)
+        if not len(idx):
+            continue
+        pts = shapely.points(verts)
+        d_in = shapely.distance(pts, low)
+        if poly.interiors:
+            t = d_in / np.maximum(d_in + shapely.distance(pts, outer), 1e-6)
+        else:
+            t = np.clip(d_in / max(far, 1e-6), 0.0, 1.0)
+        z = z_low + rise * t
+        pos = np.column_stack([verts, z])[np.asarray(idx).reshape(-1)]
+        tri = pos.reshape(-1, 3, 3)
+        normal = np.cross(tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0])
+        normal /= np.maximum(1e-9, np.linalg.norm(normal, axis=1, keepdims=True))
+        normal[normal[:, 2] < 0] *= -1
+        band = np.floor(np.clip((tri[:, :, 2].mean(axis=1) - z_low) / rise, 0, 0.999) * rows).astype(int)
+        tone = np.where((band % 2 == 0)[:, None], seat, seat * 0.72)
+        tone[band % 6 == 5] = CONCRETE * 0.9  # pasillo cada tantas filas
+        p.solid.add(pos, np.repeat(normal, 3, axis=0), np.arange(len(pos)), None, np.repeat(tone, 3, axis=0))
+    p.count("stands")
+    # Muro bajo hacia la cancha.
+    for line in getattr(low, "geoms", [low]):
+        xy = np.asarray(line.coords)
+        for a, b in zip(xy[:-1], xy[1:]):
+            d = b - a
+            n = float(np.linalg.norm(d))
+            if n < 0.2:
+                continue
+            mid = (a + b) / 2
+            normal = np.array([d[1], -d[0]]) / n
+            if poly.contains(Point(*(mid + normal * 0.6))):
+                normal = -normal
+            corners = [[*a, ref - 0.5], [*b, ref - 0.5], [*b, z_low], [*a, z_low]]
+            if np.dot(np.cross(np.subtract(corners[1], corners[0]), np.subtract(corners[3], corners[0]))[:2], normal) < 0:
+                corners = [corners[1], corners[0], corners[3], corners[2]]
+            quad(p.solid, corners, CONCRETE * 0.85)
+    # Torres de iluminación en las esquinas de la cancha, sobre el borde de afuera.
+    if lights and poly.interiors:  # una tribuna suelta no lleva torres propias
+        field_ = shapely.Polygon(poly.interiors[0])
+        rect = np.asarray(field_.minimum_rotated_rectangle.exterior.coords)[:4]
+        centre = rect.mean(axis=0)
+        mast = float(max(top - ref + 16.0, 32.0))
+        for corner in rect:
+            direction = corner - centre
+            direction /= max(np.linalg.norm(direction), 1e-6)
+            ray = shapely.LineString([centre, centre + direction * 2000.0])
+            hit = ray.intersection(outer)
+            if hit.is_empty:
+                continue
+            hits = [np.asarray(g.coords[0]) for g in getattr(hit, "geoms", [hit])]
+            spot = max(hits, key=lambda h: np.linalg.norm(h - centre)) + direction * 2.5
+            props.tube(p.metal, [[*spot, ref - 0.5], [*spot, ref + mast]], [0.9, 0.45], 8, STEEL * 0.8)
+            head = spot - direction * 0.5
+            facing = -direction
+            side = np.array([-facing[1], facing[0]])
+            z0, z1 = ref + mast - 0.5, ref + mast + 4.0
+            back = [[*(head + side * 3.5), z0], [*(head - side * 3.5), z0], [*(head - side * 3.5), z1], [*(head + side * 3.5), z1]]
+            quad(p.metal, back, STEEL * 0.6, both=True)
+            front = [[*(head + facing * 0.15 - side * 3.3), z0 + 0.2], [*(head + facing * 0.15 + side * 3.3), z0 + 0.2],
+                     [*(head + facing * 0.15 + side * 3.3), z1 - 0.2], [*(head + facing * 0.15 - side * 3.3), z1 - 0.2]]  # fmt: skip
+            quad(p.glass, front, np.array([0.95, 0.95, 0.88], dtype=np.float32))
+            p.count("floodlight_towers")
+    p.roof_shape = "flat"
     return p
 
 

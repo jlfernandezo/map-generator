@@ -36,7 +36,7 @@ from .fetch import FetchError, Fetcher
 from .geo import Projection, meters_per_pixel
 from .gltf import Material, MeshBuilder, Node, bake_instances, load_glb, split_node, write_glb
 from .imagery import PROVIDERS, Imagery
-from .osm import Feature, LEFT_HAND_TRAFFIC, country_of, fetch_moorings, fetch_osm, fetch_power, fetch_rail_items, fetch_street_items, ground_class, parse_osm, sea_polygons
+from .osm import Feature, LEFT_HAND_TRAFFIC, country_of, fetch_moorings, fetch_stadiums, fetch_osm, fetch_power, fetch_rail_items, fetch_street_items, ground_class, parse_osm, sea_polygons
 from .rules import load_rules
 from .streets import classify_way, signal_phases, _add_curb, _add_flat, build_streets
 from .terrain import HeightField, fetch_heightfield, flat_heightfield
@@ -263,6 +263,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
         say(0.05, "Identificando edificios emblemáticos")
         # Recintos (campus, hospitales, puertos) y contornos de edificios dibujados por partes.
         owners = [f for f in features if f.kind == "precinct" or (f.kind == "building" and (landmarks.category(f.tags) or f.tags.get("wikidata")))]
+        owners += fetch_stadiums(fetcher, *geo_box, proj)  # sus edificios son graderías (consulta aparte, opcional)
         marks = landmarks.find_landmarks(records, sorted(owners, key=lambda f: f.kind != "building"))
         where = {}
         for lm in marks:
@@ -308,14 +309,16 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
     icon_rules = rules["buildings"].get("iconic", {})
     if opts.buildings and opts.landmarks and icon_rules.get("enabled", True) and records:
         wanted = {"church": "temples", "orthodox": "temples", "mosque": "temples", "synagogue": "temples", "east_asian": "temples",
-                  "pagoda": "temples", "hindu": "temples", "skyscraper": "skyscrapers", "mall": "malls", "market": "malls", "arch": "arches"}  # fmt: skip
+                  "pagoda": "temples", "hindu": "temples", "skyscraper": "skyscrapers", "mall": "malls", "market": "malls", "stadium": "stadiums", "arch": "arches"}  # fmt: skip
         seen_marks: set = set()
+        pitches = [f for f in features if f.tags.get("leisure") == "pitch" and f.geom.geom_type == "Polygon"]
         part_index = [i for i, r in enumerate(records) if "building:part" in r["feat"].tags]
         part_recs = [(records[i]["poly"], records[i]["height"]) for i in part_index]
         part_tree = shapely.STRtree([pp for pp, _ in part_recs]) if part_recs else None
         for rec in list(records):
             tags, lm = rec["feat"].tags, rec.get("landmark")
-            if rec.get("skip") or rec.get("pedestal") or rec["min_height"] > 0 or "building:part" in tags or (lm is not None and lm.inherited):
+            if rec.get("skip") or rec.get("pedestal") or rec["min_height"] > 0 or "building:part" in tags \
+                    or (lm is not None and lm.inherited and lm.category != "stadium"):  # fmt: skip
                 continue
             merged = lm.tags if lm is not None and lm.tags else tags
             k = iconic.kind(merged, lm.category if lm is not None else None, rec["height"], rec["poly"].area, country)
@@ -334,6 +337,14 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                 for i in near:
                     if iconic.tall_parts_near(rec["poly"], rec["height"], [part_recs[int(i)]]):
                         records[part_index[int(i)]]["belfry"] = (k, family)
+            if k == "stadium":
+                if not (tags.get("height") or tags.get("building:height") or tags.get("building:levels")):
+                    rec["height"] = iconic.stand_height(rec["poly"])
+                if not rec["poly"].interiors:
+                    # Tribuna suelta: sube desde el borde de la cancha más cercana.
+                    near = [f.geom for f in pitches if f.geom.distance(rec["poly"]) <= 40.0]
+                    if near:
+                        rec["pitch_edge"] = min(near, key=lambda g: g.distance(rec["poly"])).exterior
             if k == "market" and part_tree is not None:
                 # La nave central de un mercado suele estar en OSM como parte más alta: el techo de mercado va ahí.
                 inner = [part_index[int(i)] for i in part_tree.query(rec["poly"], predicate="intersects")]
@@ -963,6 +974,20 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                     colour, rec["colour_source"] = photo["colour"].astype(np.float32), "fotos de calle"
                     stats["buildings_with_photo_colour"] += 1
             home = chunk_at(poly.centroid.x, poly.centroid.y)
+            if rec.get("iconic") == "stadium":
+                pieces = iconic.stadium(poly, ref, top, (lm.tags if lm is not None and lm.tags else feat.tags), rec.get("pitch_edge"))
+                if pieces.counts:  # las graderías reemplazan al techo; el muro de afuera es hormigón sin ventanas
+                    style = "industrial"
+                    _, bay_width, level_height, _, _ = textures.FACADE_STYLES[style]
+                    layers.add_walls(builder(home, blind_material(style)), shapely.Polygon(poly.exterior), base, top + 1.0, ref, iconic.CONCRETE,
+                                     feat.osm_id, style, bay_width, level_height, lambda a, b: True, builder(home, blind_material(style)))  # fmt: skip
+                    add_icon_pieces(pieces, home, "stadium")
+                    icon_rows.append({"kind": "stadium", "style": None, "name": (lm.name if lm is not None else feat.tags.get("name", "")),
+                                      "osm_id": feat.osm_id, "x": round(float(poly.centroid.x), 1), "y": round(float(poly.centroid.y), 1),
+                                      "ground": round(float(ref), 1), "height": round(float(top - ref), 1), "parts": sorted(pieces.counts)})  # fmt: skip
+                    rec["top"], rec["rise"], rec["ref"] = top, 0.0, ref
+                    stats["buildings"] += 1
+                    continue
             if rec.get("iconic") == "arch":
                 pieces = iconic.arch(poly, ref, top, colour)
                 if not pieces.solid.empty:  # el arco, con su vano, reemplaza al bloque

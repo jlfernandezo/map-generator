@@ -163,6 +163,7 @@ de OSM y del país, nunca de una lista de edificios con nombre:
 | Rascacielos | `building=skyscraper`, o más de 90 m y más de 250 m² | Retranqueos (siempre en art déco), vestíbulo de doble altura, aguja si Wikidata da más altura que el techo, antena, helipuerto en las plantas grandes, corona iluminada de noche |
 | Centro comercial | `shop=mall/department_store` o `building=retail/mall/commercial`, más de 1.500 m² y más de 6 m | Marquesina y acceso vidriado hacia la calle, letrero grande con el nombre, bolardos, claraboyas; líneas de estacionamiento en el techo con `parking=rooftop` |
 | Mercado cubierto | `amenity=marketplace`, `shop=marketplace` o `building=market` con edificio, más de 400 m² | Techo metálico a cuatro aguas con una linterna vidriada a lo largo de la cumbrera; si OSM dibuja la nave central como parte más alta, va sobre esa parte |
+| Estadio | Edificio con `building=stadium`/`grandstand`, o dentro de un recinto `leisure=stadium`, más de 300 m² | Graderías en pendiente que suben desde la cancha (anillo o tribuna suelta, en este caso desde la cancha más cercana), filas de asientos con pasillos, muro perimetral de hormigón y, en los anillos, cuatro torres de iluminación; sin altura en OSM se estima por la profundidad de la tribuna |
 | Arco | `building=triumphal_arch`, `historic=city_gate`, `memorial=arch` o un monumento llamado arco de triunfo | Pilares, vano abovedado y ático en vez del bloque |
 
 El estilo (`building:architecture`, o el estilo de Wikidata, o el año de construcción si es de 1930 en
@@ -180,7 +181,7 @@ conservan aunque midan menos de medio metro cuadrado.
 Cada grupo se puede apagar:
 
 ```json
-{ "buildings": { "iconic": { "enabled": true, "temples": true, "skyscrapers": true, "malls": true, "arches": true, "setback_share": 0.5 } } }
+{ "buildings": { "iconic": { "enabled": true, "temples": true, "skyscrapers": true, "malls": true, "arches": true, "stadiums": true, "setback_share": 0.5 } } }
 ```
 
 `setback_share` es la fracción de rascacielos sin estilo conocido que llevan retranqueos.

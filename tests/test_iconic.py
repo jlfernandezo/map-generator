@@ -170,3 +170,28 @@ def test_tall_gable_carries_facade_uv():
     layers.add_roof_gables(wall, poly, profile, 60.0, GREY, 4.0, layers.roof_faces(poly, "skillion"), facade=(3.4, 3.2))
     _, _, uv, _, _ = wall.arrays()
     assert len(uv) and np.ptp(uv[:, 1]) > 1.0  # recorre varios pisos de la textura, no un punto liso
+
+
+def test_stadium_ring_has_raked_stands_and_floodlights():
+    assert iconic.kind({"building": "stadium"}, "stadium", 0, 20000, "cl") == "stadium"
+    assert iconic.kind({"building": "grandstand"}, None, 6, 900, "gb") == "stadium"
+    assert iconic.kind({"building": "roof"}, "stadium", 6, 900, "gb") is None  # una marquesina no es gradería
+    ring = box(-110, -90, 110, 90).difference(box(-60, -40, 60, 40))
+    h = iconic.stand_height(ring)
+    assert 6.0 <= h <= 45.0
+    p = iconic.stadium(ring, 0.0, h, {"building": "stadium"})
+    assert p.counts.get("stands") and p.counts.get("floodlight_towers") == 4 and p.roof_shape == "flat"
+    pos, *_ = p.solid.arrays()
+    inner = (np.abs(pos[:, 0]) < 62) & (np.abs(pos[:, 1]) < 42)
+    outer = (np.abs(pos[:, 0]) > 100) | (np.abs(pos[:, 1]) > 80)
+    assert pos[inner, 2].mean() < pos[outer & (pos[:, 2] < h + 1)].mean()  # la gradería sube hacia afuera
+    assert p.metal.arrays()[0][:, 2].max() > h + 15  # torres sobre la tribuna
+
+
+def test_grandstand_rises_away_from_pitch():
+    stand = box(0, 0, 100, 20)
+    p = iconic.stadium(stand, 0.0, 10.0, {"building": "grandstand"}, pitch_edge=box(0, -70, 100, -2).exterior)
+    assert p.counts.get("stands") and not p.counts.get("floodlight_towers")
+    pos, *_ = p.solid.arrays()
+    near, far = pos[pos[:, 1] < 4, 2], pos[pos[:, 1] > 16, 2]
+    assert near.mean() < far.mean()
