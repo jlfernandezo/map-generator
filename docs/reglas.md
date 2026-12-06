@@ -215,5 +215,5 @@ de 8 m es una parada de bus y queda como vereda.
 ## Lo que todavía no cubren las reglas
 
 - Pistas de viraje central (`lanes:both_ways`), anchos por pista (`width:lanes`) y sentidos reversibles.
-- Tapas de alcantarilla, sumideros, catenarias y señales distintas de PARE, ceda el paso y velocidad.
+- Catenarias y señales distintas de PARE, ceda el paso y velocidad.
 - Taludes de tierra y trincheras: el terreno no se modifica bajo las vías ni las calles.

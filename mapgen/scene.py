@@ -686,6 +686,21 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                     near.append(other["poly"])
             return layers.party_wall_test(near, poly)
 
+        # Lo público a lo que puede dar una vitrina o una puerta: calles, sendas y plazas (no túneles).
+        public_ways = [f.geom for f in features if f.kind == "road" and f.tags.get("tunnel") not in ("yes", "building_passage")]
+        public_space = unary_union(public_ways).buffer(1.0) if public_ways else None
+        if public_space is not None:
+            shapely.prepare(public_space)
+
+        def street_front(number: int, poly, blind):
+            """Muros de la planta baja que no dan a la calle (patio, fondo) ni son medianeros: ahí no va vitrina."""
+            others = [records[int(j)]["poly"] for j in footprint_tree.query(poly.buffer(layers.STREET_REACH)) if int(j) != number
+                      and records[int(j)]["min_height"] <= 0 and records[int(j)]["feat"].kind == "building"]  # fmt: skip
+            back = layers.street_front_test(poly, public_space, others)
+            if back is None or blind is None:
+                return back
+            return lambda a, b: back(a, b) and not blind(a, b)
+
         # Comercio a la calle: lo dice el edificio, o un punto de comercio dibujado dentro de él.
         # Los puntos con nombre no pasan por ``parse_osm`` (no son geometría del mapa): se leen de la respuesta misma.
         shop_nodes = []
@@ -823,6 +838,8 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             wall_base = base
             shop_low = None  # dónde parte la planta baja con vitrinas o puerta, si la hay
             blind = party_walls(number, poly) if min_height <= 0 else None
+            rear = street_front(number, poly, blind) if min_height <= 0 and opts.facade_details and number in with_shop else None
+            closed = (lambda a, b: rear(a, b) or blind(a, b)) if rear is not None and blind is not None else (rear or blind)
             if opts.roof_details and number in with_shop and min_height <= 0 and style != "industrial" and eave - ref >= layers.SHOPFRONT_HEIGHT + 1.5:
                 # Zócalo comercial: vitrinas y letreros en el primer piso; el resto de la fachada parte encima.
                 wall_base = ref + layers.SHOPFRONT_HEIGHT
@@ -830,7 +847,15 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                 band = builder(home, shopfront_material())
                 layers.add_shopfront(band, poly, wall_base - layers.SHOPFRONT_HEIGHT, wall_base, 0.5 + 0.5 * colour, feat.osm_id, blind=blind,
                                      blind_mesh=builder(home, blind_material(style)) if blind else None, blind_colour=colour,
-                                     ground=hf.sample, filler=(builder(home, blind_material(style)), colour) if opts.facade_details else None)  # fmt: skip
+                                     ground=hf.sample, filler=(builder(home, blind_material(style)), colour) if opts.facade_details else None,
+                                     skip=rear)  # fmt: skip
+                if rear is not None:
+                    # El fondo del local (patio, pasaje, sitio de atrás): puerta de servicio y ventanas con reja, sin vitrina.
+                    kind = "office" if style == "office" else ("residential" if floors_here >= 3 else "house")
+                    layers.add_shopfront(builder(home, ground_floor_material(kind)), poly, wall_base - layers.SHOPFRONT_HEIGHT, wall_base,
+                                         colour if kind != "office" else 0.6 + 0.4 * colour, feat.osm_id, bay_width, ground=hf.sample,
+                                         filler=(builder(home, blind_material(style)), colour) if opts.facade_details else None,
+                                         skip=lambda a, b: not rear(a, b))  # fmt: skip
                 if base < wall_base - layers.SHOPFRONT_HEIGHT:
                     layers.add_parapet(walls, poly, base, wall_base - layers.SHOPFRONT_HEIGHT - base, colour * 0.8)  # cimiento en pendiente
                 details["shopfronts"] += 1
@@ -857,7 +882,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                         point = nearest_points(poly.exterior, road_lines)[0]
                     if not sign_area.contains(point):
                         continue
-                    found = streetlife.wall_spot(poly, point, streetlife.SIGN_SIZE[0], clear_of_buildings(-1), taken)
+                    found = streetlife.wall_spot(poly, point, streetlife.SIGN_SIZE[0], clear_of_buildings(-1), taken, closed)
                     if found is None:
                         continue
                     centre, along, out, wide = found

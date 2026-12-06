@@ -397,6 +397,58 @@ def party_wall_test(neighbours: list, own: Polygon | None = None):
     return blind
 
 
+STREET_REACH = 30.0  # hasta dónde se busca, mirando de frente desde un muro, la calle o la plaza a la que da
+
+
+def street_front_test(own: Polygon, public, others: list):
+    """``back(p0, p1)``: ¿el muro entre esos dos puntos NO da a la calle? None si no se puede decidir.
+
+    Un muro da a la calle si, mirando de frente desde su centro, aparece una calle o una plaza (``public``) a menos
+    de ``STREET_REACH`` metros sin otro edificio (``others``) de por medio. Un patio, una medianera retirada o el
+    fondo de un sitio no llevan vitrinas. Si ningún muro del edificio ve la calle (datos incompletos), lleva vitrinas
+    solo el más cercano a una; sin calle alguna cerca, se deja todo como estaba."""
+    if public is None or public.is_empty:
+        return None
+    ring = np.asarray(orient(own, 1.0).exterior.coords)[:-1]
+    if len(ring) < 3:
+        return None
+    nxt = np.roll(ring, -1, axis=0)
+    seg = nxt - ring
+    length = np.linalg.norm(seg, axis=1)
+    ok = length > 1e-3
+    normal = np.zeros_like(seg)
+    normal[ok] = np.column_stack([seg[ok, 1], -seg[ok, 0]]) / length[ok, None]
+    mid = (ring + nxt) / 2
+    start = mid + normal * 0.3
+    rays = shapely.linestrings(np.stack([start, mid + normal * STREET_REACH], axis=1))
+    blockers = unary_union(others) if others else None
+    facing = np.zeros(len(ring), bool)
+    for k in np.nonzero(ok)[0]:
+        hit = rays[k].intersection(public)
+        if hit.is_empty:
+            continue
+        reach = shapely.line_locate_point(rays[k], shapely.points(shapely.get_coordinates(hit))).min()
+        if reach < 1e-3 or blockers is None:
+            facing[k] = True
+            continue
+        clear = shapely.linestrings([start[k], start[k] + normal[k] * reach])
+        facing[k] = not clear.intersects(blockers)
+    if not facing.any():
+        dist = shapely.distance(shapely.points(mid), public)
+        dist[~ok] = np.inf
+        if not np.isfinite(dist).any() or dist.min() > STREET_REACH:
+            return None
+        facing[int(np.argmin(dist))] = True
+    keys = {(round(float(a[0]), 3), round(float(a[1]), 3), round(float(b[0]), 3), round(float(b[1]), 3)): bool(f)
+            for a, b, f in zip(ring, nxt, facing)}
+
+    def back(p0, p1) -> bool:
+        key = (round(float(p0[0]), 3), round(float(p0[1]), 3), round(float(p1[0]), 3), round(float(p1[1]), 3))
+        return not keys.get(key, False)  # los patios interiores (anillos de adentro) nunca dan a la calle
+
+    return back
+
+
 def _split_runs(runs: list[list[int]], flags: dict[int, bool]) -> list[list[int]]:
     """Parte cada muro en los tramos que no son medianeros."""
     out = []
@@ -924,10 +976,11 @@ def place_in_span(z: float, low: float, high: float, span: tuple[float, float]) 
 
 
 def add_shopfront(mesh: MeshBuilder, poly: Polygon, low: float, high: float, colour, osm_id: int, bay_width: float = SHOPFRONT_BAY, blind=None,
-                  blind_mesh: MeshBuilder | None = None, blind_colour=None, ground=None, filler=None):  # fmt: skip
+                  blind_mesh: MeshBuilder | None = None, blind_colour=None, ground=None, filler=None, skip=None):  # fmt: skip
     """Franja de vitrinas entre ``low`` y ``high`` en todos los muros: una vitrina entera por módulo.
 
-    Un muro medianero (``blind``) lleva solo el machón liso: ahí no hay vitrina que valga.
+    Un muro medianero (``blind``) lleva solo el machón liso: ahí no hay vitrina que valga. Los muros que marca
+    ``skip(p0, p1)`` no se dibujan (los dibuja otra franja: el fondo de un local, por ejemplo).
 
     En pendiente (``ground(x, y)`` da la altura del terreno), cada módulo baja hasta la vereda que tiene delante,
     como los locales de una calle en cuesta: si falta poco se alarga, y si falta mucho la vitrina baja entera
@@ -941,7 +994,11 @@ def add_shopfront(mesh: MeshBuilder, poly: Polygon, low: float, high: float, col
         nxt = np.roll(ring, -1, axis=0)
         lengths = np.linalg.norm(nxt - ring, axis=1)
         flags = {i: bool(blind(ring[i], nxt[i])) for i in range(len(ring))} if blind is not None else {}
-        for run in _wall_runs(ring):
+        runs = _wall_runs(ring)
+        if skip is not None:
+            gone = {i: bool(skip(ring[i], nxt[i])) for i in range(len(ring))}
+            runs = _split_runs(runs, gone)
+        for run in runs:
             if any(flags.get(i) for i in run):
                 for k in [i for i in run if flags.get(i)]:
                     if blind_mesh is not None:

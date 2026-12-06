@@ -258,7 +258,9 @@ Además:
 **Locales y medianeros.** Las vitrinas tienen su propia lámina: un tablero liso para el letrero (el
 nombre real lo pone el letrero de la tienda, ver [Detalle urbano](#detalle-urbano-letreros-toldos-autos-y-cables)),
 dintel con sombra, vidrio con mercadería y puerta, zócalo de piedra o cerámica, una cortina metálica a
-medio bajar y un local de marcos de madera. De noche el vidrio se enciende. Los muros pegados a un
+medio bajar y un local de marcos de madera. De noche el vidrio se enciende. Las vitrinas van solo en los
+muros que dan a una calle, una senda o una plaza: el fondo del local, hacia un patio o el sitio de atrás,
+lleva puerta de servicio y ventanas con reja, y ahí tampoco va letrero. Los muros pegados a un
 edificio vecino no llevan ventanas: lo que asoma sobre el vecino más bajo es un muro ciego de estuco
 con parches o de ladrillo, con la textura repetida cada 4 m en vez de estirada. No cuentan como vecinos
 los techos sueltos (portales, cobertizos), los cuerpos en altura ni los contornos que se montan, porque
@@ -1015,7 +1017,7 @@ Las sombras, el cielo, la niebla y el resplandor funcionan en los tres renderiza
 oclusión ambiental solo existe en *Forward+*; en *Mobile* y *Compatibility* Godot la ignora con un aviso.
 Godot usa un solo ambiente a la vez: si tu escena ya tiene un `WorldEnvironment` o un sol, quítalos o no
 uses este script. Con `mapgen_night.gd`, apaga su `night_environment` y maneja la noche con `hour`.
-Probado en Godot 4.5 con el renderizador *Compatibility*; en *Forward+* no se pudo probar aquí.
+Probado en Godot 4.5 con *Compatibility* y *Forward+* (sin tarjeta gráfica); *Mobile* no se probó.
 
 ## Puentes y cierres
 
@@ -1292,14 +1294,14 @@ elegir un nodo de `entry_nodes("car")` como origen y uno de `exit_nodes("car")` 
 - **Las velocidades por omisión son las generales de cada país,** no las de cada calle: valen cuando OSM
   no trae `maxspeed`. Los lugares y direcciones son tan completos como lo sea OSM en la zona.
 
-- **Godot se probó solo con el renderizador *Compatibility*** (4.5, sin tarjeta gráfica): la intensidad de las luces en *Forward+* y *Mobile* puede necesitar ajuste con `lamp_energy`.
+- **Godot se probó con *Compatibility* y *Forward+*** (4.5, sin tarjeta gráfica): en *Mobile*, la intensidad de las luces puede necesitar ajuste con `lamp_energy`.
 - **Los semáforos no distinguen giros ni peatones:** cada cruce tiene solo dos fases. Las ventanas encendidas se repiten con la textura de la fachada (dos patrones por estilo).
 
 - **Los túneles no tienen boca:** la vía simplemente desaparece.
 - **El terraplén ferroviario es un muro**, no un talud de tierra, y el terreno no se excava: una vía en trinchera queda a nivel.
 - **El tranvía siempre va a ras**, aunque en la realidad corra sobre balasto o pasto en su propia faja. No hay catenarias, desvíos con agujas ni topes.
 - **Las flechas y las pistas especiales dependen de OSM.** Donde nadie anotó `turn:lanes`, ciclovías o estacionamientos, la calle queda solo con sus líneas de pista. Las pistas de viraje central (`lanes:both_ways`) no se distinguen.
-- **Señales:** solo PARE, ceda el paso y velocidad máxima, sin distinguir tamaños ni variantes locales (el PARE japonés triangular, por ejemplo). No hay tapas de alcantarilla ni sumideros.
+- **Señales:** solo PARE, ceda el paso y velocidad máxima, sin distinguir tamaños ni variantes locales (el PARE japonés triangular, por ejemplo).
 - **Un bandejón solo aparece entre dos calzadas dibujadas por separado** en OSM; una avenida dibujada como una sola línea no lo tiene.
 - **Un puente corto sobre otra calle queda empinado** si sus accesos tienen cruces pegados al puente y no hay dónde hacer la rampa.
 
@@ -1310,8 +1312,9 @@ elegir un nodo de `entry_nodes("car")` como origen y uno de `exit_nodes("car")` 
   un muelle de piedra junto a un parque queda como talud, y la altura del canto es una estimación.
 - **El nivel del agua sale de la elevación,** que tiene varios metros de error: un lago puede quedar algo
   más alto o más bajo que el real, y una esclusa o presa de menos de 2,5 m de desnivel se pierde.
-- **Las vitrinas van en todos los muros del edificio,** no solo en el que da a la calle, y dependen de que
-  el comercio esté etiquetado en el edificio. Los letreros son genéricos, sin texto.
+- **Las vitrinas dependen de OSM:** van donde el comercio está etiquetado en el edificio o en un punto
+  dentro de él, en los muros desde los que se ve una calle de frente a menos de 30 m. Si la calle de un
+  local no está dibujada, lleva vitrinas solo su muro más cercano a una.
 - **Las fachadas no son fotos.** Son texturas genéricas por tipo de edificio; de las fotos solo se toma el color.
 - **Un edificio emblemático no queda idéntico al real.** Mejora su tipo de fachada, color, altura y techo,
   pero no se reconstruyen torres, columnas ni ornamentos que no estén dibujados en OSM.

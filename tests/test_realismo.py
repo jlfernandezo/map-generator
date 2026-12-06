@@ -1024,3 +1024,23 @@ def test_bike_racks_never_stand_on_the_carriageway(tmp_path, monkeypatch):
     x, _, gz = racks[0][:3]
     cx, cy = Projection(LAT, LON).to_local(LAT - 0.0005, LON)
     assert abs(-gz - cy) > 4.5  # lejos del eje: fuera de la calzada (9 m de ancho)
+
+
+def test_shopfronts_only_on_the_walls_that_face_a_street():
+    """Un local da a la calle por delante; el fondo hacia el patio y el costado pegado a otro edificio quedan lisos."""
+    from shapely.geometry import LineString, box
+
+    from mapgen import layers
+
+    shop = box(0.0, 0.0, 20.0, 12.0)
+    street = LineString([(-50.0, -6.0), (70.0, -6.0)]).buffer(4.0)  # al sur, frente al muro de abajo
+    behind = box(-5.0, 25.0, 25.0, 40.0)  # al norte, al otro lado del patio
+    back = layers.street_front_test(shop, street, [behind])
+    assert back is not None
+    assert not back((0.0, 0.0), (20.0, 0.0))  # el frente, mirando a la calle
+    assert back((20.0, 12.0), (0.0, 12.0))  # el fondo, hacia el patio y el edificio de atrás
+    # Sin calle a la vista desde ningún muro, lleva vitrinas solo el más cercano a una.
+    far = LineString([(-50.0, -25.0), (70.0, -25.0)]).buffer(1.0)
+    back = layers.street_front_test(shop, far, [box(-5.0, -20.0, 25.0, -5.0)])
+    assert back is not None and not back((0.0, 0.0), (20.0, 0.0)) and back((20.0, 0.0), (20.0, 12.0))
+    assert layers.street_front_test(shop, None, []) is None

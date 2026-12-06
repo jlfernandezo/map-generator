@@ -137,11 +137,12 @@ def sign_atlas(texts: list[str], seeds: list[int]) -> tuple[bytes, bytes]:
     return out.getvalue(), glow.getvalue()
 
 
-def wall_spot(poly: Polygon, point: Point, width: float, free=None, taken: list | None = None):
+def wall_spot(poly: Polygon, point: Point, width: float, free=None, taken: list | None = None, closed=None):
     """Dónde va un letrero de ``width`` metros en el muro más cercano a ``point``.
 
     Devuelve (centro, a lo largo, hacia afuera, ancho) o None. ``free(x, y)`` dice si un punto de la vereda está libre
-    de otros edificios; ``taken`` junta los tramos ya ocupados para que dos letreros no se monten.
+    de otros edificios; ``taken`` junta los tramos ya ocupados para que dos letreros no se monten. ``closed(p0, p1)``
+    marca los muros que no dan a la calle (patio, fondo, medianero): ahí no va letrero.
     """
     ring = np.asarray(orient(poly, 1.0).exterior.coords)
     a, b = ring[:-1], ring[1:]
@@ -150,6 +151,8 @@ def wall_spot(poly: Polygon, point: Point, width: float, free=None, taken: list 
     p = np.array([point.x, point.y])
     choices = []
     for i in np.nonzero(lengths >= 1.8)[0]:
+        if closed is not None and closed(a[i], b[i]):
+            continue
         along = seg[i] / lengths[i]
         t = float(np.clip((p - a[i]) @ along, 0.0, lengths[i]))
         choices.append((float(np.linalg.norm(a[i] + along * t - p)), int(i), t))
