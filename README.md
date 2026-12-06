@@ -968,8 +968,12 @@ Detalles de cómo viene el modelo:
 
 - **Ejes y escala:** X es el este, Y es arriba, −Z es el norte. 1 unidad es 1 metro. El punto que elegiste
   queda en el origen, con el suelo en Y = 0.
-- **Colisiones:** `Terrain_*`, `Buildings_*`, `Roads`, `Sidewalks` y las demás superficies que se pisan (`ColouredLanes`, `Medians`, `Ballast`, `TramBed`, `Platforms`, `Bridges`, `RailBridges`) llevan el sufijo `-col`, con el que
+- **Colisiones:** `Terrain_*`, `Buildings_*`, `Roads`, `Sidewalks` y las demás superficies que se pisan (`ColouredLanes`, `Medians`, `Ballast`, `TramBed`, `Platforms`, `Bridges`, `RailBridges`, `Barriers`, `TunnelPortals`) llevan el sufijo `-col`, con el que
   Godot crea un `StaticBody3D` con colisión exacta al importar.
+  Lo que se repite choca como una caja simple, todo en un nodo `PropColliders-colonly`, que Godot convierte en
+  un cuerpo estático sin malla visible. Los árboles chocan con el tronco hasta 3 m (la copa no). Los faroles
+  y semáforos chocan con el poste. Bancas, basureros, buzones, bebederos, bicicleteros, bolardos, paraderos,
+  autos estacionados y botes chocan con la caja de su modelo. El pasto, los arbustos y las molduras no chocan.
 - **Nodos:** `Terrain_x_y`, `Ground_x_y` (parches de otros suelos) y `Buildings_x_y` (uno por baldosa), `Roads`, `Sidewalks`, `Markings`, `Paths`,
   `ColouredLanes` (ciclovías y pistas de bus de color), `Medians`, `Bridges`, `Barriers`, `Water`, `Trees_<especie>_<variante>`, `Lamps`, `TrafficLights`, `Benches`, `BusShelters`, `Bollards` y `Signs`.
   El ferrocarril va en `Ballast`, `Sleepers`, `RailSteel`, `TramBed`, `Platforms`, `PlatformEdges` y `RailBridges`.
@@ -1297,7 +1301,7 @@ elegir un nodo de `entry_nodes("car")` como origen y uno de `exit_nodes("car")` 
 
 ## Límites conocidos
 
-- **Detalle urbano:** los autos estacionados no tienen colisión, y en una playa se ordenan según el rectángulo que la contiene, no según sus pasillos
+- **Detalle urbano:** los autos estacionados chocan como una caja, y en una playa se ordenan según el rectángulo que la contiene, no según sus pasillos
   reales. Los letreros usan una sola letra y un tamaño; un local sin nombre en OSM no tiene letrero. Los
   cables solo existen donde OSM tiene el tendido dibujado.
 

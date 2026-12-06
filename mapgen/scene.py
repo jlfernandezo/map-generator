@@ -21,7 +21,7 @@ from shapely.ops import nearest_points, unary_union
 from . import footprints as ml_footprints
 from . import catalog as material_catalog
 from . import barriers, climate, facades, ground, landmarks, layers, lod, photos, props, textures
-from . import boats, places, portals as tunnel_portals, roadgraph, streetlife
+from . import boats, colliders, places, portals as tunnel_portals, roadgraph, streetlife
 from . import tiles as tile_export
 from . import quays as quay_walls
 from . import water as water_levels
@@ -1799,6 +1799,13 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                 f"Muchas copias de árboles o mobiliario: sus modelos se simplificaron ({lightened['before']} -> {lightened['after']} triángulos) "
                 "para que el archivo no pese de más. Con --instancing se conservan completos."
             )
+    if opts.collision:
+        # Lo que se repite (árboles, faroles, autos, bancas…) choca como una caja: un nodo de colisión sin malla visible.
+        solid = colliders.node(nodes, len(materials) - 1 if materials else 0)
+        if solid is not None:
+            nodes.append(solid)
+            stats["prop_colliders"] = int(solid.primitives[0][0].arrays()[0].shape[0] // 8)
+
     def light_pieces(group: list[Node]) -> list[Node]:
         if not (stats.get("lights") and opts.light_tile > 0):
             return group

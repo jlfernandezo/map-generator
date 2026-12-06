@@ -1794,3 +1794,25 @@ def test_tram_on_a_road_bridge_rides_on_its_deck():
     assert out.tracks[1].height([0.0], [0.0])[0] == pytest.approx(deck + rails.FLUSH, abs=0.03)
     assert out.tracks[0].height([-110.0], [0.0])[0] == pytest.approx(rails.BASE + rails.FLUSH, abs=0.03)
     assert out.meshes["TramBed"].empty  # todo el recorrido va sobre calzada
+
+
+def test_repeated_objects_collide_as_simple_boxes():
+    from mapgen import colliders
+
+    car = MeshBuilder()
+    props.blob(car, [0, 0, 0.7], [2.2, 0.9, 0.7], np.random.default_rng(0), (1, 1, 1))  # ~4,4 x 1,8 x 1,4 m
+    tree = MeshBuilder()
+    props.blob(tree, [0, 0, 6.0], [3.0, 3.0, 4.0], np.random.default_rng(1), (0, 1, 0))  # una copa de 10 m de alto
+    rows = np.array([[10.0, 5.0, 2.0, np.pi / 2, 1.0, 1.0], [30.0, 5.0, 2.0, 0.0, 1.0, 1.0]])
+    nodes = [Node("ParkedCars_2", [(car, 0)], rows), Node("Trees_broadleaf_1", [(tree, 0)], rows[:1]), Node("Grass_lawn", [(car, 0)], rows)]
+    boxes = colliders.boxes(nodes)
+    assert len(boxes) == 3  # dos autos y un árbol; el pasto no choca
+    cars, trunk = boxes[:2], boxes[2]
+    assert np.allclose(cars[0, :2], (10.0, 5.0), atol=0.3) and abs(cars[0, 4] - 2.2) < 0.3 and cars[0, 6] > 1.2
+    assert trunk[4] < 0.4 and trunk[6] <= colliders.TRUNK_HEIGHT + 1e-6  # el tronco, no la copa
+    node = colliders.node(nodes, 0)
+    assert node.name.endswith("-colonly") and node.primitives[0][0].arrays()[0].shape[0] == 3 * 8
+    from mapgen.gltf import split_node
+
+    pieces = split_node(Node("PropColliders-colonly", [(colliders.mesh(np.array([[5.0, 5, 0, 0, 1, 1, 2], [550.0, 5, 0, 0, 1, 1, 2]])), 0)]), 100.0)
+    assert len(pieces) == 2 and all(p.name.endswith("-colonly") for p in pieces)

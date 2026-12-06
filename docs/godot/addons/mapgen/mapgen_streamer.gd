@@ -206,6 +206,16 @@ func _load_file(generation: int, tile: Dictionary, level: int, path: String) -> 
 			body.add_child(shape)
 			node.add_child(body)
 			node.name = String(node.name).trim_suffix("-col")
+		# Las cajas de colisión de árboles, faroles y autos (-colonly): solo el cuerpo, sin malla visible.
+		for node in scene.find_children("*-colonly", "MeshInstance3D", true, false):
+			var body := StaticBody3D.new()
+			var shape := CollisionShape3D.new()
+			shape.shape = node.mesh.create_trimesh_shape()
+			body.add_child(shape)
+			body.transform = node.transform
+			body.name = String(node.name).trim_suffix("-colonly")
+			node.replace_by(body)
+			node.free()
 		_share_textures(scene)
 	_mutex.lock()
 	_finished.append([generation, tile, level, scene])
