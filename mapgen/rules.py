@@ -69,6 +69,10 @@ DEFAULT_RULES: dict = {
     # Mobiliario menor: basureros, bicicleteros, buzones y bebederos de OSM; y un basurero junto a los
     # paraderos y a parte de las bancas cuando OSM no trae ninguno cerca.
     "quays": {"enabled": True},
+    # Puertos (ver ``mapgen.harbour``): barcos y contenedores leídos de la imagen satelital, grúas en los terminales.
+    "harbour": {"enabled": True, "ships": True, "containers": True, "cranes": True, "ship_length": [10.0, 400.0],
+                "ship_contrast": 38.0, "max_ships": 80, "container_saturation": 0.22, "max_containers": 6000,
+                "crane_spacing": 100.0, "max_cranes": 40, "resolution": 1.0},
     "portals": {"enabled": True},
     # Trincheras (``cutting``) y terraplenes (``embankment``) de OSM: el terreno se excava o se rellena bajo la vía.
     # Catenarias, desvíos, topes, señales y pasos a nivel de las vías férreas (ver ``mapgen.railgear``).
@@ -224,6 +228,9 @@ DEFAULT_RULES: dict = {
     # Relieve falso: un lomo o un hoyo que sube y vuelve a bajar dentro de window_m metros,
     # con pendiente de hasta max_slope_deg grados, se aplana. Lo demás se respeta.
     "terrain": {
+        # Costa baja (ver ``mapgen.coast``): junto al mar, donde OSM muestra puerto, calles o playa, el terreno baja
+        # hasta ``freeboard_m`` sobre el agua y vuelve a la elevación original a ``band_m`` tierra adentro.
+        "coast": {"enabled": True, "band_m": 200.0, "probe_m": 25.0, "freeboard_m": 2.0, "max_drop_m": 25.0},
         "flatten": {
             "enabled": True,
             "window_m": 200.0,

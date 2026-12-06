@@ -15,7 +15,7 @@ lugar del mundo: los datos son abiertos y de cobertura global.
 | Imagen satelital | Esri World Imagery | No va en el modelo: solo se lee para saber qué suelo hay y de qué color son los techos |
 | Edificios | OpenStreetMap + fotos de calle | Plantas extruidas a su altura; techo de catálogo (tejas, metal, pizarra o plano) con el color que se ve desde arriba; fachadas con ventanas y, donde hay fotos, su color real |
 | Edificios emblemáticos | OpenStreetMap + Wikidata + Wikimedia Commons | Iglesias, hospitales, universidades, centros comerciales, terminales y otros con fachada propia de su tipo, altura y color tomados de su ficha y su foto de referencia, y techos con forma |
-| Aeropuertos y puertos | OpenStreetMap | Pistas y calles de rodaje con demarcación; muelles elevados sobre el agua |
+| Aeropuertos y puertos | OpenStreetMap e imagen satelital | Pistas y calles de rodaje con demarcación; muelles elevados sobre el agua; barcos, contenedores y grúas pórtico |
 | Calles | OpenStreetMap + [reglas](docs/reglas.md) | Calzada, veredas con solera y rebajes, pistas demarcadas, flechas de viraje, líneas de detención, pasos peatonales al estilo del país, ciclovías, pistas de bus, estacionamientos y bandejones |
 | Ferrocarril | OpenStreetMap + reglas | Balasto, durmientes y dos rieles por vía a su trocha; tranvía a ras de la calzada; andenes con franja de seguridad; puentes y viaductos |
 | Mobiliario | OpenStreetMap + reglas | Faroles, semáforos, bancas, paraderos, bolardos y señales (PARE, ceda el paso, velocidad máxima) |
@@ -505,8 +505,8 @@ Sin conexión, o con `--no-download-textures`, se usan las texturas generadas po
 Para usar las tuyas, pasa una carpeta con `--textures`. Cada material busca `nombre.jpg` (o `.png`),
 y opcionalmente `nombre_normal.jpg` y `nombre_orm.jpg` (oclusión en rojo, rugosidad en verde, metal en
 azul). Los nombres son: `grass`, `forest`, `scrub`, `farmland`, `dirt`, `sand`, `rock`, `gravel`,
-`paved`, `concrete`, `snow`, `asphalt`, `sidewalk`, `roof_tiles`, `roof_slate`, `roof_metal` y
-`roof_flat`. Un archivo `sizes.json` (`{"grass": 3.0}`) indica cuántos metros cubre cada una.
+`paved`, `concrete`, `snow`, `asphalt`, `sidewalk`, `roof_tiles`, `roof_slate`, `roof_metal`,
+`roof_flat`, `container_steel` (contenedores) y `ship_paint` (barcos y grúas). Un archivo `sizes.json` (`{"grass": 3.0}`) indica cuántos metros cubre cada una.
 
 `--ground catalog` vuelve a la versión anterior: una imagen pintada por baldosa, con transiciones más
 suaves entre suelos pero borrosa de cerca.
@@ -634,6 +634,13 @@ agua recibe su nivel y el terreno se corrige bajo él (`mapgen/water.py`):
   salto de más de 3 m se respeta.
 - **Las orillas calzan:** toda celda del terreno que toca agua queda al nivel del agua, así no hay huecos
   ni agua que trepe una ladera. El fondo sigue hundido bajo el agua abierta.
+- **Costa baja** (`mapgen/coast.py`): junto al mar la elevación suele leer la explanada de un puerto, un
+  malecón o una playa más de diez metros sobre su altura real, y al poner el mar a 0 quedaba un acantilado
+  que no existe. Donde la orilla es construida (calles, vías, edificios o un puerto a menos de 30 m, un
+  muelle, un rompeolas, la arena, o una orilla recta de 60 m o más con la ciudad a menos de 150 m), el
+  terreno baja hasta unos 2 m sobre el agua y vuelve suavemente a la elevación original a 200 m tierra
+  adentro. La costa natural y los acantilados (más de 25 m sobre el mar) quedan como estaban. Regla
+  `terrain.coast`; el resumen trae `coast_lowered_m` y `coast_max_drop`.
 
 El resumen trae `"water"` con el nivel de cada cuerpo. `--no-level-water` vuelve al agua apoyada tal cual
 sobre la elevación.
@@ -667,6 +674,48 @@ que 14 m (un canal), son barcazas largas. Cada bote cabe entero en el agua, no s
 otro bote y flota a su nivel. Hay velero, lancha y barcaza, en cuatro colores de casco. Nodos
 `Boats_<forma>_<color>` (material `BoatHull`), lista `boats` en el JSON de mobiliario y `"boats"` en el
 resumen; tope `boats.max` (400). Donde OSM no marca amarres no aparece ningún bote.
+
+### Puerto: barcos, contenedores y grúas
+
+![Puerto de Valparaíso: la foto satelital (arriba a la izquierda) y lo generado: grúas pórtico y pilas de contenedores en el terminal, buques de la Armada abarloados junto al molo y un granelero](docs/puerto.jpg)
+
+Los barcos y los contenedores no están en OpenStreetMap (se mueven), pero se ven en la foto satelital, así
+que se leen de ahí (`mapgen/harbour.py`, reglas en `docs/reglas.md`):
+
+- **Barcos:** sobre el mar o una dársena, cada mancha alargada que no es agua (de 10 a 400 m, mucho más
+  larga que ancha) es un barco de ese largo, ancho y rumbo. Los abarloados se separan, y la pluma de una grúa
+  sobre el agua no cuenta como barco. Por su forma y su color se dibuja de uno de cinco tipos:
+  - **portacontenedores** (cubierta de colores vivos): filas de contenedores en cubierta, caja por caja;
+  - **granelero** (de 90 m o más): tapas de escotilla del color visto desde arriba y, en la mitad de ellos,
+    grúas de cubierta;
+  - **buque gris** (largo, fino y gris de punta a punta, como uno de guerra o de patrulla): superestructura
+    al medio con hangar, mástil, cañón a proa y cubierta de vuelo a popa;
+  - **carga general** (de 30 a 90 m): escotillas bajas y un palo de carga;
+  - **bote** (menos de 30 m): caseta y mástil.
+
+  Todos llevan casco con arrufo (la proa más alta), borda, la franja roja de la obra viva en la línea de
+  flotación y, los mercantes, la casa a popa en pisos con su franja de ventanas, puente con alerones,
+  mástil de radar, chimenea y botes salvavidas naranjos.
+- **Contenedores:** en un terminal de contenedores (o un puerto), pilas de 1 a 4 cajas de 40 pies, solo en
+  bloques, nunca sobre calles, vías, edificios ni bajo el pórtico de las grúas. La caja de arriba tiene el
+  color que se ve en la foto; las de abajo, colores de flota (rojo, azul, verde, naranjo, beige, gris...).
+  Cada caja tiene costados corrugados, rieles, cantoneras y, en un extremo, las puertas con sus cuatro barras
+  de cierre.
+- **Grúas pórtico:** una cada 100 m a lo largo del borde de cada terminal de contenedores que da al agua:
+  pórtico de cuatro patas sobre carros de ruedas, pluma doble sobre el agua con su contrapluma, torre en A
+  con tirantes, carro con cabina y sala de máquinas; todas de un mismo color por puerto (azul, rojo, blanco
+  o naranjo).
+
+**Texturas.** Los contenedores usan el acero corrugado
+[CorrugatedSteel005](https://ambientcg.com/view?id=CorrugatedSteel005) y los barcos y grúas el metal pintado
+[PaintedMetal012](https://ambientcg.com/view?id=PaintedMetal012), ambos de ambientCG con licencia CC0.
+Con el corrugado se arma un atlas de contenedor (costado, techo, puertas y frente) casi blanco, que cada
+caja tiñe con su color; la pintura se usa con el desgaste suavizado, como la de un barco en servicio. Se
+bajan la primera vez y quedan en la caché; sin red se generan por código. Con `--textures` se reemplazan
+con `container_steel.jpg` y `ship_paint.jpg` (más `_normal` y `_orm`).
+
+Todo va en el nodo `Harbour`, con dos materiales: `ShipPaint` (barcos y grúas) y `Container`. El resumen
+trae `ships`, `ship_kinds`, `container_ships`, `container_stacks` y `port_cranes`. Se apaga con `"harbour": {"enabled": false}`.
 
 ## Vegetación según el clima
 
@@ -1491,12 +1540,22 @@ elegir un nodo de `entry_nodes("car")` como origen y uno de `exit_nodes("car")` 
 
 - **El clima es una aproximación gruesa.** Sale de la latitud, la altura y una tabla de grandes regiones,
   no de datos de clima: en los bordes de una región o en un microclima puede errar. `--climate` lo corrige.
+- **Los barcos y contenedores son los de la fecha de la foto satelital,** no los de hoy, y son genéricos:
+  el tipo (portacontenedores, granelero, buque gris, carga general o bote) se adivina por la forma y el
+  color vistos desde arriba, y puede errar: un mercante gris y fino puede salir como buque de guerra, y un
+  petrolero sale como granelero. Ninguno es un modelo del barco real. Un barco muy pegado a
+  otro de su mismo color puede salir como uno solo ancho, una lancha de menos de 10 m no se ve, y una
+  sombra larga sobre el agua puede alargar un casco. Las pilas blancas a la sombra o grises como el
+  pavimento se pierden, y un techo blanco que OSM no tiene puede llenarse de contenedores. Las grúas
+  pórtico salen por regla, una cada 100 m, no de la foto, y solo donde hay un terminal de contenedores mapeado.
 - **Los botes dependen de OSM.** Solo aparecen donde hay una marina, un borde de amarre o un amarre
   mapeado, y son de tres formas genéricas. Los muelles verticales se deciden por el suelo de la orilla
   o por un `man_made=quay` cercano; sin él, un muelle de piedra junto a un parque queda como talud. La
   altura del canto es una estimación, y el muro de madera o acero es liso, sin pilotes ni tablestacas en relieve.
 - **El nivel del agua sale de la elevación,** que tiene varios metros de error: un lago puede quedar algo
-  más alto o más bajo que el real, y una esclusa o presa de menos de 2,5 m de desnivel se pierde.
+  más alto o más bajo que el real, y una esclusa o presa de menos de 2,5 m de desnivel se pierde. La
+  costa baja es una estimación: el borde queda a 2 m sobre el mar aunque el real esté a 1 o a 5, y una
+  costa construida sin calles, edificios ni orilla recta cerca (un puerto sin dibujar) puede seguir alta.
 - **Las vitrinas dependen de OSM:** van donde el comercio está etiquetado en el edificio o en un punto
   dentro de él, en los muros desde los que se ve una calle de frente a menos de 30 m. Si la calle de un
   local no está dibujada, lleva vitrinas solo su muro más cercano a una.

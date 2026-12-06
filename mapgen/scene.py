@@ -24,6 +24,9 @@ from . import barriers, climate, facades, ground, iconic, landmarks, layers, lod
 from . import boats, colliders, places, portals as tunnel_portals, roadgraph, streetlife
 from . import tiles as tile_export
 from . import airfield as airfield_marks
+from . import harbour_art
+from . import coast
+from . import harbour
 from . import quays as quay_walls
 from . import water as water_levels
 from . import rails as railways
@@ -324,6 +327,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
 
     say(0.08, "Descargando elevación")
     levels = None  # nivel de cada cuerpo de agua (ver ``mapgen.water``)
+    coast_stats: dict = {}
     if opts.flat:
         hf = flat_heightfield(-r, -r, n_cells + 1, n_cells + 1, step, step)
         elevation = 0.0
@@ -342,6 +346,11 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             # La elevación abierta trae ruido sobre el agua (barcos, grúas) y en las orillas:
             # cada cuerpo de agua queda a su nivel, y el terreno que lo toca, también.
             levels = water_levels.level_water(features, sea, hf, area, step)
+            # Costa baja: el error de la elevación junto al mar no deja un acantilado falso (ver ``mapgen.coast``).
+            seas = [(b["geom"], b["level"]) for b in levels.bodies if b["kind"] == "sea"]
+            if seas:
+                coast_stats = coast.ease(hf, seas, area, coast.low_ground(features, records), rules["terrain"]["coast"],
+                                         coast.built_near(features, records))
         elif not sea.is_empty:
             gx, gy = np.meshgrid(-r + np.arange(n_cells + 1) * step, -r + np.arange(n_cells + 1) * step)
             hf.heights[shapely.contains_xy(sea, gx, gy)] = 0.0
@@ -664,6 +673,8 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
              "buildings_from_ml": 0, "photos": 0, "roads": 0, "trees": 0, "trees_from_imagery": 0, "furniture": 0, "bridges": 0, "barriers": 0, "lights": 0}  # fmt: skip
     if dug["cuttings"] or dug["embankments"]:
         stats.update(cuttings=dug["cuttings"], embankments=dug["embankments"])
+    if coast_stats.get("coast_lowered_m"):
+        stats.update(coast_stats)
 
     # ---- edificios: el color desde fotos y luego las mallas
     if not opts.buildings:
@@ -2036,6 +2047,65 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             kept = [i for members in groups.values() for i in members]
             furniture["boats"] = [_godot(placed_boats[i][0], placed_boats[i][1], float(level[i])) + [round(float(placed_boats[i][2]), 3), placed_boats[i][3]] for i in sorted(kept)]
             stats["boats"] = len(kept)
+
+    # ---- puerto: barcos y contenedores de la imagen satelital, grúas pórtico en los terminales
+    port_rule = rules["harbour"]
+    if opts.water and levels is not None and port_rule["enabled"] and not levels.geom.is_empty:
+        yard_polys = harbour.yards(features)
+        ship_water = harbour.water_for_ships(levels.geom.intersection(own_area), [f.geom for f in piers if f.geom.geom_type == "Polygon"])
+        sat_img = None
+        if (port_rule["ships"] and not ship_water.is_empty) or (port_rule["containers"] and yard_polys):
+            try:
+                port_zoom = imagery.pick_zoom(float(port_rule["resolution"]))
+                sat_rect = own_area.bounds
+                sat_img = np.asarray(imagery.crop(*sat_rect, port_zoom, 6144).convert("RGB"))
+            except FetchError as exc:
+                notes.append(f"Sin imagen para el puerto ({exc})")
+        metal_mesh, box_mesh = MeshBuilder(), MeshBuilder()
+        paint = harbour_art.paint_material(library.get("ship_paint"))
+        paint_mean = paint["mean"]
+        box_atlas = None
+        if sat_img is not None and port_rule["ships"]:
+            ships = harbour.find_ships(sat_img, sat_rect, ship_water, port_rule)
+            for index, ship in enumerate(ships):
+                level = levels.surface(np.array([ship.centre[0]]), np.array([ship.centre[1]]))[0]
+                if ship.kind == "container" and box_atlas is None:
+                    box_atlas = harbour_art.container_atlas(library.get("container_steel"))
+                harbour.ship_mesh(metal_mesh, box_mesh, ship, float(level) if np.isfinite(level) else 0.0, index, paint_mean,
+                                  box_atlas["mean"] if box_atlas else None)  # fmt: skip
+            if ships:
+                stats["ships"] = len(ships)
+                stats["container_ships"] = sum(s.kind == "container" for s in ships)
+                stats["ship_kinds"] = {k: sum(s.kind == k for s in ships) for k in sorted({s.kind for s in ships})}
+        if sat_img is not None and port_rule["containers"] and yard_polys:
+            rail_lines = [f.geom for f in features if f.kind == "rail" and f.geom.geom_type in ("LineString", "MultiLineString")]
+            port_blocked = unary_union([*footprints, *([streets.carriage] if streets else []), levels.geom.buffer(harbour.APRON, quad_segs=2),
+                                        *([unary_union(rail_lines).buffer(2.5, quad_segs=2)] if rail_lines else [])])
+            stacks = harbour.find_containers(sat_img, sat_rect, yard_polys, port_blocked, port_rule)
+            if stacks:
+                box_atlas = box_atlas or harbour_art.container_atlas(library.get("container_steel"))
+                harbour.container_mesh(box_mesh, stacks, ground_z, box_atlas["mean"])
+                stats["container_stacks"] = len(stacks)
+        if port_rule["cranes"]:
+            terminals = [p for f in features if f.tags.get("man_made") == "container_terminal" and f.geom.geom_type in ("Polygon", "MultiPolygon")
+                         for p in layers.polygons_of(f.geom)]  # fmt: skip
+            cranes = harbour.berth_cranes(terminals, levels.geom, float(port_rule["crane_spacing"]), int(port_rule["max_cranes"]))
+            crane_colour = harbour.crane_colour(cranes)
+            for at, seaward in cranes:
+                harbour.crane_mesh(metal_mesh, at, seaward, float(ground_z(np.array([[at[0] - seaward[0] * 5, at[1] - seaward[1] * 5]]))[0]),
+                                   crane_colour, paint_mean)  # fmt: skip
+            if cranes:
+                stats["port_cranes"] = len(cranes)
+        prims = []
+        if not metal_mesh.empty:
+            prims.append((metal_mesh, material("ShipPaint", image=paint["image"], normal_image=paint["normal_image"], orm_image=paint["orm_image"],
+                                               repeat=True, roughness=0.6)))  # fmt: skip
+        if not box_mesh.empty and box_atlas is not None:
+            prims.append((box_mesh, material("Container", image=box_atlas["image"], normal_image=box_atlas["normal_image"],
+                                             orm_image=box_atlas["orm_image"], roughness=0.7)))  # fmt: skip
+        if prims:
+            say(0.938, "Llenando el puerto")
+            nodes.append(Node(f"Harbour{col}", prims))
 
     # ---- tendido eléctrico: postes, torres y cables de las líneas que OSM tiene dibujadas
     if opts.power_lines:

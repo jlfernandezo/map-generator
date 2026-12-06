@@ -179,3 +179,163 @@ def test_quay_material_names():
     assert quays.material_of({"wall:material": "reinforced_concrete"}) == "concrete"
     assert quays.material_of({"material": "timber"}) == "wood"
     assert quays.material_of({"material": "unobtainium"}) == ""
+
+
+def _coast(land_height):
+    """Mar al este de x = 0, tierra plana a ``land_height`` al oeste."""
+    from mapgen.terrain import HeightField
+
+    step = 4.0
+    xs = np.arange(-400.0, 400.0 + step, step)
+    gx, _ = np.meshgrid(xs, xs)
+    heights = np.where(gx < 0, land_height, 0.0)
+    hf = HeightField(xs[0], xs[0], step, step, heights.astype(float))
+    area = box(-400.0, -400.0, 400.0, 400.0)
+    sea = box(0.0, -400.0, 400.0, 400.0)
+    return hf, area, sea
+
+
+def test_built_coast_comes_down_to_the_water_and_cliffs_stay():
+    from mapgen import coast
+    from mapgen.rules import load_rules
+
+    rule = load_rules(None)["terrain"]["coast"]
+    road = Feature("road", LineString([(-20.0, -400.0), (-20.0, 400.0)]), {"highway": "primary"}, 1)
+    # Un malecón que la elevación lee a 14 m: baja a ~2 m en la orilla y vuelve a 14 m tierra adentro.
+    hf, area, sea = _coast(14.0)
+    done = coast.ease(hf, [(sea, 0.0)], area, coast.low_ground([road], []), rule)
+    assert done["coast_lowered_m"] > 500
+    edge = float(hf.sample(np.array([-4.0]), np.array([0.0]))[0])
+    assert 1.0 < edge < 3.5
+    assert abs(float(hf.sample(np.array([-300.0]), np.array([0.0]))[0]) - 14.0) < 0.01
+    assert float(hf.sample(np.array([8.0]), np.array([0.0]))[0]) == 0.0  # el mar no se toca
+    # Una costa natural, sin nada construido: queda como está.
+    hf, area, sea = _coast(14.0)
+    assert coast.ease(hf, [(sea, 0.0)], area, coast.low_ground([], []), rule)["coast_lowered_m"] == 0
+    # Un acantilado de 40 m, aunque tenga una calle encima: también.
+    hf, area, sea = _coast(40.0)
+    assert coast.ease(hf, [(sea, 0.0)], area, coast.low_ground([road], []), rule)["coast_lowered_m"] == 0
+    # Una orilla recta junto a la ciudad baja aunque OSM no dibuje la explanada.
+    hf, area, sea = _coast(12.0)
+    house = {"poly": box(-150.0, -10.0, -130.0, 10.0)}
+    done = coast.ease(hf, [(sea, 0.0)], area, None, rule, coast.built_near([], [house]))
+    assert done["coast_lowered_m"] > 100
+
+
+def test_short_gaps_along_a_lowered_coast_are_bridged():
+    from mapgen.coast import _bridge_gaps
+
+    got = _bridge_gaps(np.array([0, 5, 5, 0, 0, 0, 7, 7, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0.0]), 4)
+    assert np.allclose(got[3:6], [5.5, 6.0, 6.5]) and not got[8:].any()
+
+
+def _harbour_image(size_m=300.0, px=0.5):
+    """Imagen de un puerto de juguete: mar oscuro, tierra gris a la izquierda (x < -100)."""
+    from PIL import Image, ImageDraw
+
+    n = int(size_m / px)
+    im = Image.new("RGB", (n, n), (8, 22, 34))
+    d = ImageDraw.Draw(im)
+    half = size_m / 2
+
+    def to_px(x, y):
+        return ((x + half) / px, (half - y) / px)
+
+    d.rectangle([to_px(-half, half), to_px(-100.0, -half)], fill=(120, 118, 112))
+    return im, d, to_px, (-half, -half, half, half), box(-100.0, -half, half, half)
+
+
+def _rotated(cx, cy, length, beam, angle):
+    a = math.radians(angle)
+    ax, sd = np.array([math.cos(a), math.sin(a)]), np.array([-math.sin(a), math.cos(a)])
+    c = np.array([cx, cy])
+    return [tuple(c + ax * u * length / 2 + sd * v * beam / 2) for u, v in ((1, 1), (1, -1), (-1, -1), (-1, 1))]
+
+
+def test_ships_seen_on_the_water_and_crane_booms_are_not_ships():
+    from mapgen import harbour
+    from mapgen.rules import load_rules
+
+    rule = load_rules(None)["harbour"]
+    im, d, to_px, rect, water = _harbour_image()
+    d.polygon([to_px(*p) for p in _rotated(40.0, 60.0, 120.0, 18.0, 20.0)], fill=(200, 200, 196))  # un barco suelto
+    # Dos barcos abarloados, a un metro: el cierre de la máscara los junta en una sola mancha.
+    d.polygon([to_px(*p) for p in _rotated(20.0, -60.0, 100.0, 16.0, 0.0)], fill=(190, 60, 50))
+    d.polygon([to_px(*p) for p in _rotated(20.0, -77.0, 90.0, 16.0, 0.0)], fill=(70, 70, 75))
+    # La pluma de una grúa: sale del muelle en perpendicular.
+    d.polygon([to_px(*p) for p in _rotated(-75.0, 0.0, 50.0, 6.0, 0.0)], fill=(60, 110, 180))
+    ships = harbour.find_ships(np.asarray(im), rect, water, rule)
+    lone = [s for s in ships if abs(s.centre[1] - 60.0) < 8]
+    assert len(lone) == 1 and abs(lone[0].length - 120.0) < 6 and abs(lone[0].beam - 18.0) < 4
+    assert abs(abs(lone[0].axis[0]) - math.cos(math.radians(20))) < 0.05
+    rafted = [s for s in ships if -90 < s.centre[1] < -50]
+    assert len(rafted) == 2
+    assert not [s for s in ships if s.centre[0] < -40]  # la pluma no es barco
+
+
+def test_containers_only_in_blocks_and_cranes_face_the_water():
+    from mapgen import harbour
+    from mapgen.rules import load_rules
+
+    rule = load_rules(None)["harbour"]
+    im, d, to_px, rect, water = _harbour_image()
+    land = box(-150.0, -150.0, -100.0, 150.0)
+    yard = box(-148.0, -148.0, -101.0, 148.0)
+    # Un bloque de pilas de colores (4 filas de cajas) y, aparte, una raya amarilla de una caja de ancho.
+    colours = [(200, 40, 30), (30, 70, 170), (220, 130, 20), (40, 140, 60)]
+    for i in range(4):
+        y0 = 40.0 + i * 2.8
+        d.rectangle([to_px(-140.0, y0 + 2.4), to_px(-125.0, y0)], fill=colours[i])
+    d.rectangle([to_px(-140.0, -40.0), to_px(-110.0, -41.0)], fill=(230, 200, 20))
+    stacks = harbour.find_containers(np.asarray(im), rect, [yard], water.buffer(20.0), rule)
+    assert stacks
+    assert all(30.0 < y < 60.0 for (x, y), *_ in stacks)  # nada en la raya
+    cranes = harbour.berth_cranes([land], water, 100.0, 10)
+    assert len(cranes) >= 2
+    for (x, y), (sx, sy) in cranes:
+        assert abs(x + 100.0) < 1.0 and sx > 0.99  # en el borde, mirando al mar
+
+
+def test_container_atlas_and_box_faces_without_network():
+    import io
+
+    from PIL import Image
+
+    from mapgen import harbour_art as art
+    from mapgen.gltf import MeshBuilder
+
+    atlas = art.container_atlas(None)  # sin red: corrugado generado por código
+    img = Image.open(io.BytesIO(atlas["image"]))
+    assert img.size == (art.ATLAS, art.ATLAS) and 150 < float(atlas["mean"][0]) < 240
+    for a, b in ((art.SIDE, art.ROOF), (art.ROOF, art.DOOR)):
+        assert a[3] < b[1]  # regiones sin traslape
+    mesh = MeshBuilder()
+    art.container(mesh, (0.0, 0.0), (1.0, 0.0), 0.0, art.tint((0.8, 0.1, 0.1), atlas["mean"]))
+    pos, _, uv, col, idx = mesh.arrays()
+    assert len(idx) == 5 * 6  # cuatro caras y el techo
+    assert np.isclose(np.ptp(pos[:, 0]), art.BOX_L) and np.isclose(np.ptp(pos[:, 1]), art.BOX_W) and np.isclose(pos[:, 2].max(), art.BOX_H)
+    assert (uv >= 0).all() and (uv <= 1).all()
+    assert col[:, 0].max() > 0.5 and col[:, 1].max() < 0.2  # rojo: el color va por vértice
+
+
+def test_ship_kinds_and_their_meshes():
+    from mapgen import harbour, harbour_art as art
+    from mapgen.gltf import MeshBuilder
+
+    assert harbour.ship_kind(20.0, 6.0, 0.3, False) == "small"
+    assert harbour.ship_kind(130.0, 16.0, 0.05, False) == "naval"
+    assert harbour.ship_kind(190.0, 32.0, 0.3, False) == "bulk"
+    assert harbour.ship_kind(70.0, 14.0, 0.3, False) == "cargo"
+    assert harbour.ship_kind(250.0, 40.0, 0.4, True) == "container"
+    paint = art.paint_material(None)["mean"]
+    box_mean = art.container_atlas(None)["mean"]
+    for kind, length, beam, stacks in (("small", 18.0, 5.0, []), ("naval", 130.0, 16.0, []), ("bulk", 190.0, 32.0, []),
+                                       ("cargo", 70.0, 14.0, []), ("container", 250.0, 40.0, [(0.8, 0.2, 0.1)] * 12)):  # fmt: skip
+        ship = harbour.Ship((0.0, 0.0), (1.0, 0.0), length, beam, (0.5, 0.2, 0.15), stacks, kind)
+        metal, boxes = MeshBuilder(), MeshBuilder()
+        harbour.ship_mesh(metal, boxes, ship, 0.0, 3, paint, box_mean)
+        pos = metal.arrays()[0]
+        assert pos[:, 0].min() >= -length / 2 - 1.0 and pos[:, 0].max() <= length / 2 + 1.0, kind  # cabe en su largo
+        assert np.abs(pos[:, 1]).max() <= beam / 2 + 2.5, kind
+        assert pos[:, 2].min() < 0.0 < pos[:, 2].max(), kind  # cala bajo el agua y sobresale
+        assert boxes.empty == (kind != "container"), kind

@@ -76,6 +76,20 @@ Ejemplo: avenidas con veredas más anchas y árboles cada 12 m, y calles residen
 | Faroles | Nodos `highway=street_lamp` y la regla `lamps` |
 | Especie del árbol | `species`, `genus`, `taxon` o `leaf_type`; si faltan, mayoría de hoja ancha |
 
+## Costa baja (`terrain.coast`)
+
+| Regla | Qué controla | Por omisión |
+|---|---|---|
+| `band_m` | Hasta dónde tierra adentro llega la corrección | 200 m |
+| `probe_m` | Distancia de la sonda que mide la tierra junto a la orilla (se usa la más baja de tres, a 0,8, 1,6 y 2,4 veces) | 25 m |
+| `freeboard_m` | Altura del borde sobre el mar después de corregir | 2 m |
+| `max_drop_m` | Más que esto sobre el borde es un acantilado de verdad y no se toca | 25 m |
+
+Solo se corrige la orilla construida: a menos de 30 m de una calle, una vía o un edificio; dentro de un
+puerto, una zona industrial, comercial o la arena; junto a un muelle o un rompeolas; o una orilla recta de
+60 m o más con la ciudad a menos de 150 m. Un tramo de menos de 100 m sin corregir entre dos corregidos
+(la punta de un muelle) se corrige también.
+
 ## Relieve falso (`terrain.flatten`)
 
 La elevación abierta mide la superficie, no el suelo: en ciudad los edificios quedan «pegados» al terreno
@@ -326,6 +340,32 @@ corre a menos de 4 m de un `man_made=quay` (aunque detrás haya pasto). El muro 
 muelle o del muro mapeado junto a él (`material` o `wall:material`): ladrillo, piedra, hormigón, madera o
 tablestaca de acero; sin dato, ladrillo donde la mayoría de los edificios lo son y sillería en los demás.
 
+## Puerto: barcos, contenedores y grúas (`harbour`)
+
+Nadie mapea los barcos ni los contenedores (se mueven), pero se ven en la imagen satelital. Las reglas son
+iguales en cualquier puerto (ver `mapgen/harbour.py`):
+
+- **Barcos.** Sobre el mar o una dársena ancha, lo que no tiene el color del agua (más de `ship_contrast`
+  de diferencia) y tiene forma de barco: de 10 a 400 m de largo (`ship_length`), al menos 2,2 veces más
+  largo que ancho (4 veces si pasa de 60 m), y que llena al menos la mitad de su rectángulo contando las
+  bodegas abiertas como casco. Dos barcos abarloados se separan por la rendija entre ellos o erosionando la
+  mancha. Una mancha que toca la orilla y sale de ella en más de 45° es la pluma de una grúa, no un barco.
+  Proa en la punta más angosta. El tipo sale de la forma y el color: portacontenedores si la cubierta es
+  de colores vivos; bote bajo 30 m; buque gris si mide de 50 a 250 m, es al menos 5,5 veces más largo que
+  ancho y su saturación mediana es menor que 0,12; granelero desde 90 m; carga general el resto. Casco con
+  arrufo, borda y franja de obra viva; casa a popa de un piso cada 40 m de eslora (2 a 7), o al medio en el
+  buque gris. Tope `max_ships` (80).
+- **Contenedores.** En un terminal (`man_made=container_terminal`) o, si no hay, en un puerto
+  (`industrial=port`, `landuse=harbour|port`), celdas de 40 pies alineadas con el patio. Una celda lleva una
+  pila de 1 a 4 cajas (la de arriba del color visto, las de abajo de una paleta de 15 colores de flota) si es de color (saturación sobre `container_saturation`) o blanca y bastante más clara
+  que el pavimento de ese patio, y solo si tiene otra pila al costado: una celda suelta o una raya de una
+  caja de ancho no cuenta. Nunca sobre edificios, calles, vías férreas, agua ni los 35 m junto al agua, bajo el
+  pórtico de las grúas. Tope `max_containers` (6000).
+- **Grúas pórtico.** Una cada `crane_spacing` m (100) a lo largo del borde de cada terminal de contenedores
+  que da al agua: cuatro patas a 30 m, viga a 40 m y pluma sobre el agua. Tope `max_cranes` (40).
+
+`"harbour": {"ships": false}` (o `containers`, `cranes`) apaga cada parte; `"enabled": false`, todo.
+
 ## Tendido eléctrico (`mapgen/power.py`)
 
 Estas reglas no se cambian desde `rules.json`: son constantes del módulo, iguales en todo el mundo.
@@ -405,6 +445,7 @@ reticulado, o tubular con `structure=tubular`.
 
 ## Lo que todavía no cubren las reglas
 
+- Grúas de patio (RTG), grúas de granel y grúas de muelle donde no hay terminal de contenedores mapeado.
 - Señales locales poco comunes (el PARE triangular japonés, avisos de obras, paneles de destino).
 - Marcas de calzada con texto («SLOW», «BUS»).
 - Muros de contención fuera del agua donde OSM no los dibuja: el talud de una trinchera es siempre de tierra.

@@ -33,7 +33,7 @@ SOURCES = {
     "gravel": ("gravel_floor_02", 2.0), "paved": ("concrete_pavement", 1.8), "concrete": ("brushed_concrete", 2.5),
     "snow": ("snow_02", 2.0), "asphalt": ("clean_asphalt", 2.1), "sidewalk": ("concrete_pavement_02", 1.8),
     "roof_tiles": ("clay_roof_tiles_02", 2.5), "roof_slate": ("roof_slates_02", 3.0), "roof_metal": ("corrugated_iron", 1.1),
-    "roof_flat": ("gravel_concrete", 2.1),
+    "roof_flat": ("gravel_concrete", 2.1), "container_steel": ("CorrugatedSteel005", 2.8), "ship_paint": ("PaintedMetal012", 2.5),
 }  # fmt: skip
 # Algunas texturas vienen oscuras para lo que representan: se aclaran hasta este brillo medio (0..255).
 BRIGHTNESS = {"snow": 236.0, "concrete": 168.0, "paved": 158.0, "sidewalk": 166.0, "sand": 186.0, "roof_metal": 190.0, "roof_flat": 160.0, "asphalt": 74.0}

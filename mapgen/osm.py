@@ -51,6 +51,10 @@ out tags;
   way["amenity"~"^(hospital|university|college|school)$"];
   relation["amenity"~"^(hospital|university|college|school)$"]["type"="multipolygon"];
   way["landuse"~"^(harbour|port)$"];
+  way["landuse"~"^(industrial|commercial|retail)$"];
+  relation["landuse"~"^(industrial|commercial|retail|harbour|port)$"]["type"="multipolygon"];
+  way["man_made"="container_terminal"];
+  relation["man_made"="container_terminal"]["type"="multipolygon"];
   way["industrial"="port"];
   way["aeroway"~"^(aerodrome|runway|taxiway|apron|parking_position)$"];
   node["aeroway"~"^(parking_position|holding_position)$"];
@@ -365,12 +369,14 @@ def _classify(tags: dict, is_node: bool) -> str | None:
         or aeroway == "aerodrome"
     ):
         return "precinct"  # recinto: los edificios que contiene heredan su tipo
+    if tags.get("landuse") in ("industrial", "commercial", "retail") or tags.get("man_made") == "container_terminal":
+        return "landuse"  # solo un dato: suelo construido (ver ``mapgen.coast``); no cambia edificios ni suelo
     if tags.get("barrier"):
         return "barrier"  # un área con otro uso (un parque enrejado) conserva su tipo y su etiqueta ``barrier``
     return None
 
 
-AREA_KINDS = {"building", "building_part", "water", "wood", "park", "precinct", "apron", "ground"}
+AREA_KINDS = {"building", "building_part", "water", "wood", "park", "precinct", "apron", "ground", "landuse"}
 
 # Qué material de suelo corresponde a cada etiqueta de OSM (ver ``mapgen.ground``).
 _SURFACES = {
