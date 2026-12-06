@@ -1011,6 +1011,11 @@ def test_night_lights_go_into_the_model_only_when_asked(tmp_path, monkeypatch):
     facade = next(m for m in doc["materials"] if m["name"].startswith("Facade_") and "emissiveTexture" in m)
     assert facade["emissiveFactor"] == [1.0, 1.0, 1.0]
     assert {"KHR_lights_punctual", "KHR_materials_emissive_strength"} <= set(doc["extensionsUsed"])
+    # Los faroles que se quedaron sin luz real llevan un charco de luz en el suelo, translúcido y del color del farol.
+    assert night["stats"]["lamp_pools"] == len(lamps) - night["stats"]["lights"]
+    pools = next(m for m in doc["materials"] if m["name"] == "LampPools")
+    assert pools["alphaMode"] == "BLEND" and "emissiveTexture" in pools
+    assert any(str(n.get("name", "")).startswith("LampPools") for n in doc["nodes"])
 
 
 def test_window_glow_lights_only_some_windows():
@@ -1020,6 +1025,23 @@ def test_window_glow_lights_only_some_windows():
         lit = glow.mean(axis=-1) > 60
         assert 0.02 < lit.mean() < 0.75  # hay ventanas encendidas, y el muro queda a oscuras
         assert glow[lit][:, 0].mean() > glow[lit][:, 2].mean()  # luz cálida
+
+
+def test_night_windows_follow_the_use_of_the_building():
+    """De noche, las viviendas tienen muchas ventanas encendidas y cálidas; las oficinas, pocas y blancas."""
+
+    def lit(style):
+        share, light = textures.NIGHT_WINDOWS[style]
+        out = []
+        for seed in range(6):
+            glow = np.asarray(Image.open(io.BytesIO(textures.window_glow(textures.facade_residential(256), seed, share, light))), dtype=np.float32)
+            on = glow.mean(axis=-1) > 60
+            out.append((on.mean(), glow[on][:, 2].mean() - glow[on][:, 0].mean() if on.any() else 0.0))
+        return np.mean([a for a, _ in out]), np.mean([b for _, b in out])
+
+    (home, home_tint), (office, office_tint), (works, _) = lit("residential"), lit("office"), lit("industrial")
+    assert home > office * 1.8 > works
+    assert home_tint < -40 and office_tint > -5  # cálida en la casa, blanca en la oficina
 
 
 def test_colour_temperature_goes_from_orange_to_cold_white():

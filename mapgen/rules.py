@@ -186,6 +186,7 @@ DEFAULT_RULES: dict = {
         "height": 8.5,
         "prefer_osm": True,        # usar los faroles que trae OSM; la regla solo rellena donde faltan
         "max": 1500,
+        "pool": 0.8,               # con luces de noche: radio del charco de luz en el suelo, como fracción del alto (0 = sin)
     },
     "street_trees": {"offset": 1.0, "max": 3000, "pit": 1.2, "grates": 0.3},
     "buildings": {

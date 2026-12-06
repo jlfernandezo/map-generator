@@ -59,6 +59,7 @@ Ejemplo: avenidas con veredas más anchas y árboles cada 12 m, y calles residen
 | `markings.crosswalk_*` | Franja, separación y largo del paso de cebra | 0,5 / 0,5 / 3 m |
 | `lamps.offset`, `lamps.height` | Distancia al borde de la calzada y altura del farol | 0,6 m y 8,5 m |
 | `lamps.prefer_osm` | Usar los faroles de OSM; la regla solo rellena donde no hay uno a menos de 20 m | sí |
+| `lamps.pool` | Con luces de noche: radio del charco de luz bajo los faroles sin luz real, como fracción del alto (0 lo quita) | 0,8 |
 | `street_trees.offset` | Distancia del árbol de vereda al borde de la calzada | 1 m |
 | `street_trees.pit`, `grates` | Lado del alcorque al pie de los árboles en suelo duro junto a la calle (0 lo apaga); fracción con rejilla de fierro | 1,2 m, 0,3 |
 

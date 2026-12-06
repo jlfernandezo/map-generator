@@ -40,6 +40,9 @@ func _apply() -> void:
 		light.light_energy = float(light.get_meta("mapgen_energy")) * lamp_energy
 		light.shadow_enabled = false  # cientos de sombras en tiempo real no son viables
 		light.visible = night
+	# Los charcos de luz bajo los faroles solo existen de noche: de día serían discos oscuros sobre la calle.
+	for pools in map.find_children("LampPools*", "Node3D", true, false):
+		pools.visible = night
 	for node in map.find_children("*", "GeometryInstance3D", true, false):
 		var mesh: Mesh = null
 		if node is MeshInstance3D:

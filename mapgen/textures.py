@@ -535,10 +535,37 @@ def fence(size: int = 256) -> bytes:
     return out.getvalue()
 
 
-def window_glow(facade: bytes, seed: int = 0, lit: float = 0.42) -> bytes:
+# De noche, según el uso del edificio (su estilo de fachada): qué fracción de ventanas queda encendida y de qué
+# luz. En las viviendas, muchas y cálidas; en oficinas, pocas y blancas (limpieza, algún rezagado); en la
+# industria casi ninguna.
+NIGHT_WINDOWS = {
+    "residential": (0.42, "warm"), "brick": (0.38, "warm"), "office": (0.16, "cool"), "industrial": (0.05, "cool"),
+    "monumental": (0.12, "warm"), "institutional": (0.22, "cool"), "retail": (0.2, "mixed"),
+}
+
+
+def light_pool(size: int = 128) -> tuple[bytes, bytes]:
+    """Charco de luz de un farol en el suelo: (color RGBA blanco cuyo alfa cae del centro al borde, brillo en escala
+    de grises con la misma caída). Se tiñe con el color del farol en el material; como es claro, solo aclara el
+    suelo, nunca lo oscurece."""
+    r = np.hypot(*np.meshgrid(np.linspace(-1, 1, size), np.linspace(-1, 1, size)))
+    fall = np.clip(1.0 - r, 0.0, 1.0) ** 1.8
+    rgba = np.full((size, size, 4), 255, dtype=np.uint8)
+    rgba[..., 3] = (fall * 110).astype(np.uint8)
+    glow = np.repeat((fall * 255).astype(np.uint8)[..., None], 3, axis=2)
+    out = []
+    for arr, fmt in ((rgba, "PNG"), (glow, "JPEG")):
+        buf = io.BytesIO()
+        Image.fromarray(arr).save(buf, format=fmt, **({"quality": 90} if fmt == "JPEG" else {}))
+        out.append(buf.getvalue())
+    return out[0], out[1]
+
+
+def window_glow(facade: bytes, seed: int = 0, lit: float = 0.42, light: str = "warm") -> bytes:
     """Mapa de luz propia para una fachada: algunas de sus ventanas encendidas, el resto negro.
 
     Las ventanas se reconocen en la propia textura (vidrio oscuro o azulado), así sirve para cualquier estilo.
+    ``light``: ``warm`` (ampolletas de casa), ``cool`` (tubos de oficina) o ``mixed``.
     """
     img = Image.open(io.BytesIO(facade)).convert("RGB")
     arr = np.asarray(img, dtype=np.float32)
@@ -553,7 +580,11 @@ def window_glow(facade: bytes, seed: int = 0, lit: float = 0.42) -> bytes:
         for bay in range(FACADE_BAYS):
             if rng.random() > lit:
                 continue
-            warm = np.array([255.0, rng.uniform(190, 225), rng.uniform(120, 180)]) * rng.uniform(0.55, 1.0)
+            cool = light == "cool" or (light == "mixed" and rng.random() < 0.5)
+            if cool:
+                warm = np.array([rng.uniform(225, 245), rng.uniform(235, 250), 255.0]) * rng.uniform(0.6, 0.95)
+            else:
+                warm = np.array([255.0, rng.uniform(190, 225), rng.uniform(120, 180)]) * rng.uniform(0.55, 1.0)
             block = (slice(floor * cell, (floor + 1) * cell), slice(bay * cell, (bay + 1) * cell))
             out[block][glass[block]] = warm
     glow = Image.fromarray(out.astype(np.uint8)).filter(ImageFilter.GaussianBlur(1.2))

@@ -1028,7 +1028,13 @@ Con `--night-lights` (o la casilla «Luces de noche») el modelo queda listo par
 - **Una luz por farol** (extensión `KHR_lights_punctual`): un foco cálido que apunta al suelo desde la
   pantalla del farol. Godot las importa como `SpotLight3D`, agrupadas bajo el nodo `LampLights`.
 - **Materiales que brillan:** la pantalla de cada farol (`LampGlow`) y parte de las ventanas de cada
-  fachada, con una textura de luz propia distinta por estilo.
+  fachada, según el uso del edificio: en las viviendas cerca de cuatro de cada diez, con luz cálida; en
+  oficinas e instituciones pocas y blancas; en la industria casi ninguna; en el comercio, mezcladas. Cada
+  estilo tiene dos patrones, repartidos entre los edificios, para que dos vecinos no se vean idénticos.
+- **Charcos de luz en el suelo** (`LampPools`): cuando hay más faroles que `--max-lights`, los que quedan sin
+  luz real llevan un disco translúcido y tenue del color del farol, pegado al suelo (sigue veredas y
+  soleras). La calle se ve iluminada pareja sin pagar más luces. `mapgen_night.gd` lo oculta de día;
+  `"lamps": {"pool": 0}` lo quita.
 - **Vitrinas y letreros** del zócalo comercial (`Facade_Shopfront`): tres de cada cuatro locales quedan
   encendidos, con la vitrina iluminada desde adentro y el letrero en su color.
 - **Edificios emblemáticos iluminados con focos:** templos, palacios, museos y edificios cívicos de hasta
@@ -1268,7 +1274,7 @@ elegir un nodo de `entry_nodes("car")` como origen y uno de `exit_nodes("car")` 
   no trae `maxspeed`. Los lugares y direcciones son tan completos como lo sea OSM en la zona.
 
 - **Godot se probó solo con el renderizador *Compatibility*** (4.5, sin tarjeta gráfica): la intensidad de las luces en *Forward+* y *Mobile* puede necesitar ajuste con `lamp_energy`.
-- **Los semáforos no distinguen giros ni peatones:** cada cruce tiene solo dos fases. Las ventanas encendidas se repiten con la textura de la fachada.
+- **Los semáforos no distinguen giros ni peatones:** cada cruce tiene solo dos fases. Las ventanas encendidas se repiten con la textura de la fachada (dos patrones por estilo).
 
 - **Los túneles no tienen boca:** la vía simplemente desaparece.
 - **El terraplén ferroviario es un muro**, no un talud de tierra, y el terreno no se excava: una vía en trinchera queda a nivel.

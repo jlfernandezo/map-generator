@@ -623,10 +623,11 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
         say(0.66, "Construyendo edificios")
         roof_mat = lambda: material("Roof_Generic", image=textures.roof_generic(), repeat=True, roughness=0.95)
 
-        def facade_material(style: str, floodlit: bool = False, variant: int = 0) -> int:
+        def facade_material(style: str, floodlit: bool = False, variant: int = 0, night: int = 0) -> int:
             make, _, _, roughness, metallic = textures.FACADE_STYLES[style]
             floodlit = floodlit and opts.night_lights
-            name = "Facade_" + style.capitalize() + (f"_{variant + 1}" if variant else "") + ("_Lit" if floodlit else "")
+            night = night if opts.night_lights and not floodlit else 0
+            name = "Facade_" + style.capitalize() + (f"_{variant + 1}" if variant else "") + ("_Lit" if floodlit else "") + ("_N2" if night else "")
             if name in named:
                 return named[name]
             if opts.facade_details:
@@ -638,7 +639,9 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                 image, relief = make(), {}
             glow = {}
             if opts.night_lights:
-                windows = textures.window_glow(image, len(named))
+                lit_share, light = textures.NIGHT_WINDOWS.get(style, (0.42, "warm"))
+                # Cada estilo tiene dos patrones de ventanas encendidas: dos vecinos iguales no se ven idénticos.
+                windows = textures.window_glow(image, len(named) + 7919 * night, lit_share, light)
                 # Un edificio emblemático se ve iluminado con focos: toda la fachada brilla un poco, cálida.
                 glow = dict(emissive=(1.0, 1.0, 1.0), emissive_image=textures.floodlit(image, windows) if floodlit else windows)
             return material(name, image=image, repeat=True, roughness=roughness, metallic=metallic, **relief, **glow)
@@ -816,7 +819,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                 else:
                     variant = 0 if pick < 0.55 else 2  # una casa no lleva puertas-ventana en altura
             rec["facade_variant"] = variant + 1
-            walls = builder(home, facade_material(style, lit, variant))
+            walls = builder(home, facade_material(style, lit, variant, int(_hash(feat.osm_id, 37) < 0.5)))
             wall_base = base
             shop_low = None  # dónde parte la planta baja con vitrinas o puerta, si la hay
             blind = party_walls(number, poly) if min_height <= 0 else None
@@ -1494,6 +1497,30 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                     chosen = lamp_lights[::step]
                     nodes.append(Node("LampLights", lights=chosen))
                     stats["lights"] = len(chosen)
+                    if float(rules["lamps"]["pool"]) > 0 and step > 1:
+                        # Los faroles que se quedaron sin luz real llevan un charco de luz pegado al suelo (sigue
+                        # veredas y soleras): así la calle se lee iluminada parejo, sin costo de luces.
+                        radius = height * float(rules["lamps"]["pool"])
+                        rings, sides = 6, 18
+                        rr = np.linspace(0.0, 1.0, rings + 1)[1:]
+                        ang = np.arange(sides) * 2 * np.pi / sides
+                        disc = np.vstack([[0.0, 0.0], (rr[:, None, None] * np.stack([np.cos(ang), np.sin(ang)], -1)[None]).reshape(-1, 2)])
+                        tri = [[0, 1 + k, 1 + (k + 1) % sides] for k in range(sides)]
+                        for ring in range(rings - 1):
+                            a, b = 1 + ring * sides, 1 + (ring + 1) * sides
+                            for k in range(sides):
+                                k1 = (k + 1) % sides
+                                tri += [[a + k, b + k, b + k1], [a + k, b + k1, a + k1]]
+                        tri = np.array(tri)
+                        pools = MeshBuilder()
+                        for hx, hy, _ in np.delete(head, np.arange(0, len(head), step), axis=0):
+                            flat = disc * radius + (hx, hy)
+                            pz = ground_z(flat) + 0.04
+                            pools.add(np.column_stack([flat, pz]), np.tile([0.0, 0.0, 1.0], (len(flat), 1)), tri.ravel(), disc * 0.5 + 0.5, None)
+                        pool_rgba, pool_glow = textures.light_pool()
+                        nodes.append(Node("LampPools", [(pools, material("LampPools", color=(*LAMP_COLOUR, 0.99), image=pool_rgba, image_mime="image/png", roughness=1.0,
+                                                                         emissive=LAMP_COLOUR, emissive_image=pool_glow, emissive_strength=0.3))]))  # fmt: skip
+                        stats["lamp_pools"] = len(head) - len(chosen)
 
     if opts.furniture and streets and streets.signs:
         xy = np.array([[row[0], row[1]] for row in streets.signs])
