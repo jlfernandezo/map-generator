@@ -10,6 +10,7 @@ siempre con reglas generales que salen de sus etiquetas de OpenStreetMap, de Wik
 * Templos hindúes: torre curva (shikhara) con su disco y su remate.
 * Rascacielos: retranqueos, remate (aguja, antena o helipuerto) y corona iluminada de noche.
 * Centros comerciales: marquesina con acceso vidriado, claraboyas y bolardos.
+* Mercados cubiertos: techo metálico a cuatro aguas con una linterna vidriada a lo largo de la cumbrera.
 * Arcos de triunfo y puertas de ciudad: el vano que los atraviesa.
 
 Si OSM ya dibuja el edificio por partes (``building:part``), no se agrega nada: esas partes mandan.
@@ -28,7 +29,7 @@ from shapely.geometry import Point, Polygon
 
 from . import props
 from .gltf import MeshBuilder
-from .layers import _rectangle_axes, parse_colour, parse_length
+from .layers import _rectangle_axes, parse_colour, parse_length, triangulate
 
 UP = np.array([0.0, 0.0, 1.0], dtype=np.float32)
 
@@ -65,7 +66,7 @@ WHITE = np.array([0.93, 0.93, 0.92], dtype=np.float32)
 
 # Techo que corresponde a cada tipo cuando OSM no trae roof:shape (las cúpulas y torres van aparte).
 ICON_ROOFS = {"church": "gabled", "orthodox": "gabled", "east_asian": "hipped", "pagoda": "hipped", "mosque": "flat", "hindu": "flat",
-              "skyscraper": "flat", "mall": "flat"}  # fmt: skip
+              "skyscraper": "flat", "mall": "flat", "market": "hipped"}  # fmt: skip
 
 ROOF_MATERIAL_TINT = {
     "copper": COPPER, "cobre": COPPER, "slate": SLATE, "pizarra": SLATE, "lead": LEAD, "plomo": LEAD,
@@ -122,7 +123,7 @@ def religion(tags: dict, country: str) -> str | None:
 
 def kind(tags: dict, category: str | None, height: float, area: float, country: str) -> str | None:
     """Tipo de edificio icónico: ``church``, ``orthodox``, ``mosque``, ``synagogue``, ``east_asian``, ``pagoda``,
-    ``hindu``, ``skyscraper``, ``mall``, ``arch`` o ``None``."""
+    ``hindu``, ``skyscraper``, ``mall``, ``market``, ``arch`` o ``None``."""
     building = tags.get("building", "")
     if is_arch(tags):
         return "arch"
@@ -147,6 +148,9 @@ def kind(tags: dict, category: str | None, height: float, area: float, country: 
         return "pagoda"
     if building == "skyscraper" or (height >= 90.0 and area >= 250.0):
         return "skyscraper"
+    if (tags.get("amenity") == "marketplace" or tags.get("shop") == "marketplace" or building in ("market", "marketplace", "market_hall")) \
+            and building not in ("", "no", "roof") and area >= 400.0 and height <= 30.0:
+        return "market"
     if category == "mall" and area >= 1500.0 and height >= 6.0 and (tags.get("shop") in ("mall", "department_store") or building in ("retail", "mall", "commercial")):
         return "mall"
     return None
@@ -353,6 +357,19 @@ def skirt(mesh: MeshBuilder, poly: Polygon, z_inner: float, reach: float, drop: 
         quad(mesh, [[*mid_o, z_inner - drop], corners[1], corners[2], [*((inner[k] + inner[j]) / 2), z_inner]], colour, both=True)
 
 
+def ledge(mesh: MeshBuilder, poly: Polygon, z: float, reach: float, depth: float, colour) -> None:
+    """Cornisa: una losa que sobresale ``reach`` del muro, de ``depth`` de alto, con su cara de arriba en ``z``."""
+    outer = poly.buffer(reach, join_style="mitre")
+    if outer.is_empty or outer.geom_type != "Polygon":
+        return
+    verts, tri = triangulate(outer)
+    if len(tri):
+        mesh.add(np.column_stack([verts, np.full(len(verts), z + 0.02)]), UP, tri, None, colour)
+    ring = np.asarray(shapely.geometry.polygon.orient(outer, 1.0).exterior.coords)
+    for a, b in zip(ring[:-1], ring[1:]):
+        quad(mesh, [[*a, z - depth], [*b, z - depth], [*b, z + 0.02], [*a, z + 0.02]], colour)
+
+
 # ------------------------------------------------------------------------------------------ templos
 
 
@@ -386,6 +403,48 @@ def _tower_cap(p: Pieces, poly: Polygon, z: float, family: str | None, half: flo
     if symbol == "cross":
         cross(p.metal, c, tip, max(0.8, min(3.0, half * 0.5)), GOLD if gold else DARK * 2.2)
     return tip
+
+
+def belfry(kind_: str, poly: Polygon, ref: float, top: float, family: str | None, tags: dict, colour, base: float | None = None) -> Pieces:
+    """Lo que hace campanario (o minarete) a una torre que OSM ya dibuja como ``building:part`` alta y delgada.
+
+    Una iglesia lleva vanos de campanario bajo la cornisa y el remate de su estilo (ver :func:`_tower_cap`); una mezquita,
+    el balcón del almuecín y su remate con la medialuna. Si la parte ya trae ``roof:shape`` (aguja, cúpula), ese techo
+    manda y solo se agregan los vanos. ``base``: dónde parte la torre (``min_height``), para no poner vanos bajo el techo
+    del templo."""
+    p = Pieces()
+    c, la, sa, hl, hs = _rectangle_axes(poly)
+    half = float(min(hl, hs))
+    span = top - (base if base is not None else ref)
+    if half < 1.2 or span < 6.0:
+        return p
+    colour = np.asarray(colour, dtype=np.float32)
+    roofed = tags.get("roof:shape", "flat") not in ("flat", "")
+    tint = roof_tint(tags)
+    roof_colour = tint if tint is not None else parse_colour(tags.get("roof:colour") or tags.get("roof:color"))
+    if kind_ == "mosque":
+        r = float(np.clip(half, 0.9, 3.0))
+        zb = top - min(span * 0.18, 6.0)
+        lathe(p.solid, c, zb, [(0.0, r * 0.95), (0.5, r * 1.6), (0.85, r * 1.6), (0.95, r * 0.95)], 12, STONE)
+        lathe(p.trim, c, zb + 0.85, [(0.0, r * 1.58), (0.9, r * 1.58)], 12, STONE * 0.8, cap=False)
+        p.count("minaret_balconies")
+        if not roofed:
+            cap_colour = np.asarray(roof_colour if roof_colour is not None else LEAD, dtype=np.float32)
+            lathe(p.solid, c, top, [(0.0, r), (span * 0.12 + r, 0.05)], 12, cap_colour)
+            crescent(p.metal, c, top + span * 0.12 + r, max(0.8, r * 0.8), GOLD, la)
+        return p
+    orthodox = kind_ == "orthodox"
+    if roof_colour is None:
+        roof_colour = COPPER if family == "baroque" else GOLD * 0.9 if orthodox else SLATE if family in ("gothic", None, "romanesque") else colour * 0.75
+    roof_colour = np.asarray(roof_colour, dtype=np.float32)
+    family = "byzantine" if orthodox and family != "modern" else family
+    # Vanos del campanario: arcos oscuros en cada cara, bajo la cornisa.
+    openings(p.trim, poly, top - min(6.0, span * 0.22, half * 2.0), top - 0.7, DARK, per_side=1 if half < 3.0 else 2)
+    ledge(p.trim, poly, top, 0.35, 0.45, colour * 0.92)  # cornisa
+    p.count("belfries")
+    if not roofed:
+        _tower_cap(p, poly, top + 0.05, family, half * 0.92, roof_colour, "cross", orthodox)
+    return p
 
 
 def church(poly: Polygon, ref: float, eave: float, top: float, family: str | None, tags: dict, colour, orthodox: bool,
@@ -726,6 +785,49 @@ def mall(poly: Polygon, ref: float, top: float, road_point, seed: int, skylights
     return p
 
 
+def market(poly: Polygon, ref: float, eave: float, top: float, tags: dict) -> Pieces:
+    """Mercado cubierto: la nave de fierro lleva a lo largo de la cumbrera una linterna de vidrio (lucernario elevado)
+    que da luz y ventila, con su propio techito; el techo es de zinc o cobre."""
+    p = Pieces()
+    c, la, sa, hl, hs = _rectangle_axes(poly)
+    if hl < 10.0 or hs < 7.0:
+        return p
+    tint = roof_tint(tags)
+    if tint is None:
+        tint = parse_colour(tags.get("roof:colour") or tags.get("roof:color"))
+    metal = np.asarray(tint if tint is not None else ROOF_MATERIAL_TINT["zinc"], dtype=np.float32)
+    half_w = float(np.clip(hs * 0.22, 1.5, 6.0))
+    rise = top - eave
+    # A lo largo de la cumbrera; en un techo a cuatro aguas, sin pasar de donde empiezan los limatones.
+    half_l = min(hl * 0.62, max(hl - hs, 0.0) + half_w) if rise > 0 else hl * 0.62
+    z0 = top - rise * half_w / max(hs, 1e-6) - 0.3 if rise > 0 else top
+    side_h = float(np.clip(hs * 0.12, 1.2, 3.5))
+    from .layers import add_oriented_box
+
+    if not poly.buffer(0.5).contains(square(c, la, half_l, half_w)):
+        return p
+    # Los muros vidriados de la linterna, con montantes de fierro.
+    for s_ in (-1, 1):
+        a, b = c - la * half_l + sa * s_ * half_w, c + la * half_l + sa * s_ * half_w
+        quad(p.glass, [[*a, z0], [*b, z0], [*b, z0 + side_h], [*a, z0 + side_h]] if s_ < 0 else [[*b, z0], [*a, z0], [*a, z0 + side_h], [*b, z0 + side_h]],
+             np.array([0.55, 0.62, 0.66], dtype=np.float32))  # fmt: skip
+        for t in np.linspace(-half_l, half_l, max(3, int(half_l / 2.5)) + 1):
+            add_oriented_box(p.trim, c + la * t + sa * s_ * half_w, la, 0.08, 0.08, z0, z0 + side_h, DARK * 2.5)
+    for s_ in (-1, 1):  # testeros
+        mid = c + la * s_ * half_l
+        add_oriented_box(p.solid, mid, la, 0.1, half_w, z0, z0 + side_h, metal * 0.9)
+    # Techito a dos aguas de la linterna, un poco más ancho.
+    ridge = z0 + side_h + half_w * 0.45
+    eaves = [c + la * sl * (half_l + 0.4) + sa * sw * (half_w + 0.6) for sl, sw in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
+    r0, r1 = c - la * (half_l + 0.4), c + la * (half_l + 0.4)
+    zt = z0 + side_h
+    quad(p.solid, [[*eaves[0], zt - 0.2], [*eaves[1], zt - 0.2], [*r1, ridge], [*r0, ridge]], metal, both=True)
+    quad(p.solid, [[*eaves[2], zt - 0.2], [*eaves[3], zt - 0.2], [*r0, ridge], [*r1, ridge]], metal, both=True)
+    p.count("roof_lanterns")
+    p.roof_shape = "hipped"
+    return p
+
+
 def rooftop_parking(tags: dict) -> bool:
     """¿El techo es estacionamiento? ``parking=rooftop`` en el edificio, o un estacionamiento de varios pisos."""
     return tags.get("parking") in ("rooftop", "roof") or "rooftop" in str(tags.get("parking:location", "")) \
@@ -826,6 +928,8 @@ def decorate(kind_: str, poly: Polygon, ref: float, eave: float, top: float, tag
         if parked:
             roof_parking(p, poly, top)
         return p
+    if kind_ == "market":
+        return market(poly, ref, eave, top, tags)
     if kind_ == "synagogue":
         p = Pieces()
         wall, normal, along, half_w = facade_frame(poly, front_sign(poly, road_point))

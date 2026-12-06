@@ -283,17 +283,39 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                 elif not lm.inherited and "building:part" not in tags:
                     # Sin ningún dato: un templo o un palacio rara vez tiene un solo piso.
                     rec["height"] = max(rec["height"], 12.0 if lm.category == "worship" else 9.0)
+    fetched_details: list = []
+
+    def city_details() -> list:
+        """Detalles de OSM (lomos de toro, pasos a nivel, grifos, monumentos…): se piden una sola vez."""
+        if not fetched_details:
+            fetched_details.append(city_extras.fetch_details(fetcher, *geo_box, proj))
+        return fetched_details[0]
+
+    # ---- estatuas grandes dentro de una planta: ese edificio es su pedestal (techo plano, sin torres ni cúpulas)
+    if opts.buildings and opts.urban_details and rules["details"]["enabled"] and rules["details"]["osm"] and records:
+        try:
+            big = [f for f in city_details() if f.kind == "monument" and f.geom.geom_type == "Point" and city_extras.big_statue(f.tags)]
+        except Exception as exc:  # sin detalles el modelo sale igual
+            big = []
+            notes.append(f"No se pudieron pedir los monumentos: {exc}")
+        if big:
+            rec_tree = shapely.STRtree([rec["poly"] for rec in records])
+            for f in big:
+                for i in rec_tree.query(f.geom, predicate="within"):
+                    if records[int(i)]["poly"].area <= city_extras.PEDESTAL_MAX_AREA:
+                        records[int(i)]["pedestal"] = f.osm_id
     # ---- edificios icónicos: qué son y, en las torres altas, sus retranqueos
     icon_rules = rules["buildings"].get("iconic", {})
     if opts.buildings and opts.landmarks and icon_rules.get("enabled", True) and records:
         wanted = {"church": "temples", "orthodox": "temples", "mosque": "temples", "synagogue": "temples", "east_asian": "temples",
-                  "pagoda": "temples", "hindu": "temples", "skyscraper": "skyscrapers", "mall": "malls", "arch": "arches"}  # fmt: skip
+                  "pagoda": "temples", "hindu": "temples", "skyscraper": "skyscrapers", "mall": "malls", "market": "malls", "arch": "arches"}  # fmt: skip
         seen_marks: set = set()
-        part_recs = [(r["poly"], r["height"]) for r in records if "building:part" in r["feat"].tags]
+        part_index = [i for i, r in enumerate(records) if "building:part" in r["feat"].tags]
+        part_recs = [(records[i]["poly"], records[i]["height"]) for i in part_index]
         part_tree = shapely.STRtree([pp for pp, _ in part_recs]) if part_recs else None
         for rec in list(records):
             tags, lm = rec["feat"].tags, rec.get("landmark")
-            if rec.get("skip") or rec["min_height"] > 0 or "building:part" in tags or (lm is not None and lm.inherited):
+            if rec.get("skip") or rec.get("pedestal") or rec["min_height"] > 0 or "building:part" in tags or (lm is not None and lm.inherited):
                 continue
             merged = lm.tags if lm is not None and lm.tags else tags
             k = iconic.kind(merged, lm.category if lm is not None else None, rec["height"], rec["poly"].area, country)
@@ -308,6 +330,20 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             if part_tree is not None and k in ("church", "orthodox", "mosque"):
                 near = part_tree.query(rec["poly"].buffer(3.0))
                 rec["towers_in_osm"] = iconic.tall_parts_near(rec["poly"], rec["height"], [part_recs[int(i)] for i in near])
+                # Esas torres dibujadas por partes llevan lo que las hace campanario o minarete: vanos y remate.
+                for i in near:
+                    if iconic.tall_parts_near(rec["poly"], rec["height"], [part_recs[int(i)]]):
+                        records[part_index[int(i)]]["belfry"] = (k, family)
+            if k == "market" and part_tree is not None:
+                # La nave central de un mercado suele estar en OSM como parte más alta: el techo de mercado va ahí.
+                inner = [part_index[int(i)] for i in part_tree.query(rec["poly"], predicate="intersects")]
+                inner = [i for i in inner if records[i]["height"] > rec["height"] + 1.0 and records[i]["poly"].area >= 150.0
+                         and records[i]["poly"].intersection(rec["poly"]).area >= 0.8 * records[i]["poly"].area]  # fmt: skip
+                if inner:
+                    hall = max(inner, key=lambda i: (records[i]["height"], records[i]["poly"].area))
+                    records[hall].update(iconic="market", family=family, total_height=None)
+                    del rec["iconic"]
+                    continue
             if k == "skyscraper" and not tags.get("roof:shape"):
                 tiers = iconic.setbacks(rec["poly"], rec["height"], family, rec["feat"].osm_id, float(icon_rules.get("setback_share", 0.5)))
                 if len(tiers) > 1:
@@ -759,8 +795,11 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             if not opts.facade_details or records[number]["feat"].kind != "building":
                 return None
             near = []
+            own_part = "building:part" in records[number]["feat"].tags
             for j in footprint_tree.query(poly.buffer(layers.PARTY_TOLERANCE)):
                 other = records[int(j)]
+                if own_part and "building:part" in other["feat"].tags:
+                    continue  # dos partes del mismo edificio: lo que asoma de una sobre la otra es fachada, no medianero
                 # Un techo sobre la vereda (portal, cobertizo) o un cuerpo en altura no tapa el muro: no cuenta.
                 grounded = other["min_height"] <= 0 and other["feat"].tags.get("building") not in ("roof", "carport", "canopy")
                 if int(j) != number and other["feat"].kind == "building" and grounded and other["poly"].area >= 30.0 and other["height"] >= 3.5:
@@ -938,6 +977,8 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             tiled = seen_roof is not None and seen_roof[0] > seen_roof[1] * 1.12 and seen_roof[0] > seen_roof[2] * 1.25
             homely = not lm and default_roofs.get("house", "flat") != "flat" and layers.looks_like_house(feat.tags, poly, height, urban, bool(tiled))
             shape = layers.roof_shape(feat.tags, default_roofs, poly, height, homely)
+            if rec.get("pedestal"):
+                shape = "flat"  # sostiene una estatua
             icon = rec.get("iconic")
             if icon and not feat.tags.get("roof:shape"):
                 wanted_roof = iconic.ICON_ROOFS.get(icon)
@@ -1018,6 +1059,16 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                 icon_rows.append({"kind": icon, "style": rec.get("family"), "name": (lm.name if lm is not None else feat.tags.get("name", "")),
                                   "osm_id": feat.osm_id, "x": round(float(poly.centroid.x), 1), "y": round(float(poly.centroid.y), 1),
                                   "ground": round(float(ref), 1), "height": round(float(top - ref), 1), "parts": sorted(pieces.counts)})  # fmt: skip
+            elif rec.get("belfry") and icon_rules.get("temples", True):
+                # Torre de templo dibujada por partes en OSM: vanos de campanario y remate según el estilo.
+                owner_kind, owner_family = rec["belfry"]
+                pieces = iconic.belfry(owner_kind, poly, ref, eave, owner_family, (lm.tags if lm is not None and lm.tags else feat.tags), colour,
+                                       base=ref + min_height)  # fmt: skip
+                if pieces.counts:
+                    add_icon_pieces(pieces, home, owner_kind)
+                    icon_rows.append({"kind": "belfry", "style": owner_family, "name": (lm.name if lm is not None else feat.tags.get("name", "")),
+                                      "osm_id": feat.osm_id, "x": round(float(poly.centroid.x), 1), "y": round(float(poly.centroid.y), 1),
+                                      "ground": round(float(ref), 1), "height": round(float(top - ref), 1), "parts": sorted(pieces.counts)})  # fmt: skip
             if number in shop_signs and min_height <= 0 and eave - ref >= streetlife.SIGN_BASE + 0.9:
                 taken: list = []
                 for point, cell, shop_id, trade in shop_signs[number]:
@@ -1075,7 +1126,9 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             roof_cell = float(np.clip(math.sqrt(poly.area) / 10.0, 0.8, 3.0))
             units: list = []
             if rise > 0:
-                if opts.facade_details:  # el hastial es muro liso: el de los medianeros, no un rincón de la fachada
+                if rise >= 8.0:  # un hastial de varios pisos (o el costado de la punta de una torre) tiene ventanas
+                    layers.add_roof_gables(walls, poly, profile, eave, colour, roof_cell, faces, facade=(bay_width, level_height))
+                elif opts.facade_details:  # el hastial es muro liso: el de los medianeros, no un rincón de la fachada
                     layers.add_roof_gables(builder(home, blind_material(style)), poly, profile, eave, colour, roof_cell, faces, facades.BLIND_SIZE_M)
                 else:
                     layers.add_roof_gables(walls, poly, profile, eave, colour, roof_cell, faces)
@@ -1130,6 +1183,8 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                 # Techo de catálogo: el tipo y el color salen de OSM o de lo que se ve desde arriba.
                 seen = seen_roof
                 kind = ground.roof_kind(feat.tags, seen, rise > 0)
+                if icon == "market" and not feat.tags.get("roof:material"):
+                    kind = "metal"  # la nave de un mercado es de fierro y zinc
                 if kind == "flat" and not feat.tags.get("roof:material"):
                     warm = veg.summary().get("climate") in WARM_CLIMATES or veg.summary().get("climate") in ("mediterranean", "subtropical")
                     kind = ground.flat_finish(feat.tags, poly.area, style, warm, _hash(feat.osm_id, 97))
@@ -1165,7 +1220,9 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                         target, uv_fn = builder(index, roof_mat()), (lambda v: v / 6.0)
                         tint = roof_tint if roof_tint is not None else colour * 0.9
                     if rise > 0:
-                        layers.add_shaped_roof(target, roof_part, profile, eave, uv_fn, tint, roof_cell, faces, wear=tint is not None)
+                        steep = (walls, colour, bay_width, level_height) if rise >= 8.0 and index == home else None
+                        details["steep_roofs_as_facade"] = details.get("steep_roofs_as_facade", 0) + int(
+                            layers.add_shaped_roof(target, roof_part, profile, eave, uv_fn, tint, roof_cell, faces, wear=tint is not None, steep=steep) > 0)
                         if tint is not None and index == home and opts.roof_details:
                             ridges = layers.ridge_lines(roof_poly, faces)
                             layers.add_ridges(target, ridges, profile, eave, uv_fn(np.array([[0.0, 0.0]]))[0], np.asarray(tint, dtype=np.float32) * 0.82)
@@ -1275,14 +1332,6 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                 prims.append((meshes[key], material("TunnelLamps", color=(1.0, 0.8, 0.5, 1.0), roughness=0.4, emissive=tunnel_portals.LAMP, emissive_strength=2.0)))
         nodes.append(Node(f"TunnelPortals{col}", [pr for pr in prims if not pr[0].empty]))
         stats["tunnel_portals"] = len(portal_plan.portals)
-
-    fetched_details: list = []
-
-    def city_details() -> list:
-        """Detalles de OSM (lomos de toro, pasos a nivel, grifos, monumentos…): se piden una sola vez."""
-        if not fetched_details:
-            fetched_details.append(city_extras.fetch_details(fetcher, *geo_box, proj))
-        return fetched_details[0]
 
     # ---- calles según reglas
     streets = None
@@ -1499,7 +1548,17 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
         def ground_xy(xs, ys):
             return ground_z(np.column_stack([np.atleast_1d(xs), np.atleast_1d(ys)]))
 
-        made = city_extras.build(features, details, hf, own_area, built, carriage=road_carriage, ground=ground_xy)
+        bases = [rec for rec in records if rec.get("pedestal") and "top" in rec]
+        base_tree = shapely.STRtree([rec["poly"] for rec in bases]) if bases else None
+
+        def pedestal_top(x: float, y: float):
+            """Techo del edificio-pedestal bajo una estatua grande, o None."""
+            if base_tree is None:
+                return None
+            hits = base_tree.query(Point(x, y), predicate="within")
+            return float(max(bases[int(i)]["top"] for i in hits)) if len(hits) else None
+
+        made = city_extras.build(features, details, hf, own_area, built, carriage=road_carriage, ground=ground_xy, pedestal_top=pedestal_top)
         details_keep = made["keep_out"]
         if not made["objects"].empty:
             nodes.append(Node(f"CityDetails{col}", [(made["objects"], material("CityDetails", roughness=0.7))]))

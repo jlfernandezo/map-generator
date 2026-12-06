@@ -602,13 +602,16 @@ reglas que sirven en cualquier país (detalle en [docs/reglas.md](docs/reglas.md
 
 - **Templos.** Campanarios con vanos y remate según el estilo (aguja gótica, cúpula barroca, bulbo
   ortodoxo), cúpula sobre el crucero, portal y rosetón; mezquitas con cúpula sobre tambor y minaretes;
-  pagodas y aleros en Asia oriental; shikhara en los templos hindúes. Si OSM ya dibuja la torre, se usa esa.
+  pagodas y aleros en Asia oriental; shikhara en los templos hindúes. Si OSM ya dibuja la torre, se usa esa
+  y recibe los vanos del campanario y su remate.
 - **Rascacielos.** Retranqueos, vestíbulo de doble altura, aguja, antena o helipuerto, y una corona
   iluminada de noche.
 - **Centros comerciales.** Marquesina y acceso vidriado hacia la calle, el nombre en grande, bolardos,
-  claraboyas o estacionamiento en el techo.
+  claraboyas o estacionamiento en el techo. Los mercados cubiertos llevan techo metálico con linterna vidriada.
 - **Monumentos.** Estatuas con brazos y piernas, estatuas ecuestres, obeliscos y columnas sobre gradas,
-  con placa de bronce, cadenas y focos que los iluminan de noche. Los arcos de triunfo tienen su vano.
+  con placa de bronce, cadenas y focos que los iluminan de noche. Las estatuas colosales van a su altura
+  sobre el edificio que les sirve de pedestal. Los arcos de triunfo tienen su vano.
+- **Torres de vidrio.** Si OSM dibuja la punta como un techo inclinado muy alto, se ve como fachada.
 
 ![Mezquita en El Cairo, rascacielos con retranqueos en Nueva York, catedral en Mumbai y monumentos](docs/iconicos.jpg)
 

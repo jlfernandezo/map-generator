@@ -162,6 +162,7 @@ de OSM y del país, nunca de una lista de edificios con nombre:
 | Sinagoga | `religion=jewish` | Portal |
 | Rascacielos | `building=skyscraper`, o más de 90 m y más de 250 m² | Retranqueos (siempre en art déco), vestíbulo de doble altura, aguja si Wikidata da más altura que el techo, antena, helipuerto en las plantas grandes, corona iluminada de noche |
 | Centro comercial | `shop=mall/department_store` o `building=retail/mall/commercial`, más de 1.500 m² y más de 6 m | Marquesina y acceso vidriado hacia la calle, letrero grande con el nombre, bolardos, claraboyas; líneas de estacionamiento en el techo con `parking=rooftop` |
+| Mercado cubierto | `amenity=marketplace`, `shop=marketplace` o `building=market` con edificio, más de 400 m² | Techo metálico a cuatro aguas con una linterna vidriada a lo largo de la cumbrera; si OSM dibuja la nave central como parte más alta, va sobre esa parte |
 | Arco | `building=triumphal_arch`, `historic=city_gate`, `memorial=arch` o un monumento llamado arco de triunfo | Pilares, vano abovedado y ático en vez del bloque |
 
 El estilo (`building:architecture`, o el estilo de Wikidata, o el año de construcción si es de 1930 en
@@ -170,7 +171,10 @@ neoclásico, bulbo en el bizantino, pirámide en el resto. `roof:material` da el
 falta `roof:colour` (cobre, pizarra, plomo, oro, zinc...).
 
 Si OSM ya dibuja la torre o el minarete como parte (`building:part` alta y delgada pegada al templo), no
-se agrega otra. Las partes de edificio muy chicas (pilares de un minarete, columnas de una galería) se
+se agrega otra: esa parte recibe lo que la hace campanario (vanos bajo la cornisa, cornisa y el remate de
+su estilo) o minarete (balcón y remate con media luna). Si la parte trae `roof:shape`, ese techo manda y
+solo se agregan los vanos. Entre partes de un mismo edificio no hay medianero: lo que asoma de una sobre
+otra lleva fachada. Las partes de edificio muy chicas (pilares de un minarete, columnas de una galería) se
 conservan aunque midan menos de medio metro cuadrado.
 
 Cada grupo se puede apagar:
@@ -186,6 +190,16 @@ placa de bronce mirando a la calle más cercana, cadenas alrededor de los grande
 los iluminan de noche. Una estatua ecuestre (`statue=equestrian`, o la palabra «ecuestre»/«equestrian»
 en el nombre o la descripción) lleva caballo y jinete. Una columna (`memorial=column`) lleva su figura
 arriba.
+
+Una estatua grande (`memorial=statue` o `artwork_type=statue` con `height` de 5 m o más) se dibuja con
+túnica larga y a su altura; si su punto cae dentro de un edificio de hasta 400 m², ese edificio es su
+pedestal: techo plano, sin torres ni cúpulas, y la figura encima, mirando hacia donde el terreno baja
+más (una estatua en un cerro mira al valle). Es clara si es de piedra, hormigón o fierro pintado
+(`material`), del color de `colour` si viene, y de bronce si no. Las de nombre religioso llevan aureola.
+
+Una cara de techo más empinada que unos 57° en un techo de 8 m o más (la punta inclinada de una torre de
+vidrio, una mansarda muy alta) se dibuja con la fachada del edificio y no con el material del techo; un hastial de 8 m o más lleva también
+la fachada con ventanas en vez de muro liso.
 
 ## Detalles de la calzada
 

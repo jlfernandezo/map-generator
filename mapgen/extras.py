@@ -405,6 +405,87 @@ def _chains(m: MeshBuilder, radius: float, posts: int, seed: int) -> None:
         props.tube(m, [[x, y, 0.68], mid, [nx, ny, 0.68]], 0.018, 4, dark)
 
 
+PEDESTAL_MAX_AREA = 400.0  # una planta más grande que esto con una estatua adentro es un museo o un patio techado
+BIG_STATUE = 5.0  # desde este alto una estatua se ve desde lejos y suele ir sobre su propio edificio-pedestal
+STATUE_KINDS = ("statue", "colossal_statue")
+LIGHT_MATERIALS = ("marble", "mármol", "marmol", "stone", "piedra", "granite", "granito", "concrete", "hormigón", "hormigon", "cement",
+                   "iron", "hierro", "steel", "acero", "fiberglass", "fibreglass", "plaster", "yeso", "limestone", "soapstone", "white")  # fmt: skip
+RELIGIOUS_WORDS = ("virgen", "virgin", "maria", "maría", "mary", "madonna", "notre-dame", "nossa senhora", "nuestra señora", "cristo", "christ",
+                   "jesus", "jesús", "redentor", "redeemer", "sagrado corazón", "sacred heart", "saint", "san ", "santa ", "são ", "buddha", "buda",
+                   "guanyin", "kannon", "inmaculada", "immaculate")  # fmt: skip
+
+
+def statue_height(tags: dict) -> float:
+    try:
+        return float(str(tags.get("height", "")).replace(",", ".").split()[0])
+    except (ValueError, IndexError):
+        return 0.0
+
+
+def big_statue(tags: dict) -> bool:
+    """¿Estatua grande (``height`` de 5 m o más)? Esas van sobre su edificio-pedestal cuando su punto cae dentro de uno."""
+    kind = tags.get("memorial") or tags.get("artwork_type") or ""
+    return kind in STATUE_KINDS and statue_height(tags) >= BIG_STATUE and not is_equestrian(tags)
+
+
+def statue_colour(tags: dict):
+    """Color de una estatua: ``colour`` si viene; si es de piedra, hormigón o fierro pintado, clara; si no, bronce."""
+    tagged = layers.parse_colour(tags.get("colour") or tags.get("color"))
+    if tagged is not None:
+        return tuple(float(v) for v in tagged)
+    material = str(tags.get("material", "")).lower()
+    if any(w in material for w in LIGHT_MATERIALS):
+        return (0.82, 0.81, 0.78)
+    return BRONZE
+
+
+def robed_figure(height: float, seed: int, mesh: MeshBuilder, at=(0.0, 0.0, 0.0), colour=BRONZE, religious: bool = False) -> None:
+    """Figura de túnica larga, como la de casi todas las estatuas colosales: manto que se ensancha hasta el pie, brazos
+    (abiertos en cruz en las religiosas o uno alzado) y cabeza; mira a +x. Las religiosas llevan aureola."""
+    x, y, z = at
+    k = height / 1.8
+    sides = 14 if height >= 8 else 10
+    # El manto: de los pies a los hombros, más ancho abajo.
+    props.tube(mesh, [[x, y, z], [x, y, z + 0.35 * k], [x, y, z + 0.9 * k], [x, y, z + 1.38 * k], [x, y, z + 1.5 * k]],
+               [0.3 * k, 0.27 * k, 0.2 * k, 0.19 * k, 0.12 * k], sides, colour, cap=True)  # fmt: skip
+    shoulder = z + 1.4 * k
+    props.tube(mesh, [[x, y - 0.2 * k, shoulder], [x, y + 0.2 * k, shoulder]], 0.075 * k, 8, colour)
+    open_arms = religious or _hash(seed, 41) < 0.5
+    for side in (-1, 1):
+        if open_arms:  # brazos abiertos, un poco hacia abajo y adelante
+            path = [[x, y + side * 0.2 * k, shoulder], [x + 0.1 * k, y + side * 0.42 * k, shoulder - 0.12 * k],
+                    [x + 0.18 * k, y + side * 0.6 * k, shoulder - 0.22 * k]]
+        elif side > 0:  # un brazo alzado (antorcha, espada, bandera)
+            path = [[x, y + 0.2 * k, shoulder], [x + 0.04 * k, y + 0.27 * k, shoulder + 0.3 * k], [x + 0.06 * k, y + 0.3 * k, shoulder + 0.62 * k]]
+        else:
+            path = [[x, y - 0.2 * k, shoulder], [x + 0.08 * k, y - 0.25 * k, shoulder - 0.3 * k], [x + 0.18 * k, y - 0.2 * k, shoulder - 0.5 * k]]
+        props.tube(mesh, path, [0.07 * k, 0.06 * k, 0.05 * k], 6, colour, cap=True)
+    props.tube(mesh, [[x, y, shoulder], [x, y, shoulder + 0.1 * k]], 0.055 * k, 6, colour)
+    rng = np.random.default_rng(seed % 10_007)
+    props.blob(mesh, [x, y, shoulder + 0.2 * k], [0.095 * k, 0.09 * k, 0.12 * k], rng, colour, lump=0.03)
+    if religious:  # aureola de estrellas o corona: un anillo detrás de la cabeza
+        ring = [[x - 0.06 * k, y + 0.16 * k * math.cos(a), shoulder + 0.22 * k + 0.16 * k * math.sin(a)] for a in np.linspace(0, 2 * math.pi, 13)]
+        props.tube(mesh, ring, 0.018 * k, 5, colour)
+
+
+def statue_on_roof(tags: dict, seed: int) -> dict:
+    """Estatua grande sobre su edificio-pedestal: solo un zócalo bajo y la figura del alto de ``height``."""
+    stone, bronze, lights = MeshBuilder(), MeshBuilder(), MeshBuilder()
+    height = statue_height(tags)
+    colour = statue_colour(tags)
+    target = bronze if colour == BRONZE else stone
+    plinth = max(0.4, height * 0.06)
+    half = max(0.8, height * 0.16)
+    props.box_mesh(stone, [-half, -half, 0.0], [half, half, plinth], STONE)
+    text = " ".join(str(tags.get(k, "")) for k in ("name", "subject", "artwork_subject", "inscription", "loc_name")).lower()
+    robed_figure(height - plinth, seed, target, (0.0, 0.0, plinth), colour, religious=any(w in text for w in RELIGIOUS_WORDS))
+    for i in range(4):  # focos al pie, apuntando a la figura
+        a = math.pi / 4 + i * math.pi / 2
+        props.box_mesh(lights, [half * 0.8 * math.cos(a) - 0.15, half * 0.8 * math.sin(a) - 0.15, plinth],
+                       [half * 0.8 * math.cos(a) + 0.15, half * 0.8 * math.sin(a) + 0.15, plinth + 0.1], (1.0, 0.85, 0.6))  # fmt: skip
+    return {"stone": stone, "bronze": bronze, "lights": lights, "reach": half}
+
+
 def monument_parts(tags: dict, seed: int) -> dict:
     """Las piezas de un monumento puntual: ``stone`` (pedestal, obelisco, gradas), ``bronze`` (figuras, placa, cadenas),
     ``lights`` (focos en el suelo que lo iluminan de noche) y ``reach`` (el radio que ocupa)."""
@@ -465,6 +546,10 @@ def monument_parts(tags: dict, seed: int) -> dict:
         elif kind == "bust":
             props.box_mesh(stone, [-0.3, -0.3, base], [0.3, 0.3, base + 0.5], STONE)
             figure(1.6, seed, bronze, (0.0, 0.0, base + 0.5 - 0.85 * 1.6 / 1.8 - 0.58 * 1.6 / 1.8 + 0.05))
+        elif height >= BIG_STATUE and kind in STATUE_KINDS:
+            colour = statue_colour(tags)
+            text = " ".join(str(tags.get(k, "")) for k in ("name", "subject", "artwork_subject", "inscription")).lower()
+            robed_figure(height, seed, bronze if colour == BRONZE else stone, (0.0, 0.0, base), colour, religious=any(w in text for w in RELIGIOUS_WORDS))
         else:
             figure(height or 2.2, seed, bronze, (0.0, 0.0, base))
         top, half, reach = base, 0.6, 1.4
@@ -588,11 +673,13 @@ def playground_spots(poly: Polygon, blocked) -> list[tuple[str, float, float, fl
     return out
 
 
-def build(features: list[Feature], details: list[Feature], hf, area, blocked=None, cell: float = 4.0, carriage=None, ground=None) -> dict:
+def build(features: list[Feature], details: list[Feature], hf, area, blocked=None, cell: float = 4.0, carriage=None, ground=None,
+          pedestal_top=None) -> dict:  # fmt: skip
     """Mallas de los detalles: ``objects`` (con color por vértice), ``paint`` (líneas blancas), ``courts`` (carpetas de
     color), ``water`` y ``keep_out`` (lo que ocupan, para no plantar ni poner muebles ahí). ``counts`` cuenta cada cosa.
 
-    ``ground(xs, ys)`` da la altura del suelo pisable (con veredas); sin ella, la del terreno."""
+    ``ground(xs, ys)`` da la altura del suelo pisable (con veredas); sin ella, la del terreno. ``pedestal_top(x, y)`` da
+    la altura del techo del edificio-pedestal de una estatua grande (o None): ahí va la figura, no en el suelo."""
     ground = ground or hf.sample
     objects, paint_mesh, courts, water = MeshBuilder(), MeshBuilder(), MeshBuilder(), MeshBuilder()
     bronze, uplights = MeshBuilder(), MeshBuilder()
@@ -651,7 +738,21 @@ def build(features: list[Feature], details: list[Feature], hf, area, blocked=Non
         if not area.intersects(f.geom):
             continue
         if blocked is not None and blocked.contains(f.geom.centroid):
-            continue  # dentro de un edificio: es una fuente o una estatua de interior
+            roof = pedestal_top(f.geom.x, f.geom.y) if pedestal_top is not None and f.kind == "monument" and big_statue(f.tags) else None
+            if roof is None:
+                continue  # dentro de un edificio: es una fuente o una estatua de interior
+            parts = statue_on_roof(f.tags, f.osm_id)
+            # Mira hacia donde el terreno baja más: una estatua en un cerro mira al valle, a la ciudad.
+            angles = np.linspace(0, 2 * math.pi, 16, endpoint=False)
+            reach = 80.0
+            low = [z_at(f.geom.x + reach * math.cos(a), f.geom.y + reach * math.sin(a), 0.0) for a in angles]
+            yaw = float(angles[int(np.argmin(low))])
+            for key, target in (("stone", objects), ("bronze", bronze), ("lights", uplights)):
+                if not parts[key].empty:
+                    _place(target, parts[key], (f.geom.x, f.geom.y), yaw, roof)
+            counts["monuments"] += 1
+            counts["statues_on_pedestals"] = counts.get("statues_on_pedestals", 0) + 1
+            continue
         if f.kind == "fountain":
             basin = f.geom if f.geom.geom_type == "Polygon" else f.geom.buffer(2.0, quad_segs=6)
             if carriage is not None and carriage.intersects(basin):

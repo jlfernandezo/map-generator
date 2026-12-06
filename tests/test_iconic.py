@@ -98,3 +98,75 @@ def test_tower_drawn_in_osm_is_not_repeated():
     assert not iconic.tall_parts_near(body, 12.0, [(box(41, 0, 44, 3), 14.0)])  # una parte baja no es torre
     p = iconic.mosque(body, 0.0, 12.0, 12.0, None, {"building": "mosque"}, GREY, "eg", 1, towers_in_osm=True)
     assert not p.counts.get("minarets") and p.counts.get("domes")
+
+
+def test_tower_parts_get_belfry_and_cap_by_style():
+    tower = box(0, 0, 8, 8)
+    neo = iconic.belfry("church", tower, 0.0, 44.0, "neoclassical", {"building:part": "yes"}, GREY)
+    assert neo.counts.get("belfries") and neo.counts.get("tower_domes") and not neo.trim.empty
+    pos, *_ = neo.solid.arrays()
+    assert pos[:, 2].max() > 44.0  # el remate sobresale del techo plano de la parte
+    gothic = iconic.belfry("church", tower, 0.0, 44.0, "gothic", {"building:part": "yes"}, GREY)
+    assert gothic.counts.get("spires")
+    roofed = iconic.belfry("church", tower, 0.0, 44.0, "gothic", {"building:part": "yes", "roof:shape": "pyramidal"}, GREY)
+    assert roofed.counts.get("belfries") and not roofed.counts.get("spires")  # el techo de OSM manda
+    minaret = iconic.belfry("mosque", box(0, 0, 3, 3), 0.0, 50.0, None, {}, GREY)
+    assert minaret.counts.get("minaret_balconies")
+    assert not iconic.belfry("church", box(0, 0, 1, 1), 0.0, 30.0, None, {}, GREY).counts  # muy angosta: nada
+
+
+def test_covered_market_gets_roof_lantern():
+    assert iconic.kind({"amenity": "marketplace", "building": "retail"}, "mall", 9, 6000, "cl") == "market"
+    assert iconic.kind({"amenity": "marketplace"}, None, 0, 6000, "cl") is None  # feria al aire libre: sin edificio
+    assert iconic.kind({"building": "market"}, None, 9, 200, "fr") is None  # puesto chico
+    p = iconic.decorate("market", box(0, 0, 80, 50), 0.0, 9.0, 14.0, {"building": "retail"}, GREY)
+    assert p.counts.get("roof_lanterns") and not p.glass.empty and p.roof_shape == "hipped"
+    pos, *_ = p.solid.arrays()
+    assert pos[:, 2].max() > 14.0
+
+
+def test_big_statue_stands_on_its_building():
+    tags = {"historic": "memorial", "memorial": "statue", "height": "14", "material": "iron", "name": "Virgen de la Inmaculada Concepción"}
+    assert extras.big_statue(tags) and not extras.big_statue({"memorial": "statue", "height": "2.5"})
+    assert extras.statue_colour(tags) != extras.BRONZE  # fierro pintado: clara
+    assert extras.statue_colour({"material": "bronze"}) == extras.BRONZE
+    parts = extras.statue_on_roof(tags, 7)
+    pos, *_ = parts["stone"].arrays()
+    assert 13.0 <= pos[:, 2].max() <= 15.0 and parts["bronze"].empty
+    free = extras.monument_parts({"historic": "memorial", "memorial": "statue", "height": "8"}, 3)
+    pos, *_ = free["bronze"].arrays()
+    assert pos[:, 2].max() >= 8.0  # suelta en una plaza: túnica larga sobre su pedestal
+
+
+def test_steep_roof_faces_become_facade():
+    from shapely.geometry import box as rect
+
+    from mapgen import layers
+    from mapgen.gltf import MeshBuilder
+
+    poly = rect(0, 0, 20, 20)
+    tags = {"roof:shape": "skillion", "roof:height": "60", "roof:direction": "0"}
+    rise, profile = layers.roof_profile(poly, "skillion", tags, 120.0, 30.0)
+    roof, wall = MeshBuilder(), MeshBuilder()
+    faces = layers.roof_faces(poly, "skillion")
+    walled = layers.add_shaped_roof(roof, poly, profile, 60.0, lambda v: v / 6.0, GREY, 4.0, faces, steep=(wall, GREY, 3.4, 3.2))
+    assert walled and not wall.empty and roof.empty
+    roof2, wall2 = MeshBuilder(), MeshBuilder()
+    gentle = {"roof:shape": "skillion", "roof:height": "3"}
+    rise, profile = layers.roof_profile(poly, "skillion", gentle, 12.0, 30.0)
+    layers.add_shaped_roof(roof2, poly, profile, 9.0, lambda v: v / 6.0, GREY, 4.0, layers.roof_faces(poly, "skillion"), steep=(wall2, GREY, 3.4, 3.2))
+    assert wall2.empty and not roof2.empty
+
+
+def test_tall_gable_carries_facade_uv():
+    from shapely.geometry import box as rect
+
+    from mapgen import layers
+    from mapgen.gltf import MeshBuilder
+
+    poly = rect(0, 0, 20, 20)
+    rise, profile = layers.roof_profile(poly, "skillion", {"roof:shape": "skillion", "roof:height": "40"}, 100.0, 30.0)
+    wall = MeshBuilder()
+    layers.add_roof_gables(wall, poly, profile, 60.0, GREY, 4.0, layers.roof_faces(poly, "skillion"), facade=(3.4, 3.2))
+    _, _, uv, _, _ = wall.arrays()
+    assert len(uv) and np.ptp(uv[:, 1]) > 1.0  # recorre varios pisos de la textura, no un punto liso

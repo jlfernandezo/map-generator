@@ -775,13 +775,19 @@ def _wear_colours(colour, xy, rise=None, edge=None):
     return np.clip(roof_wear(xy, rise, edge)[:, None] * base[None, :], 0.0, 1.0)
 
 
+STEEP_ROOF_NZ = 0.55  # una cara más empinada que esto (unos 57°) es fachada, no techo
+
+
 def add_shaped_roof(mesh: MeshBuilder, piece: Polygon, profile, eave: float, uv_fn, colour, cell: float, faces: list | None = None,
-                    wear: bool = False):  # fmt: skip
+                    wear: bool = False, steep=None) -> int:  # fmt: skip
     """Techo con pendiente sobre ``piece``; cada cara lleva su propia normal.
 
     Con ``faces`` (ver ``roof_faces``) cada agua es un plano exacto; sin ellas, la forma se aproxima cortando en celdas.
     Con ``wear`` las aguas se cortan además en una grilla gruesa para que el color cambie a lo largo del techo.
-    """
+    Con ``steep`` = (malla, color, ancho de módulo, alto de piso), las caras casi verticales (la punta inclinada de una
+    torre de vidrio, una mansarda muy alta) van con la fachada del edificio y no con el material del techo.
+    Devuelve cuántas caras se fueron a la fachada."""
+    walled = 0
     parts: list[Polygon] = []
     if faces:
         try:
@@ -805,8 +811,20 @@ def add_shaped_roof(mesh: MeshBuilder, piece: Polygon, profile, eave: float, uv_
         tri = pos.reshape(-1, 3, 3)
         normal = np.cross(tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0])
         normal /= np.maximum(1e-9, np.linalg.norm(normal, axis=1, keepdims=True))
+        if steep is not None and float(np.mean(np.abs(normal[:, 2]))) < STEEP_ROOF_NZ:
+            wall_mesh, wall_colour, bay_width, level_height = steep
+            horiz = normal[:, :2]
+            along = np.stack([-horiz[:, 1], horiz[:, 0]], axis=1)
+            along /= np.maximum(1e-9, np.linalg.norm(along, axis=1, keepdims=True))
+            along = np.repeat(along, 3, axis=0)
+            u = np.sum(pos[:, :2] * along, axis=1) / (bay_width * FACADE_BAYS)
+            v = -pos[:, 2] / (level_height * FACADE_FLOORS)
+            wall_mesh.add(pos, np.repeat(normal, 3, axis=0), np.arange(len(pos)), np.column_stack([u, v]), wall_colour)
+            walled += 1
+            continue
         tone = _wear_colours(colour, verts[idx], rise[idx]) if wear else colour
         mesh.add(pos, np.repeat(normal, 3, axis=0), np.arange(len(pos)), uv_fn(verts[idx]), tone)
+    return walled
 
 
 def add_flat_roof(mesh: MeshBuilder, piece: Polygon, z: float, uv_fn, colour, outline: Polygon | None = None, wear: bool = True) -> None:
@@ -913,8 +931,12 @@ def add_ridges(mesh: MeshBuilder, lines: list, profile, eave: float, uv, colour,
                 mesh.add(quad, nrm, idx, np.tile(np.asarray(uv, dtype=np.float32), (4, 1)), colour)
 
 
-def add_roof_gables(mesh: MeshBuilder, poly: Polygon, profile, eave: float, colour, cell: float, faces: list | None = None, metric: float | None = None):
-    """Cierra el muro entre el alero y el techo donde este sube sobre el borde (hastiales)."""
+def add_roof_gables(mesh: MeshBuilder, poly: Polygon, profile, eave: float, colour, cell: float, faces: list | None = None, metric: float | None = None,
+                    facade: tuple | None = None):  # fmt: skip
+    """Cierra el muro entre el alero y el techo donde este sube sobre el borde (hastiales).
+
+    Con ``facade`` = (ancho de módulo, alto de piso) el hastial lleva la textura de fachada, con ventanas: así se
+    ve un hastial de varios pisos o el costado de la punta inclinada de una torre."""
     poly = orient(poly, 1.0)
     for ring in [poly.exterior, *poly.interiors]:
         # Con aguas planas basta cortar el borde donde cambia de agua: en cada tramo el techo sube recto.
@@ -928,7 +950,13 @@ def add_roof_gables(mesh: MeshBuilder, poly: Polygon, profile, eave: float, colo
             if length < 1e-4:
                 continue
             normal = np.array([(p1[1] - p0[1]) / length, -(p1[0] - p0[0]) / length, 0.0], dtype=np.float32)
-            if metric:  # textura de muro liso que se repite cada ``metric`` metros (ver ``add_blind_wall``)
+            if facade:
+                bay, level = facade
+                u0 = (p0[0] * normal[1] - p0[1] * normal[0]) / (bay * FACADE_BAYS)
+                u1 = u0 + length / (bay * FACADE_BAYS)
+                v = lambda z: -z / (level * FACADE_FLOORS)
+                uv = [[u0, v(eave)], [u1, v(eave)], [u1, v(eave + rise[k + 1])], [u0, v(eave + rise[k])]]
+            elif metric:  # textura de muro liso que se repite cada ``metric`` metros (ver ``add_blind_wall``)
                 u0 = (abs(p0[0]) * 0.37 + abs(p0[1]) * 0.61) / metric
                 u1 = u0 + length / metric
                 uv = [[u0, -eave / metric], [u1, -eave / metric], [u1, -(eave + rise[k + 1]) / metric], [u0, -(eave + rise[k]) / metric]]
