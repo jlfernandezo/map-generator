@@ -143,3 +143,13 @@ def test_scene_pedestrians_switch(tmp_path, monkeypatch):
     assert len(rows) == count and {r[5] for r in rows} <= {"sidewalk", "crossing", "stop", "plaza", "platform"}
     off = scene.generate(scene.Options(**{**base, "rules": {"context": "urban", "pedestrians": {"enabled": False}}}, pedestrians=True))
     assert "pedestrians" not in off["stats"]
+
+
+def test_peatones_junto_al_transito(tmp_path, monkeypatch):
+    # El tránsito guarda filas con nombre; los peatones deben esquivarlas igual que al resto del mobiliario.
+    monkeypatch.setattr(scene, "Fetcher", UrbanFetcher)
+    out = tmp_path / "map.glb"
+    both = scene.generate(scene.Options(lat=LAT, lon=LON, radius=200, output=str(out), resolution=2.0, chunk_size=200,
+                                        rules={"context": "urban"}, power_lines=False, photos=False,
+                                        pedestrians=True, traffic=True, parked_cars=True))  # fmt: skip
+    assert both["stats"].get("pedestrians", 0) >= 3

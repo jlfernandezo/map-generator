@@ -558,7 +558,12 @@ def gather(features: list, osm: dict, proj, streets, platforms: list, footprints
     blocked += [line.buffer(2.2, cap_style="flat") for line in rail_lines]
     if keep_out is not None and not keep_out.is_empty:
         blocked.append(keep_out)
-    obstacles = [(float(row[0]), float(-row[2]), kind) for kind, rows in furniture.items() for row in rows]
+    obstacles = []
+    for kind, rows in furniture.items():
+        for row in rows:
+            pos = row.get("position") if isinstance(row, dict) else row  # el tránsito guarda filas con nombre
+            if pos is not None and len(pos) >= 3:
+                obstacles.append((float(pos[0]), float(-pos[2]), kind))
     obstacles += [(float(x), float(y), "trees") for x, y in np.asarray(trunk_xy, float).reshape(-1, 2)]
     own_platforms = []
     roofs = shapely.STRtree(footprints) if footprints else None
