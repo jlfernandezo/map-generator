@@ -170,7 +170,7 @@ def world_noise(x, y, scale: float, salt: int = 0) -> np.ndarray:
 GROUND_VARIATION = {
     "grass": (0.13, 0.16), "forest": (0.12, 0.08), "scrub": (0.12, 0.1), "farmland": (0.1, 0.12),
     "dirt": (0.1, 0.0), "sand": (0.06, 0.0), "rock": (0.09, 0.0), "gravel": (0.08, 0.0),
-    "paved": (0.07, 0.0), "concrete": (0.07, 0.0), "snow": (0.03, 0.0),
+    "paved": (0.12, 0.0), "concrete": (0.11, 0.0), "snow": (0.03, 0.0),
 }  # fmt: skip
 
 
@@ -180,7 +180,7 @@ def ground_variation(x, y, kind: str) -> np.ndarray:
     La textura se repite cada pocos metros; esto cambia a escala de decenas de metros, como el pasto pisado,
     la sombra de un árbol que ya no está o el pavimento más gastado."""
     bright, dry = GROUND_VARIATION.get(kind, (0.06, 0.0))
-    light = 0.65 * world_noise(x, y, 9.0, 1) + 0.35 * world_noise(x, y, 31.0, 2)
+    light = 0.2 * world_noise(x, y, 3.5, 4) + 0.5 * world_noise(x, y, 9.0, 1) + 0.3 * world_noise(x, y, 31.0, 2)
     out = np.repeat((1.0 + bright * light)[:, None], 3, axis=1)
     if dry:
         parched = np.clip(world_noise(x, y, 23.0, 3) * 1.6 - 0.2, 0.0, 1.0) * dry
@@ -188,11 +188,21 @@ def ground_variation(x, y, kind: str) -> np.ndarray:
     return np.clip(out, 0.0, 1.0).astype(np.float32) / max(1.0, 1.0 + bright)
 
 
+# Luz y sombra del suelo leídas en la imagen satelital (ver ``mapgen.ground.SatShade``): la pone ``scene`` mientras
+# arma el suelo de un mapa y la quita al terminar.
+GROUND_SHADE = None
+
+
 def _vary(colour, points: np.ndarray, kind: str | None):
     if kind is None:
         return colour
     base = np.ones(3, dtype=np.float32) if colour is None else np.asarray(colour, dtype=np.float32)
-    return ground_variation(points[:, 0], points[:, 1], kind) * base
+    out = ground_variation(points[:, 0], points[:, 1], kind) * base
+    if GROUND_SHADE is not None:
+        shade = GROUND_SHADE(points[:, 0], points[:, 1], kind)
+        if shade is not None:
+            out = np.clip(out * shade, 0.0, 1.0).astype(np.float32)
+    return out
 
 
 def build_terrain(hf: HeightField, chunk: Chunk, i0: int, i1: int, j0: int, j1: int, colour=None, kind: str | None = None, quays=None,
@@ -347,11 +357,18 @@ def building_heights(tags: dict, osm_id: int, area: float) -> tuple[float, float
     return max(height, min_height + 2.0, 2.5), max(0.0, min_height)
 
 
+RESIDENTIAL_TOWERS = {"apartments", "residential", "dormitory", "house", "terrace", "detached", "semidetached_house"}
+
+
 def facade_style(tags: dict, height: float) -> str:
+    """Estilo de fachada. Una torre de más de 40 m es de oficinas (muro cortina), salvo que OSM diga que es de
+    viviendas: un edificio de departamentos alto tiene ventanas y balcones, no vidrio entero (a menos que su
+    material sea vidrio)."""
     kind = tags.get("building") or tags.get("building:part") or "yes"
     if kind in INDUSTRIAL:
         return "industrial"
-    if kind in OFFICE or height > 40:
+    glass = "glass" in str(tags.get("building:material", "")).lower() or "glass" in str(tags.get("building:facade:material", "")).lower()
+    if kind in OFFICE or (height > 40 and (kind not in RESIDENTIAL_TOWERS or glass)):
         return "office"
     return "residential"
 

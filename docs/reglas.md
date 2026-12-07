@@ -76,6 +76,12 @@ Ejemplo: avenidas con veredas más anchas y árboles cada 12 m, y calles residen
 | Faroles | Nodos `highway=street_lamp` y la regla `lamps` |
 | Especie del árbol | `species`, `genus`, `taxon` o `leaf_type`; si faltan, mayoría de hoja ancha |
 
+## Manchas del suelo (`terrain.satellite_shade`)
+
+Con `true` (por omisión) el suelo toma luz y tono de la imagen satelital, suavizada a unos 2,5 m, donde
+esta ve el suelo: rompe las explanadas y estacionamientos de un solo tono. `false` deja solo la variación
+de siempre (que sale de la posición y no de la imagen).
+
 ## Costa baja (`terrain.coast`)
 
 | Regla | Qué controla | Por omisión |

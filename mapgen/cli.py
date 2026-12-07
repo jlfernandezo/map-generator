@@ -47,6 +47,10 @@ def _add_corridor(sub) -> None:
                    help="Tramos que no se generan, como distancias en metros a lo largo de la línea (ej. 1200-1850,4000-4600): los túneles")
     p.add_argument("--skip-area", metavar="ARCHIVO", help="GeoJSON con polígonos que tampoco se generan")
     p.add_argument("--restart", action="store_true", help="Rehacer todos los tramos aunque la carpeta ya tenga los de una corrida igual")
+    p.add_argument("--lejania", "--backdrop", type=float, default=60.0, metavar="KM", dest="backdrop",
+                   help="Relieve real alrededor de la franja hasta esta distancia, para el horizonte (60; 0 lo apaga)")
+    p.add_argument("--edificios-lejanos", "--far-buildings", type=float, default=3.0, metavar="KM", dest="far_buildings",
+                   help="Edificios de 40 m o más hasta esta distancia de la franja, sin detalle (3; 0 los apaga)")
     p.add_argument("-o", "--output", default="output/corredor", help="Carpeta de salida (un .glb y un .json por tramo, texturas y corredor.json)")
     p.set_defaults(lat=0.0, lon=0.0, radius=300.0, tiles=0.0)
     _add_options(p)
@@ -275,7 +279,7 @@ def main(argv: list[str] | None = None) -> int:
                 options_from_args(args), corridor.read_path(args.path), args.corridor_width, args.chunk_along, args.origin,
                 corridor.parse_ranges(args.skip),
                 corridor.parse_polygons(Path(args.skip_area).read_text(encoding="utf-8")) if args.skip_area else None,
-                args.restart, progress,
+                args.restart, progress, backdrop_km=args.backdrop, far_buildings_km=args.far_buildings,
             )  # fmt: skip
             summary = {k: v for k, v in summary.items() if k != "pieces"} | {"pieces": len(summary["pieces"])}
         else:

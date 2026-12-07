@@ -39,6 +39,8 @@ const LEVEL_FULL := 2
 @export var update_interval := 0.25
 ## Cuántas baldosas se cargan a la vez en segundo plano.
 @export var max_loading := 2
+## En un corredor, muestra su lejanía (`lejania.glb`: cerros, cordillera y edificios altos fuera de la franja).
+@export var show_backdrop := true
 ## Escribe en la consola cada carga y descarga.
 @export var verbose := false
 
@@ -80,6 +82,19 @@ func open(path: String) -> bool:
 			"offset": Vector3(offset[0], offset[1], offset[2]),
 			"files": {LEVEL_FULL: String(row["file"]), LEVEL_FAR: String(row["lod"]) if row.get("lod") != null else ""},
 			"rect": Rect2(low[0], low[2], high[0] - low[0], high[2] - low[2]),
+			"want": LEVEL_NONE,
+			"nodes": {},
+			"loading": {},
+		})
+	# La lejanía de un corredor (relieve y edificios altos fuera de la franja) está siempre a la vista, sin colisiones.
+	var backdrop = data.get("backdrop")
+	if show_backdrop and typeof(backdrop) == TYPE_DICTIONARY:
+		_tiles.append({
+			"id": "lejania",
+			"offset": Vector3.ZERO,
+			"files": {LEVEL_FULL: String(backdrop["file"]), LEVEL_FAR: ""},
+			"rect": Rect2(),
+			"always": true,
 			"want": LEVEL_NONE,
 			"nodes": {},
 			"loading": {},
@@ -165,6 +180,8 @@ func _distance(rect: Rect2, point: Vector2) -> float:
 
 
 func _wanted(tile: Dictionary, distance: float) -> int:
+	if tile.get("always", false):
+		return LEVEL_FULL
 	var current: int = tile["want"]
 	if distance <= near_distance + (margin if current == LEVEL_FULL else 0.0):
 		return LEVEL_FULL

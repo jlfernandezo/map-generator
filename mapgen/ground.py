@@ -310,3 +310,68 @@ def regions(mask: np.ndarray, x0: float, y0: float, x1: float, y1: float, min_ar
     merged = merged.buffer(soft, quad_segs=3).buffer(-2 * soft, quad_segs=3).buffer(soft, quad_segs=3).simplify(soft * 0.35)
     parts = [p for p in polygons_of(merged) if p.area >= min_area]
     return unary_union(parts) if parts else None
+
+
+# ---------------------------------------------------------------- manchas reales del suelo
+
+LUMA = np.array([0.2126, 0.7152, 0.0722], dtype=np.float32)
+
+
+class SatShade:
+    """Luz, sombra y tono del suelo según la imagen satelital, a escala de pocos metros.
+
+    La textura de catálogo es pareja: un estacionamiento o una explanada de cientos de metros sale de un solo tono.
+    En la imagen se ve lo que la rompe (el pavimento gastado o recién hecho, manchas, tierra suelta, pasto ralo, la
+    sombra de los árboles). Por cada punto del suelo se compara el color de la imagen, suavizado, con el típico de
+    ese suelo en el lugar: se aclara u oscurece la textura en esa proporción y se corre un poco su tono, con topes.
+    Donde la imagen no ve el suelo (bajo un edificio o una calle) no cambia nada.
+    """
+
+    def __init__(self, blur_m: float = 2.5, strength: float = 1.0, low: float = 0.6, high: float = 1.3, hue: float = 0.14):
+        self.tiles: list[tuple[tuple, np.ndarray, np.ndarray]] = []
+        self.ref: dict[str, np.ndarray] = {}
+        self.blur_m, self.strength, self.low, self.high, self.hue = blur_m, strength, low, high, hue
+
+    def add(self, sat: np.ndarray, hidden: np.ndarray, rect: tuple) -> None:
+        sat = np.asarray(sat, dtype=np.float32)
+        size = hidden.shape[1]
+        if sat.shape[:2] != hidden.shape:
+            sat = np.asarray(Image.fromarray(sat.astype(np.uint8)).resize((size, hidden.shape[0]), Image.BILINEAR), dtype=np.float32)
+        seen = (~hidden).astype(np.float32)
+        radius = max(1, int(round(self.blur_m * size / (rect[2] - rect[0]))))
+        # Promedio solo sobre lo que se ve: el borde de un edificio no oscurece el suelo de al lado.
+        wsum = _box(_box(seen, radius), radius)
+        rgb = np.stack([_box(_box(sat[..., k] * seen, radius), radius) for k in range(3)], axis=-1)
+        smooth = np.where(wsum[..., None] > 0.05, rgb / np.maximum(wsum, 1e-3)[..., None], 0.0).astype(np.float32)
+        self.tiles.append((rect, smooth, np.clip((wsum - 0.3) / 0.5, 0.0, 1.0)))
+
+    def set_reference(self, name: str, colour) -> None:
+        """Color típico de ``name`` en la imagen (la mediana de lo que se clasificó así)."""
+        colour = np.asarray(colour, dtype=np.float32)
+        if float(colour @ LUMA) > 8.0:
+            self.ref[name] = colour
+
+    def __call__(self, x: np.ndarray, y: np.ndarray, kind: str) -> np.ndarray | None:
+        """Multiplicador (N, 3) del color de cada punto, o None si no hay con qué comparar ese suelo."""
+        ref = self.ref.get(kind)
+        if ref is None or not self.tiles:
+            return None
+        ref_l = float(ref @ LUMA)
+        x, y = np.asarray(x, dtype=np.float64), np.asarray(y, dtype=np.float64)
+        out = np.ones((len(x), 3), dtype=np.float32)
+        done = np.zeros(len(x), dtype=bool)
+        for (x0, y0, x1, y1), smooth, weight in self.tiles:
+            inside = ~done & (x >= x0) & (x < x1) & (y >= y0) & (y < y1)
+            if not inside.any():
+                continue
+            h, w = weight.shape
+            col = np.clip(((x[inside] - x0) / (x1 - x0) * w).astype(int), 0, w - 1)
+            row = np.clip(((y1 - y[inside]) / (y1 - y0) * h).astype(int), 0, h - 1)
+            seen = smooth[row, col]
+            lum = np.maximum(seen @ LUMA, 1.0)
+            light = np.clip((lum / ref_l) ** self.strength, self.low, self.high)
+            tone = np.clip((seen / lum[:, None]) / (ref / ref_l), 1.0 - self.hue, 1.0 + self.hue)
+            k = weight[row, col][:, None]
+            out[inside] = 1.0 + (light[:, None] * tone - 1.0) * k
+            done |= inside
+        return out

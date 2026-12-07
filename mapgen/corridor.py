@@ -612,9 +612,36 @@ def _godot_box(bounds, low: float, high: float) -> tuple[list[float], list[float
     return [round(x0, 2), round(low, 2), round(-y1, 2)], [round(x1, 2), round(high, 2), round(-y0, 2)]
 
 
+def _backdrop(opts, layout: Plan, proj, datum: float, folder: Path, state: Path, reach_km: float, city_km: float,
+              notes: list, say) -> dict | None:  # fmt: skip
+    """La lejanía (``lejania.glb``): relieve real y edificios altos fuera de la franja. Se rehace solo si cambió."""
+    from . import backdrop
+    from .fetch import Fetcher
+
+    out = folder / backdrop.FILE
+    key = json.dumps({"v": 1, "reach": reach_km, "city": city_km, "origin": layout.origin, "datum": round(datum, 2),
+                      "strip": hashlib.sha1(layout.strip.wkb).hexdigest()})  # fmt: skip
+    saved = state / "lejania.json"
+    if out.is_file() and saved.is_file():
+        old = json.loads(saved.read_text(encoding="utf-8"))
+        if old.get("key") == key:
+            return old["row"]
+    say(0.99, "Lejanía: relieve y edificios altos alrededor de la franja")
+    nodes, info = backdrop.build(Fetcher(opts.cache_dir or None, offline=opts.offline), proj, layout.strip, datum,
+                                 reach_km * 1000.0, city_km * 1000.0)  # fmt: skip
+    notes += [f"lejanía: {n}" for n in info.pop("notes", []) if n not in notes]
+    if not nodes:
+        return None
+    backdrop.write(str(out), nodes, info)
+    row = {"file": backdrop.FILE, "offset": [0.0, 0.0, 0.0], "bytes": out.stat().st_size, **info}
+    saved.write_text(json.dumps({"key": key, "row": row}), encoding="utf-8")
+    return row
+
+
 def generate_corridor(opts, lines_geo: list[np.ndarray], width: float = 200.0, chunk: float = 400.0,
                       origin: tuple[float, float] | None = None, skip: list[tuple[float, float]] | None = None,
-                      skip_polygons: list | None = None, restart: bool = False, progress: Progress | None = None) -> dict:  # fmt: skip
+                      skip_polygons: list | None = None, restart: bool = False, progress: Progress | None = None,
+                      backdrop_km: float = 0.0, far_buildings_km: float = 0.0) -> dict:  # fmt: skip
     """Genera el corredor en la carpeta ``opts.output`` (sin la extensión): un ``.glb`` y un ``.json`` por tramo,
     texturas compartidas y el índice ``corredor.json``. Devuelve el índice.
 
@@ -740,6 +767,12 @@ def generate_corridor(opts, lines_geo: list[np.ndarray], width: float = 200.0, c
         np.savez_compressed(saved, signature=signature, row=json.dumps(row), x0=x0, y0=y0, step=step, heights=heights,
                             shared=json.dumps({**{k: shared[k] for k in ("country", "driving_side") if k in shared}, "climate": climate}))  # fmt: skip
         write_index()
+    backdrop_row = None
+    if backdrop_km > 0 or far_buildings_km > 0:
+        backdrop_row = _backdrop(opts, layout, proj, datum, folder, state, backdrop_km, far_buildings_km, notes, say)
     index = write_index()
+    if backdrop_row:
+        index["backdrop"] = backdrop_row
+        (folder / INDEX).write_text(json.dumps(index, ensure_ascii=False, indent=1), encoding="utf-8")
     say(1.0, "Listo")
     return {**index, "folder": str(folder), "index": str(folder / INDEX)}

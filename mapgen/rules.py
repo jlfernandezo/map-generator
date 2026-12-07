@@ -233,6 +233,9 @@ DEFAULT_RULES: dict = {
     # Relieve falso: un lomo o un hoyo que sube y vuelve a bajar dentro de window_m metros,
     # con pendiente de hasta max_slope_deg grados, se aplana. Lo demás se respeta.
     "terrain": {
+        # Luz y sombra del suelo según la imagen satelital (pavimento gastado, manchas, sombra de árboles): rompe las
+        # explanadas de un solo tono. Ver ``mapgen.ground.SatShade``.
+        "satellite_shade": True,
         # Costa baja (ver ``mapgen.coast``): junto al mar, donde OSM muestra puerto, calles o playa, el terreno baja
         # hasta ``freeboard_m`` sobre el agua y vuelve a la elevación original a ``band_m`` tierra adentro.
         "coast": {"enabled": True, "band_m": 200.0, "probe_m": 25.0, "freeboard_m": 2.0, "max_drop_m": 25.0},

@@ -844,6 +844,17 @@ def stand_height(poly: Polygon) -> float:
     return float(np.clip(STAND_RAKE * depth, 6.0, 45.0))
 
 
+def floodlight_count(tags: dict, stands_area: float) -> int:
+    """Cuántas torres de iluminación: según ``capacity`` si OSM la trae, si no por el tamaño de las graderías."""
+    try:
+        capacity = float(str(tags.get("capacity", "")).replace(".", "").replace(",", "").split()[0])
+    except (ValueError, IndexError):
+        capacity = 0.0
+    if capacity > 0:
+        return 8 if capacity >= 40000 else 6 if capacity >= 15000 else 4
+    return 8 if stands_area >= 20000 else 6 if stands_area >= 9000 else 4
+
+
 def stadium(poly: Polygon, ref: float, top: float, tags: dict, pitch_edge=None, seats=None, lights: bool = True) -> Pieces:
     """Graderías: el techo del edificio se reemplaza por peldaños que suben desde la cancha hasta el borde de afuera.
 
@@ -902,13 +913,55 @@ def stadium(poly: Polygon, ref: float, top: float, tags: dict, pitch_edge=None, 
             if np.dot(np.cross(np.subtract(corners[1], corners[0]), np.subtract(corners[3], corners[0]))[:2], normal) < 0:
                 corners = [corners[1], corners[0], corners[3], corners[2]]
             quad(p.solid, corners, CONCRETE * 0.85)
-    # Torres de iluminación en las esquinas de la cancha, sobre el borde de afuera.
+    # Techo sobre las graderías si OSM dice que están cubiertas (todas, o solo las de los costados largos).
+    covered = str(tags.get("covered", "")).lower()
+    if covered in ("yes", "partial") and poly.interiors:
+        field_ = shapely.Polygon(poly.interiors[0])
+        depth = poly.area / max(outer.length, 1e-6)
+        canopy = poly.difference(field_.buffer(depth * 0.35))
+        if covered == "partial":
+            rect = np.asarray(field_.minimum_rotated_rectangle.exterior.coords)[:4]
+            sides = sorted(((rect[k], rect[(k + 1) % 4]) for k in range(4)), key=lambda e: -np.linalg.norm(e[1] - e[0]))
+            a, b = sides[0]
+            axis = (b - a) / max(np.linalg.norm(b - a), 1e-6)
+            half = np.linalg.norm(b - a) / 2
+            c0 = rect.mean(axis=0)
+            far_ = np.array([-axis[1], axis[0]]) * 2000.0
+            mask = shapely.Polygon([c0 - axis * half - far_, c0 + axis * half - far_, c0 + axis * half + far_, c0 - axis * half + far_])
+            canopy = canopy.intersection(mask)
+        z_roof = top + 5.0
+        for g in getattr(canopy, "geoms", [canopy]):
+            if g.geom_type != "Polygon" or g.area < 20.0:
+                continue
+            verts, idx = triangulate(g)
+            if not len(idx):
+                continue
+            pos = np.column_stack([verts, np.full(len(verts), z_roof)])
+            tri = np.asarray(idx).reshape(-1, 3)
+            p.metal.add(pos, np.array([0.0, 0.0, 1.0]), tri.ravel(), None, STEEL * 1.1)
+            p.metal.add(pos - [0, 0, 0.25], np.array([0.0, 0.0, -1.0]), tri[:, ::-1].ravel(), None, STEEL * 0.7)
+            # Pilares en el borde de afuera, cada 12 m.
+            ring = g.exterior
+            for k in range(max(3, int(ring.length / 12.0))):
+                q = ring.interpolate(k * ring.length / max(3, int(ring.length / 12.0)))
+                if outer.distance(q) < 2.0:
+                    props.tube(p.metal, [[q.x, q.y, top - 0.5], [q.x, q.y, z_roof]], 0.35, 6, STEEL * 0.8)
+        p.count("stand_roofs")
+    # Torres de iluminación alrededor de la cancha, sobre el borde de afuera: 4 en las esquinas; 6 u 8 en un estadio
+    # grande (según su capacidad, o el tamaño de sus graderías), repartidas en los costados largos.
     if lights and poly.interiors:  # una tribuna suelta no lleva torres propias
         field_ = shapely.Polygon(poly.interiors[0])
         rect = np.asarray(field_.minimum_rotated_rectangle.exterior.coords)[:4]
         centre = rect.mean(axis=0)
         mast = float(max(top - ref + 16.0, 32.0))
-        for corner in rect:
+        count = floodlight_count(tags, poly.area)
+        spots_ = list(rect)
+        if count > 4:
+            long_edges = sorted(((rect[k], rect[(k + 1) % 4]) for k in range(4)), key=lambda e: -np.linalg.norm(e[1] - e[0]))[:2]
+            fractions = (0.5,) if count == 6 else (1 / 3, 2 / 3)
+            for a, b in long_edges:
+                spots_ += [a + (b - a) * f for f in fractions]
+        for corner in spots_:
             direction = corner - centre
             direction /= max(np.linalg.norm(direction), 1e-6)
             ray = shapely.LineString([centre, centre + direction * 2000.0])

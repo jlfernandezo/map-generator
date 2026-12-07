@@ -534,6 +534,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             default = int(counts[:-1].argmax()) if counts[:-1].sum() else ground.INDEX["dirt"]
         maps = []
         samples: dict[int, list] = {}
+        sat_shade = ground.SatShade()
         for cx, cy, rect, sat in refs:
             near = box(*rect)
             classes, opined, hidden, canopy, forced = ground.class_map(
@@ -544,6 +545,8 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                 urban, default,
             )  # fmt: skip
             maps.append((classes, hidden, forced))
+            if sat is not None:
+                sat_shade.add(sat, hidden, rect)
             if canopy.any():
                 # Árboles que se ven en la imagen y OSM no trae: se plantan después, solo dentro de la baldosa.
                 spots = ground.trees_from_canopy(canopy, *rect, 9.0 if urban else 7.0, np.random.default_rng(opts.seed + cy * n_chunks + cx))
@@ -584,6 +587,10 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             return tint
 
         overlay_cell = max(step * 2, 6.0)
+        if rules["terrain"].get("satellite_shade", True):
+            for index, colour in seen_colour.items():
+                sat_shade.set_reference(ground.CLASSES[index], colour)
+            layers.GROUND_SHADE = sat_shade
     for cy in range(n_chunks):
         for cx in range(n_chunks):
             done = len(chunks) / n_chunks**2
@@ -660,6 +667,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             chunks.append(chunk)
             mesh = layers.build_terrain(bed, chunk, cx * cells, (cx + 1) * cells, cy * cells, (cy + 1) * cells, quays=quays, portals=portal_plan)
             nodes.append(Node(f"Terrain_{chunk.name}{col}", [(mesh, chunk.material)]))
+    layers.GROUND_SHADE = None
 
     # ---- clima: decide la vegetación sin etiquetar y el techo normal de las casas
     tagged_trees: dict[str, float] = {}

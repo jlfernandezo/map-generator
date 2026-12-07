@@ -142,3 +142,18 @@ def test_big_sign_needs_open_view():
     assert streetlife.wall_spot(poly, Point(-1, 10), 6.0, free, reach=15.0) is None  # uno grande no se vería
     centre, along, out, wide = streetlife.wall_spot(poly, Point(-1, 10), 6.0, free, reach=15.0, anywhere=True)
     assert out[0] >= 0.0  # se va a un muro con vista despejada
+
+
+def test_stadium_towers_and_roof_by_size():
+    from shapely.geometry import box
+
+    from mapgen import iconic
+
+    field = box(-55, -35, 55, 35)
+    big, small = box(-100, -80, 100, 80).difference(field), box(-70, -50, 70, 50).difference(field)
+    assert iconic.floodlight_count({"capacity": "47.347"}, 0) == 8 and iconic.floodlight_count({"capacity": "18000"}, 0) == 6
+    assert iconic.stadium(small, 0, 8, {}).counts["floodlight_towers"] == 4
+    assert iconic.stadium(big, 0, 20, {}).counts["floodlight_towers"] == 8
+    partial = iconic.stadium(big, 0, 20, {"capacity": "20000", "covered": "partial"})
+    assert partial.counts["floodlight_towers"] == 6 and partial.counts["stand_roofs"] == 1
+    assert "stand_roofs" not in iconic.stadium(big, 0, 20, {}).counts

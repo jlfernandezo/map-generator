@@ -180,7 +180,7 @@ def test_stadium_ring_has_raked_stands_and_floodlights():
     h = iconic.stand_height(ring)
     assert 6.0 <= h <= 45.0
     p = iconic.stadium(ring, 0.0, h, {"building": "stadium"})
-    assert p.counts.get("stands") and p.counts.get("floodlight_towers") == 4 and p.roof_shape == "flat"
+    assert p.counts.get("stands") and p.counts.get("floodlight_towers") == 8 and p.roof_shape == "flat"  # graderías grandes, sin capacidad: 8
     pos, *_ = p.solid.arrays()
     inner = (np.abs(pos[:, 0]) < 62) & (np.abs(pos[:, 1]) < 42)
     outer = (np.abs(pos[:, 0]) > 100) | (np.abs(pos[:, 1]) > 80)

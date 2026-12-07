@@ -282,7 +282,9 @@ alféizar y dintel, con su sombra, su mapa de normales y su rugosidad (el vidrio
 Además:
 
 - **Variantes.** Vivienda: ventanas verticales con molduras, puertas-ventana, o ventanas apaisadas con
-  equipos de aire. Oficinas: muro cortina (torres), franjas de vidrio, o retícula de hormigón. Cada
+  equipos de aire. Oficinas: muro cortina (torres), franjas de vidrio, o retícula de hormigón. Una torre
+  de más de 40 m es de oficinas salvo que OSM diga que es de viviendas (`apartments`, `residential`,
+  `dormitory`): esa lleva ventanas y balcones, a menos que su material sea vidrio. Cada
   edificio toma una según su identificador en OSM, así dos generaciones dan lo mismo.
 - **Planta baja propia.** En vivienda, puerta y ventanas con reja (y portón de cochera en las casas);
   en oficinas, un acceso vidriado. Donde OSM dice que hay comercio siguen yendo las vitrinas.
@@ -348,6 +350,12 @@ texturas, que en un mapa por partes se guardan una sola vez.
   que cambia a escala de decenas de metros: manchas más claras y más oscuras y, en el pasto, zonas más
   secas. Sale de la posición en el mundo, así que no tiene costuras entre partes del mapa y es igual en
   cada generación.
+- **Las manchas reales del suelo.** Una explanada, un estacionamiento o el patio de un campus ya no
+  salen de un solo tono: donde la imagen satelital ve el suelo, cada punto se aclara, oscurece y corre
+  un poco de tono según el color de la imagen ahí (suavizado a unos 2,5 m) comparado con el típico de
+  ese suelo en el lugar: pavimento gastado o nuevo, tierra suelta, pasto ralo, la sombra de los
+  árboles. Con topes (entre 0,6 y 1,3 de luz y ±14 % de tono), y sin tocar lo que la imagen no ve
+  (bajo edificios y calles). `"terrain": {"satellite_shade": false}` lo apaga.
 - **El tinte del satélite tiene tope.** El color visto desde arriba acerca el tono del suelo natural,
   pero no lo oscurece más de un cuarto ni tuerce un canal más que los otros (antes el pasto quedaba gris).
 - **Matas de pasto.** En el campo (`natural=grassland`, `landuse=meadow`, pasto visto en la imagen
@@ -646,7 +654,9 @@ reglas que sirven en cualquier país (detalle en [docs/reglas.md](docs/reglas.md
 - **Centros comerciales.** Marquesina y acceso vidriado hacia la calle, el nombre en grande, bolardos,
   claraboyas o estacionamiento en el techo. Los mercados cubiertos llevan techo metálico con linterna vidriada.
   Los estadios (`leisure=stadium`, `building=stadium`/`grandstand`) llevan graderías en pendiente hacia la cancha,
-  filas de asientos y torres de iluminación.
+  filas de asientos y torres de iluminación: 4 en las esquinas, 6 desde 15.000 espectadores y 8 desde 40.000
+  (`capacity`; sin ese dato, según el tamaño de las graderías). Con `covered=yes` las graderías llevan techo
+  sobre pilares; con `covered=partial`, solo las de los costados largos.
 - **Monumentos.** Estatuas con brazos y piernas, estatuas ecuestres, obeliscos y columnas sobre gradas,
   con placa de bronce, cadenas y focos que los iluminan de noche. Las estatuas colosales van a su altura
   sobre el edificio que les sirve de pedestal. Los arcos de triunfo tienen su vano.
@@ -1030,6 +1040,8 @@ un `.json` (`[[lat, lon], …]`) o un `.csv` (una fila `lat,lon` por punto). Adm
 | `--skip-area ARCHIVO` | GeoJSON con polígonos que tampoco se generan | nada |
 | `--restart` | Rehacer todos los tramos aunque la carpeta ya tenga los de una corrida igual | no |
 | `--no-rails` | Sin vías, andenes ni viaductos (su franja queda libre, para poner los propios) | con vías |
+| `--lejania KM` | Relieve real alrededor de la franja hasta esta distancia, para el horizonte (0 lo apaga) | 60 |
+| `--edificios-lejanos KM` | Edificios de 40 m o más hasta esta distancia de la franja, sin detalle (0 los apaga) | 3 |
 | `--no-tiles-lod` | No escribir la versión liviana de cada tramo | con ella |
 
 Con un `MultiLineString` cada línea se parte por separado y las distancias siguen sumando de una línea
@@ -1047,6 +1059,12 @@ La carpeta `output/linea5/` queda con:
 - `parte_000.json` y `parte_000_grafo.json`: los metadatos de cada tramo (calles, grafo, árboles,
   mobiliario, lugares, hitos), igual que los de un mapa suelto y en las mismas coordenadas que su `.glb`.
 - `textures/`: las texturas, una sola copia para todos los tramos.
+- `lejania.glb`: lo que se ve más allá de la franja, en las coordenadas del origen común (`offset` 0):
+  el relieve real hasta `--lejania` km en una malla gruesa (los cerros y la cordillera que cierran el
+  horizonte), coloreado por altura y pendiente, con nieve sobre la línea de nieve de esa latitud y la
+  caída por la curvatura de la Tierra (unos 250 m a 60 km); y los edificios de 40 m o más hasta
+  `--edificios-lejanos` km de la franja, como prismas sin detalle, para reconocer el perfil de la ciudad.
+  Tiene un hueco donde está la franja. El índice lo trae en `backdrop`. Se rehace solo si cambia la franja.
 - `corredor.json`: el índice.
 
 **Coordenadas.** Cada `.glb` está en metros alrededor del centro de su propio tramo, no del origen
