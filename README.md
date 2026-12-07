@@ -351,9 +351,19 @@ los edificios de vivienda, equipos de aire, ductos, y tragaluces en fila en galp
 tiendas. Las casas con techo inclinado llevan chimenea, salvo en climas cálidos. Todo depende del
 uso, la altura y el identificador del edificio, y `--no-roof-details` lo quita.
 
-**Pavimento.** A lo largo de las calles pavimentadas se reparten tapas de cámara, rejillas junto a la
-solera, parches de asfalto y grietas selladas (nodo `Decals`, una textura con transparencia). Se
-apagan con la regla `"decals": {"enabled": false}`.
+**Pavimento.** La calzada y la vereda no son parejas: sobre ellas va una malla fina, despegada uno a tres
+centímetros, con un solo material semitransparente (`PavementWear`, nodo `Decals`) cuya textura es una lámina
+de 16 dibujos (`mapgen/pavement.py`). Lleva parches de asfalto nuevo y zanjas reparadas (de lado a lado o a lo
+largo), grietas finas y piel de cocodrilo en las rodadas, baches, rodadas por pista (mancha de aceite al centro
+y dos huellas pulidas, más claras, cortadas en los cruces), manchas de aceite, tapas de alcantarilla redondas y
+cámaras rectangulares, sumideros junto a la solera cerca de cada esquina, y en la vereda baldosas rotas,
+manchas y tapas de servicios. La pintura se gasta a trozos, con opacidad dispareja. Cuánto de todo eso sale de
+`smoothness` de OSM si viene (`bad` o peor: más grietas, cocodrilo y baches) y si no de la clase de la vía
+(autopistas casi nuevas, calles de barrio y de servicio gastadas) con un azar fijo por `osm_id`; las pistas
+salen de `lanes`, y con `surface=concrete` la calzada son losas por pista con juntas transversales cada
+`slab_length` metros. Hay un tope de cuadros sueltos por cada cuadro de 100 m (`max_per_hectare`). Se apaga
+con la regla `"decals": {"enabled": false}`; `wheel_tracks` y `paint_wear` apagan las rodadas y la pintura
+gastada.
 
 Lo que cuesta, medido con los mismos datos: Santiago centro (radio 250 m) pasa de 14,1 a 20,6 MB y de
 186 a 273 mil triángulos; Ámsterdam (radio 300 m) de 20,8 a 33,8 MB. De ese aumento, unos 4 MB son

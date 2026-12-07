@@ -226,7 +226,11 @@ la fachada con ventanas en vez de muro liso.
 | `signs.enabled`, `style`, `stop_text` | Señales; forma (`auto`, `vienna`, `mutcd`) y texto del PARE (su forma, octógono o triángulo, sale de `stop_shape` del país) | sí, `auto`, `auto` |
 | `signs.speed_limits`, `speed_spacing` | Señales de `maxspeed` y distancia mínima entre dos iguales del mismo sentido | sí, 150 m |
 | `signs.offset`, `height`, `max` | Distancia al borde de la calzada, altura del centro de la placa y tope de señales | 0,7 m, 2,2 m, 400 |
-| `decals.enabled` | Tapas de cámara, rejillas, parches y grietas selladas sobre el asfalto | sí |
+| `decals.enabled` | Desgaste del pavimento: tapas, sumideros, parches, zanjas, grietas, baches, rodadas, pintura gastada y baldosas rotas | sí |
+| `decals.max_per_hectare` | Tope de cuadros sueltos de desgaste por cada cuadro de 100 × 100 m | 260 |
+| `decals.wheel_tracks` | Rodadas por pista (aceite al centro, huellas pulidas) | sí |
+| `decals.paint_wear` | Pintura gastada a trozos, más en vías viejas que en autopistas | sí |
+| `decals.slab_length` | Largo de las losas cuando `surface=concrete` (metros) | 4,5 |
 | `shop_signs.max`, `awnings`, `logos` | Tope de letreros con el nombre de los locales (0 los apaga), si algunos llevan toldo y si las marcas con `brand:wikidata` llevan su logo | 160, sí, sí |
 | `shop_signs.totems` | Tótem con el logo junto a la calle, para el centro comercial y las tiendas grandes con edificio propio | sí |
 | `station_signs.enabled` | Nombre de la estación en los accesos (tótem o fachada) y placas en los andenes | sí |
