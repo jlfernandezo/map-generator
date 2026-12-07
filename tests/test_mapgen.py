@@ -391,7 +391,8 @@ def test_generate_end_to_end(tmp_path, monkeypatch):
     doc = read_glb(out)
     names = [n["name"] for n in doc["nodes"]]
     assert names[:4] == ["Terrain_0_0-col", "Terrain_1_0-col", "Terrain_0_1-col", "Terrain_1_1-col"]
-    assert {"Roads-col", "Sidewalks-col", "Markings", "Water", "TrafficLights", "Benches", "Lamps"} <= set(names)
+    assert {"Roads-col", "Sidewalks-col", "Markings", "Water", "TrafficLights", "Benches"} <= set(names)
+    assert any(name.startswith("Lamps_") for name in names)  # un nodo por estilo de farol (ver ``mapgen.luminaires``)
     assert any(n.startswith("Buildings_") for n in names) and any(n.startswith("Trees_") for n in names)
     assert "EXT_mesh_gpu_instancing" not in doc.get("extensionsUsed", [])  # Godot no la lee sin complemento
     assert summary["stats"]["furniture"] >= 3 and summary["stats"]["photos"] == 0
@@ -690,7 +691,7 @@ def test_rural_scene_end_to_end(tmp_path, monkeypatch):
     assert meta["context"] == "rural"
     raw = out.read_bytes()
     names = {n["name"] for n in json.loads(raw[20 : 20 + struct.unpack("<I", raw[12:16])[0]])["nodes"]}
-    assert "Sidewalks-col" not in names and "Lamps" not in names
+    assert "Sidewalks-col" not in names and not any(name.startswith("Lamps") for name in names)
 
 
 def _image_bytes(colour, size=64):

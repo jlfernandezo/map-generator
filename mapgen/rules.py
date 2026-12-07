@@ -31,15 +31,15 @@ DEFAULT_RULES: dict = {
     #   sidewalk     ancho de vereda por lado (0 = sin vereda)
     #   centre_line  eje central en vías de doble sentido
     #   edge_lines   líneas de borde continuas
-    #   lamps        distancia entre faroles en metros (0 = sin faroles)
+    #   lamps        distancia entre faroles en metros para un farol de lamps.height (0 = sin faroles)
     #   trees        distancia entre árboles de vereda en metros (0 = solo los que trae OSM)
     "roads": {
-        "motorway":       {"width": 14.0, "lanes": 4, "sidewalk": 0.0, "centre_line": True,  "edge_lines": True,  "lamps": 40, "trees": 0},
-        "trunk":          {"width": 12.0, "lanes": 4, "sidewalk": 0.0, "centre_line": True,  "edge_lines": True,  "lamps": 40, "trees": 0},
+        "motorway":       {"width": 14.0, "lanes": 4, "sidewalk": 0.0, "centre_line": True,  "edge_lines": True,  "lamps": 30, "trees": 0},
+        "trunk":          {"width": 12.0, "lanes": 4, "sidewalk": 0.0, "centre_line": True,  "edge_lines": True,  "lamps": 30, "trees": 0},
         "primary":        {"width": 11.0, "lanes": 3, "sidewalk": 3.0, "centre_line": True,  "edge_lines": False, "lamps": 30, "trees": 0},
         "secondary":      {"width": 9.0,  "lanes": 2, "sidewalk": 2.5, "centre_line": True,  "edge_lines": False, "lamps": 30, "trees": 0},
         "tertiary":       {"width": 8.0,  "lanes": 2, "sidewalk": 2.2, "centre_line": True,  "edge_lines": False, "lamps": 35, "trees": 0},
-        "residential":    {"width": 6.5,  "lanes": 2, "sidewalk": 1.8, "centre_line": False, "edge_lines": False, "lamps": 40, "trees": 0},
+        "residential":    {"width": 6.5,  "lanes": 2, "sidewalk": 1.8, "centre_line": False, "edge_lines": False, "lamps": 32, "trees": 0},
         "unclassified":   {"width": 6.5,  "lanes": 2, "sidewalk": 1.5, "centre_line": False, "edge_lines": False, "lamps": 45, "trees": 0},
         "living_street":  {"width": 5.5,  "lanes": 1, "sidewalk": 0.0, "centre_line": False, "edge_lines": False, "lamps": 40, "trees": 0},
         "service":        {"width": 3.8,  "lanes": 1, "sidewalk": 0.0, "centre_line": False, "edge_lines": False, "lamps": 0,  "trees": 0},
@@ -250,7 +250,10 @@ DEFAULT_RULES: dict = {
     },
     "lamps": {
         "offset": 0.6,             # distancia desde el borde de la calzada
-        "height": 8.5,
+        "height": 8.0,             # alto del farol de barrio; los ``lamps`` de cada vía valen para este alto y se
+                                   # estiran en proporción al alto del estilo que le toca (ver mapgen/luminaires.py)
+        "heights": {},             # alto de otros estilos: highway, avenue, median, utility, bracket, wall, heritage, park
+        "path_spacing": 40.0,      # como ``lamps`` de una vía, para los senderos de parques y calles peatonales
         "prefer_osm": True,        # usar los faroles que trae OSM; la regla solo rellena donde faltan
         "max": 1500,
         "pool": 0.8,               # con luces de noche: radio del charco de luz en el suelo, como fracción del alto (0 = sin)

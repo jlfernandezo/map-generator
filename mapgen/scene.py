@@ -22,6 +22,7 @@ from . import extras as city_extras, footprints as ml_footprints
 from . import catalog as material_catalog
 from . import barriers, climate, facade_types, facades, frontyards, ground, iconic, landmarks, layers, lod, photos, props, textures
 from . import wallcolour
+from . import luminaires
 from . import boats, brands, colliders, curbside, pedestrians, places, portals as tunnel_portals, roadgraph, stations, streetlife, traffic, trees
 from . import roofs as roof_styles
 from . import tiles as tile_export
@@ -2421,6 +2422,16 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
     furniture = {}
     signal_rows: list[dict] = []
     lamp_lights: list[dict] = []
+    lamp_nodes: dict = {}  # estilo de farol -> (nodo, filas): los de barrio se pueden montar después en un poste
+
+    def lamp_prims(style: str) -> list:
+        """Primitivas de un estilo de farol: ``lamp_<estilo>.glb`` o, para los de poste con brazo, ``lamp.glb`` si
+        están en ``models_dir``; si no, el modelo de ``mapgen.luminaires`` al alto de su estilo."""
+        key = f"lamp_{style}"
+        if opts.models_dir and style in ("street", "avenue", "highway") and not (Path(opts.models_dir) / f"{key}.glb").is_file():
+            key = "lamp"
+        return model_prims(key, lambda: luminaires.model(style, luminaires.heights(rules)[style]))[0]
+
     if opts.furniture and streets:
         say(0.9, "Colocando mobiliario")
         for kind, rows in streets.props.items():
@@ -2473,21 +2484,27 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                 stats["furniture"] += len(rows)
                 continue
             if kind == "lamps":
-                prims, _ = model_prims("lamp", lambda: props.street_lamp(float(rules["lamps"]["height"])))
+                # Un modelo por estilo de farol (ver ``mapgen.luminaires``), copiado con instancias; el alto de cada
+                # uno, con la escala vertical de su copia.
+                z = np.zeros(len(rows))
+                for style, (ids, scale) in luminaires.groups(rows, rules).items():
+                    prims = lamp_prims(style)
+                    z[ids] = seat_z(xy[ids], yaws[ids], prims)
+                    node = Node(luminaires.node_name(style), prims, np.column_stack([xy[ids], z[ids], yaws[ids], np.ones(len(ids)), scale]))
+                    nodes.append(node)
+                    lamp_nodes[style] = (node, ids)
             else:
                 prims, _ = model_prims(MODEL_FILES[kind], BUILTIN_PROPS[kind])
-            z = seat_z(xy, yaws, prims)
-            inst = np.column_stack([xy, z, [row[2] for row in rows], np.ones(len(rows)), np.ones(len(rows))])
-            nodes.append(Node(NODE_NAMES[kind], prims, inst))
+                z = seat_z(xy, yaws, prims)
+                inst = np.column_stack([xy, z, [row[2] for row in rows], np.ones(len(rows)), np.ones(len(rows))])
+                nodes.append(Node(NODE_NAMES[kind], prims, inst))
             furniture[kind] = [_godot(px, py, pz) + [round(float(row[2]), 3)] for (px, py), pz, row in zip(xy, z, rows)]
             stats["furniture"] += len(rows)
             if kind == "lamps":
-                # La luz sale de la pantalla del farol: al final del brazo, que apunta hacia la calzada.
-                height, reach = float(rules["lamps"]["height"]), 1.6 + props.LAMP_HEAD
-                yaw = np.array([row[2] for row in rows])
-                head = np.column_stack([xy[:, 0] + np.cos(yaw) * reach, xy[:, 1] + np.sin(yaw) * reach, z + height])
-                lamp_lights = [{"x": float(x), "y": float(y), "z": float(h), "color": LAMP_COLOUR, "intensity": opts.light_intensity,
-                                "range": round(height * 2.6, 1), "cone": 68.0} for x, y, h in head]  # fmt: skip
+                # La luz sale de cada pantalla (al final del brazo, hacia la calzada, o en la punta del poste).
+                lamp_lights = luminaires.light_rows(rows, z, LAMP_COLOUR, opts.light_intensity, rules)
+                head = np.array([[l["x"], l["y"], l["z"] - l["ground"]] for l in lamp_lights]).reshape(-1, 3)
+                stats["lamp_styles"] = {style: len(ids) for style, (_, ids) in sorted(lamp_nodes.items())}
                 if opts.night_lights and lamp_lights:
                     # Si hay más faroles que el tope, se reparten parejo por el mapa en vez de cortar una zona.
                     step = max(1, int(np.ceil(len(lamp_lights) / max(1, opts.max_lights))))
@@ -2497,7 +2514,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                     if float(rules["lamps"]["pool"]) > 0 and step > 1:
                         # Los faroles que se quedaron sin luz real llevan un charco de luz pegado al suelo (sigue
                         # veredas y soleras): así la calle se lee iluminada parejo, sin costo de luces.
-                        radius = height * float(rules["lamps"]["pool"])
+                        pool_share = float(rules["lamps"]["pool"])
                         rings, sides = 6, 18
                         rr = np.linspace(0.0, 1.0, rings + 1)[1:]
                         ang = np.arange(sides) * 2 * np.pi / sides
@@ -2510,8 +2527,8 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                                 tri += [[a + k, b + k, b + k1], [a + k, b + k1, a + k1]]
                         tri = np.array(tri)
                         pools = MeshBuilder()
-                        for hx, hy, _ in np.delete(head, np.arange(0, len(head), step), axis=0):
-                            flat = disc * radius + (hx, hy)
+                        for hx, hy, hh in np.delete(head, np.arange(0, len(head), step), axis=0):
+                            flat = disc * hh * pool_share + (hx, hy)
                             pz = ground_z(flat) + 0.04
                             pools.add(np.column_stack([flat, pz]), np.tile([0.0, 0.0, 1.0], (len(flat), 1)), tri.ravel(), disc * 0.5 + 0.5, None)
                         pool_rgba, pool_glow = textures.light_pool()
@@ -2821,6 +2838,10 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
         street_grid = overhead.street_poles(rules, country, urban, features, records, streets, power_data, area, own_area, footprints,
                                             trunk_xy, streets.props.get("lamps", []) if opts.furniture and streets else [])  # fmt: skip
         power_lines, power_poles = power_lines + street_grid["lines"], power_poles + street_grid["poles"]
+        if street_grid.get("lamp_ids") and lamp_nodes:
+            # Los faroles de barrio que quedaron donde va un poste se montan en él: solo el brazo, sin poste propio.
+            stats["lamps_mounted"] = luminaires.remount(nodes, lamp_nodes, streets.props["lamps"], street_grid["lamp_ids"], lamp_lights,
+                                                        luminaires.heights(rules)["bracket"], lambda m: model_prims("lamp_bracket", lambda: m)[0])  # fmt: skip
         supports, spans = [], []
         if power_lines or power_poles:
             walls = shapely.STRtree(footprints) if footprints else None
@@ -3199,6 +3220,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             "color": list(LAMP_COLOUR),
             "temperature_k": opts.light_temperature,
             "lamps": [_godot(l["x"], l["y"], l["z"]) for l in lamp_lights],
+            "styles": [l["style"] for l in lamp_lights],  # estilo de cada luz (ver ``mapgen.luminaires``), en el mismo orden
         },
         "landmarks": landmark_rows,
         "photos": [{"source": p.source, "id": p.id, "url": p.page_url, "position": _godot(p.x, p.y, 0.0), "heading": p.heading} for p in used_photos],
