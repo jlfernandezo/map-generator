@@ -147,7 +147,13 @@ DEFAULT_RULES: dict = {
         "speed_spacing": 150.0,    # no repetir la misma velocidad a menos de estos metros
         "offset": 0.7,             # distancia desde el borde de la calzada
         "height": 2.2,             # altura del centro de la placa
-        "max": 400,
+        "max": 800,
+        "osm": True,               # leer los nodos ``traffic_sign=*`` (consulta aparte; ver ``mapgen.signage``)
+        "implied": "stop",         # calle local que llega a una principal sin control en OSM: "stop", "give_way" o "none"
+        "implied_clearance": 30.0, # no se infiere si hay un semáforo o una señal de OSM a menos de estos metros
+        "implied_max": 200,
+        "one_way": True,           # placa de sentido único al comienzo de cada cuadra de una vía ``oneway``
+        "bus_stop_poles": True,    # poste con placa en los paraderos sin refugio (``shelter=no``)
     },
     # Estilos que cambian de un país a otro. ``default`` vale para todos; cada país solo anota lo distinto.
     #   crosswalk / crosswalk_signals   estilo del paso peatonal sin y con semáforo

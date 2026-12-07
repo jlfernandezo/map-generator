@@ -10,7 +10,7 @@ import shapely
 from shapely.geometry import LineString, Point, Polygon
 from shapely.ops import substring, unary_union
 
-from . import bridges, layers, roadmarks
+from . import bridges, layers, roadmarks, signage
 from .gltf import MeshBuilder
 from .osm import Feature, parse_length
 from .rules import country_style, road_rule
@@ -760,9 +760,11 @@ def build_streets(
     looks_unpaved=None,
     reserved=None,
     holes=None,
+    sign_nodes=None,
 ) -> Streets:
     """Calles completas. ``reserved`` es suelo que ocupa otra cosa (la faja del tranvía): ahí no va vereda ni bandejón.
-    ``holes`` es suelo que se cava (la zanja de una boca de túnel): ahí no se pavimenta nada."""
+    ``holes`` es suelo que se cava (la zanja de una boca de túnel): ahí no se pavimenta nada.
+    ``sign_nodes`` son los nodos ``traffic_sign`` de OSM (ver ``signage.fetch_signs``)."""
     result = Streets()
     bounds = area.bounds
     style = country_style(rules)
@@ -927,12 +929,15 @@ def build_streets(
     stop_width, stop_back = float(marks["stop_line_width"]), float(marks["stop_line_setback"])
     sign_rule = rules["signs"]
     controls = [(f, None) for f in features if f.kind in ("traffic_signals", "stop", "give_way") and area.contains(f.geom)] + signalised
+    if sign_rule["enabled"] and sign_rule.get("implied", "stop") not in (False, "none", "no"):
+        controls += signage.implied_controls(roads, junctions, controls, sign_rule, stop_back)  # sin control en OSM: regla plausible
     for node, only in controls:
         if tree is None:
             break
         key = (round(node.geom.x, 2), round(node.geom.y, 2))
         here = [only] if only is not None else [roads[int(i)] for i in tree.query(node.geom.buffer(0.5), predicate="intersects")]
         here = [w for w in here if not w.unpaved and (w.highway not in ("service", "track") or len(here) == 1)]
+        here = signage.minor_entries(node, here, key in junctions)  # PARE dibujado en el cruce: solo la entrada menor
         for w in here:
             length = w.line.length
             at = w.line.project(node.geom)
@@ -1267,6 +1272,8 @@ def build_streets(
             benches.append((x, y, yaw))
         elif f.tags.get("shelter") != "no" and free(x, y):
             shelters.append((x, y, yaw))
+        elif tree is not None and sign_rule["enabled"] and sign_rule.get("bus_stop_poles", True) and free(x, y):
+            result.signs.append(signage.bus_pole(way, x, y, right_side))  # paradero sin refugio: poste con su placa
     result.props.update({"benches": benches, "bus_shelters": shelters, "bollards": bollards})
 
     # ---- velocidad máxima: una señal al entrar a cada tramo que la trae, sin repetir la misma de cerca
@@ -1288,6 +1295,13 @@ def build_streets(
                 result.signs.append((x, y, math.atan2(ty, tx), "speed", limit))
     if sign_rule["enabled"] and sign_rule.get("more", True):
         result.signs += more_signs(roads, warned, junctions, spot, free, right_side, float(sign_rule["offset"]))
+    if sign_rule["enabled"]:
+        offset = float(sign_rule["offset"])
+        if sign_rule.get("one_way", True):
+            result.signs += signage.one_way_signs(roads, junctions, spot, free, right_side, offset)
+        if sign_nodes:
+            from_osm = signage.osm_signs([n for n in sign_nodes if area.contains(n.geom)], roads, junctions, spot, free, right_side, offset)
+            result.signs = from_osm + signage.without_repeats(result.signs, from_osm)  # lo de OSM manda y va primero
     result.signs = result.signs[: int(sign_rule["max"])]
 
     # ---- nada queda flotando en el agua: lo que OSM dibuja en los balcones de un puente va al borde del tablero

@@ -1,10 +1,12 @@
-"""Señales de tránsito: PARE, CEDA EL PASO, velocidad máxima, no entrar, no estacionar, cruce peatonal y rotonda.
+"""Señales de tránsito: PARE, CEDA EL PASO, velocidad máxima, no entrar, no estacionar, cruce peatonal, rotonda,
+sentido único y paradero de bus.
 
 El PARE es octogonal salvo donde el país lo hace de otra forma (``stop_shape`` en ``country_styles``): en Japón es
 un triángulo rojo con la punta hacia abajo.
 
 Cada señal es un poste con una placa plana. Todas las placas comparten una sola textura (un atlas con
-un casillero por dibujo distinto), así que el conjunto entero es una malla y un material.
+un casillero por dibujo distinto), así que el conjunto entero es una malla y un material; los postes son copias
+de una sola malla (``pole_mesh``/``pole_instances``).
 """
 
 from __future__ import annotations
@@ -25,7 +27,8 @@ SIZES = {"stop": (0.75, 0.75), "stop_triangle": (0.9, 0.8), "give_way": (0.9, 0.
          "no_entry_vienna": (0.6, 0.6), "no_entry_mutcd": (0.75, 0.75), "no_parking_vienna": (0.6, 0.6), "no_stopping_vienna": (0.6, 0.6),
          "no_parking_mutcd": (0.45, 0.6), "no_stopping_mutcd": (0.45, 0.6), "crossing_vienna": (0.6, 0.6), "crossing_mutcd": (0.75, 0.75),
          "roundabout_vienna": (0.6, 0.6), "roundabout_mutcd": (0.75, 0.75), "max_height_vienna": (0.6, 0.6),
-         "max_height_mutcd": (0.75, 0.75)}  # fmt: skip
+         "max_height_mutcd": (0.75, 0.75), "one_way_vienna": (0.9, 0.3), "one_way_mutcd": (0.9, 0.3),
+         "bus_stop_vienna": (0.5, 0.5), "bus_stop_mutcd": (0.45, 0.6)}  # fmt: skip
 BLUE, YELLOW = (25, 85, 165, 255), (250, 205, 30, 255)
 # Tipo de señal -> forma en cada estilo (las de PARE, CEDA y velocidad se eligen aparte).
 SHAPES = {
@@ -35,7 +38,10 @@ SHAPES = {
     "crossing": {"vienna": "crossing_vienna", "mutcd": "crossing_mutcd"},
     "roundabout": {"vienna": "roundabout_vienna", "mutcd": "roundabout_mutcd"},
     "max_height": {"vienna": "max_height_vienna", "mutcd": "max_height_mutcd"},
+    "one_way": {"vienna": "one_way_vienna", "mutcd": "one_way_mutcd"},
+    "bus_stop": {"vienna": "bus_stop_vienna", "mutcd": "bus_stop_mutcd"},
 }
+GREEN = (20, 100, 55, 255)
 POLE = (0.45, 0.46, 0.48)
 
 
@@ -74,8 +80,63 @@ def _walker(draw: ImageDraw.ImageDraw, cx: float, top: float, tall: float) -> No
     draw.line((cx - 2.0 * k, top + 5.5 * k, cx, top + 3 * k, cx + 2.0 * k, top + 5 * k), fill=BLACK, width=w)
 
 
+def _bus(draw: ImageDraw.ImageDraw, box, ink, hole) -> None:
+    """Pictograma de bus visto de lado, en ``box``: carrocería, ventanas y ruedas."""
+    x0, y0, x1, y1 = box
+    w, h = x1 - x0, y1 - y0
+    draw.rounded_rectangle((x0, y0, x1, y0 + h * 0.8), radius=h * 0.1, fill=ink)
+    for k in range(4):
+        a = x0 + w * (0.06 + k * 0.22)
+        draw.rectangle((a, y0 + h * 0.12, a + w * 0.17, y0 + h * 0.42), fill=hole)
+    for cx in (x0 + w * 0.22, x1 - w * 0.22):
+        r = h * 0.14
+        draw.ellipse((cx - r, y0 + h * 0.8 - r, cx + r, y0 + h * 0.8 + r), fill=ink, outline=hole, width=max(1, int(h * 0.03)))
+
+
+def _wide_tile(shape: str, word: str, back: bool) -> Image.Image:
+    """Placas que no son cuadradas: se dibujan con su proporción y se llevan al casillero cuadrado del atlas
+    (la placa las vuelve a estirar a su tamaño)."""
+    wide, tall = SIZES[shape]
+    n = TILE * 2
+    w, h = (n, max(8, int(round(n * tall / wide)))) if wide >= tall else (max(8, int(round(n * wide / tall))), n)
+    img = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(img)
+    if shape.startswith("one_way"):
+        mutcd = shape.endswith("mutcd")
+        draw.rounded_rectangle((1, 1, w - 2, h - 2), radius=h * 0.08, fill=BACK if back else (BLACK if mutcd else BLUE))
+        if not back:
+            if mutcd:
+                draw.rounded_rectangle((4, 4, w - 5, h - 5), radius=h * 0.07, outline=WHITE, width=2)
+            # Flecha hacia la derecha; ``left`` la da vuelta.
+            m, mid, shaft = w * 0.07, h / 2, h * (0.2 if mutcd else 0.13)
+            head = w * (0.2 if mutcd else 0.16)
+            pts = [(m, mid - shaft), (w - m - head, mid - shaft), (w - m - head, h * 0.14), (w - m, mid), (w - m - head, h * 0.86),
+                   (w - m - head, mid + shaft), (m, mid + shaft)]  # fmt: skip
+            if word == "left":
+                pts = [(w - px, py) for px, py in pts]
+            draw.polygon(pts, fill=WHITE)
+            if mutcd:
+                lo, hi = (m + w * 0.04, w - m - head) if word != "left" else (m + head, w - m - w * 0.04)
+                _centred(draw, (lo, mid - shaft * 0.9, hi, mid + shaft * 0.9), "ONE WAY", BLACK, int(h * 0.34))
+    elif shape == "bus_stop_vienna":
+        draw.rectangle((1, 1, w - 2, h - 2), fill=BACK if back else BLUE)
+        if not back:
+            draw.rectangle((w * 0.1, h * 0.1, w * 0.9, h * 0.9), fill=WHITE)
+            _bus(draw, (w * 0.18, h * 0.3, w * 0.82, h * 0.72), BLACK, WHITE)
+    else:  # bus_stop_mutcd: blanco con borde verde, bus y BUS STOP
+        draw.rounded_rectangle((1, 1, w - 2, h - 2), radius=w * 0.06, fill=BACK if back else GREEN)
+        if not back:
+            draw.rounded_rectangle((w * 0.05, w * 0.05, w * 0.95, h - w * 0.05), radius=w * 0.05, fill=WHITE)
+            _bus(draw, (w * 0.16, h * 0.12, w * 0.84, h * 0.46), GREEN, WHITE)
+            _centred(draw, (w * 0.12, h * 0.52, w * 0.88, h * 0.7), "BUS", GREEN, int(h * 0.16))
+            _centred(draw, (w * 0.12, h * 0.72, w * 0.88, h * 0.9), "STOP", GREEN, int(h * 0.16))
+    return img.resize((TILE, TILE), Image.LANCZOS)
+
+
 def draw_tile(shape: str, word: str = "", back: bool = False) -> Image.Image:
     """Dibujo de una placa (RGBA, fondo transparente). ``back`` da el reverso gris con la misma silueta."""
+    if shape.startswith(("one_way", "bus_stop")):
+        return _wide_tile(shape, word, back)
     n = TILE * 2  # se dibuja al doble y se reduce: bordes suaves
     img = Image.new("RGBA", (n, n), (0, 0, 0, 0))
     draw = ImageDraw.Draw(img)
@@ -96,6 +157,8 @@ def draw_tile(shape: str, word: str = "", back: bool = False) -> Image.Image:
         draw.polygon(outer, fill=BACK if back else RED)
         if not back:
             draw.polygon([(n * 0.2, n * 0.19), (n * 0.8, n * 0.19), (c, n * 0.74)], fill=WHITE)
+            if word:  # MUTCD: YIELD en rojo dentro del triángulo
+                _centred(draw, (n * 0.3, n * 0.22, n * 0.7, n * 0.38), word, RED, int(n * 0.13))
     elif shape == "speed_vienna":
         draw.ellipse((2, 2, n - 2, n - 2), fill=BACK if back else RED)
         if not back:
@@ -181,10 +244,11 @@ def draw_tile(shape: str, word: str = "", back: bool = False) -> Image.Image:
     return img.resize((TILE, TILE), Image.LANCZOS)
 
 
-def build(rows: list, z, rules: dict) -> tuple[MeshBuilder, MeshBuilder, bytes]:
+def build(rows: list, z, rules: dict, poles_too: bool = True) -> tuple[MeshBuilder, MeshBuilder, bytes]:
     """Mallas de las señales: (postes, placas, atlas PNG). ``rows`` son (x, y, giro, tipo, texto) y ``z`` su suelo.
 
-    El giro es el rumbo de quien llega: la placa lo mira de frente.
+    El giro es el rumbo de quien llega: la placa lo mira de frente. Con ``poles_too`` falso los postes no se
+    funden en una malla (van como copias de ``pole_mesh`` en las filas de ``pole_instances``).
     """
     style = country_style(rules)
     rule = rules["signs"]
@@ -198,6 +262,8 @@ def build(rows: list, z, rules: dict) -> tuple[MeshBuilder, MeshBuilder, bytes]:
             shape = SHAPES[kind]["mutcd" if shape_style == "mutcd" else "vienna"]
         else:
             shape = stop_shape if kind == "stop" else kind if kind == "give_way" else ("speed_mutcd" if shape_style == "mutcd" else "speed_vienna")
+        if kind == "give_way":
+            word = "YIELD" if shape_style == "mutcd" else ""
         wanted.append((shape, stop_text if kind == "stop" else word))
     tiles: dict[tuple[str, str, bool], int] = {}
     for shape, word in wanted:
@@ -228,7 +294,7 @@ def build(rows: list, z, rules: dict) -> tuple[MeshBuilder, MeshBuilder, bytes]:
         # Poste cuadrado, detrás de la placa.
         r = 0.035
         corners = [(x + sa * r * tx + sb * r * rx, y + sa * r * ty + sb * r * ry) for sa, sb in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
-        for (ax, ay), (bx, by) in zip(corners, corners[1:] + corners[:1]):
+        for (ax, ay), (bx, by) in zip(corners, corners[1:] + corners[:1]) if poles_too else ():
             normal = np.array([by - ay, -(bx - ax), 0.0])
             normal /= np.linalg.norm(normal)
             poles.add([[ax, ay, ground - 0.3], [bx, by, ground - 0.3], [bx, by, top], [ax, ay, top]], normal, quad, None, POLE)
@@ -357,3 +423,46 @@ def number_plates(rows: list, rules: dict) -> tuple[MeshBuilder, bytes]:
         quad = [[*a, z - tall / 2], [*b, z - tall / 2], [*b, z + tall / 2], [*a, z + tall / 2]]
         plates.add(quad, np.array([nx, ny, 0.0]), [0, 1, 2, 0, 2, 3], np.array([[u0, v1], [u1, v1], [u1, v0], [u0, v0]]))
     return plates, out.getvalue()
+
+
+def plate_top(rows: list, rules: dict) -> list[float]:
+    """Altura sobre el suelo del borde de arriba de cada placa (para el largo de su poste)."""
+    style = country_style(rules)
+    shape_style = style.get("signs", "vienna") if rules["signs"]["style"] == "auto" else rules["signs"]["style"]
+    stop_shape = "stop_triangle" if style.get("stop_shape") == "triangle" else "stop"
+    height = float(rules["signs"]["height"])
+    out = []
+    for row in rows:
+        kind = row[3]
+        if kind in SHAPES:
+            shape = SHAPES[kind]["mutcd" if shape_style == "mutcd" else "vienna"]
+        else:
+            shape = stop_shape if kind == "stop" else kind if kind == "give_way" else ("speed_mutcd" if shape_style == "mutcd" else "speed_vienna")
+        out.append(height + SIZES[shape][1] / 2)
+    return out
+
+
+def pole_mesh(radius: float = 0.035) -> MeshBuilder:
+    """Poste de una señal, de sección cuadrada y alto 1 desde z = 0: se copia con escala vertical."""
+    mesh = MeshBuilder()
+    corners = [(-radius, -radius), (radius, -radius), (radius, radius), (-radius, radius)]
+    for (ax, ay), (bx, by) in zip(corners, corners[1:] + corners[:1]):
+        normal = np.array([by - ay, -(bx - ax), 0.0])
+        normal /= np.linalg.norm(normal)
+        mesh.add([[ax, ay, 0.0], [bx, by, 0.0], [bx, by, 1.0], [ax, ay, 1.0]], normal, [0, 1, 2, 0, 2, 3], None, POLE)
+    return mesh
+
+
+def pole_instances(rows: list, z, rules: dict) -> np.ndarray:
+    """Copias del poste: (x, y, z, giro, 1, alto), una por lugar (las placas de dos caras comparten poste)."""
+    seen: dict[tuple[float, float], int] = {}
+    out: list[list[float]] = []
+    for row, ground, top in zip(rows, np.asarray(z, dtype=np.float64), plate_top(rows, rules)):
+        key = (round(float(row[0]), 2), round(float(row[1]), 2))
+        if key in seen:
+            k = seen[key]
+            out[k][5] = max(out[k][5], top + 0.3)
+            continue
+        seen[key] = len(out)
+        out.append([float(row[0]), float(row[1]), float(ground) - 0.3, float(row[2]), 1.0, top + 0.3])
+    return np.array(out, dtype=np.float64).reshape(-1, 6)

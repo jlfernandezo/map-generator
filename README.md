@@ -213,7 +213,20 @@ dice no se inventa: sin `turn:lanes` no hay flechas, sin `maxspeed` no hay seña
 | Pistas de bus | `busway*=lane`, `lanes:bus`, `lanes:psv`, `bus:lanes`, `psv:lanes` | Línea continua gruesa, letras BUS y, en algunos países, pavimento de color |
 | Estacionamiento | `parking:left` / `:right` / `:both` = `lane` o `street_side` (y el esquema antiguo `parking:lane:*`) | Franja que ensancha la calzada, con cajones paralelos, en diagonal o perpendiculares |
 | Bandejón central | dos calzadas de un sentido que corren paralelas | Isla con solera entre ambas: con pasto si es ancha, de hormigón si es angosta |
-| Señales | nodos `highway=stop` y `give_way`; `maxspeed` en la vía | Poste con placa al lado por el que se conduce, de frente a quien llega; PARE, ALTO o STOP según el país |
+| Señales | nodos `highway=stop` y `give_way`; `traffic_sign=*` (y `:forward`/`:backward`); `maxspeed` y `oneway` en la vía; `highway=bus_stop` con `shelter=no` | Poste con placa al lado por el que se conduce, de frente a quien llega; PARE, ALTO o STOP según el país; sentido único y poste de paradero |
+
+**Señalética vial** (`mapgen/signage.py`, regla `signs`). Primero lo que dice OSM: los nodos
+`traffic_sign=*` (consulta aparte y opcional) se leen por su valor legible (`stop`, `give_way`, `maxspeed`…)
+o por el código con prefijo de país de los catálogos más comunes (`DE:206`, `US:R1-1`, `ES:R-301[50]`…); sobre
+la calzada la placa va a la orilla de quien llega según `direction` (`forward`/`backward` o grados del rumbo del
+tránsito) y, fuera de ella, donde OSM la dibujó. Un `highway=stop`/`give_way` dibujado justo en el cruce va
+solo en la entrada de menor rango (salvo `stop=all`). Después, reglas plausibles: en un cruce sin semáforo ni
+señal de OSM a menos de 30 m, la calle local que llega a una `tertiary` o mayor lleva PARE con su línea de
+detención (`signs.implied`: `stop`, `give_way` o `none`); cada cuadra de una vía `oneway` empieza con una placa
+de sentido único de dos caras (flecha blanca en azul al estilo de Viena; `ONE WAY` en negro al estilo
+norteamericano); y el paradero sin refugio (`shelter=no`) lleva su poste con la placa del bus. El CEDA EL PASO
+norteamericano dice `YIELD`. Todas las caras comparten un atlas y los postes van como copias de una sola malla
+(nodo `SignPoles`). Los letreros con el nombre de la calle en las esquinas siguen saliendo de `extras.name_posts`.
 
 La ciclovía pintada y el estacionamiento se suman al ancho que dan las pistas. Si del lado que toca
 hay una fachada encima, ese lado queda como estaba. Los estilos por país están en `country_styles`
