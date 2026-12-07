@@ -76,7 +76,6 @@ extends Node3D
 	set(value):
 		cloud_coverage = value
 		_apply()
-## Oclusión ambiental: oscurece rincones y encuentros entre edificios y suelo (solo Forward+).
 ## Oclusión ambiental en pantalla (SSAO, solo Forward+): el detalle fino de rincones y encuentros. La
 ## oclusión grande ya viene horneada en el mapa (ver `ambient_occlusion` en las reglas de mapgen).
 @export var ambient_occlusion := true:
