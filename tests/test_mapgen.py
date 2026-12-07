@@ -390,7 +390,8 @@ def test_generate_end_to_end(tmp_path, monkeypatch):
     assert summary["stats"]["buildings"] == 3 and summary["stats"]["trees"] >= 1
     doc = read_glb(out)
     names = [n["name"] for n in doc["nodes"]]
-    assert names[:4] == ["Terrain_0_0-col", "Terrain_1_0-col", "Terrain_0_1-col", "Terrain_1_1-col"]
+    # Cada baldosa de terreno puede llevar detrás sus parches de suelo (``Ground_*``, ver ``mapgen.soil``).
+    assert [n for n in names if not n.startswith("Ground_")][:4] == ["Terrain_0_0-col", "Terrain_1_0-col", "Terrain_0_1-col", "Terrain_1_1-col"]
     assert {"Roads-col", "Sidewalks-col", "Markings", "Water", "TrafficLights", "Benches"} <= set(names)
     assert any(name.startswith("Lamps_") for name in names)  # un nodo por estilo de farol (ver ``mapgen.luminaires``)
     assert any(n.startswith("Buildings_") for n in names) and any(n.startswith("Trees_") for n in names)

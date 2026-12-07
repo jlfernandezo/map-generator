@@ -553,6 +553,21 @@ en `ambient_occlusion` (`objects`, `seam`, `inner_corners`; 0 apaga cada parte).
   `area=yes`) se pavimenta completa, no solo la franja de su contorno. Los prados, jardineras y piletas
   dibujados adentro conservan su suelo. El pavimento lleva una guarda más oscura a lo largo del borde
   y, en las plazas de más de 500 m², una cuadrícula de juntas cada 7 m alineada con la plaza.
+- **Suelo sin manchas planas** (`mapgen/soil.py`). Entre suelos naturales el paso es gradual: junto al
+  borde aparecen manchones sueltos del vecino (más tupidos al borde, más ralos a 2,4 m) y el contorno
+  ondula con un ruido del mundo, igual a ambos lados y entre baldosas; el pavimento de OSM conserva su
+  borde neto y el que solo vio la imagen ondula un poco. El pasto sin riego se llena de manchones secos
+  según el clima (`mapgen.climate`) y el mes de `atmosphere` (Santiago: seco en enero, verde en julio);
+  donde la imagen ve el pasto, su color manda, y el césped de parques, jardines y canchas se seca mucho
+  menos. La tierra cambia de rojiza a grisácea y lleva manchones y matas de pasto. Los sitios eriazos
+  (`landuse=brownfield`, la tierra pelada que la imagen muestra en la ciudad, el área ferroviaria lejos
+  de los rieles) llevan maleza y basura liviana en vez de arena lisa. Los `highway=path` sin pavimento
+  (o con `surface` de tierra) son huellas de tierra, y donde dos caminos peatonales doblan sobre el pasto
+  o uno termina cerca de otro aparece el atajo que marca la gente. Todo usa los materiales `Ground_*`
+  que ya existían, color por vértice y máscaras de ruido; matas y basura son copias de un solo modelo.
+  Regla `soil`: `edges`, `dry_grass`, `sparse_grass`, `vacant`, `trails`, `shortcuts` y topes
+  (`max_tufts`, `max_litter`, `max_shortcuts`). En el modo `catalog` el borde entre suelos pintados
+  también es irregular.
 
 ## Detalle urbano: letreros, toldos, autos y cables
 

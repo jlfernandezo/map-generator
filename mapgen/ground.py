@@ -181,21 +181,31 @@ def local_tones(samples: dict[int, list[np.ndarray]], strength: float = 0.6, lim
     return shifts
 
 
-def paint(classes: np.ndarray, out_px: int, origin_px: tuple[int, int], tones: dict[int, np.ndarray], soft_px: float = 1.2) -> Image.Image:
+def paint(classes: np.ndarray, out_px: int, origin_px: tuple[int, int], tones: dict[int, np.ndarray], soft_px: float = 1.2,
+          rough: float = 0.0) -> Image.Image:
     """Textura final: cada material con su baldosa de catálogo, con bordes suaves entre materiales.
 
     ``origin_px`` es la posición de la esquina noroeste en píxeles del mapa completo, para que
-    las baldosas continúen sin costuras de una porción de terreno a la siguiente.
+    las baldosas continúen sin costuras de una porción de terreno a la siguiente. Con ``rough`` (0..1) el paso
+    entre suelos naturales es más ancho y su borde, irregular (ruido del mundo; ver ``mapgen.soil``).
     """
     h = int(round(classes.shape[0] * out_px / classes.shape[1]))
     out = np.zeros((h, out_px, 3), dtype=np.float32)
     total = np.zeros((h, out_px, 1), dtype=np.float32)
     present = np.unique(classes)
+    if rough > 0 and len(present) > 1:
+        from .soil import fbm
+
+        gx, gy = np.meshgrid(np.arange(out_px, dtype=np.float64) + origin_px[0], np.arange(h, dtype=np.float64) + origin_px[1])
     for index in present:
+        natural = CLASSES[int(index)] in NATURAL or CLASSES[int(index)] == "gravel"
         mask = Image.fromarray(((classes == index) * 255).astype(np.uint8))
         if len(present) > 1:
-            mask = mask.filter(ImageFilter.GaussianBlur(soft_px))
+            mask = mask.filter(ImageFilter.GaussianBlur(soft_px * (4.0 if rough > 0 and natural else 1.0)))
         weight = np.asarray(mask.resize((out_px, h), Image.BILINEAR), dtype=np.float32)[..., None] / 255.0
+        if rough > 0 and len(present) > 1 and natural:
+            jitter = fbm(gx, gy, 24.0, 151 + int(index)).astype(np.float32)[..., None]
+            weight = np.clip((weight - 0.5) * 1.3 + 0.5 + rough * jitter, 0.0, 1.0) + 1e-3 * weight
         tile = textures.ground_tile(CLASSES[int(index)])
         n = tile.shape[0]
         rows = (np.arange(h) + origin_px[1]) % n
