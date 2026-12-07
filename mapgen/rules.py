@@ -69,6 +69,16 @@ DEFAULT_RULES: dict = {
     "shop_signs": {"max": 160, "awnings": True, "logos": True, "brand_bands": True, "institutions": True, "totems": True},  # logos: el de la marca (Wikidata); brand_bands: franja del color de la marca; institutions: logo de universidades, hospitales…
     # Autos estacionados (solo con --parked-cars): cuántos como máximo y qué fracción de los puestos se ocupa.
     "parked_cars": {"max": 500, "occupancy": 0.6},
+    # Tránsito (solo con --traffic, ver ``mapgen.traffic``): vehículos por km y por pista según el tipo de vía,
+    # fracción de buses (donde pasan recorridos: ``bus_share_route``; si no se conocen, ``bus_share``) y de camiones,
+    # largo máximo de una cola ante un semáforo en rojo, y topes: por tesela de ``tile`` metros y en total.
+    "traffic": {
+        "scale": 1.0, "max": 1500, "per_tile": 150, "tile": 250.0, "queue": 6, "bus_share_route": 0.22,
+        "density": {"motorway": 26, "trunk": 24, "primary": 20, "secondary": 14, "tertiary": 9, "unclassified": 6,
+                    "residential": 3, "road": 3, "living_street": 1, "service": 0.8, "busway": 3, "track": 0},
+        "bus_share": {"trunk": 0.05, "primary": 0.06, "secondary": 0.04, "tertiary": 0.02},
+        "truck_share": {"motorway": 0.15, "trunk": 0.12, "primary": 0.07, "secondary": 0.04, "tertiary": 0.02, "unclassified": 0.02},
+    },
     # Mobiliario menor: basureros, bicicleteros, buzones y bebederos de OSM; y un basurero junto a los
     # paraderos y a parte de las bancas cuando OSM no trae ninguno cerca.
     "quays": {"enabled": True},

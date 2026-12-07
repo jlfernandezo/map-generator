@@ -236,6 +236,10 @@ la fachada con ventanas en vez de muro liso.
 | `tags` | Etiquetas propias por objeto de OSM (`{"way/123": {"building:material": "brick"}}`), encima de las del mapa; un valor vacío la borra | vacío |
 | `grass.enabled`, `spacing`, `max` | Matas de pasto en prados del campo y en los bordes de los céspedes; distancia entre matas y tope | sí, 1,2 m, 12 000 |
 | `parked_cars.max`, `occupancy` | Con `--parked-cars`: tope de autos y fracción de los puestos que se ocupa | 500, 0,6 |
+| `traffic.density` | Con `--traffic`: vehículos por km y por pista según el tipo de vía (los enlaces, el 60 %) | autopista 26 … residencial 3 |
+| `traffic.bus_share_route`, `bus_share`, `truck_share` | Fracción de buses donde pasan recorridos (o por tipo de vía si no se conocen) y de camiones por tipo de vía | 0,22; principal 0,06; principal 0,07 |
+| `traffic.scale`, `queue` | Multiplicador de la densidad; largo máximo de la cola ante un semáforo en rojo | 1, 6 |
+| `traffic.max`, `per_tile`, `tile` | Tope general de vehículos, tope por tesela y lado de la tesela (m; con `--tiles`, el de las partes) | 1500, 150, 250 |
 | `quays.enabled` | Muelles verticales donde el agua de la ciudad toca suelo duro | sí |
 | `portals.enabled` | Bocas de túnel: rampa o escalera bajo el suelo hasta donde la vía entra al túnel | sí |
 | `details.enabled`, `osm`, `max_headstones`, `house_numbers` | Líneas de playas y canchas, juegos, tumbas, fuentes, monumentos, lomos de toro, pasos a nivel, grifos, metro, nombres de calle, torres, paneles solares y escaleras; si se hace la consulta aparte de OSM; tope de lápidas; placas con el número de casa | sí, sí, 3000, sí |

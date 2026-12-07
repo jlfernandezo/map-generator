@@ -109,6 +109,7 @@ def _add_options(p) -> None:
                    help="Temperatura de color de los faroles, en Kelvin: 2000 sodio, 3000 cálido, 4000 neutro, 5500 frío (por omisión: 3000)")
     p.add_argument("--no-urban-details", action="store_true", help="Sin letreros con el nombre de los locales, toldos ni detalles de la ciudad (canchas, juegos, tumbas, fuentes, monumentos, nombres de calle…)")
     p.add_argument("--parked-cars", action="store_true", help="Autos estacionados donde OpenStreetMap dice que se estaciona (calles y playas)")
+    p.add_argument("--traffic", action="store_true", help="Autos, buses y camiones circulando por las pistas de las calles (y su tramo del grafo en el .json)")
     p.add_argument("--no-power-lines", action="store_true", help="Sin postes, torres ni cables de las líneas eléctricas")
     p.add_argument("--no-facade-details", action="store_true",
                    help="Fachadas como antes: planas, sin relieve, planta baja propia, cornisas ni balcones")
@@ -194,6 +195,7 @@ def options_from_args(args) -> Options:
         facade_details=not args.no_facade_details,
         urban_details=not args.no_urban_details,
         parked_cars=args.parked_cars,
+        traffic=args.traffic,
         power_lines=not args.no_power_lines,
         photos=not args.no_photos,
         landmarks=not args.no_landmarks,
