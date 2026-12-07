@@ -1321,17 +1321,21 @@ def add_cylinder(mesh: MeshBuilder, centre, radius: float, z0: float, z1: float,
     mesh.add(top, UP, [v for k in range(sides) for v in (k, (k + 1) % sides, sides)], None, shade * 1.05)
 
 
-def add_roof_extras(mesh: MeshBuilder, poly: Polygon, osm_id: int, height: float, top: float, style: str, colour, taken: list | None = None) -> int:
-    """Lo que hay sobre un techo plano corriente: salida de escalera, estanque, equipos de aire, ductos o tragaluces.
+def add_roof_extras(mesh: MeshBuilder, poly: Polygon, osm_id: int, height: float, top: float, style: str, colour, taken: list | None = None,
+                    floors: int | None = None, instanced: bool = False) -> int:  # fmt: skip
+    """Lo que hay sobre un techo plano corriente: salida de escalera (con la sala de máquinas del ascensor desde
+    4 pisos), estanque, equipos de aire, ductos o tragaluces.
 
     Qué lleva cada edificio depende de su uso, su altura y su identificador. Devuelve cuántas cosas puso.
-    ``taken``: (centro, radio) de lo que ya ocupa el techo.
+    ``taken``: (centro, radio) de lo que ya ocupa el techo; se completa con lo que se pone aquí.
+    ``instanced``: el estanque, los equipos y los ductos van aparte, como copias (ver ``mapgen.rooftops``).
     """
     inner = poly.buffer(-1.4)
     if inner.is_empty or poly.area < 70.0:
         return 0
     centre, long_axis, short_axis, half_long, half_short = _rectangle_axes(poly)
-    used = list(taken or [])
+    floors = int(height // 3.0) if floors is None else floors
+    used = taken if taken is not None else []
     count, tries = 0, 0
 
     def place(radius: float):
@@ -1357,12 +1361,24 @@ def add_roof_extras(mesh: MeshBuilder, poly: Polygon, osm_id: int, height: float
                 used.append((c, 2.6))
                 count += 1
     if style != "industrial" and height >= 8.5 and poly.area >= 110.0 and _hash01(osm_id, 71) < 0.75:
-        c = place(2.1)  # salida de la escalera a la azotea
+        lift = floors >= 4 and poly.area >= 160.0
+        c = place(3.1) if lift else None  # con ascensor: la caseta de la escalera y, pegada, la sala de máquinas
+        if c is None:
+            lift, c = False, place(2.1)  # salida de la escalera a la azotea
         if c is not None:
-            add_oriented_box(mesh, c, long_axis, 1.6, 1.25, top, top + 2.4, wall * 0.95)
-            door = c + short_axis * 1.26
+            stair = c - long_axis * 1.1 if lift else c
+            add_oriented_box(mesh, stair, long_axis, 1.6, 1.25, top, top + 2.4, wall * 0.95)
+            door = stair + short_axis * 1.26
             add_oriented_box(mesh, door, long_axis, 0.45, 0.02, top + 0.05, top + 2.0, (0.3, 0.3, 0.32))
+            if lift:
+                room = c + long_axis * 1.6
+                add_oriented_box(mesh, room, long_axis, 1.1, 1.2, top, top + 2.9, wall * 0.9)
+                vent = room + short_axis * 1.21
+                add_oriented_box(mesh, vent, long_axis, 0.35, 0.02, top + 2.2, top + 2.6, (0.35, 0.36, 0.38))  # celosía
+                count += 1
             count += 1
+    if instanced:
+        return count
     if style in ("residential", "brick") and height >= 11.0 and _hash01(osm_id, 72) < 0.55:
         c = place(1.0)  # estanque de agua sobre su base
         if c is not None:
