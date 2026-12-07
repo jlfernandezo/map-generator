@@ -589,13 +589,47 @@ def _roof(kind: str, size: int = 512) -> bytes:
         arr[..., 0] += dry * 40.0
         arr[..., 2] -= dry * 20.0
         arr += rng.normal(0, 14, (size, size))[..., None]
+    elif kind == "shingles":
+        # Tejuela asfáltica de tres lengüetas: hileras de 14 cm (18 px), lengüetas de 33 cm traslapadas a medias.
+        row = rows // 18
+        offset = (row % 2) * 21
+        tab = ((rows[None, :] + offset[:, None]) // 42) + row[:, None] * 97
+        tone = np.asarray(rng.normal(0, 6, 64 * 97 + 64))[tab % (64 * 97 + 64)]
+        arr += tone[..., None]
+        arr -= ((rows % 18) >= 15)[:, None, None] * 40.0  # sombra bajo cada hilera
+        arr -= (((rows[None, :] + offset[:, None]) % 42) < 2)[..., None] * 30.0  # corte entre lengüetas
+        arr += rng.normal(0, 9, (size, size))[..., None]  # gránulo
+    elif kind == "concrete":
+        # Losa de hormigón (6 m por lámina): manchas de agua, juntas cada 3 m y alguna grieta.
+        arr += _noise(rng, size, 22.0)[..., None]
+        joint = ((rows % 256) < 2)[:, None] | ((rows % 256) < 2)[None, :]
+        arr -= joint[..., None] * 34.0
+        for _ in range(5):
+            x, y = (int(v) for v in rng.integers(0, size, 2))
+            for _ in range(60):
+                arr[y % size, x % size] -= 30.0
+                x += int(rng.integers(-1, 2))
+                y += 1
+        arr += rng.normal(0, 5, (size, size))[..., None]
+    elif kind == "thatch":
+        # Paja: fibras a lo largo de la pendiente y capas que se traslapan cada 16 cm.
+        fibres = rng.normal(0, 1, (size // 8, size)).repeat(8, 0)
+        fibres = (fibres + 0.5 * np.roll(fibres, 1, axis=1) + 0.5 * np.roll(fibres, -1, axis=1) + np.roll(fibres, 4, axis=0)) / 3.0
+        arr += fibres[..., None] * 18.0
+        arr -= (((rows % 20) / 20.0) ** 3)[:, None, None] * 40.0
+        arr += _noise(rng, size, 16.0)[..., None]
+    elif kind == "glass":
+        # Paños de vidrio de 1 x 2 m con su perfil de aluminio; el reflejo lo pone la rugosidad baja.
+        arr = np.full((size, size, 3), 178.0) + _noise(rng, size, 14.0)[..., None]
+        frame = ((rows % 128) < 5)[None, :] | ((rows % 256) < 5)[:, None]
+        arr[frame] = 236.0
     else:  # flat: grava
         arr += rng.normal(0, 8, (size, size))[..., None]
     return _encode(arr)
 
 
-ROOF_KINDS = ("flat", "tiles", "metal", "slate", "membrane", "cool", "pavers", "green")
-ROOF_SIZES = {"membrane": 8.0, "cool": 8.0, "pavers": 4.0, "green": 6.0}  # metros por lámina (las demás: 4 m)
+ROOF_KINDS = ("flat", "tiles", "metal", "slate", "membrane", "cool", "pavers", "green", "shingles", "concrete", "thatch", "glass")
+ROOF_SIZES = {"membrane": 8.0, "cool": 8.0, "pavers": 4.0, "green": 6.0, "concrete": 6.0}  # metros por lámina (las demás: 4 m)
 ROOF_BRIGHTNESS = 0.76  # brillo medio (lineal) de estas texturas: el color del edificio se divide por él
 
 

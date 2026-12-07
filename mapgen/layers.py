@@ -13,6 +13,7 @@ from shapely.geometry.polygon import orient
 from shapely.ops import unary_union
 
 from .gltf import MeshBuilder
+from . import roofs
 from .osm import Feature, parse_length
 from .terrain import HeightField
 from .textures import FACADE_BAYS, FACADE_FLOORS
@@ -620,7 +621,7 @@ def building_colour(tags: dict, osm_id: int, style: str) -> np.ndarray:
 # --------------------------------------------------------------------- techos
 
 ROOF_ALIASES = {
-    "half-hipped": "hipped", "mansard": "hipped", "gambrel": "gabled", "saltbox": "gabled", "onion": "onion",
+    "half-hipped": "half-hipped", "half_hipped": "half-hipped", "mansard": "mansard", "gambrel": "gambrel", "saltbox": "saltbox", "onion": "onion",
     "cone": "pyramidal", "round": "round", "skillion": "skillion", "gabled": "gabled", "hipped": "hipped",
     "pyramidal": "pyramidal", "dome": "dome", "onion": "onion",
 }  # fmt: skip
@@ -689,7 +690,7 @@ def _simple_plan(poly: Polygon) -> bool:
 
 def roof_profile(poly: Polygon, shape: str, tags: dict, height: float, pitch: float = TILE_PITCH):
     """(alto del techo, función xy -> alto sobre el alero). El alero queda en ``tope - alto``."""
-    centre, long_axis, short_axis, half_long, half_short = _rectangle_axes(poly)
+    centre, long_axis, short_axis, half_long, half_short = roofs.axes(poly, tags, shape)  # respeta roof:direction/orientation
     rise = parse_length(tags.get("roof:height"))
     if rise is None and tags.get("roof:levels"):
         rise = (parse_length(tags["roof:levels"]) or 0) * LEVEL_HEIGHT
@@ -703,6 +704,8 @@ def roof_profile(poly: Polygon, shape: str, tags: dict, height: float, pitch: fl
             rise = half_short * (math.tan(math.radians(angle)) if angle and 5 <= angle <= 75 else 0.9)
         elif shape == "skillion":
             rise = 2 * half_short * math.tan(math.radians(angle)) if angle and 2 <= angle <= 60 else half_short * 0.35
+        elif shape in roofs.PLANE_SHAPES and not (angle and 5 <= angle <= 70):
+            rise = roofs.default_rise(shape, half_short, pitch)
         else:
             rise = half_short * math.tan(math.radians(angle if angle and 5 <= angle <= 70 else pitch))
         rise = min(rise, 0.45 * height, 9.0 if shape not in ("dome", "onion") else 30.0)
@@ -722,7 +725,11 @@ def roof_profile(poly: Polygon, shape: str, tags: dict, height: float, pitch: fl
         return np.clip(d / inradius, 0.0, 1.0)
 
     # Las aguas planas siguen bajando fuera de la planta (hasta -1): así el alero continúa la pendiente.
-    if shape == "gabled":
+    if shape in roofs.PLANE_SHAPES and simple:  # mansarda, holandés, media agua...: mínimo de varios planos
+        fn = roofs.plane_profile(shape, poly, tags, rise)
+    elif shape in roofs.PLANE_SHAPES:  # planta irregular: se aproxima con el de dos o cuatro aguas
+        fn = lambda xy: rise * (inward(xy) if shape == "mansard" else np.clip(1.0 - np.abs(across(xy)), -1.0, 1.0))
+    elif shape == "gabled":
         fn = lambda xy: rise * np.clip(1.0 - np.abs(across(xy)), -1.0, 1.0)
     elif shape == "round":
         fn = lambda xy: rise * np.sqrt(np.clip(1.0 - across(xy) ** 2, 0.0, 1.0))
@@ -746,16 +753,18 @@ def roof_profile(poly: Polygon, shape: str, tags: dict, height: float, pitch: fl
     return rise, fn
 
 
-def roof_faces(poly: Polygon, shape: str) -> list[Polygon] | None:
+def roof_faces(poly: Polygon, shape: str, tags: dict | None = None) -> list[Polygon] | None:
     """Zonas del plano donde el techo es un solo plano recto (aguas), o ``None`` si la forma es curva.
 
     Con ellas el techo sale exacto y con muy pocos triángulos: cada agua es la planta recortada a su zona.
     """
+    if shape in roofs.PLANE_SHAPES:
+        return roofs.plane_faces(shape, poly, tags) if _simple_plan(poly) else None
     if shape not in ("gabled", "skillion", "hipped", "pyramidal"):
         return None
     if shape in ("hipped", "pyramidal") and not _simple_plan(poly):
         return None
-    centre, long_axis, short_axis, a, b = _rectangle_axes(poly)
+    centre, long_axis, short_axis, a, b = roofs.axes(poly, tags, shape)
     if a < 0.2 or b < 0.2:
         return None
     m = 2.0  # margen: las zonas cubren un poco más que el rectángulo

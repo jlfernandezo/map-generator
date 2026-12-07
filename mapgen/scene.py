@@ -23,6 +23,7 @@ from . import catalog as material_catalog
 from . import barriers, climate, facade_types, facades, ground, iconic, landmarks, layers, lod, photos, props, textures
 from . import wallcolour
 from . import boats, brands, colliders, curbside, places, portals as tunnel_portals, roadgraph, stations, streetlife, traffic
+from . import roofs as roof_styles
 from . import tiles as tile_export
 from . import airfield as airfield_marks
 from . import harbour_art
@@ -1129,6 +1130,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                 pass
         panel_tree = shapely.STRtree(roof_panels) if roof_panels else None
         mast_tree = shapely.STRtree(roof_masts) if roof_masts else None
+        roof_climate = veg.summary().get("climate")  # para variar forma y material de los techos sin dato (mapgen.roofs)
         for number, rec in enumerate(records):
             if rec.get("skip"):
                 continue
@@ -1207,6 +1209,11 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             tiled = seen_roof is not None and seen_roof[0] > seen_roof[1] * 1.12 and seen_roof[0] > seen_roof[2] * 1.25
             homely = not lm and default_roofs.get("house", "flat") != "flat" and layers.looks_like_house(feat.tags, poly, height, urban, bool(tiled))
             shape = layers.roof_shape(feat.tags, default_roofs, poly, height, homely)
+            # Techos variados: formas y materiales plausibles donde OSM no los dice (no en iconos, hitos ni techos sueltos).
+            plain_roof = not lm and not open_roof and not rec.get("pedestal") and not rec.get("iconic")
+            if plain_roof:
+                shape = roof_styles.vary_shape(feat.tags, shape, poly, height, feat.osm_id, roof_climate,
+                                               homely or feat.tags.get("building") in layers.HOUSE_KINDS)  # fmt: skip
             if rec.get("pedestal"):
                 shape = "flat"  # sostiene una estatua
             icon = rec.get("iconic")
@@ -1214,8 +1221,10 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                 wanted_roof = iconic.ICON_ROOFS.get(icon)
                 if wanted_roof == "flat" or (wanted_roof and layers._simple_plan(poly) and height <= 60.0):
                     shape = wanted_roof
-            rise, profile = layers.roof_profile(poly, shape, feat.tags, top - ref, pitch) if shape != "flat" else (0.0, None)
-            faces = layers.roof_faces(poly, shape) if rise > 0 else None
+            roof_pick = roof_styles.material(feat.tags, seen_roof, shape != "flat", poly.area, style, feat.osm_id, roof_climate) if plain_roof else None
+            roof_pitch = roof_styles.pitch(shape, roof_pick, pitch, feat.osm_id) if plain_roof else pitch
+            rise, profile = layers.roof_profile(poly, shape, feat.tags, top - ref, roof_pitch) if shape != "flat" else (0.0, None)
+            faces = layers.roof_faces(poly, shape, feat.tags) if rise > 0 else None
             eave = top - rise
             rec["top"], rec["rise"], rec["ref"] = top, rise, ref  # para lo que va sobre el techo y para los oclusores
             _, bay_width, level_height, _, _ = textures.FACADE_STYLES[style]
@@ -1466,7 +1475,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                         masted = mast_tree is not None and len(mast_tree.query(poly, predicate="contains")) > 0
                         placed = rooftops.plan(poly, feat.osm_id, height, floors_here, style, veg.summary().get("climate"), occupied, not masted)
                         details["roof_extras"] += roof_gear.add(home, placed, top)
-                elif homely and house_roof != "flat" and veg.summary().get("climate") not in WARM_CLIMATES and shape in ("gabled", "hipped") and _hash(feat.osm_id, 90) < 0.6:
+                elif homely and house_roof != "flat" and veg.summary().get("climate") not in WARM_CLIMATES and shape in ("gabled", "hipped", *roof_styles.PLANE_SHAPES) and _hash(feat.osm_id, 90) < 0.6:
                     details["chimneys"] += int(layers.add_chimney(extras, poly, profile, eave, feat.osm_id, colour * 0.85))
             crown = opts.roof_details and opts.night_lights and height >= 45.0
             if crown:
@@ -1495,7 +1504,14 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             if catalog:
                 # Techo de catálogo: el tipo y el color salen de OSM o de lo que se ve desde arriba.
                 seen = seen_roof
-                kind = ground.roof_kind(feat.tags, seen, rise > 0)
+                if roof_pick is None:  # hitos, iconos y techos sueltos: como antes, salvo un roof:material que se reconozca
+                    kind = roof_styles.tagged_material(feat.tags, rise > 0) or ground.roof_kind(feat.tags, seen, rise > 0)
+                elif (rise > 0) != (shape != "flat"):  # la forma pedía aguas pero el edificio es muy bajo para ellas
+                    kind = roof_styles.material(feat.tags, seen, rise > 0, poly.area, style, feat.osm_id, roof_climate)
+                else:
+                    kind = roof_pick
+                if seen is None and roof_tint is None and roof_pick is not None:
+                    seen = roof_styles.palette_colour(kind, feat.osm_id)  # sin imagen: un color típico del material, con semilla
                 if icon == "market" and not feat.tags.get("roof:material"):
                     kind = "metal"  # la nave de un mercado es de fierro y zinc
                 if kind == "flat" and not feat.tags.get("roof:material"):
@@ -1505,8 +1521,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                 details["roof_" + kind] = details.get("roof_" + kind, 0) + 1
                 roof_material, roof_size, roof_mean = pbr(
                     "Roof_" + kind.capitalize(), "roof_" + kind,
-                    lambda: dict(image=textures.roof_texture(kind), repeat=True, roughness=0.45 if kind == "metal" else 0.75 if kind == "cool" else 0.9,
-                                 metallic=0.35 if kind == "metal" else 0.0, size_m=textures.ROOF_SIZES.get(kind, 4.0)),
+                    lambda: roof_styles.generated_material(kind),
                 )  # fmt: skip
                 if roof_tint is not None:
                     tint = roof_tint
@@ -1517,7 +1532,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                     tint = material_catalog.tint_towards(np.maximum(seen, 70.0), roof_mean, 0.75)
                 else:
                     tint = np.ones(3, dtype=np.float32)
-                centre, long_axis, short_axis, _, _ = layers._rectangle_axes(poly)
+                centre, long_axis, short_axis, _, _ = roof_styles.axes(poly, feat.tags, shape)  # hileras paralelas a la cumbrera
                 aligned = lambda v, c=centre, a=long_axis, b=short_axis, k=roof_size: np.stack([(v[:, :2] - c) @ a, (v[:, :2] - c) @ b], axis=1) / k
             for index, chunk in enumerate(chunks):
                 if satellite_roof:
