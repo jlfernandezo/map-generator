@@ -37,11 +37,17 @@ def test_plan_stays_inside_and_apart():
         taken = [(np.array([5.0, 5.0]), 2.0)]
         placed = rooftops.plan(plan, i, 20.0, 7, "residential", "subtropical", taken)
         assert len(taken) == 1 + len(placed)
-        for kind, x, y, *_ in placed:
-            assert plan.buffer(-1.0).contains(shapely.Point(x, y).buffer(rooftops.RADIUS[kind]))
+        for kind, x, y, yaw, *_ in placed:
+            assert plan.buffer(-1.0).contains(rooftops.footprint(kind, x, y, yaw))
+        feet = [rooftops.footprint(kind, x, y, yaw) for kind, x, y, yaw, *_ in placed]
         pts = [(np.asarray(c), r) for c, r in taken]
         for a in range(len(pts)):
             for b in range(a + 1, len(pts)):
+                if "solar" in (placed[a - 1][0] if a else None, placed[b - 1][0]):
+                    # Los paneles son rectángulos en hileras: se mira que no se pisen con nada.
+                    shape_a = feet[a - 1] if a else shapely.Point(*pts[0][0]).buffer(pts[0][1])
+                    assert shape_a.intersection(feet[b - 1]).area < 1e-6
+                    continue
                 assert np.linalg.norm(pts[a][0] - pts[b][0]) > pts[a][1] + pts[b][1]
     # Sin antenas si OSM ya tiene un mástil en el techo.
     many = [p for i in range(40) for p in rooftops.plan(box(0, 0, 30, 20), i, 18.0, 6, "residential", "temperate", antennas=False)]

@@ -305,6 +305,13 @@ DEFAULT_RULES: dict = {
             "arches": True,         # arcos de triunfo y puertas de ciudad con su vano
             "stadiums": True,       # graderías con filas de asientos y torres de iluminación
         },
+        # Equipamiento de las azoteas planas (ver mapgen.rooftops). "auto": según país, clima y latitud; un número
+        # entre 0 y 1 fija la probabilidad para todos los edificios que pueden llevarlo.
+        "rooftops": {
+            "tanks": "auto",        # estanques de agua sobre la vivienda
+            "solar": "auto",        # paneles fotovoltaicos (o colectores con termo, donde son lo común)
+            "max_per_tile": 500,    # copias por tesela, sumando todos los tipos
+        },
     },
     # Relieve falso: un lomo o un hoyo que sube y vuelve a bajar dentro de window_m metros,
     # con pendiente de hasta max_slope_deg grados, se aplana. Lo demás se respeta.

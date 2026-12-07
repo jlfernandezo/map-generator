@@ -1195,12 +1195,22 @@ def add_shopfront(mesh: MeshBuilder, poly: Polygon, low: float, high: float, col
                 done += length
 
 
-def add_parapet(mesh: MeshBuilder, poly: Polygon, top: float, height: float, colour):
-    """Pretil: el muro sigue un poco sobre el techo plano, con cara hacia afuera y hacia adentro."""
+def add_parapet(mesh: MeshBuilder, poly: Polygon, top: float, height: float, colour, thickness: float = 0.0):
+    """Pretil: el muro sigue un poco sobre el techo plano, con cara hacia afuera y hacia adentro.
+
+    Con ``thickness`` el pretil tiene grosor: la cara de adentro va retirada y arriba lleva su albardilla, que es
+    lo que se ve desde un viaducto o una torre."""
     poly = orient(poly, 1.0)
     plain = np.full((4, 2), 0.004)
     inner = np.asarray(colour, dtype=np.float32) * 0.8
-    for line in [poly.exterior, *poly.interiors]:
+    shrunk = poly.buffer(-thickness, join_style="mitre", mitre_limit=2.0) if thickness > 0 else None
+    if shrunk is not None and (shrunk.is_empty or shrunk.geom_type != "Polygon"):
+        shrunk = None  # muy angosto para retirar la cara de adentro: queda como lámina
+    rings = [(line, 1.0) for line in [poly.exterior, *poly.interiors]]
+    if shrunk is not None:
+        shrunk = orient(shrunk, 1.0)
+        rings = [(line, 1.0) for line in [poly.exterior, *poly.interiors]] + [(line, -1.0) for line in [shrunk.exterior, *shrunk.interiors]]
+    for line, side in rings:
         ring = np.asarray(line.coords)
         for p0, p1 in zip(ring[:-1], ring[1:]):
             length = float(np.linalg.norm(p1 - p0))
@@ -1208,8 +1218,15 @@ def add_parapet(mesh: MeshBuilder, poly: Polygon, top: float, height: float, col
                 continue
             normal = np.array([(p1[1] - p0[1]) / length, -(p1[0] - p0[0]) / length, 0.0], dtype=np.float32)
             quad = [[p0[0], p0[1], top], [p1[0], p1[1], top], [p1[0], p1[1], top + height], [p0[0], p0[1], top + height]]
-            mesh.add(quad, normal, [0, 1, 2, 0, 2, 3], plain, colour)
-            mesh.add(quad, -normal, [0, 2, 1, 0, 3, 2], plain, inner)
+            if side > 0:
+                mesh.add(quad, normal, [0, 1, 2, 0, 2, 3], plain, colour)
+            if side < 0 or shrunk is None:
+                mesh.add(quad, -normal, [0, 2, 1, 0, 3, 2], plain, inner)
+    if shrunk is not None:
+        for strip in polygons_of(poly.difference(shrunk)):
+            verts, idx = triangulate(strip)
+            if len(idx):
+                mesh.add(np.column_stack([verts, np.full(len(verts), top + height)]), UP, idx, np.full((len(verts), 2), 0.004), np.asarray(colour, dtype=np.float32) * 0.97)
 
 
 def add_band(mesh: MeshBuilder, poly: Polygon, z0: float, z1: float, out: float, colour, top: bool = True):
@@ -1400,7 +1417,7 @@ def add_roof_extras(mesh: MeshBuilder, poly: Polygon, osm_id: int, height: float
         return None
 
     wall = np.asarray(colour, dtype=np.float32)
-    if style in ("industrial", "retail") and poly.area >= 400.0:
+    if style in ("industrial", "retail") and poly.area >= (250.0 if style == "industrial" else 400.0):
         # Tragaluces en fila, a lo largo del galpón.
         rows = int(np.clip(half_long / 5.0, 2, 7))
         for k in range(rows):
@@ -1409,7 +1426,7 @@ def add_roof_extras(mesh: MeshBuilder, poly: Polygon, osm_id: int, height: float
                 add_oriented_box(mesh, c, short_axis, min(half_short * 0.5, 2.5), 0.6, top, top + 0.3, (0.55, 0.66, 0.74))
                 used.append((c, 2.6))
                 count += 1
-    if style != "industrial" and height >= 8.5 and poly.area >= 110.0 and _hash01(osm_id, 71) < 0.75:
+    if style != "industrial" and height >= 8.5 and poly.area >= 110.0 and (_hash01(osm_id, 71) < 0.75 or floors >= 6):  # desde 6 pisos hay ascensor
         lift = floors >= 4 and poly.area >= 160.0
         c = place(3.1) if lift else None  # con ascensor: la caseta de la escalera y, pegada, la sala de máquinas
         if c is None:
