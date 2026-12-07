@@ -1033,6 +1033,27 @@ Si la clasificación no convence, `--climate` la fija a mano (`temperate`, `arid
 
 ![Palmeras, árboles de hoja ancha y coníferas](docs/arboles.jpg)
 
+**Variedad: forma, tono, tamaño y hileras** (`mapgen/trees.py`). Los de hoja ancha tienen tres formas de copa:
+redonda, ovalada (más alta que ancha) y extendida (ancha y achatada); con el ciprés (columnar), la palmera, la
+conífera y la acacia son seis portes. La forma y el tono del follaje (oscuro, medio, claro u oliva) salen del
+género en `genus`/`species` (un plátano se abre y es claro, un tilo es ovalado, un olivo es oliva) o, si no está,
+de `leaf_cycle` y de la zona climática, con semilla por `osm_id`. El tono cambia solo el color por vértice:
+cada combinación es otra malla con los mismos materiales, compartida por todas sus copias (nodos
+`Trees_broadleaf_spreading_light_1`…). El tamaño sigue `height`; si falta, `circumference` (perímetro del
+tronco) da la edad y la altura, y `diameter_crown` el ancho de la copa; sin datos, una edad por semilla dentro
+del rango del clima, con copas más angostas en los jóvenes. Cada `natural=tree_row` y cada cuadra con arbolado
+de calle lleva una sola especie, forma, tono y casi la misma edad, y las hileras van a distancia regular según
+el porte (4 m los cipreses, 6 m las palmeras, 8 a 10 m los de hoja ancha), centradas en su tramo. No hay
+estaciones: mapgen no tiene opción de mes, así que el follaje es siempre el de verano.
+
+**Copas que no se borran de lejos.** Cada lámina de hojas tiene su cara de atrás con vértices propios, 4 mm
+detrás de la de adelante. Antes compartían vértices: la simplificación automática de Godot (LOD), que se genera
+al importar si el `.glb.import` no está, veía una malla cerrada y sin volumen y la quitaba entera "sin error",
+incluso de cerca: quedaban palmeras en palos y copas reducidas al relleno poliédrico con las ramas al aire.
+Ahora se ven igual con o sin el `.import`. Las ramas de los árboles de hoja ancha terminan dentro de la copa y
+el relleno es una esfera más fina. Los tubos (troncos, ramas, postes, faroles) se arman en el orden de vértices
+de glTF, con la cara hacia afuera.
+
 **Troncos y alcorques.** El grosor del tronco sigue la altura y la especie: un árbol de calle de 9 m tiene un
 tronco de unos 35 cm, una conífera de 12 m unos 40 cm, una palmera de 11 m unos 45 cm, y la base apenas se
 abre. Al pie de cada árbol plantado en suelo duro a menos de 12 m de una calle (no en pasto, parque, bosque ni

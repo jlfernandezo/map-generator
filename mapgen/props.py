@@ -86,11 +86,11 @@ def tube(mesh: MeshBuilder, path, radii, sides: int = 6, colour=(1.0, 1.0, 1.0),
     for k in range(len(path) - 1):
         for s in range(sides):
             a0, a1, b0, b1 = k * w + s, k * w + s + 1, (k + 1) * w + s, (k + 1) * w + s + 1
-            idx += [a0, b0, a1, a1, b0, b1]
+            idx += [a0, a1, b0, a1, b1, b0]  # en sentido antihorario visto desde fuera, como pide glTF
     mesh.add(np.vstack(positions), np.vstack(normals), idx, np.vstack(uvs), colour)
     if cap:
         top = positions[-1][:-1]
-        mesh.add(np.vstack([top, path[-1]]), tangents[-1], [v for s in range(sides) for v in (s, sides, (s + 1) % sides)], None, colour)
+        mesh.add(np.vstack([top, path[-1]]), tangents[-1], [v for s in range(sides) for v in (s, (s + 1) % sides, sides)], None, colour)
 
 
 def box_mesh(mesh: MeshBuilder, lo, hi, colour):
@@ -124,13 +124,37 @@ def _unit(v):
     return v / max(1e-9, float(np.linalg.norm(v)))
 
 
+# Cuánto se separa la cara de atrás de una lámina de la de adelante, en metros: no se nota, pero así cada cara es una
+# lámina suelta con borde. Si las dos caras comparten vértices, la malla parece cerrada y sin volumen, y el LOD
+# automático de Godot (que se genera al importar si falta el ``.glb.import``) la borra entera sin "error":
+# quedan troncos sin copa, palmeras sin hojas y el relleno poliédrico de la copa con las ramas al aire.
+BACK_GAP = 0.004
+
+
+def two_sided(mesh: MeshBuilder, pts, normals, idx, uv, colours) -> None:
+    """Agrega una malla vista por los dos lados con la misma luz: la cara de atrás con vértices propios, apenas detrás."""
+    pts = np.asarray(pts, dtype=np.float64)
+    idx = np.asarray(idx, dtype=np.int64).reshape(-1, 3)
+    tri = pts[idx]
+    face = np.cross(tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0])
+    behind = np.zeros_like(pts)
+    np.add.at(behind, idx.ravel(), np.repeat(face, 3, axis=0))
+    behind /= np.maximum(1e-9, np.linalg.norm(behind, axis=1, keepdims=True))
+    n = len(pts)
+    normals = np.broadcast_to(np.asarray(normals, dtype=np.float64), pts.shape)
+    colours = np.broadcast_to(np.asarray(colours, dtype=np.float64), (n, np.shape(colours)[-1]))
+    uv = None if uv is None else np.vstack([uv, uv])
+    mesh.add(np.vstack([pts, pts - behind * BACK_GAP]), np.vstack([normals, normals]),
+             np.concatenate([idx.ravel(), (idx[:, ::-1] + n).ravel()]), uv, np.vstack([colours, colours]))
+
+
 def card(mesh: MeshBuilder, corners, normals, colours, cell: str, flip_u: bool = False):
     """Una lámina de hojas, visible por los dos lados con la misma luz. ``corners``: abajo-izq, abajo-der, arriba-der, arriba-izq."""
     u0, v0 = CARD_CELLS[cell]
     pad = 0.004
     ua, ub = (u0 + 0.5 - pad, u0 + pad) if flip_u else (u0 + pad, u0 + 0.5 - pad)
     uv = [[ua, v0 + 0.5 - pad], [ub, v0 + 0.5 - pad], [ub, v0 + pad], [ua, v0 + pad]]
-    mesh.add(corners, normals, [0, 1, 2, 0, 2, 3, 0, 2, 1, 0, 3, 2], uv, colours)
+    two_sided(mesh, corners, normals, [0, 1, 2, 0, 2, 3], uv, colours)
 
 
 def leaf_cluster(mesh: MeshBuilder, centre, size: float, crown_centre, crown_radii, rng: np.random.Generator, tint, cell: str = "broad", flat: float = 0.0):
@@ -184,38 +208,59 @@ def _trunk(bark: MeshBuilder, height: float, base_r: float, lean, rng: np.random
     return path
 
 
-def tree_broadleaf(seed: int, height: float = 9.0) -> Model:
-    """Árbol de hoja ancha: tronco, ramas que se abren y se dividen, y una copa de ramilletes."""
+# Porte de cada forma de copa de hoja ancha: (alto del tronco, radio de la copa en planta, alto de la copa), como
+# fracción de la altura del árbol o (el último) de lo que queda sobre el tronco.
+BROADLEAF_FORMS = {
+    "round": ((0.3, 0.4), (0.3, 0.38), 0.56),  # arce, roble, fresno: copa redonda
+    "oval": ((0.22, 0.3), (0.19, 0.24), 0.6),  # tilo, liquidámbar, peral: más alta que ancha
+    "spreading": ((0.3, 0.38), (0.46, 0.54), 0.42),  # plátano, olmo, ficus, jacarandá: ancha y achatada
+}
+
+
+def tree_broadleaf(seed: int, height: float = 9.0, form: str = "round") -> Model:
+    """Árbol de hoja ancha: tronco, ramas que se abren y se dividen, y una copa de ramilletes.
+
+    ``form``: ``round``, ``oval`` o ``spreading`` (ver ``BROADLEAF_FORMS``). Las ramas no salen de la copa: el
+    relleno oscuro del centro queda siempre tapado por las hojas."""
     rng = np.random.default_rng(seed)
     leaves, bark, cards = MeshBuilder(), MeshBuilder(), MeshBuilder()
-    trunk_h = height * rng.uniform(0.3, 0.4)
+    trunk_f, spread_f, tall_f = BROADLEAF_FORMS.get(form, BROADLEAF_FORMS["round"])
+    trunk_h = height * rng.uniform(*trunk_f)
     base_r = height * TRUNK_RATIO["broadleaf"]
     top = _trunk(bark, trunk_h, base_r, rng.uniform(-0.25, 0.25, 2), rng)[-1]
-    spread = rng.uniform(0.3, 0.38)  # cada variante tiene su porte: más ancha o más alta
-    crown_r = np.array([height * spread, height * spread, (height - trunk_h) * 0.56])
+    spread = rng.uniform(*spread_f)  # cada variante tiene su porte: más ancha o más alta
+    crown_r = np.array([height * spread, height * spread, (height - trunk_h) * tall_f])
     crown_c = top + [0, 0, (height - trunk_h) * 0.5]
     tint = np.array([1.0, 1.0, 1.0]) * rng.uniform(0.88, 1.08)
-    blob(leaves, crown_c, crown_r * 0.6, rng, tint * 0.42, lump=0.25, shade_from=0.8, sphere=_COARSE)
+    blob(leaves, crown_c, crown_r * 0.55, rng, tint * 0.42, lump=0.12, shade_from=0.8)
+
+    def inside(p, limit: float = 0.86):
+        """El punto, traído hacia el centro si queda fuera de la copa: así ninguna rama asoma entre las hojas."""
+        rel = (np.asarray(p) - crown_c) / crown_r
+        reach = float(np.linalg.norm(rel))
+        return p if reach <= limit else crown_c + rel * (limit / reach) * crown_r
+
     tips = []
     limbs = 5 + seed % 2
     for k in range(limbs):
         ang = k * 2 * np.pi / limbs + rng.uniform(-0.4, 0.4)
-        reach = rng.uniform(0.5, 0.78)
+        reach = rng.uniform(0.5, 0.75)
         end = crown_c + [math.cos(ang) * crown_r[0] * reach, math.sin(ang) * crown_r[1] * reach, crown_r[2] * rng.uniform(-0.35, 0.35)]
         path = branch(bark, top - [0, 0, trunk_h * rng.uniform(0.02, 0.2)], end, base_r * 0.62, base_r * 0.22, rng, 4, sag=-0.05)
         tips.append(end)
         for at in (2, 3):  # ramas menores
             out = _unit(rng.normal(0, 1, 3) + _unit(path[at] - crown_c) * 1.2 + [0, 0, 0.5])
-            twig_end = path[at] + out * crown_r[0] * rng.uniform(0.3, 0.5)
+            twig_end = inside(path[at] + out * crown_r[0] * rng.uniform(0.3, 0.5))
             branch(bark, path[at], twig_end, base_r * 0.25, base_r * 0.08, rng, 3, fine=False)
             tips.append(twig_end)
     leader = crown_c + [0, 0, crown_r[2] * 0.6]
     branch(bark, top, leader, base_r * 0.6, base_r * 0.15, rng, 4, fine=False)
     tips.append(leader)
-    size = height * 0.24
+    size = float(np.mean(crown_r)) * 0.72
     for tip in tips:
         leaf_cluster(cards, tip, size * rng.uniform(0.9, 1.25), crown_c, crown_r, rng, tint)
-    for _ in range(26):  # la cáscara de la copa
+    shell = int(np.clip(26 * crown_r[0] * crown_r[1] / (0.34 * height) ** 2, 20, 40))
+    for _ in range(shell):  # la cáscara de la copa
         d = _unit(rng.normal(0, 1, 3))
         d[2] = d[2] * 0.9 + 0.1
         leaf_cluster(cards, crown_c + d * crown_r * rng.uniform(0.72, 0.98), size * rng.uniform(0.8, 1.2), crown_c, crown_r, rng, tint * rng.uniform(0.9, 1.1))
@@ -305,7 +350,7 @@ def tree_palm(seed: int, height: float = 11.0) -> Model:
         shade = tint * rng.uniform(0.8, 1.1) * (0.7 if old else 1.0)
         colours = np.tile(shade, (len(pts), 1)) * (0.7 + 0.3 * np.tile(ts, 3))[:, None]
         normals = np.tile(_unit(out * 0.35 + [0, 0, 1.0]), (len(pts), 1))
-        cards.add(pts, normals, np.concatenate([idx, idx.reshape(-1, 3)[:, ::-1].ravel()]), uv, colours)
+        two_sided(cards, pts, normals, idx, uv, colours)
     return {"bark": bark, "cards": cards}
 
 
@@ -583,5 +628,5 @@ def grass_tuft(kind: str, colour) -> Model:
         corners = [[-dx, -dy, -0.02], [dx, dy, -0.02], [dx, dy, height], [-dx, -dy, height]]
         u1 = u0 + GRASS_CELL_W - 0.004
         uv = [[u0 + 0.004, 0.996], [u1, 0.996], [u1, 0.004], [u0 + 0.004, 0.004]]
-        m.add(corners, up, [0, 1, 2, 0, 2, 3, 0, 2, 1, 0, 3, 2], uv, colours)
+        two_sided(m, corners, up, [0, 1, 2, 0, 2, 3], uv, colours)
     return {"grass": m}
