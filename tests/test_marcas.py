@@ -157,3 +157,34 @@ def test_stadium_towers_and_roof_by_size():
     partial = iconic.stadium(big, 0, 20, {"capacity": "20000", "covered": "partial"})
     assert partial.counts["floodlight_towers"] == 6 and partial.counts["stand_roofs"] == 1
     assert "stand_roofs" not in iconic.stadium(big, 0, 20, {}).counts
+
+
+def test_facade_material_from_osm_and_reference_photo():
+    from mapgen import landmarks, textures
+
+    assert landmarks.material_style({"building": "university", "building:material": "concrete"}) == "concrete"
+    assert landmarks.material_style({"building": "yes", "building:facade:material": "metal"}) == "metal"
+    assert landmarks.material_style({"building": "house", "building:material": "wood"}) == "wood"
+    assert landmarks.material_style({"building": "apartments", "building:material": "concrete"}) is None  # estucado
+    assert landmarks.material_style({"building": "yes"}) is None
+    for style in ("concrete", "metal", "wood"):
+        assert style in textures.FACADE_STYLES and style in textures.NIGHT_WINDOWS
+    sky = np.full((200, 300, 3), (150, 190, 235), dtype=np.uint8)
+    tower = sky.copy()
+    tower[60:, 60:240] = (60, 95, 120)  # vidrio azul verdoso, más oscuro que el cielo
+    wall = sky.copy()
+    wall[60:, 60:240] = (200, 190, 170)  # estuco
+    assert landmarks.glass_from_reference(tower) and not landmarks.glass_from_reference(wall)
+
+
+def test_recognisability_report_lists_what_osm_lacks():
+    from mapgen import landmarks
+
+    temple = landmarks.Landmark(0, "worship", name="Templo", wikidata="Q1")
+    row = landmarks.recognisability(temple, {"building": "church"}, "paleta", (-33.51, -70.75))
+    assert row["missing"] == ["altura (height o building:levels)", "material (building:material)", "color (building:colour)",
+                              "forma del techo (roof:shape)"]
+    assert row["edit_url"].startswith("https://www.openstreetmap.org/edit#map=19/-33.51") and row["data_score"] == 0.2
+    temple.height, temple.materials = 90.0, ["concrete"]
+    full = landmarks.recognisability(temple, {"roof:shape": "dome"}, "foto de referencia", (-33.51, -70.75))
+    assert full["missing"] == [] and full["edit_url"] == "" and full["data_score"] == 1.0

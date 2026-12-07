@@ -253,6 +253,28 @@ def dome_profile(radius: float, steps: int = 7, rise: float = 1.0) -> list:
     return [(radius * rise * math.sin(t), radius * math.cos(t)) for t in np.linspace(0.0, math.pi / 2 * 0.97, steps)]
 
 
+def roundness(poly: Polygon) -> float:
+    """1 para un círculo; un cuadrado da 0,79 y un rectángulo de 2:1, 0,7."""
+    return 4 * math.pi * poly.area / max(1e-6, poly.exterior.length) ** 2
+
+
+def revolved_roof(mesh: MeshBuilder, poly: Polygon, eave: float, rise: float, shape: str, colour) -> None:
+    """Cúpula o bulbo como sólido de revolución sobre una planta redonda (una parte de edificio dibujada en OSM): sale
+    liso y, el bulbo, ensanchado sobre su base como uno de verdad, en vez de facetado sobre la triangulación de la
+    planta. Remata con un pináculo."""
+    centre = np.asarray(poly.centroid.coords[0])
+    r = math.sqrt(poly.area / math.pi)
+    if shape == "onion":
+        raw = onion_profile(r)
+        scale = rise / raw[-1][0]
+        profile = [(dz * scale, rad) for dz, rad in raw]
+    else:
+        profile = dome_profile(r, 10, rise / max(r, 1e-6))
+    lathe(mesh, centre, eave, profile, 24, colour)
+    tip = eave + profile[-1][0]
+    lathe(mesh, centre, tip - 0.05, [(0.0, max(0.08, r * 0.05)), (max(0.6, r * 0.25), 0.02)], 8, colour * 0.8)
+
+
 def onion_profile(radius: float) -> list:
     """Bulbo: se ensancha sobre su base, se cierra y termina en punta."""
     return [(0.0, 0.82 * radius), (0.25 * radius, 1.08 * radius), (0.55 * radius, 1.12 * radius), (0.85 * radius, 0.9 * radius),
@@ -450,6 +472,42 @@ def belfry(kind_: str, poly: Polygon, ref: float, top: float, family: str | None
     return p
 
 
+def _odd_plan_church(poly: Polygon, ref: float, top: float, family: str | None, tags: dict, road_point, total_height,
+                     towers_in_osm: bool) -> Pieces:  # fmt: skip
+    """Iglesia de planta que no es un rectángulo (circular, en abanico, en cruz muy abierta): sin nave que seguir, el
+    campanario va en el contorno del lado de la calle, medio metido en el muro, mirando hacia afuera; sin calle, en el
+    punto del contorno más lejano del centro hacia el poniente."""
+    p = Pieces()
+    if towers_in_osm:
+        return p
+    centre = np.asarray(poly.centroid.coords[0])
+    ring = poly.exterior
+    if road_point is not None:
+        edge = np.asarray(ring.interpolate(ring.project(Point(*road_point))).coords[0])
+    else:
+        pts = np.asarray(ring.coords)
+        edge = pts[np.argmax((centre[0] - pts[:, 0]) + 0.1 * np.linalg.norm(pts - centre, axis=1))]
+    out = edge - centre
+    if np.linalg.norm(out) < 1.0:
+        return p
+    out /= np.linalg.norm(out)
+    half = float(np.clip(math.sqrt(poly.area) * 0.07, 2.2, 6.0))
+    spot = edge - out * half * 0.5
+    rise = float(np.clip(0.9 * (top - ref), 8.0, 45.0))
+    body_top = top + rise * 0.85
+    if total_height and total_height > (top - ref) + 10.0:
+        body_top = ref + total_height * 0.85
+    tower = square(spot, out, half)
+    family = family or "modern"
+    p.towers.append((tower, ref - 0.5, body_top))
+    openings(p.trim, tower, body_top - min(5.0, half * 1.6), body_top - 0.6, DARK, per_side=1 if half < 3 else 2)
+    tint = roof_tint(tags)
+    _tower_cap(p, tower, body_top, family, half, np.asarray(tint if tint is not None else SLATE, dtype=np.float32), "cross", False)
+    p.count("bell_towers")
+    p.count("odd_plan")
+    return p
+
+
 def church(poly: Polygon, ref: float, eave: float, top: float, family: str | None, tags: dict, colour, orthodox: bool,
            road_point=None, total_height: float | None = None, night_glass=None, towers_in_osm: bool = False) -> Pieces:  # fmt: skip
     """Campanario(s), cúpula del crucero, portal y rosetón de una iglesia sin partes en OSM.
@@ -457,8 +515,11 @@ def church(poly: Polygon, ref: float, eave: float, top: float, family: str | Non
     ``towers_in_osm``: OSM ya dibuja la torre como parte: no se agrega otra."""
     p = Pieces()
     c, la, sa, hl, hs = _rectangle_axes(poly)
-    if hl < 5.0 or hs < 2.5 or poly.area / max(1.0, poly.minimum_rotated_rectangle.area) < 0.55:
+    if hl < 5.0 or hs < 2.5:
         return p
+    round_ = 4 * math.pi * poly.area / max(1.0, poly.exterior.length) ** 2 > 0.82  # círculo, octógono: sin eje de nave
+    if round_ or poly.area / max(1.0, poly.minimum_rotated_rectangle.area) < 0.55:
+        return _odd_plan_church(poly, ref, top, family, tags, road_point, total_height, towers_in_osm)
     front = front_sign(poly, road_point)
     roof_colour = roof_tint(tags) if roof_tint(tags) is not None else parse_colour(tags.get("roof:colour") or tags.get("roof:color"))
     if roof_colour is None:

@@ -22,7 +22,8 @@ from dataclasses import dataclass, field
 import numpy as np
 import shapely
 from PIL import Image
-from shapely.geometry import LineString, Polygon
+from shapely.geometry import LineString, Point, Polygon
+from shapely.geometry.polygon import orient
 from shapely.ops import unary_union
 
 from . import bridges, layers
@@ -77,6 +78,9 @@ class Rails:
     length: float = 0.0  # metros de vía
     platforms: int = 0
     sleepers: int = 0
+    canopies: int = 0  # andenes con techo propio (``covered``/``shelter``) que no están bajo un edificio
+    canopy_posts: int = 0
+    platform_spots: list = field(default_factory=list)  # (andén, altura de su piso en (x, y), etiquetas): para los letreros
 
 
 def tram_bed(tags: dict) -> str:
@@ -254,15 +258,62 @@ def _walls(mesh: MeshBuilder, poly: Polygon, top, bottom, cell: float, colour) -
         _strip(mesh, low, high, np.ones(len(xy) - 1, bool), np.column_stack([run, z0]) / 2.0, np.column_stack([run, z1]) / 2.0, colour, outward)
 
 
-def build(tracks: list[Track], features: list[Feature], hf: HeightField, area, rules: dict, cell: float, streets=None, water=None) -> Rails:
+CANOPY_HEIGHT = 3.6  # m sobre el piso del andén
+CANOPY_POST_EVERY = 9.0
+
+
+def roofed(tags: dict) -> bool:
+    """¿El andén tiene techo propio según OSM? (``covered``, ``shelter`` o ``roof``)."""
+    return any(str(tags.get(key, "")).lower() in ("yes", "partial", "roof", "full") for key in ("covered", "shelter", "roof"))
+
+
+def canopy(mesh: MeshBuilder, poly: Polygon, top, cell: float, bounds, colour=(0.62, 0.64, 0.66)) -> int:
+    """Techo plano sobre un andén, sobre postes por su eje largo. Devuelve los postes puestos."""
+    roof = poly.buffer(-0.35, join_style="mitre")
+    if roof.is_empty or roof.area < 6.0:
+        return 0
+    z = float(np.atleast_1d(top(np.array([roof.centroid.x]), np.array([roof.centroid.y])))[0]) + CANOPY_HEIGHT
+    for part in layers.polygons_of(roof):
+        for piece in layers.split_by_grid(part, bounds, cell):
+            verts, idx = layers.triangulate(piece)
+            if len(idx):
+                mesh.add(np.column_stack([verts, np.full(len(verts), z + 0.25)]), layers.UP, idx, verts / 4.0, colour)
+                mesh.add(np.column_stack([verts, np.full(len(verts), z)]), -layers.UP, np.asarray(idx).reshape(-1, 3)[:, ::-1].ravel(), verts / 4.0, colour)
+        ring = np.asarray(orient(part, 1.0).exterior.coords)
+        for a, b in zip(ring[:-1], ring[1:]):
+            d = b - a
+            n = float(np.linalg.norm(d))
+            if n > 1e-6:  # el canto, mirando hacia afuera
+                mesh.add([[*a, z], [*b, z], [*b, z + 0.25], [*a, z + 0.25]], np.array([d[1] / n, -d[0] / n, 0.0]), [0, 1, 2, 0, 2, 3], None, colour)
+    box = roof.minimum_rotated_rectangle
+    pts = np.asarray(box.exterior.coords)[:3]
+    sides = [pts[1] - pts[0], pts[2] - pts[1]]
+    long_v = max(sides, key=lambda v: float(np.linalg.norm(v)))
+    length = float(np.linalg.norm(long_v))
+    along = long_v / max(length, 1e-9)
+    centre = np.array([box.centroid.x, box.centroid.y])
+    posts = 0
+    count = max(2, round(length / CANOPY_POST_EVERY))
+    for k in range(count):  # repartidos parejo, a medio vano de cada punta
+        c = centre + along * (length * (k + 0.5) / count - length / 2)
+        if not poly.contains(Point(*c)):
+            continue
+        floor = float(np.atleast_1d(top(np.array([c[0]]), np.array([c[1]])))[0])
+        layers.add_oriented_box(mesh, c, along, 0.12, 0.12, floor, z, colour)
+        posts += 1
+    return posts
+
+
+def build(tracks: list[Track], features: list[Feature], hf: HeightField, area, rules: dict, cell: float, streets=None, water=None,
+          roofs=None) -> Rails:
     """Construye las mallas del ferrocarril. ``streets`` (lo que devuelve ``build_streets``) dice dónde hay calzada y puentes."""
     rule = rules["rails"]
     out = Rails(tracks=tracks)
     bed_height, shoulder = float(rule["ballast_height"]), float(rule["ballast_shoulder"])
     spacing = float(rule["sleeper_spacing"])
-    ballast, sleepers, steel, slab, structure, platform_mesh, edge_mesh, earth_mesh, grass_bed = (MeshBuilder() for _ in range(9))
+    ballast, sleepers, steel, slab, structure, platform_mesh, edge_mesh, earth_mesh, grass_bed, canopy_mesh = (MeshBuilder() for _ in range(10))
     out.meshes = {"Ballast": ballast, "Sleepers": sleepers, "RailSteel": steel, "TramBed": slab, "RailBridges": structure, "Platforms": platform_mesh,
-                  "PlatformEdges": edge_mesh, "Embankments": earth_mesh, "TramGrass": grass_bed}  # fmt: skip
+                  "PlatformEdges": edge_mesh, "Embankments": earth_mesh, "TramGrass": grass_bed, "PlatformRoofs": canopy_mesh}  # fmt: skip
     carriage = streets.carriage if streets is not None and streets.carriage is not None else Polygon()
     road_decks = streets.decks if streets is not None and streets.decks is not None else Polygon()
     occupied = []
@@ -528,6 +579,10 @@ def build(tracks: list[Track], features: list[Feature], hf: HeightField, area, r
                     platform_mesh.add(np.column_stack([verts, top(verts[:, 0], verts[:, 1])]), layers.UP, idx, verts / 2.0)
             _walls(platform_mesh, poly, top, bottom, cell, [0.74, 0.74, 0.74])
             drawn.append(poly)
+            out.platform_spots.append((poly, top, tags))
+            if rule.get("platform_roofs", True) and roofed(tags) and not (roofs is not None and roofs.intersection(poly).area > 0.5 * poly.area):
+                out.canopy_posts += canopy(canopy_mesh, poly, top, cell, bounds)
+                out.canopies += 1
             if edge_colour is None or nearest is None:
                 continue
             # Franja de seguridad: solo en los bordes que dan a una vía.

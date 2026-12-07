@@ -50,8 +50,28 @@ CATEGORY_NAMES = {
 MATERIAL_STYLE = {
     "brick": "brick", "ladrillo": "brick", "stone": "monumental", "sandstone": "monumental", "limestone": "monumental",
     "marble": "monumental", "granite": "monumental", "masonry": "monumental", "piedra": "monumental",
-    "glass": "office", "vidrio": "office", "metal": "industrial", "steel": "industrial",
+    "glass": "office", "vidrio": "office", "metal": "metal", "steel": "metal", "aluminium": "metal", "aluminum": "metal",
+    "concrete": "concrete", "hormigón": "concrete", "wood": "wood", "timber": "wood", "madera": "wood",
 }  # fmt: skip
+HOUSING = {"house", "detached", "semidetached_house", "terrace", "apartments", "residential", "dormitory", "bungalow", "cabin"}
+
+
+def material_style(tags: dict) -> str | None:
+    """Estilo de fachada según el material que dice OSM (``building:material`` o ``building:facade:material``).
+
+    En vivienda solo cuentan la madera y el ladrillo: un bloque de departamentos «de hormigón» va estucado y pintado,
+    no con el hormigón a la vista de un edificio público."""
+    kind = tags.get("building") or tags.get("building:part") or ""
+    for key in ("building:facade:material", "building:material"):
+        material = str(tags.get(key, "")).lower()
+        if not material:
+            continue
+        for word, style in MATERIAL_STYLE.items():
+            if word in material:
+                if kind in HOUSING and style not in ("wood", "brick"):
+                    return None
+                return style
+    return None
 
 
 def category(tags: dict) -> str | None:
@@ -104,6 +124,7 @@ class Landmark:
     tags: dict = field(default_factory=dict)  # etiquetas del edificio, con las del contorno si es una parte
     owner_tags: dict = field(default_factory=dict)  # las del recinto que lo contiene (campus, hospital), si lo heredó
     year: float | None = None  # año de construcción (Wikidata P571)
+    photo_glass: bool = False  # la foto de referencia muestra un muro cortina
 
     @property
     def image_url(self) -> str:
@@ -157,11 +178,13 @@ def find_landmarks(records: list[dict], areas: list) -> list[Landmark]:
 
 
 _FIELDS = (
-    "OPTIONAL { ?i wdt:P18 ?img } OPTIONAL { ?i wdt:P373 ?cat } OPTIONAL { ?i wdt:P2048 ?h } "
+    "OPTIONAL { ?i wdt:P18 ?img } OPTIONAL { ?i wdt:P373 ?cat } OPTIONAL { ?i p:P2048/psn:P2048/wikibase:quantityAmount ?h } "
+    "OPTIONAL { ?i wdt:P2048 ?hraw } "
     "OPTIONAL { ?i wdt:P1101 ?floors } OPTIONAL { ?i wdt:P186 ?mat } OPTIONAL { ?i wdt:P149 ?style } "
     'SERVICE wikibase:label { bd:serviceParam wikibase:language "en,es". } }'
 )
-_SELECT = "SELECT ?i ?loc ?img ?cat ?h ?floors ?matLabel ?styleLabel WHERE { "
+# La altura normalizada (psn:) viene siempre en metros aunque se haya cargado en pies; sin unidad, se usa la cruda.
+_SELECT = "SELECT ?i ?loc ?img ?cat ?h ?hraw ?floors ?matLabel ?styleLabel WHERE { "
 # El año de construcción va en una consulta aparte: si no responde (o no está en la caché), no se pierde lo demás.
 _YEARS = "SELECT ?i ?year WHERE { VALUES ?i { %s } ?i wdt:P571 ?year }"
 # Nombres en todos los idiomas de los lugares del área, para emparejar en cualquier país.
@@ -186,7 +209,7 @@ def _sparql(fetcher: Fetcher, query: str) -> dict[str, dict]:
         if "loc" in row and row["loc"]["value"].startswith("Point("):
             lon, lat = row["loc"]["value"][6:-1].split()
             entry["lonlat"] = (float(lon), float(lat))
-        for key in ("h", "floors"):
+        for key in ("h", "floors", "hraw"):
             try:
                 if key in row:
                     entry.setdefault(key, float(row[key]["value"]))
@@ -204,6 +227,9 @@ def _sparql(fetcher: Fetcher, query: str) -> dict[str, dict]:
             entry["mat"].add(row["matLabel"]["value"].lower())
         if "styleLabel" in row:
             entry["style"].add(row["styleLabel"]["value"])
+    for entry in data.values():
+        if "h" not in entry and "hraw" in entry:
+            entry["h"] = entry["hraw"]
     return data
 
 
@@ -305,6 +331,22 @@ def colour_from_reference(image: np.ndarray) -> np.ndarray | None:
     return result[0]["colour"] if 0 in result else None
 
 
+def glass_from_reference(image: np.ndarray) -> bool:
+    """¿La foto muestra un muro cortina? Mucho vidrio azulado o verdoso, oscuro o medio, en el centro de la foto,
+    bajo un cielo que se distingue (más claro que el vidrio). Sirve para dibujar de vidrio un edificio que OSM y
+    Wikidata no dicen de qué es."""
+    h, w = image.shape[:2]
+    top = image[: h // 4].reshape(-1, 3).astype(int)
+    sky_light = float(top.max(axis=1).mean()) if len(top) else 0.0
+    centre = image[int(h * 0.35) : int(h * 0.8), int(w * 0.25) : int(w * 0.75)].reshape(-1, 3).astype(int)
+    if not len(centre) or sky_light < 140:
+        return False
+    r, g, b = centre[:, 0], centre[:, 1], centre[:, 2]
+    value = centre.max(axis=1)
+    glass = (b >= r + 12) & (np.maximum(g, b) >= r + 12) & (value >= 35) & (value <= min(205, sky_light - 20))
+    return bool(glass.mean() >= 0.45)
+
+
 def colours_from_references(fetcher: Fetcher, landmarks: list[Landmark], budget_s: float = 45.0) -> list[str]:
     """Baja la foto de referencia de cada edificio emblemático y le saca el color."""
     notes = []
@@ -324,14 +366,18 @@ def colours_from_references(fetcher: Fetcher, landmarks: list[Landmark], budget_
             notes.append("El servidor de fotos de referencia dejó de responder; el resto de los edificios queda con su color de paleta")
             break
     colours: dict[str, np.ndarray | None] = {}
+    glassy: dict[str, bool] = {}
     for url, blob in blobs.items():
         if blob:
             try:
-                colours[url] = colour_from_reference(np.asarray(Image.open(io.BytesIO(blob)).convert("RGB")))
+                picture = np.asarray(Image.open(io.BytesIO(blob)).convert("RGB"))
+                colours[url] = colour_from_reference(picture)
+                glassy[url] = glass_from_reference(picture)
             except OSError:
                 colours[url] = None
     for lm in todo:
         lm.colour = colours.get(lm.image_url)
+        lm.photo_glass = glassy.get(lm.image_url, False)
     failed = sum(1 for url in blobs if not blobs[url])
     if failed:
         notes.append(f"No se pudieron bajar {failed} fotos de referencia")
@@ -347,7 +393,38 @@ def facade_style(lm: Landmark, tags: dict, fallback: str) -> str:
                 return style
     if lm.inherited and fallback in ("industrial", "office"):
         return fallback
+    if lm.photo_glass and lm.category not in ("worship", "monument", "heritage"):
+        return "office"  # sin material escrito, la foto muestra vidrio
     return CATEGORY_STYLE.get(lm.category, fallback)
+
+
+# Lo que más ayuda a reconocer un edificio emblemático, con la etiqueta de OSM que lo dice.
+REPORT_CHECKS = (
+    ("altura", "height o building:levels"),
+    ("material", "building:material"),
+    ("color", "building:colour"),
+    ("forma del techo", "roof:shape"),
+    ("enlace a Wikidata", "wikidata"),
+)
+
+
+def recognisability(lm: Landmark, tags: dict, colour_source: str, latlon) -> dict:
+    """Qué datos tiene y cuáles le faltan a un edificio emblemático para reconocerse, con un enlace para agregarlos en
+    OpenStreetMap. Lo que sale de otra fuente (Wikidata, la foto de referencia) cuenta como dato."""
+    has = {
+        "altura": bool(tags.get("height") or tags.get("building:levels") or lm.height or lm.floors),
+        "material": bool(tags.get("building:material") or tags.get("building:facade:material") or lm.materials),
+        "color": bool(tags.get("building:colour") or tags.get("building:color")) or colour_source not in ("", "paleta"),
+        "forma del techo": bool(tags.get("roof:shape")) or lm.category not in ("worship", "heritage", "civic", "museum"),
+        "enlace a Wikidata": bool(lm.wikidata),
+    }
+    missing = [f"{what} ({tag})" for what, tag in REPORT_CHECKS if not has[what]]
+    lat, lon = (float(v) for v in latlon)
+    return {
+        "data_score": round(sum(has.values()) / len(has), 2),
+        "missing": missing,
+        "edit_url": f"https://www.openstreetmap.org/edit#map=19/{lat:.6f}/{lon:.6f}" if missing else "",
+    }
 
 
 def try_wikidata(fetcher: Fetcher, landmarks: list[Landmark], bbox=None, positions=None) -> list[str]:

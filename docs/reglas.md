@@ -228,6 +228,10 @@ la fachada con ventanas en vez de muro liso.
 | `signs.offset`, `height`, `max` | Distancia al borde de la calzada, altura del centro de la placa y tope de señales | 0,7 m, 2,2 m, 400 |
 | `decals.enabled` | Tapas de cámara, rejillas, parches y grietas selladas sobre el asfalto | sí |
 | `shop_signs.max`, `awnings`, `logos` | Tope de letreros con el nombre de los locales (0 los apaga), si algunos llevan toldo y si las marcas con `brand:wikidata` llevan su logo | 160, sí, sí |
+| `shop_signs.totems` | Tótem con el logo junto a la calle, para el centro comercial y las tiendas grandes con edificio propio | sí |
+| `station_signs.enabled` | Nombre de la estación en los accesos (tótem o fachada) y placas en los andenes | sí |
+| `station_signs.logos` | Logo de la red o del operador (Wikidata) en el cubo del tótem, sobre el vano y junto a las placas | sí |
+| `station_signs.board_every` | Metros entre placas a lo largo de un andén | 45 |
 | `shop_signs.brand_bands`, `institutions` | Franja del color de la marca bajo el alero de un edificio de una sola marca; logo del dueño en universidades, hospitales, edificios públicos, museos y hoteles | sí, sí |
 | `tags` | Etiquetas propias por objeto de OSM (`{"way/123": {"building:material": "brick"}}`), encima de las del mapa; un valor vacío la borra | vacío |
 | `grass.enabled`, `spacing`, `max` | Matas de pasto en prados del campo y en los bordes de los céspedes; distancia entre matas y tope | sí, 1,2 m, 12 000 |
@@ -304,6 +308,7 @@ corregir un país:
 | `sleeper_spacing`, `sleeper_colour` | Distancia entre durmientes y su color (hormigón; para madera, un café oscuro) | 0,6 m |
 | `sleepers`, `max_sleeper_meshes` | `mesh` (una pieza por durmiente), `texture` (pintados) o `auto`: piezas hasta ese tope | `auto`, 3.000 |
 | `platform_height`, `tram_platform_height` | Alto del andén sobre el riel | 0,9 m y 0,3 m |
+| `platform_roofs` | Techo sobre postes en los andenes con `covered`/`shelter`/`roof` que no están bajo un edificio | sí |
 | `platform_width` | Ancho del andén cuando OSM lo dibuja como una línea | 3 m |
 | `platform_edge` | Franja de seguridad: `yellow`, `white` o `none` | `yellow` |
 
@@ -335,6 +340,8 @@ agua, ni en puentes y túneles. El terraplén de un puente ferroviario usa el ta
 | `catenary` | Dibujar postes y cables donde la vía está electrificada (`electrified=contact_line` o `yes`, o `voltage`) | sí |
 | `mast_spacing`, `tram_mast_spacing` | Distancia entre postes en tren y en tranvía | 50 m y 30 m |
 | `max_masts` | Tope de postes por mapa | 3.000 |
+| `third_rail` | Riel conductor con aisladores y cubierta en las vías con `electrified=rail` o `4th_rail` | sí |
+| `viaduct_railings` | Pasamanos de acero sobre el parapeto de los puentes ferroviarios | sí |
 
 Los postes van al lado de la vía, donde no tapan una calle, un edificio ni otra vía; el hilo de contacto
 va en zigzag y en el tren lleva sustentador con péndolas. De los nodos de OSM salen: la caja del motor de

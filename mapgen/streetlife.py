@@ -203,13 +203,19 @@ def sign_uv(index: int, count: int) -> tuple[float, float, float, float]:
     return col / SIGN_COLS, row / rows, (col + 1) / SIGN_COLS, (row + 1) / rows
 
 
-def sign_atlas(texts: list[str], seeds: list[int]) -> tuple[bytes, bytes]:
-    """Atlas con un letrero por casillero (fondo de color, filete y el nombre centrado), en PNG y en JPEG."""
+def sign_atlas(texts: list[str], seeds: list) -> tuple[bytes, bytes]:
+    """Atlas con un letrero por casillero (fondo de color, filete y el nombre centrado), en PNG y en JPEG.
+
+    Cada semilla elige el color de la paleta; una tupla RGB lineal 0..1 da el color del letrero tal cual."""
     cw, ch = SIGN_CELL
     sheet = Image.new("RGB", (cw * SIGN_COLS, ch * sign_rows(len(texts))), (40, 40, 40))
     draw = ImageDraw.Draw(sheet)
     for i, (text, seed) in enumerate(zip(texts, seeds)):
-        back, ink = SIGN_PALETTE[seed % len(SIGN_PALETTE)]
+        if isinstance(seed, tuple):  # color visto (RGB lineal): letras blancas o negras, las que se lean mejor
+            back = tuple(int(round(255 * max(0.0, min(1.0, c)) ** (1 / 2.2))) for c in seed[:3])
+            ink = (245, 245, 245) if back[0] * 0.3 + back[1] * 0.59 + back[2] * 0.11 < 150 else (30, 30, 30)
+        else:
+            back, ink = SIGN_PALETTE[seed % len(SIGN_PALETTE)]
         x0, y0 = (i % SIGN_COLS) * cw, (i // SIGN_COLS) * ch
         draw.rectangle([x0, y0, x0 + cw - 1, y0 + ch - 1], fill=back)
         draw.rectangle([x0 + 3, y0 + 3, x0 + cw - 4, y0 + ch - 4], outline=ink)

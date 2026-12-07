@@ -98,8 +98,11 @@ def _useful(rgb: np.ndarray) -> np.ndarray:
     return ~(sky | plant | dark)
 
 
-def sample_photo(photo: Photo, image: np.ndarray, polys: list, heights: list[float], tree) -> dict[int, np.ndarray]:
-    """Píxeles de fachada por edificio: {índice de edificio: muestras RGB}."""
+def sample_photo(photo: Photo, image: np.ndarray, polys: list, heights: list[float], tree, profiles: dict | None = None) -> dict[int, np.ndarray]:
+    """Píxeles de fachada por edificio: {índice de edificio: muestras RGB}.
+
+    Con ``profiles``, agrega por edificio perfiles verticales de la fachada: (alturas en m sobre el suelo, píxeles RGB)
+    a lo largo de una columna de la foto, para ``facade_rhythm``."""
     h, w = image.shape[:2]
     origin = Point(photo.x, photo.y)
     panorama = photo.fov >= 300
@@ -134,6 +137,16 @@ def sample_photo(photo: Photo, image: np.ndarray, polys: list, heights: list[flo
         cols = np.clip(np.array([col - 1, col, col + 1]).astype(int), 0, w - 1)
         if len(rows):
             out.setdefault(p, []).append(image[np.ix_(rows, cols)].reshape(-1, 3))
+        if profiles is not None and r % 3 == 0 and 4.0 <= d <= 35.0 and heights[p] >= 6.0:
+            # Perfil vertical fino, del suelo al alero o a 35°: de ahí salen los pisos, las ventanas y los letreros.
+            z = np.arange(0.8, min(heights[p] - 0.3, CAMERA_HEIGHT + d * math.tan(math.radians(35.0))), 0.1)
+            if len(z) < 30:
+                continue
+            elev = np.degrees(np.arctan2(z - CAMERA_HEIGHT, d))
+            vrows = h / 2 - (elev / 180.0 * h if panorama else np.tan(np.radians(elev)) / tan_half_v * h / 2)
+            ok = (vrows >= 0) & (vrows < h)
+            if ok.sum() >= 30:
+                profiles.setdefault(p, []).append((z[ok], image[vrows[ok].astype(int), int(np.clip(col, 0, w - 1))].astype(np.float64)))
     return {p: np.concatenate(chunks) for p, chunks in out.items()}
 
 
@@ -177,6 +190,58 @@ def facade_colours(samples: dict[int, list[np.ndarray]], min_samples: int = 24) 
     return result
 
 
+LEVEL_RANGE = (2.6, 4.5)  # m: alturas de piso que se aceptan en una fachada
+
+
+def _level_height(z: np.ndarray, lum: np.ndarray) -> tuple[float, float] | None:
+    """(altura de piso, fuerza del ritmo 0..1) de un perfil de luminancia por altura, o None si no hay ritmo claro."""
+    grid = np.arange(3.2, z.max(), 0.1)  # sin la planta baja, que casi nunca sigue el ritmo de las de arriba
+    if len(grid) < 2 * int(LEVEL_RANGE[1] / 0.1) + 2:
+        return None
+    v = np.interp(grid, z, lum)
+    v = v - np.convolve(v, np.ones(41) / 41, mode="same")  # sin la luz que cambia de abajo arriba
+    v = v[20:-20] if len(v) > 60 else v
+    if len(v) < 2 * int(LEVEL_RANGE[1] / 0.1) or v.std() < 2.0:
+        return None
+    v = (v - v.mean()) / v.std()
+    lags = np.arange(int(LEVEL_RANGE[0] / 0.1), int(LEVEL_RANGE[1] / 0.1) + 1)
+    ac = np.array([np.mean(v[:-k] * v[k:]) for k in lags])
+    best = int(np.argmax(ac))
+    if ac[best] < 0.3:
+        return None
+    return float(lags[best] * 0.1), float(ac[best])
+
+
+def facade_rhythm(profiles: dict[int, list]) -> dict[int, dict]:
+    """Lo que dicen las fotos de cada fachada además del color.
+
+    Devuelve {índice: {...}} con, si se ve claro: ``level_height`` (m entre pisos, del ritmo vertical de
+    ventanas y antepechos), ``window_ratio`` (fracción de la fachada sobre la planta baja que es hueco o vidrio) y
+    ``sign_colour`` (RGB lineal del letrero de la planta baja: el color saturado que domina entre 2,6 y 4,6 m)."""
+    out: dict[int, dict] = {}
+    for index, rows in profiles.items():
+        info: dict = {}
+        found = [r for r in (_level_height(z, rgb @ [0.3, 0.59, 0.11]) for z, rgb in rows) if r is not None]
+        if len(found) >= 2 or (found and found[0][1] > 0.5):
+            info["level_height"] = round(float(np.median([f[0] for f in found])), 2)
+        upper = np.concatenate([rgb[z > 3.2] for z, rgb in rows])
+        keep = upper[_useful(upper) | (upper.max(axis=1) < 45)] if len(upper) else upper
+        if len(keep) >= 60:
+            lum = keep @ [0.3, 0.59, 0.11]
+            wall = np.percentile(lum, 80)
+            info["window_ratio"] = round(float(np.mean(lum < wall * 0.62)), 2)
+        band = np.concatenate([rgb[(z >= 2.6) & (z <= 4.6)] for z, rgb in rows])
+        if len(band) >= 20:
+            hi, lo = band.max(axis=1), band.min(axis=1)
+            bright = (hi - lo) / np.maximum(hi, 1.0) > 0.45
+            bright &= hi > 70
+            if bright.mean() > 0.25:
+                info["sign_colour"] = np.clip(np.median(band[bright], axis=0) / 255.0, 0.02, 1.0) ** 2.2
+        if info:
+            out[index] = info
+    return out
+
+
 def colours_from_photos(
     fetcher: Fetcher,
     proj: Projection,
@@ -209,6 +274,7 @@ def colours_from_photos(
     tree = shapely.STRtree(polys)
     photos = thin(photos, limit=max_photos)
     samples: dict[int, list[np.ndarray]] = {}
+    profiles: dict[int, list] = {}
     used = []
     failed = 0
     for start in range(0, len(photos), 16):
@@ -225,11 +291,14 @@ def colours_from_photos(
                 image = np.asarray(Image.open(io.BytesIO(blob)).convert("RGB"))
             except OSError:
                 continue
-            found = sample_photo(photo, image, polys, heights, tree)
+            found = sample_photo(photo, image, polys, heights, tree, profiles)
             if found:
                 used.append(photo)
                 for index, pixels in found.items():
                     samples.setdefault(index, []).append(pixels)
     if failed:
         notes.append(f"No se pudieron bajar {failed} tandas de fotos")
-    return facade_colours(samples), used, notes
+    result = facade_colours(samples)
+    for index, info in facade_rhythm(profiles).items():  # pisos, ventanas y letreros; también sin color fiable
+        result.setdefault(index, {"colour": None, "glass": False, "samples": 0}).update(info)
+    return result, used, notes

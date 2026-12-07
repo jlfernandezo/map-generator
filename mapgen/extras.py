@@ -1005,6 +1005,7 @@ def build_street(features: list[Feature], details: list[Feature], hf, area, rule
     calles (``names``, para ``signs.name_blades``)."""
     objects = MeshBuilder()
     counts = {"speed_bumps": 0, "level_crossings": 0, "hydrants": 0, "subway_entrances": 0}
+    entrances = []  # (x, y, z, hacia dónde mira el letrero (unitario), en una fachada, el acceso de OSM)
     roads = [f for f in features if f.kind == "road" and f.geom.geom_type == "LineString" and not f.tags.get("tunnel")]
     tree = shapely.STRtree([f.geom for f in roads]) if roads else None
     rails = [f.geom for f in features if f.kind == "rail" and f.geom.geom_type == "LineString"]
@@ -1025,6 +1026,20 @@ def build_street(features: list[Feature], details: list[Feature], hf, area, rule
             return None
         q = Point(edge.x + v[0] / n * push, edge.y + v[1] / n * push)
         return None if carriage.contains(q) else q
+
+    def toward_street(p: Point) -> np.ndarray:
+        """Hacia la calle más cercana (unitario): para que el letrero mire a quien pasa."""
+        target = None
+        if carriage is not None and not carriage.is_empty:
+            target = carriage.boundary.interpolate(carriage.boundary.project(p))
+        elif tree is not None:
+            line = roads[int(tree.nearest(p))].geom
+            target = line.interpolate(line.project(p))
+        if target is not None:
+            v = np.array([target.x - p.x, target.y - p.y])
+            if np.linalg.norm(v) > 1e-3:
+                return v / np.linalg.norm(v)
+        return np.array([0.0, 1.0])
 
     for f in details:
         if f.geom.geom_type != "Point" or not area.contains(f.geom):
@@ -1073,6 +1088,7 @@ def build_street(features: list[Feature], details: list[Feature], hf, area, rule
                     continue
                 (fx, fy), outward = spot
                 _place(objects, subway_doorway(), (fx, fy), math.atan2(outward[1], outward[0]), ground(fx, fy))
+                entrances.append((fx, fy, ground(fx, fy), np.asarray(outward, dtype=float), True, f))
                 taken.append(Point(fx, fy).buffer(1.5))
                 counts["subway_entrances"] += 1
                 counts["subway_doorways"] = counts.get("subway_doorways", 0) + 1
@@ -1084,12 +1100,13 @@ def build_street(features: list[Feature], details: list[Feature], hf, area, rule
             if carriage is not None and carriage.contains(p):
                 continue
             _place(objects, subway_totem(), (p.x, p.y), 0.0, ground(p.x, p.y))
+            entrances.append((p.x, p.y, ground(p.x, p.y), toward_street(p), False, f))
             taken.append(p.buffer(0.5))
             counts["subway_entrances"] += 1
     names = name_posts(features, area, rules, carriage, built)
     taken += [Point(x, y).buffer(0.4) for x, y, _ in names]
     counts["street_names"] = len(names)
-    return {"objects": objects, "names": names, "keep_out": unary_union(taken) if taken else None, "counts": counts}
+    return {"objects": objects, "names": names, "keep_out": unary_union(taken) if taken else None, "counts": counts, "entrances": entrances}
 
 
 # ------------------------------------------------------------------------------- estructuras (grupo C)

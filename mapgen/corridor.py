@@ -146,6 +146,84 @@ def parse_ranges(text: str | None) -> list[tuple[float, float]]:
     return out
 
 
+def parse_widths(text: str | None) -> list[tuple[float, float, float]]:
+    """``"1200-1850:350,4000-4600:120"`` -> [(1200, 1850, 350), (4000, 4600, 120)]: otro ancho por lado en esos tramos."""
+    out = []
+    for part in (text or "").replace(";", ",").split(","):
+        part = part.strip()
+        if not part:
+            continue
+        try:
+            span, w = part.rsplit(":", 1)
+            a, b = (float(v) for v in span.split("-"))
+            w = float(w)
+        except ValueError:
+            raise ValueError(f"Ancho por tramo mal escrito: «{part}». Se escribe DESDE-HASTA:ANCHO en metros, por ejemplo 1200-1850:350") from None
+        if w < 10.0:
+            raise ValueError(f"El ancho del tramo «{part}» debe ser de al menos 10 metros por lado")
+        out.append((min(a, b), max(a, b), w))
+    return out
+
+
+ELEVATED_QUERY = """[out:json][timeout:60][bbox:{s},{w},{n},{e}];
+(
+  way["railway"~"^(rail|subway|light_rail|monorail|narrow_gauge|tram)$"]["bridge"]["bridge"!="no"];
+  way["railway"~"^(rail|subway|light_rail|monorail|narrow_gauge|tram)$"]["layer"~"^[1-9]"];
+);
+out geom;"""
+ELEVATED_NEAR = 25.0  # m: el eje corre en alto donde pasa a esta distancia de una vía en puente o con capa sobre cero
+ELEVATED_MIN = 60.0  # m: tramos en alto más cortos que esto (un paso sobre una calle) no cambian el ancho
+
+
+def elevated_ranges(lines: list[LineString], elevated: list[LineString], near: float = ELEVATED_NEAR,
+                    shortest: float = ELEVATED_MIN) -> list[tuple[float, float]]:
+    """Tramos del eje (distancias acumuladas sobre todas las líneas) que van junto a una vía en alto."""
+    if not elevated:
+        return []
+    zone = unary_union([g.buffer(near, cap_style="flat") for g in elevated])
+    out = []
+    base = 0.0
+    for line in lines:
+        for piece in getattr(line.intersection(zone), "geoms", [line.intersection(zone)]):
+            if piece.is_empty or piece.geom_type != "LineString" or piece.length < shortest:
+                continue
+            ends = [line.project(shapely.Point(piece.coords[0])), line.project(shapely.Point(piece.coords[-1]))]
+            out.append((base + min(ends), base + max(ends)))
+        base += line.length
+    out.sort()
+    merged: list[tuple[float, float]] = []
+    for a, b in out:
+        if merged and a <= merged[-1][1] + shortest:
+            merged[-1] = (merged[-1][0], max(merged[-1][1], b))
+        else:
+            merged.append((a, b))
+    return merged
+
+
+def fetch_elevated(fetcher, lines_geo: list[np.ndarray], proj: Projection) -> list[LineString]:
+    """Vías férreas en puente o en alto en el recuadro del trazado, en metros del origen. Si no sale, ninguna."""
+    from .osm import OVERPASS_URLS, _complete
+
+    allpts = np.vstack(lines_geo)
+    pad = 0.002
+    query = ELEVATED_QUERY.format(s=f"{allpts[:, 0].min() - pad:.6f}", w=f"{allpts[:, 1].min() - pad:.6f}",
+                                  n=f"{allpts[:, 0].max() + pad:.6f}", e=f"{allpts[:, 1].max() + pad:.6f}")  # fmt: skip
+    key = "overpass:" + query
+    try:
+        if getattr(fetcher, "offline", False) and fetcher._read_cache(key, _complete) is None:
+            return []
+        data = json.loads(fetcher.post_form(OVERPASS_URLS, {"data": query}, cache_key=key, rounds=1, timeout=65.0, check=_complete))
+    except Exception:
+        return []
+    out = []
+    for el in data.get("elements", []):
+        geometry = el.get("geometry") or []
+        if len(geometry) >= 2:
+            x, y = proj.to_local(np.array([g["lat"] for g in geometry]), np.array([g["lon"] for g in geometry]))
+            out.append(LineString(np.column_stack([x, y])))
+    return out
+
+
 # ------------------------------------------------------------------ reparto de la franja en tramos
 
 
@@ -176,6 +254,7 @@ class Plan:
     lines: list  # LineString en metros del origen
     strip: object  # la franja completa, ya sin lo excluido
     parts: list[Part]
+    widest: float = 0.0  # el mayor ancho por lado de algún tramo
 
     @property
     def length(self) -> float:
@@ -203,11 +282,13 @@ def _square(bounds, step: float, chunk_size: float, margin: float, anchor: tuple
 
 def plan(lines_geo: list[np.ndarray], origin: tuple[float, float] | None = None, width: float = 200.0, chunk: float = 400.0,
          step: float = 4.0, chunk_size: float = 512.0, skip: list[tuple[float, float]] | None = None,
-         skip_polygons: list | None = None, margin: float = MARGIN) -> Plan:  # fmt: skip
+         skip_polygons: list | None = None, margin: float = MARGIN, widths: list[tuple[float, float, float]] | None = None) -> Plan:  # fmt: skip
     """Reparte la franja de ``width`` metros a cada lado del trazado en tramos de ``chunk`` metros de eje.
 
     ``skip`` son rangos de distancia a lo largo del eje que no se generan (un túnel) y ``skip_polygons``,
-    polígonos (anillos lat, lon) que tampoco.
+    polígonos (anillos lat, lon) que tampoco. ``widths``: (desde, hasta, ancho) de los tramos con otro ancho
+    por lado (por ejemplo, más ancho donde la línea va en viaducto y se ve más lejos); el cambio de ancho es
+    gradual, con el borde redondeado de la franja.
     """
     if width < 10.0:
         raise ValueError("El ancho del corredor debe ser de al menos 10 metros por lado")
@@ -225,7 +306,28 @@ def plan(lines_geo: list[np.ndarray], origin: tuple[float, float] | None = None,
             lines.append(LineString(xy))
     if not lines:
         raise ValueError("El trazado es demasiado corto")
-    strip = unary_union([line.buffer(width, quad_segs=6) for line in lines])
+    pieces = [line.buffer(width, quad_segs=6) for line in lines]
+    widest = width
+    if widths:
+        narrow = []
+        base = 0.0
+        for line in lines:
+            for a, b, w in widths:
+                a0, b0 = max(0.0, a - base), min(line.length, b - base)
+                if b0 - a0 < 1.0:
+                    continue
+                band = substring(line, a0, b0).buffer(w, quad_segs=6)
+                if w >= width:
+                    pieces.append(band)
+                    widest = max(widest, w)
+                else:  # más angosto: se recorta la franja normal en ese tramo
+                    narrow.append((substring(line, a0, b0).buffer(width + 1.0, cap_style="flat"), band))
+            base += line.length
+        strip = unary_union(pieces)
+        for cut, keep in narrow:
+            strip = strip.difference(cut.difference(keep))
+    else:
+        strip = unary_union(pieces)
 
     # Tramos y puntos de muestra: cada punto del plano es del tramo cuyo eje le queda más cerca.
     spans: list[tuple[int, float, float]] = []  # línea, inicio y fin (acumulados)
@@ -254,7 +356,7 @@ def plan(lines_geo: list[np.ndarray], origin: tuple[float, float] | None = None,
     _, first = np.unique(np.round(pts, 3), axis=0, return_index=True)  # un eje que pasa dos veces por el mismo punto
     keep = np.sort(first)
     pts, owner_arr, along_arr = pts[keep], np.asarray(owner)[keep], np.asarray(along)[keep]
-    reach = shapely.box(*strip.bounds).buffer(width + 1000.0)
+    reach = shapely.box(*strip.bounds).buffer(widest + 1000.0)
     if len(pts) >= 2:
         cells = [g for g in shapely.voronoi_polygons(MultiPoint(pts), extend_to=reach).geoms]
         tree = shapely.STRtree(cells)
@@ -288,7 +390,7 @@ def plan(lines_geo: list[np.ndarray], origin: tuple[float, float] | None = None,
         parts.append(part)
     if not parts:
         raise ValueError("No queda nada que generar: todo el trazado está excluido")
-    return Plan(origin, width, chunk, lines, allowed, parts)
+    return Plan(origin, width, chunk, lines, allowed, parts, widest)
 
 
 # ------------------------------------------------------------------ corte de mallas
@@ -646,7 +748,8 @@ def _backdrop(opts, layout: Plan, proj, datum: float, folder: Path, state: Path,
 def generate_corridor(opts, lines_geo: list[np.ndarray], width: float = 200.0, chunk: float = 400.0,
                       origin: tuple[float, float] | None = None, skip: list[tuple[float, float]] | None = None,
                       skip_polygons: list | None = None, restart: bool = False, progress: Progress | None = None,
-                      backdrop_km: float = 0.0, far_buildings_km: float = 0.0) -> dict:  # fmt: skip
+                      backdrop_km: float = 0.0, far_buildings_km: float = 0.0, widths: list[tuple[float, float, float]] | None = None,
+                      viaduct_width: float = 0.0) -> dict:  # fmt: skip
     """Genera el corredor en la carpeta ``opts.output`` (sin la extensión): un ``.glb`` y un ``.json`` por tramo,
     texturas compartidas y el índice ``corredor.json``. Devuelve el índice.
 
@@ -662,13 +765,21 @@ def generate_corridor(opts, lines_geo: list[np.ndarray], width: float = 200.0, c
     started = time.time()
     layout = plan(lines_geo, origin, width, chunk, opts.terrain_step, opts.chunk_size, skip, skip_polygons)
     proj = Projection(*layout.origin)
+    widths = list(widths or [])
+    up_high: list[tuple[float, float]] = []
+    if viaduct_width > 0:
+        # Desde un viaducto se ve más lejos: ahí la franja se ensancha (los tramos que dio el usuario mandan).
+        up_high = elevated_ranges(layout.lines, fetch_elevated(Fetcher(opts.cache_dir or None, offline=opts.offline), lines_geo, proj))
+        widths = [(a, b, viaduct_width) for a, b in up_high] + widths
+    if widths:
+        layout = plan(lines_geo, layout.origin, width, chunk, opts.terrain_step, opts.chunk_size, skip, skip_polygons, widths=widths)
     folder = Path(opts.output).with_suffix("")
     state = folder / STATE
     state.mkdir(parents=True, exist_ok=True)
     if restart:
         for old in [*state.glob("parte_*.npz"), *folder.glob("parte_*")]:
             old.unlink()  # nada de una corrida anterior: si esta se interrumpe, al continuarla no deben reaparecer
-    signature = _signature(opts, layout, {"width": width, "chunk": chunk, "origin": layout.origin, "skip": skip or [],
+    signature = _signature(opts, layout, {"width": width, "chunk": chunk, "origin": layout.origin, "skip": skip or [], **({"widths": widths} if widths else {}),
                                           "skip_polygons": [[np.round(r, 6).tolist() for r in rings] for rings in skip_polygons or []]})  # fmt: skip
     notes: list[str] = []
 
@@ -698,6 +809,8 @@ def generate_corridor(opts, lines_geo: list[np.ndarray], width: float = 200.0, c
                            "pon cada parte en la posición «offset» (ejes de Godot) respecto del origen común: así todas calzan. "
                            "«min» y «max» son la caja de la parte ya en coordenadas del origen común; «origin» es la latitud y longitud de su centro.",  # fmt: skip
             "width_m": width,
+            "widths": [{"from_m": round(a, 1), "to_m": round(b, 1), "width_m": w} for a, b, w in widths],
+            "elevated_m": [[round(a, 1), round(b, 1)] for a, b in up_high],
             "chunk_along_m": chunk,
             "length_m": round(layout.length, 2),
             "lines": [{"length_m": round(line.length, 2)} for line in layout.lines],
@@ -732,7 +845,7 @@ def generate_corridor(opts, lines_geo: list[np.ndarray], width: float = 200.0, c
         move = lambda geom: shapely.affinity.translate(geom, -cx, -cy)  # noqa: E731
         piece = Piece(
             name=part.name, origin=layout.origin, offset=(cx, cy), datum=datum,
-            clip=move(part.clip), cell=move(part.cell), strip=move(layout.strip.intersection(reach.buffer(2 * width))),
+            clip=move(part.clip), cell=move(part.cell), strip=move(layout.strip.intersection(reach.buffer(2 * max(width, layout.widest)))),
             lod=opts.tiles_lod,
             neighbours=[(*heights, other.clip) for other, heights in done if other.clip.distance(part.clip) < 2 * MARGIN],
         )  # fmt: skip

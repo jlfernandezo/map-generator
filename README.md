@@ -253,6 +253,13 @@ Más cosas que OpenStreetMap ya anota y ahora se dibujan, con reglas que valen e
   pendiente de la vía.
 - **Catenarias** sobre las vías electrificadas (`electrified`, `voltage`): postes con ménsula, hilo de
   contacto en zigzag y, en el tren, sustentador con péndolas. Nodo `RailGear`.
+- **Tercer riel** (`electrified=rail`, y uno más al medio con `4th_rail`): riel conductor a un costado de la
+  vía, sobre aisladores y con su cubierta amarilla.
+- **Viaductos:** pasamanos de acero con postes sobre el parapeto de hormigón de cada puente ferroviario (no
+  en el lado donde sigue pegado otro tablero).
+- **Techos de andén:** un andén con `covered`, `shelter` o `roof` que no queda bajo un edificio (el hall de la
+  estación suele estar dibujado como `building=roof` o `train_station`) lleva un techo plano sobre postes por
+  su eje largo, a 3,6 m. Nodo `PlatformRoofs`.
 - **Agujas, topes, señales y pasos a nivel** desde los nodos de OSM: motor de agujas, tope con placa,
   señal (o señal enana) en su lado, y paso a nivel con cruz de San Andrés, luces y barrera según
   `crossing:*`.
@@ -284,7 +291,12 @@ Además:
 - **Variantes.** Vivienda: ventanas verticales con molduras, puertas-ventana, o ventanas apaisadas con
   equipos de aire. Oficinas: muro cortina (torres), franjas de vidrio, o retícula de hormigón. Una torre
   de más de 40 m es de oficinas salvo que OSM diga que es de viviendas (`apartments`, `residential`,
-  `dormitory`): esa lleva ventanas y balcones, a menos que su material sea vidrio. Cada
+  `dormitory`): esa lleva ventanas y balcones, a menos que su material sea vidrio. Según
+  `building:material` (o `building:facade:material`), cualquier edificio puede ser de **hormigón a la
+  vista** (marcas de moldaje y ventanas en franja), de **paneles metálicos** (nervios y ventanas
+  apaisadas) o de **madera** (tablas verticales); en vivienda solo cuentan la madera y el ladrillo (un
+  bloque «de hormigón» va estucado). Un edificio emblemático sin material escrito cuya foto de referencia
+  muestra mucho vidrio azulado bajo el cielo se dibuja de muro cortina. Cada
   edificio toma una según su identificador en OSM, así dos generaciones dan lo mismo.
 - **Planta baja propia.** En vivienda, puerta y ventanas con reja (y portón de cochera en las casas);
   en oficinas, un acceso vidriado. Donde OSM dice que hay comercio siguen yendo las vitrinas.
@@ -395,6 +407,12 @@ Todo sale de lo que OpenStreetMap ya sabe del lugar, con reglas que valen en cua
   Lo mismo una tienda ancla en un edificio propio de más de 1.500 m², aunque OSM la marque solo como un
   punto o un área sin edificio encima. Un letrero grande solo va en un muro con al menos 15 m despejados
   delante: si el muro más cercano a la calle da a otro edificio, el nombre se corre a otro muro que se vea.
+- **Tótems.** El centro comercial y cada tienda grande con edificio propio llevan, si hay antejardín o
+  estacionamiento entre el edificio y la calle (12 m o más), un tótem con su logo por los dos lados, sobre
+  dos postes, a unos 10 m de la calle principal más cercana (no de un pasillo del estacionamiento).
+  `"shop_signs": {"totems": false}` los apaga.
+- **De noche brilla el logo.** Sobre un panel oscuro solo se encienden las letras, como las letras
+  corpóreas iluminadas; un panel claro es una caja de luz y brilla apenas, para que el logo se siga leyendo.
 - **Fachadas corporativas.** Un edificio entero de una sola marca (una tienda ancla con edificio propio, un
   local de cadena que ocupa todo el edificio) lleva bajo el alero una franja del color de su logo, como
   las fachadas de las cadenas; el letrero va bajo la franja. Con dos marcas o más no hay franja.
@@ -467,7 +485,12 @@ Más cosas que OSM ya anota, con la misma regla en todo el mundo (regla `details
 - **Lomos de toro** (`traffic_calming`): de lado a lado de la calzada, a franjas amarillas y negras.
 - **Pasos a nivel** (`railway=level_crossing`): una cruz de San Andrés a cada lado, antes de los rieles.
 - **Grifos** (`emergency=fire_hydrant`, del color de su `colour`), en la vereda aunque OSM los deje en la calle.
-- **Accesos al metro** (`railway=subway_entrance`): un poste con un cubo azul.
+- **Accesos al metro** (`railway=subway_entrance`): un poste con un cubo azul, con el logo de la red (`network:wikidata` u
+  `operator:wikidata` de la estación o del acceso, logo P154 de Wikidata) en las cuatro caras del cubo y el nombre
+  de la estación más cercana (a 400 m o menos) en una placa bajo él; si el acceso está dentro de un edificio, el
+  nombre va sobre el vano. Los andenes al aire libre llevan una placa con el nombre cada 45 m, legible desde el
+  andén y desde el tren, con el logo al lado (regla `station_signs`). Sin estación con nombre cerca no se inventa
+  ningún nombre.
 - **Nombres de calle**: en cada cruce de dos calles con nombre, un poste en una esquina con dos placas, cada
   una a lo largo de su calle. Azules por omisión, verdes en Estados Unidos, Canadá y Australia, blancas en
   el Reino Unido (`street_names` en `country_styles`). Los nombres se escriben sin tildes; uno en otra
@@ -517,6 +540,16 @@ mejor a la larga es agregarlo en OpenStreetMap, donde le sirve a todos.
   `--mapillary-token`, en la variable `MAPILLARY_TOKEN` o en el campo «Fotos de Mapillary» de la interfaz.
   La herramienta no trae ningún token: cada persona usa el suyo. No se escribe en el `.glb` ni en el
   `.json`; la interfaz lo guarda en el navegador solo si marcas «Recordarlo».
+
+De las fotos (de cualquiera de las dos fuentes) sale, además del color, lo que se ve en una columna
+vertical de cada fachada:
+
+- **Pisos:** el ritmo de ventanas y antepechos sobre la planta baja da la altura de piso (entre 2,6 y
+  4,5 m). Si OSM no trae `building:levels`, la fachada se dibuja con esa altura (`levels_from_photos`).
+- **Ventanas:** la fracción de la fachada que es hueco o vidrio elige el tipo de ventana de una vivienda:
+  mucha, ventanas apaisadas; poca, verticales chicas (`windows_from_photos`).
+- **Letreros:** el color saturado que domina entre 2,6 y 4,6 m, el letrero de la planta baja, pinta el
+  letrero de los locales sin logo de ese edificio, con letras blancas o negras según se lean mejor.
 
 ## Suelo y techos de catálogo
 
@@ -612,6 +645,13 @@ cercanía (hasta 250 m). De la ficha salen la altura y los pisos cuando OSM no l
 (ladrillo, piedra, vidrio…), el estilo arquitectónico y una **foto de referencia** de Wikimedia Commons.
 De esa foto se toma el color de la fachada, siempre que sea una foto exterior de día. El orden de
 confianza para el color es: etiqueta de OSM, foto de referencia, fotos de calle, paleta.
+La altura de Wikidata se lee normalizada (en metros aunque se haya cargado en pies).
+
+**Qué le falta a cada uno.** En el `.json`, cada edificio de `landmarks` trae `missing` (lo que no se
+supo: altura, material, color, forma del techo, enlace a Wikidata, con la etiqueta de OSM que lo diría),
+`data_score` (de 0 a 1) y `edit_url`, que abre el editor de OpenStreetMap justo ahí. Agregar esos datos
+en OSM mejora el mapa de todos, y la próxima generación ya los usa. Las `notes` avisan cuántos están
+incompletos.
 
 ![Centro histórico: fachadas de piedra en los edificios patrimoniales y vidrio en las torres](docs/emblematicos.jpg)
 
@@ -649,6 +689,11 @@ reglas que sirven en cualquier país (detalle en [docs/reglas.md](docs/reglas.md
   ortodoxo), cúpula sobre el crucero, portal y rosetón; mezquitas con cúpula sobre tambor y minaretes;
   pagodas y aleros en Asia oriental; shikhara en los templos hindúes. Si OSM ya dibuja la torre, se usa esa
   y recibe los vanos del campanario y su remate.
+  Una iglesia de planta redonda o muy irregular (circular, octogonal, en cruz muy abierta), que no tiene
+  nave que seguir, lleva el campanario en el contorno del lado de la calle, medio metido en el muro.
+  Las cúpulas y bulbos (`roof:shape=dome` u `onion`) sobre una planta redonda, típicamente una parte
+  de edificio dibujada en OSM, se dibujan como sólidos de revolución, lisos, y el bulbo ensanchado sobre
+  su base como uno de verdad, con pináculo.
 - **Rascacielos.** Retranqueos, vestíbulo de doble altura, aguja, antena o helipuerto, y una corona
   iluminada de noche.
 - **Centros comerciales.** Marquesina y acceso vidriado hacia la calle, el nombre en grande, bolardos,
@@ -1038,6 +1083,8 @@ un `.json` (`[[lat, lon], …]`) o un `.csv` (una fila `lat,lon` por punto). Adm
 | `--origin LAT,LON` | Origen geográfico común de todos los tramos. Usa el mismo en todas tus líneas para que calcen entre sí | el primer punto de la línea |
 | `--skip DESDE-HASTA[,…]` | Tramos que no se generan, como distancias en metros a lo largo de la línea (`1200-1850,4000-4600`): los túneles | nada |
 | `--skip-area ARCHIVO` | GeoJSON con polígonos que tampoco se generan | nada |
+| `--anchos DESDE-HASTA:ANCHO[,…]` | Otro ancho por lado en esos tramos (`1200-1850:350`); más angosto también vale. El cambio es gradual | nada |
+| `--ancho-viaducto METROS` | Ancho por lado donde la línea corre junto a una vía en puente o con `layer` sobre cero en OSM (tramos de 60 m o más): desde arriba se ve más lejos. Los tramos quedan en `corredor.json` (`elevated_m`) | 0 (igual que el resto) |
 | `--restart` | Rehacer todos los tramos aunque la carpeta ya tenga los de una corrida igual | no |
 | `--no-rails` | Sin vías, andenes ni viaductos (su franja queda libre, para poner los propios) | con vías |
 | `--lejania KM` | Relieve real alrededor de la franja hasta esta distancia, para el horizonte (0 lo apaga) | 60 |

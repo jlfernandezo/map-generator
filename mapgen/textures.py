@@ -287,6 +287,87 @@ def facade_brick(size: int = 1024) -> bytes:
     return _encode(arr)
 
 
+def facade_concrete(size: int = 1024) -> bytes:
+    """Hormigón a la vista con marcas de moldaje (tablas horizontales y perforaciones de amarre) y ventanas en franja."""
+    rng = np.random.default_rng(193)
+    cell = size // FACADE_BAYS
+    arr = np.full((size, size, 3), 182.0)
+    arr += _noise(rng, size, 9.0)[..., None] * 1.4
+    board = max(4, cell // 9)
+    for y in range(0, size, board):
+        arr[y : y + max(1, board // 10)] -= 16  # junta entre tablas
+        arr[y : y + board] += rng.uniform(-6, 6)  # cada tabla deja su tono
+    for floor in range(FACADE_FLOORS):
+        y = floor * cell
+        for bay in range(FACADE_BAYS):
+            x = bay * cell
+            for fx in (0.2, 0.5, 0.8):
+                cx_, cy_ = x + int(cell * fx), y + int(cell * 0.1)
+                arr[cy_ - 2 : cy_ + 2, cx_ - 2 : cx_ + 2] -= 45  # perforaciones de amarre
+        top, bottom = y + int(cell * 0.3), y + int(cell * 0.72)
+        for bay in range(FACADE_BAYS):
+            x = bay * cell
+            left, right = x + int(cell * 0.06), x + cell - int(cell * 0.06)
+            tone = float(rng.integers(32, 66))
+            arr[top:bottom, left:right] = (tone, tone + 8, tone + 16)
+            arr[top:bottom, right - max(2, cell // 60) : right] = 120.0  # montante metálico
+        arr[bottom : bottom + max(3, cell // 40)] -= 22  # sombra del alféizar
+        arr[y + int(cell * 0.86) : y + cell, :] -= 8  # chorreado bajo el antepecho
+    return _encode(arr)
+
+
+def facade_metal(size: int = 1024) -> bytes:
+    """Revestimiento de paneles metálicos con nervios y ventanas apaisadas: edificios modernos, galpones nuevos."""
+    rng = np.random.default_rng(197)
+    cell = size // FACADE_BAYS
+    arr = np.full((size, size, 3), 168.0)
+    arr[..., 2] += 8
+    rib = max(3, cell // 16)
+    for y in range(0, size, rib):
+        arr[y : y + max(1, rib // 3)] += 18  # nervio iluminado
+        arr[y + rib // 2 : y + rib // 2 + max(1, rib // 4)] -= 14
+    for x in range(0, size, cell * 2):
+        arr[:, x : x + max(2, cell // 70)] -= 30  # junta entre paneles
+    for floor in range(FACADE_FLOORS):
+        y = floor * cell
+        top, bottom = y + int(cell * 0.36), y + int(cell * 0.66)
+        for bay in range(FACADE_BAYS):
+            if (bay + floor) % 3 == 2:
+                continue  # paños ciegos alternados
+            x = bay * cell
+            left, right = x + int(cell * 0.08), x + cell - int(cell * 0.08)
+            tone = float(rng.integers(36, 70))
+            arr[top:bottom, left:right] = (tone, tone + 10, tone + 22)
+            arr[top - 3 : top, left:right] = 210.0
+    arr += _noise(rng, size, 5.0)[..., None]
+    return _encode(arr)
+
+
+def facade_wood(size: int = 1024) -> bytes:
+    """Tablas verticales de madera, cada una de su tono, con ventanas de marco blanco: casas y edificios de madera."""
+    rng = np.random.default_rng(199)
+    cell = size // FACADE_BAYS
+    arr = np.zeros((size, size, 3))
+    plank = max(5, cell // 10)
+    for x in range(0, size, plank):
+        tone = rng.uniform(0.82, 1.12)
+        arr[:, x : x + plank] = (150 * tone, 108 * tone, 74 * tone)
+        arr[:, x : x + max(1, plank // 8)] *= 0.62  # junta
+    grain = _noise(rng, size, 3.0, octaves=2)
+    arr += np.repeat(grain[:, :1], size, axis=1)[..., None] * 0.0 + grain[..., None] * 0.6
+    for floor in range(FACADE_FLOORS):
+        for bay in range(FACADE_BAYS):
+            x, y = bay * cell, floor * cell
+            left, right = x + int(cell * 0.28), x + cell - int(cell * 0.28)
+            top, bottom = y + int(cell * 0.2), y + int(cell * 0.72)
+            frame = max(3, cell // 36)
+            arr[top - frame : bottom + frame, left - frame : right + frame] = 236.0
+            tone = float(rng.integers(30, 64))
+            arr[top:bottom, left:right] = (tone, tone + 8, tone + 18)
+            arr[top:bottom, (left + right) // 2 - frame // 2 : (left + right) // 2 + frame // 2] = 236.0
+    return _encode(arr)
+
+
 SHOP_SIGNS = ((38, 84, 60), (150, 40, 36), (36, 62, 120), (226, 214, 180), (48, 48, 52), (196, 138, 40), (110, 50, 96), (230, 232, 230))
 
 
@@ -394,6 +475,9 @@ FACADE_STYLES = {
     "institutional": (facade_institutional, 4.2, 3.6, 0.8, 0.0),
     "retail": (facade_retail, 6.0, 6.0, 0.75, 0.0),
     "brick": (facade_brick, 3.4, 3.2, 0.9, 0.0),
+    "concrete": (facade_concrete, 4.0, 3.6, 0.85, 0.0),
+    "metal": (facade_metal, 5.0, 4.0, 0.45, 0.4),
+    "wood": (facade_wood, 3.0, 3.0, 0.8, 0.0),
 }
 
 
@@ -541,6 +625,7 @@ def fence(size: int = 256) -> bytes:
 NIGHT_WINDOWS = {
     "residential": (0.42, "warm"), "brick": (0.38, "warm"), "office": (0.16, "cool"), "industrial": (0.05, "cool"),
     "monumental": (0.12, "warm"), "institutional": (0.22, "cool"), "retail": (0.2, "mixed"),
+    "concrete": (0.22, "cool"), "metal": (0.1, "cool"), "wood": (0.4, "warm"),
 }
 
 

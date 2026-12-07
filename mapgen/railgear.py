@@ -5,7 +5,9 @@ Todo sale de OpenStreetMap y vale en cualquier país:
 * **Catenaria** en las vías con ``electrified=contact_line`` (y en los tranvías, salvo ``electrified=no|rail``):
   postes cada ``mast_spacing`` metros a un lado de la vía, en un lugar libre (ni sobre otra vía, ni en la calzada,
   ni dentro de un edificio), ménsula hasta el eje, hilo de contacto en zigzag y, en el tren, el cable sustentador
-  que cuelga entre poste y poste. Con ``electrified=rail`` (tercer riel) no hay nada en alto.
+  que cuelga entre poste y poste. Con ``electrified=rail`` (tercer riel) no hay nada en alto: el riel conductor
+  va a un costado de la vía, sobre aisladores y con su cubierta; con ``4th_rail``, además uno al medio.
+* **Viaducto**: sobre el parapeto de hormigón de un puente ferroviario, un pasamanos de acero con sus postes.
 * **Desvío** (``railway=switch``): el motor de agujas, una caja junto a la vía.
 * **Tope** (``railway=buffer_stop``): marco de acero con la placa roja y blanca, atravesado al final de la vía.
 * **Señal** (``railway=signal``): poste con su cabezal y dos luces, del lado y en el sentido que dicen
@@ -45,6 +47,8 @@ class Gear:
     buffer_stops: int = 0
     signals: int = 0
     level_crossings: int = 0
+    third_rail_m: float = 0.0
+    railing_m: float = 0.0
 
 
 def electrified(track) -> bool:
@@ -248,7 +252,73 @@ def items(tracks: list, nodes: list, gear: Gear, rule: dict, roads: list, right_
             gear.level_crossings += 1
 
 
-def build(tracks: list, nodes: list, rules: dict, roads: list, right_hand: bool, blocked) -> Gear:
+THIRD_RAIL_OFFSET = 0.75  # m del eje del riel más cercano al eje del riel conductor
+INSULATOR_EVERY = 5.0
+RAILING_LIFT = 0.25  # pasamanos sobre el parapeto
+RAILING_POST_EVERY = 2.5
+
+
+def third_rail(tracks: list, gear: Gear) -> None:
+    """Riel conductor a un costado de las vías con ``electrified=rail`` (y otro al medio con ``4th_rail``)."""
+    mesh = gear.meshes["RailGear"]
+    for track in tracks:
+        value = str(track.tags.get("electrified", "")).lower()
+        if value not in ("rail", "4th_rail") or track.s is None or track.xy is None or len(track.xy) < 2:
+            continue
+        xy, top = np.asarray(track.xy, dtype=float), np.asarray(track.rail_top, dtype=float)
+        d = np.gradient(xy, axis=0)
+        d /= np.maximum(np.linalg.norm(d, axis=1, keepdims=True), 1e-9)
+        left = np.column_stack([-d[:, 1], d[:, 0]])
+        side = 1.0 if track.osm_id % 2 == 0 else -1.0  # siempre del mismo lado en una vía, sin importar el país
+        offsets = [side * (track.gauge / 2 + THIRD_RAIL_OFFSET)] + ([0.0] if value == "4th_rail" else [])
+        for off in offsets:
+            path = np.column_stack([xy + left * off, top + 0.06])
+            props.tube(mesh, path, 0.045, 4, STEEL)
+            if off != 0.0:  # la cubierta de seguridad, encima y un poco más ancha
+                props.tube(mesh, path + np.array([0.0, 0.0, 0.1]), 0.07, 4, (0.85, 0.78, 0.35))
+            length = float(np.sum(np.linalg.norm(np.diff(xy, axis=0), axis=1)))
+            gear.third_rail_m += length
+            s = np.concatenate([[0.0], np.cumsum(np.linalg.norm(np.diff(xy, axis=0), axis=1))])
+            for at in np.arange(INSULATOR_EVERY / 2, length, INSULATOR_EVERY):
+                i = int(min(np.searchsorted(s, at), len(xy) - 1))
+                c = xy[i] + left[i] * off
+                add_oriented_box(mesh, c, d[i], 0.08, 0.06, top[i] - 0.15, top[i] + 0.02, (0.35, 0.33, 0.3))
+
+
+def viaduct_railings(spans: list, gear: Gear) -> None:
+    """Pasamanos de acero sobre el parapeto de los puentes ferroviarios, con un poste cada ``RAILING_POST_EVERY`` m."""
+    from .bridges import LEDGE, PARAPET
+
+    mesh = gear.meshes["RailGear"]
+    for span in spans:
+        if span.kind != "rail":
+            continue
+        inside = np.asarray(span.inside, dtype=bool)
+        seg_in = np.r_[inside, False] | np.r_[False, inside]  # la muestra toca un tramo dentro del área
+        for side, width in ((1.0, span.walk_left), (-1.0, span.walk_right)):
+            on = np.asarray(span.on_bridge, dtype=bool) & seg_in
+            open_side = span.open_left if side > 0 else span.open_right
+            if open_side is not None:
+                on &= ~np.asarray(open_side, dtype=bool)  # ahí sigue otro tablero pegado: sin baranda
+            across = side * (span.half + width + LEDGE / 2)
+            path_xy = span.xy + across[:, None] * span.left
+            path_z = span.z + PARAPET + RAILING_LIFT
+            runs = np.split(np.arange(len(on)), np.flatnonzero(np.diff(on.astype(int))) + 1)
+            for run in runs:
+                if len(run) < 2 or not on[run[0]]:
+                    continue
+                path = np.column_stack([path_xy[run], path_z[run]])
+                props.tube(mesh, path, 0.03, 4, STEEL)
+                seg = np.linalg.norm(np.diff(path[:, :2], axis=0), axis=1)
+                length = float(seg.sum())
+                gear.railing_m += length
+                s = np.concatenate([[0.0], np.cumsum(seg)])
+                for at in np.arange(0.0, length + 1e-6, RAILING_POST_EVERY):
+                    p = np.array([np.interp(at, s, path[:, 0]), np.interp(at, s, path[:, 1]), np.interp(at, s, path[:, 2])])
+                    props.tube(mesh, [p - np.array([0.0, 0.0, RAILING_LIFT]), p], 0.02, 4, STEEL)
+
+
+def build(tracks: list, nodes: list, rules: dict, roads: list, right_hand: bool, blocked, spans=None) -> Gear:
     rule = rules["rail_gear"]
     gear = Gear(meshes={name: MeshBuilder() for name in ("CatenaryMasts", "CatenaryWires", "RailGear", "LampsRed", "LampsGreen")})
     if not rule.get("enabled", True):
@@ -259,5 +329,9 @@ def build(tracks: list, nodes: list, rules: dict, roads: list, right_hand: bool,
         shapely.prepare(blocked)
     if rule.get("catenary", True):
         catenary(usable, gear, rule, blocked, others)
+    if rule.get("third_rail", True):
+        third_rail(usable, gear)
+    if spans and rule.get("viaduct_railings", True):
+        viaduct_railings(spans, gear)
     items(usable, nodes, gear, rule, roads, right_hand, blocked)
     return gear

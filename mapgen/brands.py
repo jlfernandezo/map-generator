@@ -231,10 +231,13 @@ def fetch_logos(fetcher: Fetcher, qids, width: int = 512) -> dict[str, Logo]:
 def atlas(logos: list[Logo]) -> tuple[bytes, bytes]:
     """Atlas con un logo por casillero cuadrado, cada uno sobre su panel. Fija ``uv`` y ``aspect`` de cada logo.
 
-    Devuelve el atlas en PNG y su versión para el brillo nocturno en JPEG."""
+    Devuelve el atlas en PNG y su versión para el brillo nocturno en JPEG. De noche brilla el logo, no el panel
+    entero: sobre un panel oscuro solo se encienden las letras (como las letras corpóreas iluminadas); un panel claro
+    es una caja de luz y brilla apenas, para que el logo se siga leyendo."""
     cols = max(1, int(np.ceil(np.sqrt(len(logos)))))
     rows = max(1, -(-len(logos) // cols))
     sheet = Image.new("RGB", (cols * CELL, rows * CELL), (40, 40, 40))
+    night = Image.new("RGB", sheet.size, (0, 0, 0))
     for k, logo in enumerate(logos):
         x0, y0 = (k % cols) * CELL, (k // cols) * CELL
         w, h = logo.image.size
@@ -249,13 +252,17 @@ def atlas(logos: list[Logo]) -> tuple[bytes, bytes]:
         art = logo.image.resize((max(1, int(round(w * scale))), max(1, int(round(h * scale)))), Image.LANCZOS)
         panel.paste(art, ((bw - art.width) // 2, (bh - art.height) // 2), art)
         sheet.paste(panel, (bx, by))
+        light_panel = float(np.mean(logo.panel)) >= 170
+        lit = Image.new("RGB", (bw, bh), tuple(int(c * 0.3) for c in logo.panel) if light_panel else (0, 0, 0))
+        lit.paste(art, ((bw - art.width) // 2, (bh - art.height) // 2), art)
+        night.paste(lit, (bx, by))
         W, H = sheet.size
         inset = 1.0  # medio píxel adentro para que el filtrado no traiga el gris vecino
         logo.uv = ((bx + inset) / W, (by + inset) / H, (bx + bw - inset) / W, (by + bh - inset) / H)
         logo.aspect = bw / bh
     out, glow = io.BytesIO(), io.BytesIO()
     sheet.save(out, "PNG", optimize=True)
-    sheet.save(glow, "JPEG", quality=80)
+    night.save(glow, "JPEG", quality=85)
     return out.getvalue(), glow.getvalue()
 
 

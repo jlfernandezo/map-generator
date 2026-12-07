@@ -63,7 +63,10 @@ DEFAULT_RULES: dict = {
     # Matas de pasto sobre parques y prados: una cada ``spacing`` metros, hasta ``max``.
     "grass": {"enabled": True, "spacing": 1.2, "max": 12000},
     # Letreros con el nombre de cada local y toldos sobre algunas vitrinas.
-    "shop_signs": {"max": 160, "awnings": True, "logos": True, "brand_bands": True, "institutions": True},  # logos: el de la marca (Wikidata); brand_bands: franja del color de la marca; institutions: logo de universidades, hospitales…
+    # Letreros de estaciones (ver ``mapgen.stations``): nombre de la estación en el tótem o la fachada de cada acceso
+    # y placas en los andenes cada ``board_every`` metros; logos: el de la red o del operador (Wikidata).
+    "station_signs": {"enabled": True, "logos": True, "board_every": 45.0},
+    "shop_signs": {"max": 160, "awnings": True, "logos": True, "brand_bands": True, "institutions": True, "totems": True},  # logos: el de la marca (Wikidata); brand_bands: franja del color de la marca; institutions: logo de universidades, hospitales…
     # Autos estacionados (solo con --parked-cars): cuántos como máximo y qué fracción de los puestos se ocupa.
     "parked_cars": {"max": 500, "occupancy": 0.6},
     # Mobiliario menor: basureros, bicicleteros, buzones y bebederos de OSM; y un basurero junto a los
@@ -76,7 +79,7 @@ DEFAULT_RULES: dict = {
     "portals": {"enabled": True},
     # Trincheras (``cutting``) y terraplenes (``embankment``) de OSM: el terreno se excava o se rellena bajo la vía.
     # Catenarias, desvíos, topes, señales y pasos a nivel de las vías férreas (ver ``mapgen.railgear``).
-    "rail_gear": {"enabled": True, "catenary": True, "mast_spacing": 50.0, "tram_mast_spacing": 30.0, "max_masts": 3000},
+    "rail_gear": {"enabled": True, "catenary": True, "third_rail": True, "viaduct_railings": True, "mast_spacing": 50.0, "tram_mast_spacing": 30.0, "max_masts": 3000},
     "earthworks": {"enabled": True, "cutting_depth": 5.0, "embankment_height": 4.0, "road_share": 0.7, "slope": 1.5,
                    "rail_grade": 0.03, "road_grade": 0.06},
     "details": {"enabled": True, "osm": True, "max_headstones": 3000, "house_numbers": True},
@@ -191,6 +194,7 @@ DEFAULT_RULES: dict = {
         "sleeper_colour": [0.62, 0.61, 0.58],  # hormigón; para madera, algo como [0.30, 0.22, 0.16]
         "platform_height": 0.9,    # andén de tren o metro, sobre el riel
         "tram_platform_height": 0.3,
+        "platform_roofs": True,    # techo propio sobre los andenes con ``covered``/``shelter`` que no están bajo un edificio
         "platform_width": 3.0,     # cuando OSM dibuja el andén como una línea
         "platform_edge": "yellow", # franja de seguridad al borde del andén: "yellow", "white" o "none"
     },

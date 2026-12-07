@@ -46,6 +46,10 @@ def _add_corridor(sub) -> None:
     p.add_argument("--skip", default="", metavar="DESDE-HASTA[,…]",
                    help="Tramos que no se generan, como distancias en metros a lo largo de la línea (ej. 1200-1850,4000-4600): los túneles")
     p.add_argument("--skip-area", metavar="ARCHIVO", help="GeoJSON con polígonos que tampoco se generan")
+    p.add_argument("--anchos", "--widths", default="", metavar="DESDE-HASTA:ANCHO[,…]", dest="widths",
+                   help="Otro ancho por lado en esos tramos (metros a lo largo de la línea), por ejemplo 1200-1850:350")
+    p.add_argument("--ancho-viaducto", "--viaduct-width", type=float, default=0.0, metavar="METROS", dest="viaduct_width",
+                   help="Ancho por lado donde la línea va en puente o en alto según OSM, que se ve más lejos (0: igual que el resto)")
     p.add_argument("--restart", action="store_true", help="Rehacer todos los tramos aunque la carpeta ya tenga los de una corrida igual")
     p.add_argument("--lejania", "--backdrop", type=float, default=60.0, metavar="KM", dest="backdrop",
                    help="Relieve real alrededor de la franja hasta esta distancia, para el horizonte (60; 0 lo apaga)")
@@ -280,6 +284,7 @@ def main(argv: list[str] | None = None) -> int:
                 corridor.parse_ranges(args.skip),
                 corridor.parse_polygons(Path(args.skip_area).read_text(encoding="utf-8")) if args.skip_area else None,
                 args.restart, progress, backdrop_km=args.backdrop, far_buildings_km=args.far_buildings,
+                widths=corridor.parse_widths(args.widths), viaduct_width=args.viaduct_width,
             )  # fmt: skip
             summary = {k: v for k, v in summary.items() if k != "pieces"} | {"pieces": len(summary["pieces"])}
         else:

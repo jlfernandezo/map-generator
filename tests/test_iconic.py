@@ -195,3 +195,28 @@ def test_grandstand_rises_away_from_pitch():
     pos, *_ = p.solid.arrays()
     near, far = pos[pos[:, 1] < 4, 2], pos[pos[:, 1] > 16, 2]
     assert near.mean() < far.mean()
+
+
+def test_round_church_gets_tower_on_street_side():
+    from shapely.geometry import Point
+
+    circle = Point(0, 0).buffer(30)
+    p = iconic.church(circle, 0.0, 18.0, 22.0, None, {"building": "church"}, np.array([0.8, 0.8, 0.8]), False, road_point=(80.0, 0.0),
+                      total_height=60.0)  # fmt: skip
+    assert p.counts.get("odd_plan") == 1 and len(p.towers) == 1
+    x, y = p.towers[0][0].centroid.coords[0]
+    assert x > 20.0 and abs(y) < 2.0  # en el borde del lado de la calle, no en un eje cualquiera
+    assert iconic.church(circle, 0.0, 18.0, 22.0, None, {}, np.ones(3), False, road_point=(80.0, 0.0), towers_in_osm=True).towers == []
+
+
+def test_onion_roof_is_revolved_and_bulges():
+    from shapely.geometry import Point
+
+    from mapgen.gltf import MeshBuilder
+
+    m = MeshBuilder()
+    iconic.revolved_roof(m, Point(5, 5).buffer(4), 20.0, 9.0, "onion", np.ones(3))
+    pos = m.arrays()[0]
+    assert np.hypot(pos[:, 0] - 5, pos[:, 1] - 5).max() > 4.2  # el bulbo es más ancho que su base
+    assert abs(pos[:, 2].min() - 20.0) < 0.1 and pos[:, 2].max() > 29.0
+    assert iconic.roundness(Point(0, 0).buffer(10)) > 0.98 and iconic.roundness(box(0, 0, 20, 10)) < 0.75

@@ -21,7 +21,7 @@ from shapely.ops import nearest_points, unary_union
 from . import extras as city_extras, footprints as ml_footprints
 from . import catalog as material_catalog
 from . import barriers, climate, facades, ground, iconic, landmarks, layers, lod, photos, props, textures
-from . import boats, brands, colliders, places, portals as tunnel_portals, roadgraph, streetlife
+from . import boats, brands, colliders, places, portals as tunnel_portals, roadgraph, stations, streetlife
 from . import tiles as tile_export
 from . import airfield as airfield_marks
 from . import harbour_art
@@ -138,6 +138,10 @@ def _godot(x: float, y: float, z: float) -> list[float]:
 
 
 WARM_CLIMATES = {"tropical_wet", "tropical_dry", "arid_hot"}  # sin chimeneas
+
+
+TOTEM_STREETS = {"motorway", "trunk", "primary", "secondary", "tertiary", "unclassified", "residential",
+                 "motorway_link", "trunk_link", "primary_link", "secondary_link", "tertiary_link"}
 
 
 def _hash(value: int, salt: int) -> float:
@@ -982,7 +986,9 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                 shop_signs.setdefault(j, []).append((point, len(texts), osm_id, trade, logo, anchor))
                 sign_tags[osm_id] = tags
                 texts.append(text or "")
-                seeds.append(int(_hash(osm_id, 43) * 1000))
+                seen_sign = (records[j].get("photo") or {}).get("sign_colour") if logo is None else None
+                # El color del letrero que se ve en las fotos de la planta baja, si lo hay.
+                seeds.append(tuple(float(c) for c in seen_sign) if seen_sign is not None else int(_hash(osm_id, 43) * 1000))
                 if logo is not None:
                     logo.users.append(osm_id)
             if texts:
@@ -1032,6 +1038,16 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
         roads_for_icons: list = []
         icon_rows: list = []
         brand_rows: list = []  # letreros con logo: dónde quedaron y hacia dónde miran
+
+        totem_done: set = set()
+        totem_lines: list = []
+
+        def totem_streets():
+            """Las calles por donde pasa la gente (no los pasillos de un estacionamiento ni las veredas)."""
+            if not totem_lines:
+                main = [f.geom for f in features if f.kind == "road" and f.tags.get("highway") in TOTEM_STREETS]
+                totem_lines.append(unary_union(main) if main else None)
+            return totem_lines[0]
 
         def brand_row(logo, kind_, centre, out, z0, wide, tall, shop_id, tags):
             brand_rows.append({"kind": kind_, "name": tags.get("brand") or tags.get("name", ""), "wikidata": logo.qid, "logo": logo.file,
@@ -1104,20 +1120,22 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                 style = "office"
             if lm:
                 style = landmarks.facade_style(lm, feat.tags, style)
-            elif "brick" in feat.tags.get("building:material", "").lower():
-                style = "brick"
+            elif landmarks.material_style(feat.tags):
+                style = landmarks.material_style(feat.tags)
             rec["style"] = style
             colour = layers.building_colour(feat.tags, feat.osm_id, style)
             if style == "brick":
                 colour = np.array([0.50, 0.22, 0.15], dtype=np.float32) * (0.85 + 0.3 * _hash(feat.osm_id, 4))
+            elif style in ("concrete", "metal", "wood"):  # la textura trae el color del material; solo varía el tono
+                colour = np.full(3, 0.88 + 0.12 * _hash(feat.osm_id, 4), dtype=np.float32)
             tagged = feat.tags.get("building:colour") or feat.tags.get("building:color")
             rec["colour_source"] = "osm" if tagged else "paleta"
             if tagged:
                 colour = layers.building_colour(feat.tags, feat.osm_id, style)
-            elif style != "office":
+            elif style not in ("office", "concrete", "metal", "wood"):  # esos llevan el color de su material
                 if lm and lm.colour is not None:
                     colour, rec["colour_source"] = lm.colour.astype(np.float32), "foto de referencia"
-                elif photo:
+                elif photo and photo.get("colour") is not None:
                     colour, rec["colour_source"] = photo["colour"].astype(np.float32), "fotos de calle"
                     stats["buildings_with_photo_colour"] += 1
                 # Sin material en OSM, un muro del color del ladrillo visto en fotos se dibuja de ladrillo.
@@ -1169,6 +1187,11 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             # Con focos solo lo que de verdad se ilumina así: templos, palacios, museos; no una torre de 200 m.
             lit = bool(lm) and not lm.inherited and lm.category in ("worship", "heritage", "civic", "museum", "stadium") and height <= 80.0
             details["floodlit"] += int(lit and opts.night_lights)
+            seen_level = photo.get("level_height") if photo and not lm and style in ("residential", "office", "brick", "retail", "institutional") else None
+            if seen_level and photos.LEVEL_RANGE[0] <= seen_level <= photos.LEVEL_RANGE[1]:
+                if not feat.tags.get("building:levels"):  # con pisos en OSM, el alto de piso ya lo dicen ellos
+                    level_height = float(seen_level)
+                    details["levels_from_photos"] = details.get("levels_from_photos", 0) + 1
             floors_here = max(1, round((eave - ref) / level_height))
             variant = 0
             if opts.facade_details and not lm and style in facades.VARIANTS:
@@ -1176,6 +1199,11 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                 if style == "office":
                     # El muro cortina es de torres; lo bajo suele ser de franjas o de retícula de hormigón.
                     variant = 0 if height > 40 or (photo and photo["glass"]) else int(pick * 3)
+                elif photo and photo.get("window_ratio") is not None and style == "residential":
+                    # Lo que muestran las fotos: mucho hueco, ventanas apaisadas; poco, ventanas verticales chicas.
+                    ratio = photo["window_ratio"]
+                    variant = 2 if ratio >= 0.42 and floors_here >= 2 else 0 if ratio <= 0.24 else (1 if floors_here >= 3 else 0)
+                    details["windows_from_photos"] = details.get("windows_from_photos", 0) + 1
                 elif floors_here >= 3:
                     variant = int(pick * 3)
                 else:
@@ -1296,6 +1324,32 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                             streetlife.add_sign(trim(home, sign_material), centre, along, out, wide, z0, streetlife.sign_uv(cell, len(texts)))
                         which = "mall_signs" if shop_id == feat.osm_id else "institution_signs" if institution else "anchor_signs"
                         details[which] = details.get(which, 0) + 1
+                        # Tótem junto a la calle con el logo: el del mall, o el de una tienda grande con edificio propio.
+                        if logo is not None and not institution and number not in totem_done and rules["shop_signs"].get("totems", True) \
+                                and (shop_id == feat.osm_id or big_store(number)) and totem_streets() is not None:  # fmt: skip
+                            on_road, on_wall = nearest_points(totem_streets(), poly.exterior)
+                            gap = on_road.distance(on_wall)
+                            if gap >= 12.0:  # hay antejardín o estacionamiento entre la calle y el edificio
+                                d = np.array([on_wall.x - on_road.x, on_wall.y - on_road.y]) / gap
+                                spot = np.array([on_road.x, on_road.y]) + d * min(10.0, gap * 0.45)
+                                if clear_of_buildings(-1)(*spot) and sign_area.contains(Point(*spot)):
+                                    totem_done.add(number)
+                                    face = np.array([-d[1], d[0]])  # de frente a quien pasa por la calle
+                                    zg = float(hf.sample(spot[0], spot[1]))
+                                    t_wide = float(min(4.0, 2.2 * logo.aspect))
+                                    t_tall = t_wide / logo.aspect
+                                    t_z0 = zg + 7.5
+                                    pole = trim(home, material("TotemPoles", roughness=0.5, metallic=0.6))
+                                    for side in (-1.0, 1.0):
+                                        props.tube(pole, [[*(spot + np.array([face[1], -face[0]]) * side * t_wide * 0.35), zg - 0.3],
+                                                          [*(spot + np.array([face[1], -face[0]]) * side * t_wide * 0.35), t_z0 + t_tall]],
+                                                   0.16, 8, np.array([0.55, 0.56, 0.58], dtype=np.float32))  # fmt: skip
+                                    along_t = np.array([face[1], -face[0]])
+                                    for facing in (face, -face):
+                                        a_ = along_t if facing is face else -along_t
+                                        streetlife.add_sign(trim(home, logo_material), spot - facing * 0.15, a_, facing, t_wide, t_z0, logo.uv, tall=t_tall)
+                                    brand_row(logo, "totem", spot, face, t_z0, t_wide, t_tall, shop_id, sign_tags.get(shop_id, {}))
+                                    details["totems"] = details.get("totems", 0) + 1
                         continue
                     if anchor or institution:
                         continue
@@ -1434,6 +1488,13 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                     else:
                         target, uv_fn = builder(index, roof_mat()), (lambda v: v / 6.0)
                         tint = roof_tint if roof_tint is not None else colour * 0.9
+                    if rise > 0 and shape in ("dome", "onion") and iconic.roundness(roof_poly) >= 0.78:
+                        if index == home:  # cúpula o bulbo redondo: sólido de revolución, liso
+                            layers.add_flat_roof(target, roof_part, eave, uv_fn, tint, poly)  # el anillo entre el muro y el bulbo
+                            iconic.revolved_roof(target, roof_poly, eave, rise, shape,
+                                                 np.asarray(tint if tint is not None else colour * 0.9, dtype=np.float32))  # fmt: skip
+                            details["revolved_roofs"] = details.get("revolved_roofs", 0) + 1
+                        continue
                     if rise > 0:
                         steep = (walls, colour, bay_width, level_height) if rise >= 8.0 and index == home else None
                         details["steep_roofs_as_facade"] = details.get("steep_roofs_as_facade", 0) + int(
@@ -1574,12 +1635,15 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             streets.props = {kind: piece.rows_inside(rows) for kind, rows in streets.props.items()}
             streets.signs = piece.rows_inside(streets.signs)
             streets.lines = piece.clip_lines(streets.lines)
-        railway = railways.build(tracks, features, hf, area, rules, drape_cell, streets, water_geom)
+        railway = railways.build(tracks, features, hf, area, rules, drape_cell, streets, water_geom,
+                                 roofs=unary_union(footprints) if footprints else None)
         if opts.rails:
             streets.meshes.update(railway.meshes)
         # Sobre las vías y los andenes, igual que sobre un puente, no se planta ni se cierra nada.
         streets.decks = unary_union([streets.decks, railway.footprint])
         stats["rail_m"], stats["platforms"] = (int(round(railway.length)), railway.platforms) if opts.rails else (0, 0)
+        if opts.rails and railway.canopies:
+            stats["platform_roofs"] = railway.canopies
         if opts.rails and tracks and rules["rail_gear"]["enabled"]:
             # Catenarias, desvíos, topes, señales y pasos a nivel: los nodos vienen en una consulta aparte y opcional.
             rail_nodes = [row for row in fetch_rail_items(fetcher, *geo_box, proj) if area.contains(row[1])]
@@ -1590,7 +1654,8 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                                and f.geom.geom_type == "Point" and area.contains(f.geom) and (round(f.geom.x, 1), round(f.geom.y, 1)) not in seen_nodes]  # fmt: skip
             street_ways = [w for w in (classify_way(f, rules) for f in features if f.kind == "road" and isinstance(f.geom, LineString)) if w is not None and w.kind == "road"]
             no_mast = unary_union([g for g in (streets.carriage, *footprints) if g is not None and not g.is_empty]) if footprints or streets.carriage is not None else None
-            gear = railgear.build(tracks, rail_nodes, rules, street_ways, rules.get("driving_side", "right") == "right", no_mast)
+            gear = railgear.build(tracks, rail_nodes, rules, street_ways, rules.get("driving_side", "right") == "right", no_mast,
+                                  spans=railway.spans)
             glow = {"LampsRed": (1.0, 0.08, 0.04), "LampsGreen": (0.15, 1.0, 0.3)}
             gear_prims = []
             for name, mesh in gear.meshes.items():
@@ -1606,6 +1671,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             if gear_prims:
                 nodes.append(Node("RailGear", gear_prims))
             rules["details"]["_level_crossings_drawn"] = True  # la cruz de San Andrés ya va con el resto del paso
+            stats.update({k: int(round(v)) for k, v in (("third_rail_m", gear.third_rail_m), ("viaduct_railing_m", gear.railing_m)) if v})
             stats.update(catenary_masts=gear.masts, switches=gear.switches, buffer_stops=gear.buffer_stops, rail_signals=gear.signals,
                          level_crossings=gear.level_crossings)  # fmt: skip
         asphalt = ("asphalt", lambda: dict(image=textures.asphalt(), repeat=True, roughness=0.9))
@@ -1638,6 +1704,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             "PlatformEdges": ("Markings", paint, False),
             "Embankments": ("Embankments", None, True),
             "TramGrass": ("TramGrass", None, True),
+            "PlatformRoofs": ("PlatformRoofs", dict(roughness=0.5, metallic=0.4, double_sided=True), True),
         }
         stats["bridges"], stats["rail_bridges"] = len(streets.spans), len(railway.spans) if opts.rails else 0
         for name, mesh in streets.meshes.items():
@@ -1810,6 +1877,91 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                 for kind, rows in streets.props.items():
                     streets.props[kind] = [row for row in rows if not details_keep.contains(Point(row[0], row[1]))]
             stats.update({k: v for k, v in street_made["counts"].items() if v})
+            # Nombre de la estación y logo de la red en los accesos y en los andenes (ver ``mapgen.stations``).
+            st_rule = rules.get("station_signs", {})
+            st_platforms = railway.platform_spots if opts.rails else []
+            if st_rule.get("enabled", True) and (street_made["entrances"] or st_platforms):
+                st_pad = stations.REACH / 111000.0
+                st_known = stations.fetch(fetcher, geo_box[0] - st_pad, geo_box[1] - st_pad / max(0.2, math.cos(math.radians(opts.lat))),
+                                          geo_box[2] + st_pad, geo_box[3] + st_pad / max(0.2, math.cos(math.radians(opts.lat))), proj)  # fmt: skip
+                st_rows = []  # (tipo, x, y, z, hacia afuera, en fachada, nombre, Q de la red)
+                for ex, ey, ez, eout, inside, ef in street_made["entrances"]:
+                    st_tags = stations.station_for(Point(ex, ey), st_known)
+                    st_rows.append(("entrance", ex, ey, ez, eout, inside, stations.name_of(ef.tags, st_tags), stations.network_qids(ef.tags, st_tags)))
+                for st_poly, st_top, st_tags_own in st_platforms:
+                    st_tags = stations.station_for(st_poly.centroid, st_known)
+                    st_name = stations.name_of(st_tags_own, st_tags)
+                    for st_c, st_along in stations.board_spots(st_poly, float(st_rule.get("board_every", stations.BOARD_EVERY))):
+                        if own_area.contains(Point(*st_c)):
+                            st_rows.append(("platform", st_c[0], st_c[1], float(np.atleast_1d(st_top(np.array([st_c[0]]), np.array([st_c[1]])))[0]),
+                                            st_along, False, st_name, stations.network_qids(st_tags_own, st_tags)))  # fmt: skip
+                st_logos: dict = {}
+                st_asks = {q for row in st_rows for q in row[7]}
+                if st_asks and st_rule.get("logos", True):
+                    try:
+                        st_logos = brands.fetch_logos(fetcher, st_asks)
+                    except (FetchError, OSError, ValueError) as exc:
+                        notes.append(f"No se pudieron leer los logos de las redes de transporte: {exc}")
+                st_names = sorted({row[6] for row in st_rows if row[6]})
+                st_used = [st_logos[q] for q in sorted(st_logos)]
+                st_poles, st_boards, st_marks = MeshBuilder(), MeshBuilder(), MeshBuilder()
+                if st_names:
+                    st_sheet, st_glow = streetlife.sign_atlas(st_names, [stations.SIGN_SEED] * len(st_names))
+                if st_used:
+                    st_logo_sheet, st_logo_glow = brands.atlas(st_used)
+                st_count = {"station_name_boards": 0, "station_logos": 0}
+                for kind_, sx, sy, sz, sdir, inside, sname, sq in st_rows:
+                    slogo = next((st_logos[q] for q in sq if q in st_logos), None)
+                    suv = streetlife.sign_uv(st_names.index(sname), len(st_names)) if sname else None
+                    centre = np.array([sx, sy])
+                    if kind_ == "platform":
+                        if suv is None:
+                            continue
+                        z0 = sz + stations.BOARD_LIFT
+                        stations.board_poles(st_poles, centre, sdir, sz, z0 + stations.BOARD_HEIGHT, stations.BOARD_WIDTH)
+                        stations.two_faces(lambda *a: streetlife.add_sign(st_boards, *a[:5], a[5], tall=a[6]), centre, sdir,
+                                           stations.BOARD_WIDTH, z0, suv, stations.BOARD_HEIGHT)  # fmt: skip
+                        st_count["station_name_boards"] += 1
+                        if slogo is not None:  # el logo de la red, al lado de la placa
+                            l_wide = stations.BOARD_HEIGHT * 1.2 * min(2.5, slogo.aspect)
+                            l_c = centre + np.asarray(sdir) * (stations.BOARD_WIDTH / 2 + l_wide / 2 + 0.1)
+                            stations.two_faces(lambda *a: streetlife.add_sign(st_marks, *a[:5], a[5], tall=a[6]), l_c, sdir,
+                                               l_wide, z0 - 0.05, slogo.uv, l_wide / slogo.aspect)  # fmt: skip
+                            stations.board_poles(st_poles, l_c, sdir, sz, z0 - 0.05, l_wide * 0.3)
+                            st_count["station_logos"] += 1
+                        continue
+                    along = np.array([sdir[1], -sdir[0]])  # a lo largo de la fachada o de la vereda
+                    if inside:  # sobre el vano del acceso en la fachada (ver ``extras.subway_doorway``)
+                        if suv is not None:
+                            streetlife.add_sign(st_boards, centre + sdir * 0.13, along, sdir, 2.2, sz + 3.35, suv, tall=0.45)
+                            st_count["station_name_boards"] += 1
+                        if slogo is not None:
+                            l_tall = 0.38
+                            streetlife.add_sign(st_marks, centre + sdir * 0.52 - along * 0.75, along, sdir, l_tall * slogo.aspect, sz + 2.81, slogo.uv, tall=l_tall)
+                            st_count["station_logos"] += 1
+                        continue
+                    # Tótem junto a la vereda (ver ``extras.subway_totem``): el logo en el cubo y el nombre bajo él.
+                    if slogo is not None:
+                        stations.cube_faces(lambda *a: streetlife.add_sign(st_marks, *a[:5], a[5], tall=a[6]), centre, sz + 2.72, slogo.uv)
+                        st_count["station_logos"] += 1
+                    if suv is not None:
+                        stations.two_faces(lambda *a: streetlife.add_sign(st_boards, *a[:5], a[5], tall=a[6]), centre, along, 1.6, sz + 2.15, suv, 0.4)
+                        st_count["station_name_boards"] += 1
+                st_prims = []
+                if not st_poles.empty:
+                    st_prims.append((st_poles, material("Props", roughness=0.55, metallic=0.3)))
+                if not st_boards.empty:
+                    glow = dict(emissive=(1.0, 1.0, 1.0), emissive_image=st_glow, emissive_strength=0.9) if opts.night_lights else {}
+                    st_prims.append((st_boards, material("StationNames", image=st_sheet, image_mime="image/png", roughness=0.5, **glow)))
+                if not st_marks.empty:
+                    glow = dict(emissive=(1.0, 1.0, 1.0), emissive_image=st_logo_glow, emissive_strength=0.9) if opts.night_lights else {}
+                    st_prims.append((st_marks, material("StationLogos", image=st_logo_sheet, image_mime="image/png", roughness=0.5, **glow)))
+                    used_logos = used_logos + [l for l in st_used if l.qid not in {u.qid for u in used_logos}]
+                if st_prims:
+                    nodes.append(Node("StationSigns", st_prims))
+                stats.update({k: v for k, v in st_count.items() if v})
+                if st_names:
+                    stats["station_names"] = st_names
         built_up = city_extras.build_structures(details, features, hf, own_area, records if opts.buildings else None, ground_xy, opts.lat > 0, built)
         if not built_up["objects"].empty or not built_up["steps"].empty:
             prims = [(m, material("CityDetails", roughness=0.7)) for m in (built_up["objects"], built_up["steps"]) if not m.empty]
@@ -2648,6 +2800,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                 "architectural_styles": lm.styles,
                 "reference_photo": lm.page_url,
                 "more_photos": "https://commons.wikimedia.org/wiki/Category:" + lm.commons_category.replace(" ", "_") if lm.commons_category else "",
+                **landmarks.recognisability(lm, rec["feat"].tags, rec.get("colour_source", ""), proj.to_geo(centre.x, centre.y)),
             }
         )
         if opts.save_references and lm.image and lm.image not in seen_refs:
@@ -2660,6 +2813,10 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                 refs_dir.mkdir(parents=True, exist_ok=True)
                 safe = "".join(ch if ch.isalnum() or ch in " -_" else "_" for ch in (lm.name or lm.wikidata or lm.image))[:80].strip()
                 (refs_dir / f"{safe}.jpg").write_bytes(blob)
+    incomplete = [row for row in landmark_rows if row["missing"]]
+    if incomplete:
+        notes.append(f"{len(incomplete)} de {len(landmark_rows)} edificios emblemáticos tienen datos incompletos en OSM: "
+                     "landmarks[].missing dice qué falta y edit_url abre el editor ahí")  # fmt: skip
     if any(row["reference_photo"] for row in landmark_rows):
         sources.append("Fotos de referencia de Wikimedia Commons (licencia de cada foto en su página)")
     hidden = ("cache_dir", "output", "mapillary_token")
