@@ -21,6 +21,7 @@ from shapely.ops import nearest_points, unary_union
 from . import extras as city_extras, footprints as ml_footprints
 from . import catalog as material_catalog
 from . import barriers, climate, facades, ground, iconic, landmarks, layers, lod, photos, props, textures
+from . import wallcolour
 from . import boats, brands, colliders, places, portals as tunnel_portals, roadgraph, stations, streetlife
 from . import tiles as tile_export
 from . import airfield as airfield_marks
@@ -1108,6 +1109,9 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                 if kind in default_roofs and (house_roof == "flat" or default_roofs[kind] == "hipped"):
                     default_roofs[kind] = house_roof
         pitch = 40.0 if house_roof == "gabled" else 25.0 if house_roof == "hipped" else layers.TILE_PITCH
+        wall_tones = wallcolour.assign([(k, rec["feat"].osm_id, rec["feat"].tags, rec["poly"], rec["height"]) for k, rec in enumerate(records)
+                                        if not rec.get("skip")], veg.code, roof_seen if catalog else None) \
+            if rules["buildings"].get("colours_by_region", True) else {}  # fmt: skip
         for number, rec in enumerate(records):
             if rec.get("skip"):
                 continue
@@ -1138,6 +1142,8 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                 colour = np.full(3, 0.88 + 0.12 * _hash(feat.osm_id, 4), dtype=np.float32)
             tagged = feat.tags.get("building:colour") or feat.tags.get("building:color")
             rec["colour_source"] = "osm" if tagged else "paleta"
+            if not tagged and number in wall_tones and style not in wallcolour.KEEP_STYLES:  # material, clima y vecinos
+                colour, rec["colour_source"] = wall_tones[number]
             if tagged:
                 colour = layers.building_colour(feat.tags, feat.osm_id, style)
             elif style not in ("office", "concrete", "metal", "wood"):  # esos llevan el color de su material
@@ -1147,7 +1153,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                     colour, rec["colour_source"] = photo["colour"].astype(np.float32), "fotos de calle"
                     stats["buildings_with_photo_colour"] += 1
                 # Sin material en OSM, un muro del color del ladrillo visto en fotos se dibuja de ladrillo.
-                if style in photos.BRICK_STYLES and not feat.tags.get("building:material") and rec["colour_source"] != "paleta" \
+                if style in photos.BRICK_STYLES and not feat.tags.get("building:material") and rec["colour_source"] not in ("paleta", "material") \
                         and photos.looks_like_brick(colour):  # fmt: skip
                     style = rec["style"] = "brick"
                     stats["brick_from_photos"] = stats.get("brick_from_photos", 0) + 1

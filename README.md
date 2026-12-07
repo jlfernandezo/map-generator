@@ -523,7 +523,16 @@ mobiliario no se ponen encima.
 
 La herramienta busca fotos a nivel de calle alrededor del punto, calcula qué edificio aparece en cada
 parte de cada foto y toma de ahí el color del muro, descartando cielo, vegetación, ventanas y sombras.
-Donde no hay fotos, el edificio queda con un color de una paleta neutra. Si el color visto es el de un
+Donde no hay fotos ni `building:colour`, el color sale de `mapgen/wallcolour.py`: el tono del material a la
+vista si OSM lo dice (`building:material` o `building:facade:material` = `adobe`, `stone`, `sandstone`,
+`limestone`, `granite`, `marble`…); si no, una paleta regional según el clima (pasteles en el trópico, blancos y
+ocres en el Mediterráneo y el desierto, rojos y amarillos de tierra en el norte frío, grises y cremas en clima
+templado), inclinada hacia lo cálido o lo neutro según el tono de los techos del barrio en la imagen satelital.
+Dos edificios contiguos nunca toman el mismo color de la paleta, mientras que los bloques de un mismo conjunto
+(mismo tipo, planta, alto y década de `start_date`, a menos de 22 m) comparten color con muy poca variación; lo
+antiguo sale algo más oscuro y lo nuevo algo más claro. Todo es determinista por `osm_id`. El vidrio, el
+ladrillo, el hormigón, el metal, la madera y los edificios emblemáticos con foto conservan su color. Con la regla
+`buildings.colours_by_region: false` se vuelve a la paleta neutra de antes. Si el color visto es el de un
 ladrillo a la vista (rojo, anaranjado o café de saturación y luz medias) y OSM no dice el material, la
 fachada se dibuja de ladrillo (`stats.brick_from_photos`).
 

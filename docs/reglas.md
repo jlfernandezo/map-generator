@@ -153,6 +153,10 @@ tendido en el trópico. Con `false` la tabla se usa tal cual en todo el mundo:
 { "buildings": { "roofs_by_climate": false } }
 ```
 
+Con `"colours_by_region": true` (por omisión) el muro sin `building:colour` ni foto toma el tono de su material
+de OSM o un color de la paleta del clima, distinto del de su vecino contiguo y parejo dentro de un conjunto de
+bloques iguales (ver `mapgen/wallcolour.py`). Con `false` vuelve la paleta neutra de blancos y beiges.
+
 ## Edificios icónicos (`buildings.iconic`)
 
 Templos, rascacielos, centros comerciales y arcos reciben piezas propias. El tipo sale de las etiquetas

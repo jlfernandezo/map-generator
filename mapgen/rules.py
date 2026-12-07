@@ -217,6 +217,9 @@ DEFAULT_RULES: dict = {
         # Según el clima del lugar, el techo normal de las casas cambia (plano en desierto cálido, a dos aguas
         # donde nieva, a cuatro aguas en el trópico). Con false se usa la tabla de abajo tal cual en todo el mundo.
         "roofs_by_climate": True,
+        # Color del muro cuando ni OSM ni las fotos lo dicen: material de OSM, paleta del clima, tono de los techos
+        # del barrio, vecinos de distinto color y conjuntos parejos (mapgen.wallcolour). Con false, paleta neutra.
+        "colours_by_region": True,
         "default_roofs": {
             "church": "gabled", "cathedral": "gabled", "chapel": "gabled", "basilica": "gabled",
             "house": "hipped", "detached": "hipped", "semidetached_house": "hipped", "bungalow": "hipped",
