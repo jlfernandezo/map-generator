@@ -25,7 +25,9 @@ import zlib
 
 import numpy as np
 import shapely
+import shapely.ops
 
+from . import vehicle_boxes
 from .gltf import MeshBuilder
 from .streetlife import CAR_COLOURS, CAR_SHAPES, GLASS, TYRE, _prism, car
 
@@ -37,13 +39,22 @@ BOX_COLOURS = [(0.92, 0.92, 0.9), (0.8, 0.8, 0.78), (0.55, 0.57, 0.6)]
 CAR_MIX = (("sedan", 0.45), ("hatch", 0.35), ("van", 0.2))  # proporción de cada forma entre los autos
 BUS_ROUTES = ("bus", "trolleybus", "minibus", "share_taxi")
 SKIP_SERVICE = {"parking_aisle", "driveway", "drive-through", "parking", "emergency_access"}
-BUMPER_GAP = 1.6  # metros entre vehículos detenidos en cola
+BUMPER_GAP = 1.4  # metros entre vehículos detenidos en cola (más un poco según el largo, ver ``min_gap``)
+FOLLOW_GAP = 2.5  # metros entre vehículos andando (más medio largo del mayor de los dos, ver ``min_gap``)
 STOP_SETBACK = 1.0  # metros entre la línea de detención y el cruce o el paso peatonal
 CROSSWALK = 3.0  # largo de un paso peatonal en el sentido de la calle
 MAX_GRADE = 0.15  # más pendiente que esto en un tramo es un tablero o una rampa mal ubicados: sin vehículos
 MIN_LANE, MAX_LANE = 2.5, 3.6
 PARKED_SIZE = (4.6, 1.9)  # caja de un auto estacionado, para que el tránsito no lo pise
 PARKED_SHIFT = 1.2  # cuánto puede correrse hacia el eje un vehículo para no pisar uno estacionado
+CLEAR_MARGIN = 0.25  # holgura mínima (m) entre las cajas de dos vehículos, o de un vehículo y un obstáculo
+JUNCTION_REACH = 40.0  # tope (m) de la zona de un cruce medida a lo largo de cada calle
+
+
+def min_gap(length: float, stopped: bool) -> float:
+    """Separación mínima (m) entre un vehículo y el de adelante en la misma pista, según el largo del mayor de los
+    dos: en cola, poco más que el espacio entre parachoques; andando, la distancia de seguimiento crece con el largo."""
+    return BUMPER_GAP + 0.05 * length if stopped else FOLLOW_GAP + 0.5 * length
 
 
 def _hash(*values) -> float:
@@ -324,6 +335,80 @@ def _footprint(x: float, y: float, dx: float, dy: float, length: float, width: f
     return np.array([[x + ux + vx, y + uy + vy], [x + ux - vx, y + uy - vy], [x - ux - vx, y - uy - vy], [x - ux + vx, y - uy + vy]])
 
 
+def junction_zones(graph: dict) -> list[tuple[float, float, float, list[tuple[int, object]]]]:
+    """Zonas de los cruces: por cada nodo donde llegan tres o más calles (sin contar entradas a garajes), su
+    posición, su alcance y la franja de calzada de cada calle que llega, desde el nodo hasta donde puede tocar a
+    otra (en una unión en ángulo cerrado las calzadas se pisan por más metros).
+
+    Un vehículo no puede quedar sobre la franja de otra calle del cruce: así nadie queda detenido dentro del
+    cruce ni montado sobre la calle con la que se une la suya."""
+    nodes, edges = graph["nodes"], graph["edges"]
+    arms: list[list[tuple[int, np.ndarray, float]]] = [[] for _ in nodes]
+    for e in edges:
+        if e.get("kind") != "road" or _minor(e) or e["from"] == e["to"] or len(e.get("points") or ()) < 2:
+            continue
+        xy, _, _ = _polyline(e)
+        width = float(e.get("width") or max(1, int(e.get("lanes") or 1)) * 3.3)
+        arms[e["from"]].append((e["id"], xy, width))
+        arms[e["to"]].append((e["id"], xy[::-1], width))
+    out = []
+    for node, here in enumerate(arms):
+        if len(here) < 3:
+            continue
+        centre = here[0][1][0]
+        heads = []
+        for _, xy, _ in here:
+            line = shapely.LineString(xy)
+            p = line.interpolate(min(5.0, line.length))
+            d = np.array([p.x - centre[0], p.y - centre[1]])
+            heads.append(d / max(np.linalg.norm(d), 1e-9))
+        widest = max(w for _, _, w in here)
+        reach = widest / 2.0 + 2.0
+        for i in range(len(here)):
+            for j in range(i + 1, len(here)):
+                cos = float(np.clip(heads[i] @ heads[j], -1.0, 1.0))
+                if cos > -0.5:  # menos de 120°: las dos calzadas se pisan cerca del nodo
+                    sin = math.sqrt(max(0.0, 1.0 - cos * cos))
+                    reach = max(reach, (here[i][2] + here[j][2]) / 2.0 / max(sin, 0.25) + 2.0)
+        reach = min(reach, JUNCTION_REACH)
+        strips = []
+        for eid, xy, width in here:
+            line = shapely.LineString(xy)
+            piece = shapely.ops.substring(line, 0.0, min(reach, line.length)) if line.length > reach else line
+            strip = piece.buffer(width / 2.0, cap_style="flat", quad_segs=2)
+            shapely.prepare(strip)
+            strips.append((eid, strip))
+        out.append((float(centre[0]), float(centre[1]), reach, strips))
+    return out
+
+
+def graph_decks(graph: dict) -> list:
+    """Tableros de los puentes del grafo (calles y pasarelas), con la altura de su calzada: un vehículo de otra
+    calle no puede quedar metido bajo una losa que baja hasta él (la rampa de un paso sobre nivel vecino)."""
+    out = []
+    for e in graph["edges"]:
+        if e.get("bridge") and not e.get("tunnel") and len(e.get("points") or ()) >= 2:
+            xy, z, _ = _polyline(e)
+            width = float(e.get("width") or max(1, int(e.get("lanes") or 1)) * 3.3)
+            out.append(vehicle_boxes.Deck(xy, z, width / 2.0 + 0.5, edge=int(e["id"])))
+    return out
+
+
+def in_junction(v: dict, zones: list) -> bool:
+    """Si la planta del vehículo ``v`` pisa la franja de otra calle de un cruce cercano."""
+    length, width = SIZES[v["kind"]]
+    foot = None
+    for x, y, reach, strips in zones:
+        if math.hypot(v["x"] - x, v["y"] - y) > reach + length:
+            continue
+        if foot is None:
+            # Un poco más chica que el vehículo: rozar el borde de la franja (la pintura) no cuenta.
+            foot = shapely.Polygon(_footprint(v["x"], v["y"], v["dx"], v["dy"], length - 0.4, width - 0.4))
+        if any(eid != v["edge"] and strip.intersects(foot) for eid, strip in strips):
+            return True
+    return False
+
+
 class _Run:
     """Una cadena de tramos vista como una sola línea: eje, altura y dónde empieza cada tramo."""
 
@@ -360,7 +445,7 @@ class _Run:
 
 
 def plan(graph: dict, rules: dict, routes: dict[int, int] | None = None, way_tags: dict[int, dict] | None = None, area=None, carriage=None,
-         tile: float | None = None, parked=None) -> list[dict]:  # fmt: skip
+         tile: float | None = None, parked=None, obstacles=None, decks=None, stats: dict | None = None) -> list[dict]:  # fmt: skip
     """Vehículos sobre las pistas del grafo: lista de dicts con posición (x, y en el plano local; z la del grafo),
     giro, tipo, color, tramo, sentido, pista, desplazamiento, metro a lo largo del tramo y si está detenido.
 
@@ -368,7 +453,12 @@ def plan(graph: dict, rules: dict, routes: dict[int, int] | None = None, way_tag
     no guarda (``hgv``, pistas de bus). Con ``area`` solo quedan los que caen dentro; con ``carriage`` (la calzada
     del modelo) se descartan los que asomarían fuera de ella. ``tile`` fija el lado de la tesela para el tope.
     ``parked`` son puestos de estacionamiento [(x, y, giro)] en la calzada: quien circula por la pista de afuera
-    se corre hacia el eje para no pisarlos, o no aparece."""
+    se corre hacia el eje para no pisarlos, o no aparece.
+
+    Al final, una revisión con cajas orientadas (``mapgen.vehicle_boxes``) quita los vehículos que tocan a otro, a
+    un obstáculo fijo de ``obstacles`` (cajas de autos estacionados de verdad, paraderos) o a la losa de uno de los
+    tableros de ``decks``. Tampoco quedan vehículos dentro de un cruce ni asomando fuera de ``area``. En ``stats``
+    (si se da) se suman los que se quitaron por cada causa."""
     rule = rules["traffic"]
     routes = routes or {}
     way_tags = way_tags or {}
@@ -450,19 +540,23 @@ def plan(graph: dict, rules: dict, routes: dict[int, int] | None = None, way_tag
                 front = total  # metro (en el sentido de la marcha) que el próximo vehículo no puede pasar
                 pending = 0  # vehículos que faltan en la cola detenida que se está armando
                 gap = mean_gap * _hash(*key, "inicio")
+                ahead = 0.0  # largo del vehículo de adelante en la pista (0: no hay, o es una línea de detención)
                 for k in range(10_000):
                     stopped = pending > 0
-                    head = front - (0.0 if stopped else gap)
+                    head = front - (min_gap(ahead, True) if stopped and ahead else 0.0 if stopped else max(gap, min_gap(ahead, False) if ahead else 0.0))
                     passed = [zone[0] for zone in spans if zone[2] and head <= zone[0] < front]
                     if passed and not stopped:
                         # Un semáforo en rojo entre el vehículo de adelante y este: la cola empieza en su línea de detención.
-                        front = max(passed)
+                        front, ahead = max(passed), 0.0
                         pending = 1 + int(_hash(*key, "cola", round(front)) * queue_max * min(1.0, per_km / 8.0))
                         continue
                     edge_here, _, _ = run.part(travel(min(max(head - 2.0, 0.0), total)))
                     bus_share, truck_share = mix(edge_here, way_tags.get(edge_here["osm_id"], {}), rule, routes.get(edge_here["osm_id"], 0), bool(routes))
                     kind, colour = _pick(edge_here, (*key, "v", k), bus_share, truck_share)
                     length = SIZES[kind][0]
+                    if ahead:
+                        # Separación según el largo de los dos: detrás de un bus (o siendo uno) se deja más espacio.
+                        head = min(head, front - min_gap(max(length, ahead), stopped))
                     rear = head - length
                     if rear < begin:
                         break
@@ -470,22 +564,21 @@ def plan(graph: dict, rules: dict, routes: dict[int, int] | None = None, way_tag
                     if inside:
                         # Quedaría sobre un cruce o un paso peatonal: se detiene antes, en cola si ahí hay rojo.
                         start, _, is_red = min(inside)
-                        front = start
+                        front, ahead = start, 0.0
                         pending = 1 + int(_hash(*key, "cola", round(start)) * queue_max * min(1.0, per_km / 8.0)) if is_red else 0
                         gap = 0.0 if is_red else mean_gap * _hash(*key, "tras", round(start))
                         continue
                     v = _vehicle(run, travel(head - length / 2.0), along_run, lane, offset, kind, colour, stopped)
                     (queued if stopped else flowing).append(v)
+                    front, ahead = rear, length
                     if stopped:
                         pending -= 1
-                        front = rear - BUMPER_GAP
                         gap = 0.0 if pending else 4.0 + mean_gap * _hash(*key, "fin", k)
                     else:
-                        front = rear
                         gap = max(6.0, mean_gap * (0.35 + 1.3 * _hash(*key, "hueco", k)))
 
-    kept: list[dict] = []
-    boxes: list = []
+    candidates: list[dict] = []
+    parked_polys: list = []
     grid: dict[tuple[int, int], list[int]] = {}
     road_area = None
     if carriage is not None and not carriage.is_empty:
@@ -493,38 +586,54 @@ def plan(graph: dict, rules: dict, routes: dict[int, int] | None = None, way_tag
         shapely.prepare(road_area)
     if area is not None:
         shapely.prepare(area)
-    def hits(poly, cell, parked_only: bool) -> bool:
+
+    def hits_parked(poly, cell) -> bool:
         near = [i for a in (-1, 0, 1) for b in (-1, 0, 1) for i in grid.get((cell[0] + a, cell[1] + b), [])]
-        return any(boxes[i].intersects(poly) for i in near if not parked_only or i < parked_boxes)
+        return any(parked_polys[i].intersects(poly) for i in near)
 
     # Autos estacionados en la calzada (franjas junto a la solera): obstáculos que la pista de afuera esquiva.
-    for x, y, yaw in parked or []:
-        grid.setdefault((int(x // 16.0), int(y // 16.0)), []).append(len(boxes))
-        boxes.append(shapely.Polygon(_footprint(x, y, math.cos(yaw), math.sin(yaw), PARKED_SIZE[0], PARKED_SIZE[1])))
-    parked_boxes = len(boxes)
+    for x, y, yaw, *_ in parked or []:
+        grid.setdefault((int(x // 16.0), int(y // 16.0)), []).append(len(parked_polys))
+        parked_polys.append(shapely.Polygon(_footprint(x, y, math.cos(yaw), math.sin(yaw), PARKED_SIZE[0], PARKED_SIZE[1])))
+    junctions = junction_zones(graph)
+    removed = {"carriage": 0, "junction": 0, "border": 0}
     for v in queued + flowing:
         length, width = SIZES[v["kind"]]
         if area is not None and not shapely.contains_xy(area, v["x"], v["y"]):
             continue
         cell = (int(v["x"] // 16.0), int(v["y"] // 16.0))
         # Si la pista choca con un auto estacionado, el vehículo se corre hacia el eje (hasta ``PARKED_SHIFT``).
-        shifts = [0.0] + ([s * PARKED_SHIFT for s in (0.5, 1.0)] if parked_boxes and v["offset"] else [])
+        shifts = [0.0] + ([s * PARKED_SHIFT for s in (0.5, 1.0)] if parked_polys and v["offset"] else [])
         for shift in shifts:
             toward = -math.copysign(shift, v["offset"]) if shift else 0.0
             x, y = v["x"] + v["dy"] * toward, v["y"] - v["dx"] * toward
             poly = shapely.Polygon(_footprint(x, y, v["dx"], v["dy"], length + 0.6, width + 0.2))
-            if shift == shifts[-1] or not hits(poly, cell, True):
+            if shift == shifts[-1] or not hits_parked(poly, cell):
                 break
         if shift:
             v.update(x=x, y=y, offset=round(v["offset"] + toward, 2))
         foot = _footprint(v["x"], v["y"], v["dx"], v["dy"], length, width - 0.3)
         if road_area is not None and not v["bridge"] and not shapely.contains_xy(road_area, foot[:, 0], foot[:, 1]).all():
+            removed["carriage"] += 1
             continue  # asomaría a la vereda o a un bandejón (los tableros de puente se dibujan aparte y no cuentan)
-        if hits(poly, cell, False):
-            continue  # dos calles que se juntan, una vía dibujada dos veces o un auto estacionado: uno solo
-        grid.setdefault(cell, []).append(len(boxes))
-        boxes.append(poly)
-        kept.append(v)
+        if in_junction(v, junctions):
+            removed["junction"] += 1
+            continue  # dentro del cruce, o sobre la otra calle en una unión en ángulo cerrado
+        if area is not None and not shapely.contains_xy(area, foot[:, 0], foot[:, 1]).all():
+            # Asoma a la parte vecina del mapa: allá no se sabe de él y podría quedar otro encima. Solo enteros adentro.
+            removed["border"] += 1
+            continue
+        candidates.append(v)
+
+    # Revisión final con cajas orientadas de todo lo que hay en la escena: vehículos entre sí (también de pistas y
+    # calles distintas, en curvas y uniones), autos estacionados, paraderos y tableros de puentes vecinos.
+    fixed = [vehicle_boxes.box(x, y, yaw, PARKED_SIZE[0], PARKED_SIZE[1], "parked") for x, y, yaw, *_ in parked or []]
+    fixed += list(obstacles or [])
+    movers = [vehicle_boxes.box(v["x"], v["y"], v["yaw"], *SIZES[v["kind"]], v["kind"], v["z"], v["bridge"], v["edge"]) for v in candidates]
+    keep, clash = vehicle_boxes.resolve(movers, fixed, [*graph_decks(graph), *(decks or [])], margin=CLEAR_MARGIN)
+    kept = [v for v, ok_ in zip(candidates, keep) if ok_]
+    if stats is not None:
+        stats.update({key: stats.get(key, 0) + n for key, n in {**removed, **clash}.items()})
     return cap(kept, float(tile or rule.get("tile", 250.0)), int(rule.get("per_tile", 150)), int(rule.get("max", 1500)))
 
 

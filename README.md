@@ -573,6 +573,18 @@ Todo sale de lo que OpenStreetMap ya sabe del lugar, con reglas que valen en cua
   0 la más cercana al eje), desplazamiento lateral (`offset`, m a la derecha de la marcha), metro desde el
   nodo `from` (`s`), velocidad sugerida (`speed`, m/s) y si está detenido: con eso Godot puede seguir
   moviéndolos por el grafo.
+  Ningún vehículo queda encima de otro (ver `mapgen/vehicle_boxes.py`): en una misma pista la separación
+  crece con el largo del mayor de los dos (un bus deja más espacio que un auto; en cola, poco más que el
+  espacio entre parachoques); nadie queda dentro de un cruce ni sobre la otra calle donde dos se unen en
+  ángulo cerrado (la zona del cruce se alarga según el ángulo); y al final una revisión con cajas orientadas
+  (largo, ancho y alto, girados según el rumbo) de todos los vehículos de la escena quita los que tocan a
+  otro (también de pistas o calles distintas, en curvas y uniones), a un auto estacionado, a un paradero o
+  a la losa de un tablero de puente o viaducto que baja hasta ellos; uno sobre un puente no choca con el que
+  pasa abajo. En una parte de un mapa en partes o de un corredor solo quedan los que caben enteros, para
+  que no se monten con los de la parte vecina. `stats.traffic_removed` cuenta los quitados por causa
+  (`vehicles`, `obstacles`, `decks`, `junction`, `carriage`, `border`), y `stats.parked_cars_removed` los
+  autos estacionados que se pisaban entre sí (dos playas dibujadas una sobre otra, una franja junto a una
+  playa) o con un paradero.
   por modelos propios (`car_sedan_1.glb`, `car_hatch_3.glb`, `car_van_2.glb`…). Donde OSM no anota
   estacionamiento no aparece ninguno: no se inventan.
 - **Peatones** (`--pedestrians`, apagado por omisión; ver `mapgen/pedestrians.py`). Figuras humanas de

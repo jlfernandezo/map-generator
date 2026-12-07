@@ -26,7 +26,7 @@ import numpy as np
 import shapely
 from shapely.geometry import Point
 
-from . import roadmarks
+from . import roadmarks, vehicle_boxes
 
 CAR_HALF = 2.4  # medio largo de un auto: las distancias de la regla se miden desde su parachoques
 CAR_HALF_WIDTH = 0.95
@@ -256,3 +256,13 @@ def away_from(spots: list, points: list, radius: float) -> list:
         if not len(near):
             keep.append(s)
     return keep
+
+
+def untangle(spots: list, sizes: list, obstacles: list = ()) -> tuple[list[int], int]:
+    """Índices de los autos estacionados que quedan sin tocarse entre sí ni a un obstáculo (cajas de paraderos):
+    dos playas dibujadas una sobre otra, una playa junto a la franja de la calle o dos franjas que se cruzan en una
+    esquina dejan cajones que se pisan. Revisión con cajas orientadas (``mapgen.vehicle_boxes``), en el orden dado;
+    devuelve también cuántos se quitaron. ``sizes`` es el (largo, ancho) de cada auto."""
+    boxes = [vehicle_boxes.box(x, y, yaw, length, width, "parked") for (x, y, yaw, *_), (length, width) in zip(spots, sizes)]
+    keep, _ = vehicle_boxes.resolve(boxes, list(obstacles), margin=0.1)
+    return [i for i, ok in enumerate(keep) if ok], keep.count(False)
