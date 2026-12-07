@@ -63,7 +63,7 @@ DEFAULT_RULES: dict = {
     # Matas de pasto sobre parques y prados: una cada ``spacing`` metros, hasta ``max``.
     "grass": {"enabled": True, "spacing": 1.2, "max": 12000},
     # Letreros con el nombre de cada local y toldos sobre algunas vitrinas.
-    "shop_signs": {"max": 160, "awnings": True, "logos": True},  # logos: el de la marca (Wikidata) en vez del nombre escrito
+    "shop_signs": {"max": 160, "awnings": True, "logos": True, "brand_bands": True, "institutions": True},  # logos: el de la marca (Wikidata); brand_bands: franja del color de la marca; institutions: logo de universidades, hospitales…
     # Autos estacionados (solo con --parked-cars): cuántos como máximo y qué fracción de los puestos se ocupa.
     "parked_cars": {"max": 500, "occupancy": 0.6},
     # Mobiliario menor: basureros, bicicleteros, buzones y bebederos de OSM; y un basurero junto a los
@@ -276,11 +276,8 @@ def apply_tags(osm: dict, rules: dict) -> int:
     wanted = rules.get("tags") or {}
     if not wanted:
         return 0
-    changed = 0
-    for el in osm.get("elements", []):
-        extra = wanted.get(f"{el.get('type')}/{el.get('id')}")
-        if not extra:
-            continue
+
+    def put(el, extra) -> None:
         tags = dict(el.get("tags") or {})
         for key, value in extra.items():
             if value in ("", None):
@@ -288,8 +285,71 @@ def apply_tags(osm: dict, rules: dict) -> int:
             else:
                 tags[key] = str(value)
         el["tags"] = tags
+
+    changed = 0
+    areas = []
+    for el in osm.get("elements", []):
+        extra = wanted.get(f"{el.get('type')}/{el.get('id')}")
+        if not extra:
+            continue
+        put(el, extra)
         changed += 1
+        # Un recinto (campus, hospital, centro comercial) que no es edificio: lo de edificio y techo pasa a los de adentro.
+        inherited = {k: v for k, v in extra.items() if k.startswith(INHERITED_PREFIXES)}
+        if inherited and not (el.get("tags") or {}).get("building"):
+            outline = _outline(el)
+            if outline is not None:
+                areas.append((outline, inherited))
+    if areas:
+        from shapely.geometry import Point
+
+        for el in osm.get("elements", []):
+            tags = el.get("tags") or {}
+            if el.get("type") not in ("way", "relation") or not (tags.get("building") or tags.get("building:part")):
+                continue
+            centre = _centre(el)
+            if centre is None:
+                continue
+            for outline, inherited in areas:
+                if outline.contains(Point(centre)):
+                    # Lo que el edificio ya trae en OSM manda sobre lo heredado del recinto.
+                    put(el, {k: v for k, v in inherited.items() if k not in tags})
+                    changed += 1
+                    break
     return changed
+
+
+INHERITED_PREFIXES = ("building:", "roof:")
+
+
+def _coords(geometry) -> list[tuple[float, float]]:
+    return [(g["lon"], g["lat"]) for g in geometry or [] if g and "lat" in g]
+
+
+def _outline(el):
+    """Contorno (lon, lat) de una vía cerrada o de los anillos exteriores de una relación; None si no tiene."""
+    from shapely.geometry import Polygon
+    from shapely.ops import polygonize, unary_union
+
+    if el.get("type") == "way":
+        pts = _coords(el.get("geometry"))
+        return Polygon(pts) if len(pts) >= 4 and pts[0] == pts[-1] else None
+    lines = [_coords(m.get("geometry")) for m in el.get("members", []) if m.get("role", "outer") in ("outer", "")]
+    from shapely.geometry import LineString
+
+    polys = list(polygonize(unary_union([LineString(p) for p in lines if len(p) >= 2]))) if lines else []
+    return unary_union(polys) if polys else None
+
+
+def _centre(el):
+    pts = _coords(el.get("geometry"))
+    if not pts and el.get("type") == "relation":
+        pts = [p for m in el.get("members", []) if m.get("role") == "outer" for p in _coords(m.get("geometry"))]
+    if el.get("center"):
+        return (el["center"]["lon"], el["center"]["lat"])
+    if not pts:
+        return None
+    return (sum(p[0] for p in pts) / len(pts), sum(p[1] for p in pts) / len(pts))
 
 
 def road_rule(rules: dict, highway: str) -> dict | None:

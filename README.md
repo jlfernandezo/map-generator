@@ -384,7 +384,18 @@ Todo sale de lo que OpenStreetMap ya sabe del lugar, con reglas que valen en cua
   la marquesina, aunque OSM lo dibuje como recinto con los edificios aparte. Sus tiendas ancla (grandes
   tiendas, supermercados, mejoramiento del hogar, mueblerías, cines) dan la cara en el muro más cercano a
   ellas con un letrero grande en lo alto de la fachada, aunque estén dibujadas adentro; hasta 8 por centro.
-  Lo mismo una tienda ancla en un edificio propio de más de 1.500 m².
+  Lo mismo una tienda ancla en un edificio propio de más de 1.500 m², aunque OSM la marque solo como un
+  punto o un área sin edificio encima. Un letrero grande solo va en un muro con al menos 15 m despejados
+  delante: si el muro más cercano a la calle da a otro edificio, el nombre se corre a otro muro que se vea.
+- **Fachadas corporativas.** Un edificio entero de una sola marca (una tienda ancla con edificio propio, un
+  local de cadena que ocupa todo el edificio) lleva bajo el alero una franja del color de su logo, como
+  las fachadas de las cadenas; el letrero va bajo la franja. Con dos marcas o más no hay franja.
+  `"shop_signs": {"brand_bands": false}` la apaga.
+- **Logos de instituciones.** Universidades, institutos, colegios, hospitales, edificios públicos, museos y
+  hoteles llevan el logo de su dueño en lo alto de su edificio principal: se toma de `operator:wikidata`
+  o `wikidata`, y si no hay, se busca en Wikidata el operador o el comienzo del nombre («Inacap Santiago
+  Sur» → «Inacap») entre los elementos con logo del mismo país; un nombre que calza con dos elementos
+  distintos se descarta. Hasta 30 por mapa; `"shop_signs": {"institutions": false}` los apaga.
 - **Toldos.** Sobre algunos locales, más seguido en cafés, restaurantes, panaderías y verdulerías; lisos
   o a franjas. Se apagan con `"shop_signs": {"awnings": false}`.
 - **Autos estacionados** (`--parked-cars`, apagado por omisión). Van en las franjas de estacionamiento
@@ -481,15 +492,15 @@ ladrillo a la vista (rojo, anaranjado o café de saturación y luz medias) y OSM
 fachada se dibuja de ladrillo (`stats.brick_from_photos`).
 
 Lo que ni OSM ni las fotos dicen se puede fijar a mano, objeto por objeto, con la regla `tags` en el
-archivo de `--rules`. Por ejemplo, los tres edificios del campus de Inacap en Camino Agrícola:
+archivo de `--rules`. Por ejemplo, el campus de Inacap en Camino Agrícola:
 
 ```json
-{"tags": {"way/156380617": {"building:material": "brick"},
-          "way/165671879": {"building:material": "brick"},
-          "way/165671891": {"building:material": "brick"}}}
+{"tags": {"way/39611831": {"building:material": "brick"}}}
 ```
 
-Sirve para cualquier etiqueta (`height`, `roof:shape`, `building:colour`…); un valor vacío la borra. Lo
+Sirve para cualquier etiqueta (`height`, `roof:shape`, `building:colour`…); un valor vacío la borra. Si
+el objeto es un recinto y no un edificio (un campus, un hospital, un centro comercial), sus etiquetas
+`building:*` y `roof:*` pasan a cada edificio de adentro que no diga otra cosa en OSM. Lo
 mejor a la larga es agregarlo en OpenStreetMap, donde le sirve a todos.
 
 - **Panoramax** se usa siempre; es abierto y no pide clave. Su cobertura es muy dispareja: buena en Francia y parte de Europa, escasa en casi todo el resto.

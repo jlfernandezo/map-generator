@@ -233,12 +233,15 @@ def sign_atlas(texts: list[str], seeds: list[int]) -> tuple[bytes, bytes]:
     return out.getvalue(), glow.getvalue()
 
 
-def wall_spot(poly: Polygon, point: Point, width: float, free=None, taken: list | None = None, closed=None):
+def wall_spot(poly: Polygon, point: Point, width: float, free=None, taken: list | None = None, closed=None, reach: float = 0.7,
+              anywhere: bool = False):
     """Dónde va un letrero de ``width`` metros en el muro más cercano a ``point``.
 
     Devuelve (centro, a lo largo, hacia afuera, ancho) o None. ``free(x, y)`` dice si un punto de la vereda está libre
     de otros edificios; ``taken`` junta los tramos ya ocupados para que dos letreros no se monten. ``closed(p0, p1)``
-    marca los muros que no dan a la calle (patio, fondo, medianero): ahí no va letrero.
+    marca los muros que no dan a la calle (patio, fondo, medianero): ahí no va letrero. ``reach`` son los metros que
+    deben quedar libres delante del letrero: uno grande (el de un mall o una institución) necesita vista despejada. Con
+    ``anywhere`` se prueba cualquier muro, del más cercano al más lejano (el nombre del edificio va donde se vea).
     """
     ring = np.asarray(orient(poly, 1.0).exterior.coords)
     a, b = ring[:-1], ring[1:]
@@ -253,8 +256,8 @@ def wall_spot(poly: Polygon, point: Point, width: float, free=None, taken: list 
         t = float(np.clip((p - a[i]) @ along, 0.0, lengths[i]))
         choices.append((float(np.linalg.norm(a[i] + along * t - p)), int(i), t))
     choices.sort()
-    for dist, i, t in choices[:3]:
-        if dist > choices[0][0] + 3.0:
+    for dist, i, t in (choices if anywhere else choices[:3]):
+        if not anywhere and dist > choices[0][0] + 3.0:
             break  # un muro bastante más lejos ya no es el frente de este local
         along = seg[i] / lengths[i]
         wide = min(width, float(lengths[i]) - 0.5)
@@ -268,7 +271,8 @@ def wall_spot(poly: Polygon, point: Point, width: float, free=None, taken: list 
             if taken is not None and any(j == i and abs(at - other) < (wide + w) / 2 + 0.3 for j, other, w in taken):
                 continue
             centre = a[i] + along * at
-            if free is not None and not all(free(*(centre + along * k * wide / 2 + out * 0.7)) for k in (-1.0, 0.0, 1.0)):
+            if free is not None and not all(free(*(centre + along * k * wide / 2 + out * d)) for k in (-1.0, 0.0, 1.0)
+                                            for d in sorted({0.7, reach / 2, reach})):
                 continue  # medianero, o pegado al edificio de al lado
             if taken is not None:
                 taken.append((i, at, wide))

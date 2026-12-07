@@ -88,3 +88,57 @@ def test_own_tags_per_osm_object():
     assert rules.apply_tags(osm, r) == 1
     assert osm["elements"][0]["tags"] == {"building": "yes", "building:material": "brick", "height": "18"}
     assert osm["elements"][1]["tags"] == {}
+
+
+def test_campus_tags_reach_its_buildings():
+    square = lambda x0, y0, d: [{"lat": y0, "lon": x0}, {"lat": y0, "lon": x0 + d}, {"lat": y0 + d, "lon": x0 + d}, {"lat": y0 + d, "lon": x0}, {"lat": y0, "lon": x0}]
+    osm = {"elements": [
+        {"type": "way", "id": 1, "tags": {"amenity": "university"}, "geometry": square(0, 0, 0.01)},
+        {"type": "way", "id": 2, "tags": {"building": "yes"}, "geometry": square(0.002, 0.002, 0.001)},
+        {"type": "way", "id": 3, "tags": {"building": "yes", "building:material": "glass"}, "geometry": square(0.005, 0.005, 0.001)},
+        {"type": "way", "id": 4, "tags": {"building": "yes"}, "geometry": square(0.02, 0.02, 0.001)},  # afuera
+    ]}
+    r = rules.load_rules(overrides={"tags": {"way/1": {"building:material": "brick", "name:es": "Campus"}}})
+    rules.apply_tags(osm, r)
+    tags = {el["id"]: el["tags"] for el in osm["elements"]}
+    assert tags[1]["building:material"] == "brick" and tags[1]["name:es"] == "Campus"
+    assert tags[2]["building:material"] == "brick" and "name:es" not in tags[2]
+    assert tags[3]["building:material"] == "glass"  # lo que OSM ya dice manda
+    assert "building:material" not in tags[4]
+
+
+def test_brand_colour_from_logo():
+    blue = Image.open(io.BytesIO(_png((0, 120, 200, 255), (80, 30))))
+    grey = Image.open(io.BytesIO(_png((90, 90, 90, 255), (80, 30))))
+    c = brands.brand_colour(blue)
+    assert c is not None and c[2] > c[0] and c[2] > c[1]
+    assert brands.brand_colour(grey) is None  # un logo gris no tiñe la fachada
+
+
+def test_institution_names_and_lookup():
+    names = brands.name_candidates({"name": "Inacap Santiago Sur", "operator": "INACAP"})
+    assert names[:4] == ["INACAP", "Inacap Santiago Sur", "Inacap Santiago", "Inacap"]
+
+    class FakeSparql:
+        def get(self, url, **kw):
+            assert "P297" in url and "%22CL%22" in url
+            row = lambda n, q: {"n": {"value": n}, "i": {"value": "http://www.wikidata.org/entity/" + q}}
+            # «Inacap» calza con un solo elemento; «Santiago» con dos: se descarta, mejor sin logo que con uno ajeno.
+            return json.dumps({"results": {"bindings": [row("INACAP", "Q5914808"), row("Santiago", "Q1"), row("Santiago", "Q2")]}}).encode()
+
+    assert brands.resolve_names(FakeSparql(), ["Inacap", "Santiago"], "cl") == {"Inacap": "Q5914808"}
+    assert brands.resolve_names(FakeSparql(), ["Inacap"], "") == {}
+
+
+def test_big_sign_needs_open_view():
+    from shapely.geometry import Point, box
+
+    from mapgen import streetlife
+
+    poly = box(0, 0, 30, 20)
+    wall_in_front = box(-8, -5, -4, 25)  # otro edificio a 4 m del muro oeste
+    free = lambda x, y: not wall_in_front.contains(Point(x, y))
+    assert streetlife.wall_spot(poly, Point(-1, 10), 6.0, free) is not None  # un letrero chico cabe
+    assert streetlife.wall_spot(poly, Point(-1, 10), 6.0, free, reach=15.0) is None  # uno grande no se vería
+    centre, along, out, wide = streetlife.wall_spot(poly, Point(-1, 10), 6.0, free, reach=15.0, anywhere=True)
+    assert out[0] >= 0.0  # se va a un muro con vista despejada

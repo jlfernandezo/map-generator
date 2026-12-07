@@ -30,6 +30,7 @@ CELL = 256  # píxeles por casillero del atlas
 MARGIN = 0.12  # aire alrededor del logo, en fracción de su lado mayor
 QID = re.compile(r"^Q[1-9][0-9]*$")
 MAX_ANCHORS = 8  # letreros de tiendas ancla por centro comercial
+MAX_INSTITUTIONS = 30  # instituciones por mapa que se buscan en Wikidata
 BIG_STORE_AREA = 1500.0  # m²: un edificio así de grande con una tienda ancla lleva su letrero grande
 # Rubros que en un centro comercial son tiendas ancla, con letrero propio en la fachada.
 ANCHOR_SHOPS = {"department_store", "supermarket", "hypermarket", "doityourself", "furniture", "wholesale"}
@@ -88,6 +89,26 @@ def panel_colour(image: Image.Image) -> tuple[int, int, int]:
     return (36, 38, 42) if np.median(luminance) > 0.82 else (245, 245, 242)
 
 
+def brand_colour(image: Image.Image) -> tuple[float, float, float] | None:
+    """Color de la marca (RGB lineal 0..1): el tono saturado que más ocupa en el logo; None si el logo es gris."""
+    rgba = np.asarray(image.convert("RGBA").resize((96, max(1, int(96 * image.height / max(1, image.width))))), dtype=np.float32)
+    px = rgba[rgba[..., 3] > 128, :3] / 255.0
+    if len(px) < 20:
+        return None
+    hi, lo = px.max(axis=1), px.min(axis=1)
+    sat = (hi - lo) / np.maximum(hi, 1e-6)
+    vivid = px[(sat > 0.4) & (hi > 0.25)]
+    if len(vivid) < max(20, 0.08 * len(px)):
+        return None
+    # Tono dominante en 12 sectores del círculo de color.
+    r, g, b = vivid[:, 0], vivid[:, 1], vivid[:, 2]
+    hue = (np.degrees(np.arctan2(np.sqrt(3) * (g - b), 2 * r - g - b)) + 360.0) % 360.0
+    sector = (hue // 30).astype(int)
+    best = np.bincount(sector, minlength=12).argmax()
+    rgb = np.median(vivid[sector == best], axis=0)
+    return tuple(float(c) ** 2.2 for c in rgb)
+
+
 def _trim(image: Image.Image) -> Image.Image:
     """Recorta el borde vacío (transparente o del mismo color que la esquina)."""
     rgba = image.convert("RGBA")
@@ -101,6 +122,56 @@ def _trim(image: Image.Image) -> Image.Image:
     if len(xs) == 0:
         return rgba
     return rgba.crop((int(xs.min()), int(ys.min()), int(xs.max()) + 1, int(ys.max()) + 1))
+
+
+# Tipos de edificio emblemático cuyo dueño (universidad, hospital, municipio, museo, hotel) suele tener logo en la fachada.
+INSTITUTIONS = ("education", "hospital", "civic", "museum", "hotel")
+
+
+def name_candidates(tags: dict) -> list[str]:
+    """Nombres con que buscar en Wikidata a la institución dueña de un recinto: su operador y el comienzo de su
+    nombre («Inacap Santiago Sur» -> «Inacap Santiago Sur», «Inacap Santiago», «Inacap»)."""
+    out = []
+    for key in ("operator", "brand", "short_name", "name"):
+        raw = " ".join(str(tags.get(key) or "").split())
+        if not raw:
+            continue
+        words = raw.split(" ")
+        for n in range(len(words), 0, -1):
+            cand = " ".join(words[:n]).strip(" ,-")
+            if len(cand) >= 3 and cand not in out:
+                out.append(cand)
+            if key != "name":
+                break
+    return out[:8]
+
+
+def resolve_names(fetcher: Fetcher, names, country: str) -> dict[str, str]:
+    """Elementos de Wikidata con logo cuyo nombre o alias es exactamente uno de ``names`` y que son de ``country``
+    (código ISO de dos letras). Un nombre que calza con varios elementos distintos se descarta: mejor sin logo que con
+    uno ajeno. Devuelve {nombre: Q…}."""
+    names = sorted({n for n in names if n})
+    if not names or not country or len(country) != 2:
+        return {}
+    found: dict[str, set] = {}
+    for start in range(0, len(names), 8):
+        values = []
+        for n in names[start : start + 8]:
+            for v in {n, n.upper(), n.title()}:
+                for lang in ("es", "en", "mul"):
+                    values.append(json.dumps(v, ensure_ascii=False) + "@" + lang)
+        query = ("SELECT ?n ?i WHERE { VALUES ?n { " + " ".join(values) + " } ?i rdfs:label|skos:altLabel ?n . "
+                 "?i wdt:P154 ?logo . ?i wdt:P17 ?c . ?c wdt:P297 \"" + country.upper() + "\" . }")
+        try:
+            rows = json.loads(fetcher.get(SPARQL_URL + urllib.parse.quote(query)))["results"]["bindings"]
+        except (FetchError, ValueError, KeyError, TypeError):
+            continue
+        for row in rows:
+            text = row["n"]["value"].lower()
+            for n in names:
+                if n.lower() == text:
+                    found.setdefault(n, set()).add(row["i"]["value"].rsplit("/", 1)[1])
+    return {n: next(iter(q)) for n, q in found.items() if len(q) == 1}
 
 
 def _plain(text: str) -> str:

@@ -860,6 +860,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
         shop_signs: dict[int, list] = {}
         sign_material = logo_material = None
         sign_tags: dict[int, dict] = {}
+        brand_band: dict[int, tuple] = {}  # edificio -> color de su marca
         sign_area = opts.piece.clip if opts.piece else area
         if opts.urban_details and int(rules["shop_signs"]["max"]) > 0:
             wanted = []
@@ -904,6 +905,37 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                 lm = records[i]["landmark"]
                 tags = dict(lm.tags or {}) | {"name": lm.name} | ({"wikidata": lm.wikidata} if lm.wikidata else {})
                 wanted.append((i, None, tags, records[i]["feat"].osm_id, False))
+            # Instituciones (universidad, hospital, municipio, museo, hotel): su logo en el edificio más grande del recinto.
+            inst_owners: dict[str, tuple[int, dict]] = {}
+            if rules["shop_signs"].get("logos", True) and rules["shop_signs"].get("institutions", True):
+                for i, rec in enumerate(records):
+                    lm = rec.get("landmark")
+                    if lm is None or lm.category not in brands.INSTITUTIONS or rec["min_height"] > 0 or rec["poly"].area < 400.0:
+                        continue
+                    inst_owner = lm.owner_tags if lm.inherited and lm.owner_tags else (lm.tags or rec["feat"].tags)
+                    inst_key = inst_owner.get("name") or lm.name
+                    if inst_key and (inst_key not in inst_owners or rec["poly"].area > records[inst_owners[inst_key][0]]["poly"].area):
+                        inst_owners[inst_key] = (i, inst_owner)
+                inst_owners = dict(sorted(inst_owners.items(), key=lambda kv: -records[kv[1][0]]["poly"].area)[: brands.MAX_INSTITUTIONS])
+            institution_qid: dict[str, str] = {}
+            if inst_owners:
+                inst_unknown = {inst_key: brands.name_candidates(inst_owner) for inst_key, (_, inst_owner) in inst_owners.items()
+                           if not brands.qids_of(inst_owner, ("brand:wikidata", "operator:wikidata", "wikidata"))}  # fmt: skip
+                if inst_unknown:
+                    say(0.6, "Buscando instituciones en Wikidata")
+                    try:
+                        inst_hits = brands.resolve_names(fetcher, {c for inst_cands in inst_unknown.values() for c in inst_cands}, rules.get("country", ""))
+                    except (FetchError, OSError, ValueError):
+                        inst_hits = {}
+                    for inst_key, inst_cands in inst_unknown.items():
+                        for c in inst_cands:  # el más largo que calza: «Inacap Santiago Sur» antes que «Inacap»
+                            if c in inst_hits:
+                                institution_qid[inst_key] = inst_hits[c]
+                                break
+                for k, (inst_key, (i, inst_owner)) in enumerate(inst_owners.items()):
+                    inst_qids = brands.qids_of(inst_owner, ("brand:wikidata", "operator:wikidata", "wikidata")) or ([institution_qid[inst_key]] if inst_key in institution_qid else [])
+                    if inst_qids:
+                        wanted.append((i, None, {"name": inst_key, "brand:wikidata": ";".join(inst_qids)}, -(k + 1), False))
             # Logos de marca (Wikidata P154): del local, o del centro comercial y su operador.
             logos: dict[str, brands.Logo] = {}
             if rules["shop_signs"].get("logos", True):
@@ -934,6 +966,8 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                 logo = logo_for(tags, records[j].get("landmark") if own else None,
                                 ("brand:wikidata", "operator:wikidata", "wikidata") if own else ("brand:wikidata",))  # fmt: skip
                 text = streetlife.sign_text(tags) or streetlife.sign_icon(tags)  # sin nombre: el dibujo de su rubro
+                if osm_id < 0 and logo is None:
+                    continue  # una institución sin logo no lleva un letrero inventado
                 if (text is None and logo is None) or len(texts) >= int(rules["shop_signs"]["max"]):
                     continue
                 trade = tags.get("shop") or tags.get("amenity") or ""
@@ -947,6 +981,28 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                 sheet, sheet_glow = streetlife.sign_atlas(texts, seeds)
                 glow = dict(emissive=(1.0, 1.0, 1.0), emissive_image=sheet_glow, emissive_strength=0.9) if opts.night_lights else {}
                 sign_material = material("ShopSigns", image=sheet, image_mime="image/png", roughness=0.6, **glow)
+            # Edificio de una sola marca (su propia etiqueta, o el edificio grande de una tienda ancla): franja de su color.
+            if rules["shop_signs"].get("brand_bands", True):
+                brand_marks_in: dict[int, dict] = {}  # edificio -> marcas con logo que tiene (la suya y las de adentro)
+                for j, _, tags, osm_id, anchor in wanted:
+                    if records[j].get("iconic") != "mall" and osm_id != records[j]["feat"].osm_id:
+                        brand_found = logo_for(tags)
+                        # Un local sin logo también cuenta: el edificio deja de ser de una sola marca.
+                        brand_marks_in.setdefault(j, {})[brand_found.qid if brand_found is not None else f"local {osm_id}"] = brand_found
+                for j, rec in enumerate(records):
+                    if rec.get("iconic") != "mall" and (brand_found := logo_for(rec["feat"].tags)) is not None:
+                        brand_marks_in.setdefault(j, {})[brand_found.qid] = brand_found
+                for j, brand_marks in brand_marks_in.items():
+                    if len(brand_marks) != 1:
+                        continue  # varias marcas en un edificio: ninguna se queda con la fachada
+                    logo = next(iter(brand_marks.values()))
+                    if logo is None:
+                        continue
+                    is_whole = layers.is_retail(records[j]["feat"].tags) or any(w[0] == j and w[4] for w in wanted)
+                    if is_whole:
+                        colour_of = brands.brand_colour(logo.image)
+                        if colour_of is not None:
+                            brand_band[j] = colour_of
             used_logos = [l for l in logos.values() if l.users]
             if used_logos:
                 sheet, sheet_glow = brands.atlas(used_logos)
@@ -1182,10 +1238,25 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                     icon_rows.append({"kind": "belfry", "style": owner_family, "name": (lm.name if lm is not None else feat.tags.get("name", "")),
                                       "osm_id": feat.osm_id, "x": round(float(poly.centroid.x), 1), "y": round(float(poly.centroid.y), 1),
                                       "ground": round(float(ref), 1), "height": round(float(top - ref), 1), "parts": sorted(pieces.counts)})  # fmt: skip
+            band_h = min(1.4, 0.18 * (eave - ref)) if number in brand_band and min_height <= 0 and eave - ref >= 4.0 else 0.0
+            if band_h > 0:
+                band = trim(home, material("BrandBands", roughness=0.55))
+                ring = np.asarray(shapely.geometry.polygon.orient(poly, 1.0).exterior.coords)
+                for a, b in zip(ring[:-1], ring[1:]):
+                    d = b - a
+                    length = float(np.hypot(*d))
+                    if length < 2.0:
+                        continue
+                    along = d / length
+                    normal = np.array([along[1], -along[0]])
+                    layers.add_oriented_box(band, (a + b) / 2 + normal * 0.12, along, length / 2 + 0.12, 0.12,
+                                            eave - band_h, eave + 0.05, brand_band[number])  # fmt: skip
+                details["brand_bands"] = details.get("brand_bands", 0) + 1
             if number in shop_signs and min_height <= 0 and eave - ref >= streetlife.SIGN_BASE + 0.9:
                 taken: list = []
                 # Primero el nombre del centro comercial y sus anclas: se quedan con los mejores muros.
-                for point, cell, shop_id, trade, logo, anchor in sorted(shop_signs[number], key=lambda s: not (s[5] or s[2] == feat.osm_id)):
+                for point, cell, shop_id, trade, logo, anchor in sorted(shop_signs[number], key=lambda s: not (s[5] or s[2] == feat.osm_id or s[2] < 0)):
+                    own_name = point is None
                     if point is None:  # el nombre es del edificio: el letrero va en el muro que da a la calle
                         if road_lines is None or road_lines.is_empty:
                             continue
@@ -1194,27 +1265,31 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                         point = nearest_points(poly.exterior, point)[0]
                     if not sign_area.contains(point):
                         continue
-                    big = ((rec.get("iconic") == "mall" and shop_id == feat.osm_id) or anchor) and eave - ref >= 6.0
-                    want = float(min(16.0 if shop_id == feat.osm_id else 12.0, 0.3 * poly.exterior.length / 4)) if big \
+                    institution = shop_id < 0
+                    big = ((rec.get("iconic") == "mall" and shop_id == feat.osm_id) or anchor or institution) and eave - ref >= 6.0
+                    want = float(min(16.0 if shop_id == feat.osm_id else 10.0 if institution else 12.0, 0.3 * poly.exterior.length / 4)) if big \
                         else streetlife.frontage_width(poly, len(shop_signs[number]))  # fmt: skip
                     if logo is not None:  # el letrero toma la proporción del logo, sin pasarse de alto
-                        want = min(want, (min(4.5, 0.45 * (eave - ref)) if big else 1.1) * logo.aspect)
-                    found = streetlife.wall_spot(poly, point, want, clear_of_buildings(-1), taken, closed)
+                        want = min(want, (min(3.5 if institution else 4.5, (0.3 if institution else 0.45) * (eave - ref)) if big else 1.1) * logo.aspect)
+                    found = streetlife.wall_spot(poly, point, want, clear_of_buildings(-1), taken, closed, 15.0 if big else 0.7,
+                                                 anywhere=big and own_name)
                     if found is None:
                         continue
                     centre, along, out, wide = found
                     tall = wide / logo.aspect if logo is not None else None
                     if big:  # el nombre del centro comercial o de un ancla, grande y arriba
                         high = (tall if tall is not None else wide * streetlife.SIGN_SIZE[1] / streetlife.SIGN_SIZE[0])
-                        z0 = min(max(ref + 3.5, eave - high - 0.6), eave - high - 0.3) if anchor else min(eave - high - 0.5, ref + 6.0)
+                        top_free = eave - band_h  # bajo la franja de la marca, si la hay
+                        z0 = min(max(ref + 3.5, top_free - high - 0.6), top_free - high - 0.3) if (anchor or institution) else min(top_free - high - 0.5, ref + 6.0)
                         if logo is not None:
                             streetlife.add_sign(trim(home, logo_material), centre, along, out, wide, z0, logo.uv, tall=tall)
-                            brand_row(logo, "anchor" if anchor else "mall", centre, out, z0, wide, tall, shop_id, sign_tags.get(shop_id, {}))
+                            brand_row(logo, "institution" if institution else "anchor" if anchor else "mall", centre, out, z0, wide, tall, shop_id, sign_tags.get(shop_id, {}))
                         else:
                             streetlife.add_sign(trim(home, sign_material), centre, along, out, wide, z0, streetlife.sign_uv(cell, len(texts)))
-                        details["mall_signs" if shop_id == feat.osm_id else "anchor_signs"] = details.get("mall_signs" if shop_id == feat.osm_id else "anchor_signs", 0) + 1
+                        which = "mall_signs" if shop_id == feat.osm_id else "institution_signs" if institution else "anchor_signs"
+                        details[which] = details.get(which, 0) + 1
                         continue
-                    if anchor:
+                    if anchor or institution:
                         continue
                     # Sobre la misma planta baja escalonada que tiene detrás (ver ``layers.add_shopfront``).
                     zg = float(np.min(hf.sample(np.array([centre[0] - along[0] * wide / 2, centre[0], centre[0] + along[0] * wide / 2]),

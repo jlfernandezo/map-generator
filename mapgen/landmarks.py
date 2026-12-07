@@ -102,6 +102,7 @@ class Landmark:
     matched_by_name: bool = False  # el enlace con Wikidata se dedujo por nombre y cercanía
     alt_names: tuple = ()  # el mismo nombre en otros idiomas
     tags: dict = field(default_factory=dict)  # etiquetas del edificio, con las del contorno si es una parte
+    owner_tags: dict = field(default_factory=dict)  # las del recinto que lo contiene (campus, hospital), si lo heredó
     year: float | None = None  # año de construcción (Wikidata P571)
 
     @property
@@ -122,6 +123,7 @@ def find_landmarks(records: list[dict], areas: list) -> list[Landmark]:
         cat = category(tags)
         qid = tags.get("wikidata", "")
         inherited = False
+        owner: dict = {}
         name = tags.get("name", "")
         if cat is None and (qid or tags.get("wikipedia")):
             cat = "heritage"
@@ -137,6 +139,7 @@ def find_landmarks(records: list[dict], areas: list) -> list[Landmark]:
                         tags = {**area.tags, **tags}
                     else:
                         inherited = True
+                        owner = area.tags
                     break
         if cat is None:
             continue
@@ -147,6 +150,7 @@ def find_landmarks(records: list[dict], areas: list) -> list[Landmark]:
         mark = Landmark(index, cat, name, qid if qid.startswith("Q") else "", inherited, image)
         # El mismo edificio puede llamarse distinto según el idioma: se comparan todos sus nombres.
         mark.tags = dict(tags)
+        mark.owner_tags = dict(owner)
         mark.alt_names = tuple(sorted({v for k, v in tags.items() if v and v != name and (k.startswith("name:") or k in ("int_name", "official_name", "alt_name", "short_name"))}))
         found.append(mark)
     return found

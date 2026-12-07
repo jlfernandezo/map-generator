@@ -1,13 +1,5 @@
 {
   "tags": {
-    "way/156380617": {
-      "building:material": "brick"
-    },
-    "way/165671879": {
-      "building:material": "brick"
-    },
-    "way/165671891": {
-      "building:material": "brick"
-    }
+    "way/39611831": {"building:material": "brick"}
   }
 }
