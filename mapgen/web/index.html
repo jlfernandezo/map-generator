@@ -230,6 +230,65 @@ function initView() {
   resize();
   renderer.setAnimationLoop(() => { controls.update(); renderer.render(scene, camera); });
 }
+// ---- cielo y bruma del mapa: nodo MapgenAtmosphere del .glb (ver mapgen/atmosphere.py). ?atmo=0 los apaga.
+const FOG_CHUNK = THREE.ShaderChunk.fog_fragment;
+const SKY_VERT = `varying vec3 vDir; void main() { vDir = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); gl_Position.z = gl_Position.w; }`;
+const SKY_FRAG = `varying vec3 vDir;
+uniform vec3 top, horizon, haze; uniform float hazeAmount, coverage, kind, energy; uniform vec2 wind, offset; uniform vec3 sunDir;
+float hash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+float noise(vec2 p) { vec2 i = floor(p), f = fract(p), u = f * f * (3.0 - 2.0 * f);
+  return mix(mix(hash(i), hash(i + vec2(1, 0)), u.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), u.x), u.y); }
+float fbm(vec2 p) { float v = 0.0, a = 0.5; mat2 r = mat2(0.8, 0.6, -0.6, 0.8);
+  for (int i = 0; i < 6; i++) { v += a * noise(p); p = r * p * 2.03 + vec2(17.1, 9.2); a *= 0.5; } return v; }
+void main() {
+  vec3 d = normalize(vDir); float h = d.y;
+  vec3 col = h >= 0.0 ? mix(horizon, top, pow(h, 0.45)) : horizon * 0.6;
+  float c = max(dot(d, sunDir), 0.0);
+  col += vec3(1.0, 0.95, 0.85) * (smoothstep(0.9998, 0.9999, c) * 4.0 + pow(c, 400.0) * 0.4) * energy;
+  if (h > 0.0 && coverage > 0.001) {
+    vec2 uv = d.xz / (h + 0.06) * 0.55 + offset; float n;
+    if (kind > 1.5) { vec2 q = vec2(dot(uv, wind) * 0.6, dot(uv, vec2(-wind.y, wind.x)) * 1.8); n = fbm(q + 1.2 * vec2(fbm(q * 0.4), fbm(q * 0.4 + 5.3))); }
+    else if (kind > 0.5) n = 0.75 * fbm(uv * 0.3) + 0.25 * fbm(uv * 1.7);
+    else n = fbm(uv + 0.9 * vec2(fbm(uv * 0.6 + 3.1), fbm(uv * 0.6 + 7.7)));
+    float t = mix(0.70, 0.30, kind > 1.5 ? coverage * 0.7 : coverage), soft = kind < 0.5 ? 0.07 : 0.18;
+    float dens = smoothstep(t - soft, t + soft, n) * smoothstep(0.0, 0.16, h) * (kind > 1.5 ? 0.45 : 1.0);
+    float thick = smoothstep(t, t + 0.25, n) * (kind > 1.5 ? 0.15 : kind > 0.5 ? 0.55 : 0.8);
+    col = mix(col, mix(vec3(1.0, 0.99, 0.97) * energy, mix(top, horizon, 0.6) * 0.65, thick), dens);
+  }
+  gl_FragColor = vec4(mix(col, haze, exp(-max(h, 0.0) * 10.0) * hazeAmount), 1.0);
+}`;
+let skyDome = null, fogKey = '';
+function applyAtmosphere(root, night, sunPos) {
+  let atmo = null;
+  root.traverse(o => { if (!atmo && o.userData && o.userData.mapgen_atmosphere) atmo = o.userData.mapgen_atmosphere; });
+  if (skyDome) { scene.remove(skyDome); skyDome = null; }
+  scene.fog = null;
+  if (!atmo || params.get('atmo') === '0') return;
+  const haze = atmo.haze || {}, clouds = atmo.clouds || {};
+  const murk = haze.visibility_m ? Math.min(1, Math.max(0, 1 - haze.visibility_m / 120000)) : 0;
+  const top = new THREE.Color(night ? 0x03050c : 0x4f7fbf), horizon = new THREE.Color(night ? 0x0b1020 : 0x9fc3e6);
+  if (haze.colour && !night) horizon.lerp(new THREE.Color().fromArray(haze.colour), 0.25 + 0.6 * murk);
+  top.lerp(horizon, murk * 0.35);
+  const wind = (clouds.wind_deg ?? 60) * Math.PI / 180, seed = atmo.seed ?? 7;
+  skyDome = new THREE.Mesh(new THREE.SphereGeometry(1000, 48, 24), new THREE.ShaderMaterial({
+    vertexShader: SKY_VERT, fragmentShader: SKY_FRAG, side: THREE.BackSide, depthWrite: false, fog: false,
+    uniforms: { top: { value: top }, horizon: { value: horizon }, haze: { value: horizon }, hazeAmount: { value: haze.visibility_m ? 0.25 + 0.6 * murk : 0 },
+      coverage: { value: clouds.coverage ?? 0 }, kind: { value: { cumulus: 0, stratus: 1, cirrus: 2 }[clouds.kind] ?? 0 }, energy: { value: night ? 0.15 : 1 },
+      wind: { value: new THREE.Vector2(Math.sin(wind), -Math.cos(wind)) }, offset: { value: new THREE.Vector2(seed % 997, Math.floor(seed / 997) % 991).multiplyScalar(0.37) },
+      sunDir: { value: sunPos.clone().normalize() } },
+  }));
+  skyDome.renderOrder = -1;
+  skyDome.onBeforeRender = (r, s, cam) => skyDome.position.copy(cam.position);
+  scene.add(skyDome);
+  if (haze.visibility_m) {
+    // Niebla con tope (depth_fog.max): la lejanía queda tintada, no borrada.
+    const cap = (haze.depth_fog && haze.depth_fog.max) || 0.85;
+    THREE.ShaderChunk.fog_fragment = FOG_CHUNK.replace('fogColor, fogFactor )', 'fogColor, fogFactor * ' + cap.toFixed(3) + ' )');
+    fogKey = 'mapgenfog' + cap.toFixed(3);
+    scene.fog = new THREE.FogExp2(horizon, 1.2 / haze.visibility_m);
+    root.traverse(o => { if (o.isMesh) { o.material.customProgramCacheKey = () => fogKey; o.material.needsUpdate = true; } });
+  }
+}
 // Color de una luz según su temperatura en Kelvin (misma aproximación que usa el generador).
 function kelvinColor(k) {
   const t = k / 100;
@@ -277,6 +336,7 @@ function showModel(url, size, night) {
     Object.assign(sun.shadow.camera, { left: -s, right: s, top: s, bottom: -s, near: 1, far: size * 4 });
     sun.shadow.bias = -0.0005; sun.shadow.normalBias = 0.6;
     scene.add(sun);
+    applyAtmosphere(current, night, sun.position);
     const az = +(params.get('az') ?? 35) * Math.PI / 180, el = +(params.get('el') ?? 32) * Math.PI / 180;
     const dist = size * +(params.get('dist') ?? 0.95);
     const tx = +(params.get('tx') ?? 0), ty = +(params.get('ty') ?? 0), tz = +(params.get('tz') ?? 0);  // objetivo en coordenadas de Godot
@@ -309,6 +369,7 @@ async function showCorridor(index) {
   const sun = new THREE.DirectionalLight(0xfff2dc, 2.6);
   sun.position.set(size * 0.5, size * 0.9, size * 0.35);
   scene.add(sun);
+  applyAtmosphere(current, false, sun.position);
   controls.target.set(0, 0, 0);
   camera.position.set(size * 0.6, size * 0.7, size * 0.9);
   window.__modelReady = true;

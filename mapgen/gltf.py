@@ -465,7 +465,8 @@ def write_glb(
                 indices = add_accessor(idx.astype(np.uint32), 5125, "SCALAR", 34963)
             prims.append({"attributes": attributes, "indices": indices, "material": material_map[mat_index], "mode": 4})
         if not prims:
-            return finish(node, None, kids) if kids else None
+            data_only = node.extras and not node.primitives and node.instances is None  # nodo vacío que solo lleva datos
+            return finish(node, None, kids) if kids or data_only else None
         gl_meshes.append({"name": node.name, "primitives": prims})
         if shared is not None:
             mesh_cache[shared] = len(gl_meshes) - 1

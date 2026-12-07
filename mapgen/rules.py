@@ -272,6 +272,30 @@ DEFAULT_RULES: dict = {
             "use_buildings": True, # un lomo no más alto que los edificios que tiene encima es falso
         },
     },
+    # Cielo y bruma (ver ``mapgen.atmosphere``): datos que el complemento de Godot y el visor web usan para las
+    # nubes y la niebla de distancia. clouds / haze apagan cada parte; month: 1 a 12 (0 = promedio del año).
+    # basin_probe_km: radio del relieve grueso con que se mira si el punto está en un valle cerrado (0 = no mirar).
+    # Por clima: cover = (nubosidad en la estación seca, en la lluviosa), kind = tipo de nube en cada una,
+    # visibility_km = alcance de la vista con aire limpio, dust y humidity de 0 a 1 (color de la bruma).
+    "atmosphere": {
+        "enabled": True, "clouds": True, "haze": True, "month": 0, "basin_probe_km": 30.0,
+        "cover_jitter": 0.06, "overcast": 0.8,
+        "urban_haze": 0.45, "coastal_haze": 0.2, "basin_haze": 0.45, "altitude_clearing": 0.35,
+        "min_visibility_km": 6.0, "max_visibility_km": 150.0,
+        "climates": {
+            "tropical_wet":  {"cover": (0.45, 0.75), "kind": {"dry": "cumulus", "wet": "cumulus"}, "visibility_km": 25.0, "dust": 0.0, "humidity": 0.9},
+            "tropical_dry":  {"cover": (0.10, 0.60), "kind": {"dry": "cirrus",  "wet": "cumulus"}, "visibility_km": 35.0, "dust": 0.45, "humidity": 0.5},
+            "arid_hot":      {"cover": (0.03, 0.15), "kind": {"dry": "cirrus",  "wet": "cumulus"}, "visibility_km": 30.0, "dust": 0.9, "humidity": 0.15},
+            "arid_cold":     {"cover": (0.15, 0.35), "kind": {"dry": "cirrus",  "wet": "cumulus"}, "visibility_km": 60.0, "dust": 0.5, "humidity": 0.25},
+            "mediterranean": {"cover": (0.08, 0.60), "kind": {"dry": "cirrus",  "wet": "stratus"}, "visibility_km": 45.0, "dust": 0.3, "humidity": 0.45},
+            "subtropical":   {"cover": (0.35, 0.65), "kind": {"dry": "cumulus", "wet": "cumulus"}, "visibility_km": 30.0, "dust": 0.05, "humidity": 0.8},
+            "temperate":     {"cover": (0.50, 0.78), "kind": {"dry": "cumulus", "wet": "stratus"}, "visibility_km": 35.0, "dust": 0.0, "humidity": 0.7},
+            "boreal":        {"cover": (0.55, 0.78), "kind": {"dry": "cumulus", "wet": "stratus"}, "visibility_km": 50.0, "dust": 0.0, "humidity": 0.65},
+            "subpolar":      {"cover": (0.60, 0.85), "kind": {"dry": "cumulus", "wet": "stratus"}, "visibility_km": 60.0, "dust": 0.0, "humidity": 0.7},
+            "alpine":        {"cover": (0.30, 0.60), "kind": {"dry": "cumulus", "wet": "cumulus"}, "visibility_km": 120.0, "dust": 0.0, "humidity": 0.35},
+            "polar":         {"cover": (0.45, 0.80), "kind": {"dry": "cirrus",  "wet": "stratus"}, "visibility_km": 80.0, "dust": 0.0, "humidity": 0.6},
+        },
+    },
 }  # fmt: skip
 
 
