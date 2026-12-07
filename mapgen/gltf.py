@@ -176,6 +176,12 @@ VIEW_RANGES = {
     "TrackWeeds": (120.0, False),
     "SignalCabinets": (300.0, True),
     "ContactShadows": (600.0, False),  # manchas de oclusión en el suelo (mapgen.occlusion)
+    "ContactShadows_Objects": (220.0, False),  # bajo mobiliario y postes; las demás, hasta donde se ve su objeto
+    "ContactShadows_Objects_ParkedCars": (450.0, False),
+    "ContactShadows_Objects_Traffic": (450.0, False),
+    "ContactShadows_Objects_TrafficLights": (220.0, False),
+    "ContactShadows_Objects_Pedestrians": (160.0, False),
+    "ContactShadows_Objects_Power": (450.0, False),
 }
 
 
