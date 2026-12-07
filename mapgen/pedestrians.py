@@ -71,7 +71,7 @@ def outfit_colours(outfit: int, pose: str) -> dict:
 
 def _squash(dst: MeshBuilder, src: MeshBuilder, sx: float = 1.0) -> None:
     """Copia en ``dst`` las piezas de ``props.tube`` hechas en ``src``, achatando x (el fondo del cuerpo: el torso no
-    es un cilindro) y dando vuelta sus triángulos, que ``props.tube`` deja con el orden contrario a su normal."""
+    es un cilindro)."""
     if src.empty:
         return
     pos, nrm, uv, col, idx = src.arrays()
@@ -80,7 +80,7 @@ def _squash(dst: MeshBuilder, src: MeshBuilder, sx: float = 1.0) -> None:
     nrm = nrm.copy()
     nrm[:, 0] /= sx
     nrm /= np.maximum(np.linalg.norm(nrm, axis=1, keepdims=True), 1e-9)
-    dst.add(pos, nrm, idx.reshape(-1, 3)[:, ::-1].ravel(), uv, col)
+    dst.add(pos, nrm, idx, uv, col)
 
 
 def person(pose: str, outfit: int) -> dict:
