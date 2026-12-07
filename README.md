@@ -434,8 +434,18 @@ Todo sale de lo que OpenStreetMap ya sabe del lugar, con reglas que valen en cua
   ordenados en filas. Son tres modelos livianos en seis colores, sin colisión; la regla
   `parked_cars.occupancy` (0,6) dice qué fracción de los puestos se ocupa y `parked_cars.max` (500) el
   tope. Sus posiciones quedan en `furniture.parked_cars` del `.json`, y con `--models` se reemplazan
-  por modelos propios (`car_sedan_1.glb`, `car_hatch_3.glb`, `car_van_2.glb`…). Donde OSM no anota
-  estacionamiento no aparece ninguno: no se inventan.
+  por modelos propios (`car_sedan_1.glb`, `car_hatch_3.glb`, `car_van_2.glb`…).
+- **Autos junto a la solera** (con `--parked-cars`). Lo que OSM dice de cada lado manda, en el esquema nuevo
+  (`parking:left/right/both`) y en el antiguo (`parking:lane:*`): `no`, `no_parking`, `no_stopping` o
+  `separate` dejan el lado vacío; `half_on_kerb` y `on_kerb` montan los autos en la solera o en la vereda; una
+  franja anotada que no cabe junto a una fachada se estaciona dentro de la calzada. Sin etiquetas se aplica una
+  regla: en paralelo, en el borde de la calzada, en calles `residential`, `living_street`, `unclassified` y
+  `tertiary` con vereda y ancho para que quede paso libre (una fila al lado por el que se conduce si no caben
+  dos); nunca en vías rápidas, primarias o secundarias, con más de 60 km/h, ni sobre una ciclovía o pista de
+  bus. Siempre quedan libres 5 m desde la esquina, la boca de un pasaje o entrada de vehículos
+  (`highway=service`, `amenity=parking_entrance`), los pasos peatonales y semáforos, los grifos y el lado del
+  paradero. La ocupación cambia de una cuadra a otra (algunos lados vacíos, huecos entre autos), siempre igual
+  para el mismo `osm_id`. Todo se ajusta en `parked_cars.curbside` (ver `mapgen/curbside.py`).
 - **Tendido eléctrico.** Torres, postes y cables de las líneas `power=line` y `power=minor_line`, con el
   aspecto que les da su tensión y su país (ver [Tendido eléctrico](#tendido-eléctrico)).
   Solo hay apoyo donde OSM tiene dibujado un poste o una torre; los postes sueltos sin línea se unen con

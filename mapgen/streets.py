@@ -10,7 +10,7 @@ import shapely
 from shapely.geometry import LineString, Point, Polygon
 from shapely.ops import substring, unary_union
 
-from . import bridges, layers, roadmarks
+from . import bridges, curbside, layers, roadmarks
 from .gltf import MeshBuilder
 from .osm import Feature, parse_length
 from .rules import country_style, road_rule
@@ -1308,6 +1308,9 @@ def build_streets(
                 gap = max(foot.distance(point), 1e-6)
                 kept.append((foot.x + (point.x - foot.x) / gap * reach, foot.y + (point.y - foot.y) / gap * reach, *row[2:]))
             result.props[key] = kept
+
+    # ---- autos junto a la solera: fuera de esquinas, entradas y pasos; y donde no hay franja, según la regla
+    result.parking_spots = curbside.street_spots(roads, features, junctions, rules, right_side, area, result.parking_spots)
 
     # ---- ejes de las vías, para usarlos en Godot
     step = max(cell, 5.0)
