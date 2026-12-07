@@ -120,10 +120,17 @@ def tall_query(south: float, west: float, north: float, east: float) -> str:
             ");out tags geom;")  # fmt: skip
 
 
-def far_buildings(elements: list[dict], to_local, ground, hole=None, min_height: float = MIN_TALL, within=None) -> tuple[MeshBuilder, int]:
+def far_buildings(elements: list[dict], to_local, ground, hole=None, min_height: float = MIN_TALL, within=None,
+                  roof=None) -> tuple[MeshBuilder, int]:  # fmt: skip
     """Prismas de los edificios altos de ``elements`` (respuesta de Overpass con ``geom``) fuera de ``hole``.
 
-    ``to_local(lat, lon)`` da (x, y); ``ground(x, y)`` la altura del suelo ahí ya medida desde el origen."""
+    ``to_local(lat, lon)`` da (x, y); ``ground(x, y)`` la altura del suelo ahí ya medida desde el origen. El tono
+    es neutro y apagado, como el de ``mapgen.skyline``: cada pared más clara o más oscura según hacia dónde mira y
+    todo perdiéndose en la bruma con la distancia a ``hole``. ``roof(x, y)``, si está, da el color lineal del techo
+    (el de la imagen satelital) o None."""
+    from .skyline import BASE, HAZE, HAZE_M
+
+    base_tone, glass_tone = BASE * 0.95, np.array([0.20, 0.25, 0.30], dtype=np.float32)
     m = MeshBuilder()
     count = 0
     for el in elements:
@@ -150,7 +157,13 @@ def far_buildings(elements: list[dict], to_local, ground, hole=None, min_height:
         if len(ring) < 3:
             continue
         glassy = h >= 90.0 or "glass" in str(tags.get("building:material", ""))
-        tone = np.array([0.42, 0.5, 0.58] if glassy else [0.7, 0.68, 0.64], dtype=np.float32)
+        seed = int(el.get("id", 0)) if str(el.get("id", "")).isdigit() else int(abs(c.x) * 7 + abs(c.y) * 13)
+        tone = (glass_tone if glassy else base_tone) * (0.9 + 0.2 * ((seed * 2654435761) % 1000) / 1000.0)
+        haze = 1.0 - math.exp(-(hole.distance(c) if hole is not None else 0.0) / HAZE_M)
+
+        def fade(colour):
+            return (np.asarray(colour, dtype=np.float32) * (1 - haze) + HAZE * haze).astype(np.float32)
+
         top, bottom = z0 + h, z0 + low - 1.0
         for p, q in zip(ring, np.roll(ring, -1, axis=0)):
             d = q - p
@@ -158,13 +171,20 @@ def far_buildings(elements: list[dict], to_local, ground, hole=None, min_height:
             if n < 0.3:
                 continue
             normal = np.array([d[1] / n, -d[0] / n, 0.0])
+            # Tono por orientación, como en el relieve urbano: el norte más claro, el oeste más oscuro.
+            shade = 0.85 + 0.11 * normal[1] + 0.08 * normal[0]
             quad = [[*p, bottom], [*q, bottom], [*q, top], [*p, top]]
-            m.add(quad, normal, [0, 1, 2, 0, 2, 3], None, tone)
+            m.add(quad, normal, [0, 1, 2, 0, 2, 3], None, fade(tone * shade))
         from .layers import triangulate
 
         verts, idx = triangulate(poly.simplify(1.0))
         if len(idx):
-            m.add(np.column_stack([verts, np.full(len(verts), top)]), np.array([0.0, 0.0, 1.0]), idx, None, tone * 0.85)
+            roof_tone = tone * 0.85
+            if roof is not None:
+                rc = roof(c.x, c.y)
+                if rc is not None and np.all(np.isfinite(rc)):
+                    roof_tone = np.asarray(rc, dtype=np.float32) * 0.9
+            m.add(np.column_stack([verts, np.full(len(verts), top)]), np.array([0.0, 0.0, 1.0]), idx, None, fade(roof_tone))
         count += 1
     return m, count
 
@@ -189,12 +209,15 @@ def _photo(imagery, rect, max_px: int = 4096) -> bytes | None:
 
 
 def build(fetcher: Fetcher, proj, strip, datum: float, reach_m: float = 60_000.0, city_m: float = 3_000.0,
-          step: float | None = None, hole_margin: float = 150.0, imagery=None, near_step: float = 60.0) -> tuple[list[Node], dict]:  # fmt: skip
+          step: float | None = None, hole_margin: float = 150.0, imagery=None, near_step: float = 60.0,
+          skyline_m: float = 4_000.0) -> tuple[list[Node], dict]:  # fmt: skip
     """Nodos de la lejanía alrededor de ``strip`` (la franja del corredor, en coordenadas locales).
 
     Con ``imagery`` (ver ``mapgen.imagery``) el relieve lleva la imagen satelital encima: de lejos la ciudad se
     ve como ciudad (techos, calles, parques) y no como un llano de un color. Hasta ``city_m`` de la franja va una
-    malla más fina (``near_step``) con una imagen más detallada; más allá, la malla gruesa hasta ``reach_m``."""
+    malla más fina (``near_step``) con una imagen más detallada; más allá, la malla gruesa hasta ``reach_m``.
+    Hasta ``skyline_m`` más allá de ``city_m`` va el relieve urbano (``mapgen.skyline``): bloques por celda con la
+    altura de los edificios de esa celda, o la que sugieren el uso de suelo o la imagen."""
     from .terrain import fetch_heightfield
 
     info: dict = {"reach_m": reach_m, "city_m": city_m, "notes": []}
@@ -205,6 +228,7 @@ def build(fetcher: Fetcher, proj, strip, datum: float, reach_m: float = 60_000.0
     minx, miny, maxx, maxy = strip.bounds
     cx, cy = (minx + maxx) / 2, (miny + maxy) / 2
     field = None
+    far_image = None
 
     def add_node(name: str, mesh: MeshBuilder, image: bytes | None) -> None:
         materials.append(Material(name, image=image, roughness=1.0) if image else Material(name, roughness=1.0))
@@ -221,6 +245,7 @@ def build(fetcher: Fetcher, proj, strip, datum: float, reach_m: float = 60_000.0
         if field is not None:
             rect = (cx - half, cy - half, cx - half + (n - 1) * step, cy - half + (n - 1) * step)
             image = _photo(imagery, rect)
+            far_image = (image, rect) if image else None
             terrain = far_terrain(field.heights, rect[0], rect[1], step, datum, proj.lat0, hole, (cx, cy),
                                   uv_rect=rect if image else None, covered=near_area, sink=3.0 if near_area is not None else 0.0)  # fmt: skip
             if not terrain.empty:
@@ -247,6 +272,8 @@ def build(fetcher: Fetcher, proj, strip, datum: float, reach_m: float = 60_000.0
                     add_node("NearTerrain", mesh, image)
                     info["near_triangles"] = mesh.triangle_count
 
+    sat = _sat_sampler(far_image)
+
     def ground(x: float, y: float) -> float:
         if field is None:
             return 0.0
@@ -262,17 +289,65 @@ def build(fetcher: Fetcher, proj, strip, datum: float, reach_m: float = 60_000.0
             query = tall_query(float(lat_s), float(lon_w), float(lat_n), float(lon_e))
             data = json.loads(fetcher.post_form(OVERPASS_URLS, {"data": query}, cache_key="overpass:" + query, rounds=3, check=_complete))
             elements = [e for e in data.get("elements", []) if e.get("type") == "way"]
-            towers, count = far_buildings(elements, proj.to_local, ground, hole, within=near_area)
+            towers, count = far_buildings(elements, proj.to_local, ground, hole, within=near_area, roof=(lambda x, y: sat.colour([x], [y], 80.0)[0]) if sat is not None else None)
             if not towers.empty:
                 materials.append(Material("FarBuildings", roughness=0.7))
                 nodes.append(Node("FarBuildings", [(towers, len(materials) - 1)]))
             info["buildings"] = count
         except (FetchError, ValueError) as exc:
             info["notes"].append(f"Sin edificios lejanos: {exc}")
+    if skyline_m > 0:
+        _skyline(fetcher, proj, strip, hole, near_area, city_m, skyline_m, field, datum, (cx, cy), sat, nodes, materials, info)
     if imagery is not None and any(m.image for m in materials):
         info["attribution"] = [imagery.attribution or "Imagen satelital"]
     info["materials"] = materials
     return nodes, info
+
+
+def _sat_sampler(far_image):
+    """Muestreo por celdas de la imagen satelital lejana (``mapgen.skyline.satellite_sampler``), o None."""
+    if far_image is None:
+        return None
+    from io import BytesIO
+
+    from PIL import Image
+
+    from .skyline import satellite_sampler
+
+    return satellite_sampler(Image.open(BytesIO(far_image[0])), far_image[1])
+
+
+def _skyline(fetcher, proj, strip, hole, near_area, city_m, skyline_m, field, datum, centre, satellite, nodes, materials, info) -> None:
+    """Relieve urbano: un nodo por anillo (``SkylineNear`` hasta ``city_m``, ``SkylineFar`` más allá)."""
+    from . import skyline
+
+    outer = strip.buffer(city_m + skyline_m)
+    known, landuse, notes = skyline.fetch_osm(fetcher, proj, outer.bounds)
+    info["notes"] += notes
+
+    def ground(x, y):
+        x, y = np.asarray(x, float), np.asarray(y, float)
+        if field is None:
+            return np.zeros_like(x)
+        return field.sample(x, y) - datum - curvature_drop(np.hypot(x - centre[0], y - centre[1]))
+
+    rings = []
+    if near_area is not None:  # hasta city_m: sin las torres de 40 m o más, que van como prismas aparte
+        rings.append(("SkylineNear", near_area.difference(hole), 100.0, MIN_TALL, skyline.PERCENTILE, 3, skyline.MIN_KNOWN))
+        rings.append(("SkylineFar", outer.difference(near_area), 200.0, None, 80.0, 2, 9.0))
+    else:
+        rings.append(("SkylineFar", outer.difference(hole), 200.0, None, 80.0, 2, 9.0))
+    stats = {}
+    for name, area, cell, cap, pct, per_cell, min_h in rings:
+        if area.is_empty:
+            continue
+        mesh, st = skyline.ring_mesh(area, hole, cell, ground, strip, known, landuse, satellite, cap, pct, per_cell, min_h)
+        stats[name] = st
+        if not mesh.empty:
+            materials.append(Material(name, roughness=0.95))
+            nodes.append(Node(name, [(mesh, len(materials) - 1)]))
+            st["triangles"] = mesh.triangle_count
+    info["skyline"] = stats
 
 
 def write(path: str, nodes: list[Node], info: dict) -> None:

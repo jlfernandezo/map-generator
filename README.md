@@ -1199,7 +1199,9 @@ La carpeta `output/linea5/` queda con:
   el relieve real hasta `--lejania` km en una malla gruesa (los cerros y la cordillera que cierran el
   horizonte), coloreado por altura y pendiente, con nieve sobre la línea de nieve de esa latitud y la
   caída por la curvatura de la Tierra (unos 250 m a 60 km); y los edificios de 40 m o más hasta
-  `--edificios-lejanos` km de la franja, como prismas sin detalle, para reconocer el perfil de la ciudad.
+  `--edificios-lejanos` km de la franja, como prismas sin detalle, para reconocer el perfil de la ciudad
+  (material iluminado con la niebla de siempre, gris apagado que cambia con la orientación de cada pared,
+  techo del color de la foto y bruma con la distancia, igual que el relieve urbano).
   Tiene un hueco donde está la franja. Con imagen satelital (la de siempre, `--imagery-url`), el relieve
   la lleva encima: unos 35 m por píxel en lo lejano y unos 5 m en los `--edificios-lejanos` km alrededor
   de la línea, con una malla más fina ahí; de lejos la ciudad se ve como ciudad (techos, calles, parques)
@@ -1207,6 +1209,22 @@ La carpeta `output/linea5/` queda con:
   `backdrop`, con la atribución de la imagen. Se rehace solo si cambia la franja. En Godot,
   `mapgen_environment.gd` toma la bruma de los tramos (ver *Cielo y bruma*): la cordillera queda tintada
   por ella y se funde con el horizonte; sin esos datos, sube su `visibility` a 40–80 km.
+  `backdrop`, con la atribución de la imagen. Se rehace solo si cambia la franja. En Godot, sube la
+  `visibility` de `mapgen_environment.gd` (6 km por omisión) a 40–80 km para que se vea la cordillera.
+  **Relieve urbano.** Para que la ciudad lejana no sea una franja plana, alrededor de la franja (sin entrar en
+  ella ni en su margen) va una grilla de celdas de 100 m hasta `--edificios-lejanos` km y de 200 m unos 4 km
+  más allá, una malla por anillo (`SkylineNear`, `SkylineFar`), sin textura. La altura de cada celda es un
+  percentil de los edificios de OSM que caen en ella (consulta liviana: solo centro y etiquetas de los que
+  tienen `height` o 3 pisos o más; cerca se corta en 40 m porque las torres ya van como prismas); donde OSM
+  no da alturas, la da el `landuse` urbano (residencial unos 7 m, comercial unos 13 m…) y, sin datos de
+  OSM, la imagen satelital (poca vegetación y mucho contraste) da una altura baja. Cada celda lleva de uno a
+  tres bloques en sus cuartos (dos lejos), retirados del borde para dejar calles, con alturas escalonadas
+  alrededor de la de la celda y alguno que sobresale; todo sale de una semilla por celda, siempre igual. Un
+  bloque se apoya en lo más bajo de sus esquinas y no va si el suelo bajo él tiene pendiente (un cerro). Los
+  techos llevan el color de la foto y las paredes un gris que cambia con la orientación, todo perdiéndose en
+  la bruma con la distancia; en el anillo lejano lo de uno o dos pisos no va (queda tapado). Sin red ni
+  caché, cae con elegancia: solo lo que diga la imagen, o nada. El índice trae en `backdrop.skyline` cuántas
+  celdas salieron de cada fuente.
 - `corredor.json`: el índice.
 
 **Coordenadas.** Cada `.glb` está en metros alrededor del centro de su propio tramo, no del origen
