@@ -244,6 +244,7 @@ la fachada con ventanas en vez de muro liso.
 | `traffic.bus_share_route`, `bus_share`, `truck_share` | Fracción de buses donde pasan recorridos (o por tipo de vía si no se conocen) y de camiones por tipo de vía | 0,22; principal 0,06; principal 0,07 |
 | `traffic.scale`, `queue` | Multiplicador de la densidad; largo máximo de la cola ante un semáforo en rojo | 1, 6 |
 | `traffic.max`, `per_tile`, `tile` | Tope general de vehículos, tope por tesela y lado de la tesela (m; con `--tiles`, el de las partes) | 1500, 150, 250 |
+| `parked_cars.curbside` | Autos junto a la solera sin franja dibujada: `roads` (tipo de vía → ancho libre que debe quedar), `oneway_clear`, `max_speed`, distancias libres `corner`, `driveway`, `crossing`, `hydrant`, `stop`; `empty_sides` y `density` (ocupación por cuadra); `enabled` | residential 4, living_street 3, unclassified 4,5, tertiary 5,5; 3; 60; 5, 1, 5, 3, 12; 0,15, 0,6–1 |
 | `quays.enabled` | Muelles verticales donde el agua de la ciudad toca suelo duro | sí |
 | `portals.enabled` | Bocas de túnel: rampa o escalera bajo el suelo hasta donde la vía entra al túnel | sí |
 | `details.enabled`, `osm`, `max_headstones`, `house_numbers` | Líneas de playas y canchas, juegos, tumbas, fuentes, monumentos, lomos de toro, pasos a nivel, grifos, metro, nombres de calle, torres, paneles solares y escaleras; si se hace la consulta aparte de OSM; tope de lápidas; placas con el número de casa | sí, sí, 3000, sí |

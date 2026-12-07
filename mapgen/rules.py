@@ -68,7 +68,15 @@ DEFAULT_RULES: dict = {
     "station_signs": {"enabled": True, "logos": True, "board_every": 45.0},
     "shop_signs": {"max": 160, "awnings": True, "logos": True, "brand_bands": True, "institutions": True, "totems": True},  # logos: el de la marca (Wikidata); brand_bands: franja del color de la marca; institutions: logo de universidades, hospitales…
     # Autos estacionados (solo con --parked-cars): cuántos como máximo y qué fracción de los puestos se ocupa.
-    "parked_cars": {"max": 500, "occupancy": 0.6},
+    # ``curbside``: autos junto a la solera (ver ``mapgen.curbside``). Lo que OSM dice manda; sin etiquetas, en las
+    # calles de ``roads`` con vereda, si queda al menos ese ancho libre para pasar (``oneway_clear`` en las de sentido
+    # único). Metros libres desde el parachoques: ``corner`` a la calle que cruza, ``driveway`` a un pasaje o entrada,
+    # ``crossing`` a un paso peatonal o semáforo, ``hydrant`` a un grifo, ``stop`` al poste del paradero.
+    # ``empty_sides``: fracción de cuadras sin autos de un lado; ``density``: rango de ocupación de cada cuadra.
+    "parked_cars": {"max": 500, "occupancy": 0.6,
+                    "curbside": {"enabled": True, "roads": {"residential": 4.0, "living_street": 3.0, "unclassified": 4.5, "tertiary": 5.5},
+                                 "oneway_clear": 3.0, "max_speed": 60.0, "corner": 5.0, "driveway": 1.0, "crossing": 5.0, "hydrant": 3.0,
+                                 "stop": 12.0, "empty_sides": 0.15, "density": [0.6, 1.0]}},
     # Tránsito (solo con --traffic, ver ``mapgen.traffic``): vehículos por km y por pista según el tipo de vía,
     # fracción de buses (donde pasan recorridos: ``bus_share_route``; si no se conocen, ``bus_share``) y de camiones,
     # largo máximo de una cola ante un semáforo en rojo, y topes: por tesela de ``tile`` metros y en total.

@@ -22,7 +22,7 @@ from . import extras as city_extras, footprints as ml_footprints
 from . import catalog as material_catalog
 from . import barriers, climate, facade_types, facades, ground, iconic, landmarks, layers, lod, photos, props, textures
 from . import wallcolour
-from . import boats, brands, colliders, places, portals as tunnel_portals, roadgraph, stations, streetlife, traffic
+from . import boats, brands, colliders, curbside, places, portals as tunnel_portals, roadgraph, stations, streetlife, traffic
 from . import tiles as tile_export
 from . import airfield as airfield_marks
 from . import harbour_art
@@ -2335,6 +2335,12 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
     if opts.parked_cars:
         car_rule = rules["parked_cars"]
         spots = list(streets.parking_spots) if streets else []
+        if spots and rules["details"]["enabled"] and rules["details"]["osm"]:
+            try:  # frente a un grifo no se estaciona (ver mapgen.curbside)
+                hydrants = [(f.geom.x, f.geom.y) for f in city_details() if f.kind == "hydrant" and f.geom.geom_type == "Point"]
+            except Exception:  # sin detalles los autos salen igual
+                hydrants = []
+            spots = curbside.away_from(spots, hydrants, float(car_rule["curbside"]["hydrant"]))
         lot_aisles = streetlife.parking_aisles(features)
         for f in features:
             if f.tags.get("amenity") == "parking" and f.geom.geom_type == "Polygon" and "building" not in f.tags:
