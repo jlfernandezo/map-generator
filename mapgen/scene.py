@@ -111,6 +111,7 @@ class Options:
     instancing: bool = False  # árboles y mobiliario como copias (EXT_mesh_gpu_instancing): Godot las necesita con su complemento
     graph: bool = True  # grafo de calles para navegación, en un archivo «_grafo.json» junto al modelo
     places: bool = True  # lugares con nombre, direcciones y nombres de calles dentro del .json
+    quality: bool = True  # revisión automática de la escena (sección «quality» del .json; ver ``mapgen.quality``)
     # Tope de triángulos para todas las copias fundidas (árboles, mobiliario): sobre él, los modelos que más
     # se repiten se simplifican. 0 = no simplificar. No rige con ``instancing``.
     copy_triangles: int = 500_000
@@ -3162,6 +3163,18 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             found["buildings"] = [row for row in found["buildings"] if row.get("osm_id") in mine]
         meta.update(found)
         summary["places"] = meta["places"] = places.counts(found)
+    # ---- revisión automática (ver mapgen.quality): solo informa, no cambia la geometría
+    if opts.quality:
+        say(0.995, "Revisando la escena")
+        from . import quality
+
+        try:
+            meta["quality"] = quality.from_generation(meta, records, features, hf, own_area, nodes, materials, sea)
+            summary["quality"] = {k: meta["quality"][k] for k in ("counts", "by_severity")}
+            if quality.note(meta["quality"]):
+                notes.append(quality.note(meta["quality"]))
+        except Exception as exc:  # es un informe: si falla, el modelo sale igual
+            notes.append(f"No se pudo revisar la escena: {exc}")
     meta_path = out.with_suffix(".json")
     meta_path.write_text(json.dumps(meta, ensure_ascii=False), encoding="utf-8")
     summary["metadata"] = str(meta_path)

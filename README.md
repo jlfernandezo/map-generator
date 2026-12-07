@@ -1949,6 +1949,27 @@ En un mapa chico no toda ruta en auto existe: una calle de sentido único que cr
 de su entrada a su salida. `find_path` devuelve `found: false` en ese caso; para el tráfico conviene
 elegir un nodo de `entry_nodes("car")` como origen y uno de `exit_nodes("car")` como destino.
 
+## Revisión automática de la escena (`quality` y `mapgen check`)
+
+Al terminar cada escena (o cada tramo de un corredor), el generador revisa lo que armó con reglas generales
+y escribe la sección `quality` en su `.json`, más un resumen en `notes`. No cambia nada de la geometría:
+solo informa. Busca edificios cuya caja cruza una vía donde pasaría el tren (`edificio_sobre_via`), agua que
+tapa una fracción absurda de la escena, como un `width` de cauce mal puesto (`agua_excesiva`), vehículos
+superpuestos o metidos en un edificio, árboles, mobiliario y vehículos flotando o enterrados respecto de la
+superficie que tienen debajo (terreno, calzada, puente o andén), plantas bajas encima de una calzada o una
+vereda (`calle_tapada`, `vereda_tapada`; sobre un pasaje o solo en el borde de la calzada es un aviso, porque
+el ancho de OSM es aproximado) y alturas, pisos, anchos o pistas imposibles en las etiquetas de OSM
+(`etiqueta_imposible`). Cada hallazgo trae `type`, `severity` (`error` o `aviso`), `position` (ejes de
+Godot), `message` y, cuando se sabe, `osm_id` con `osm_url` y `edit_url` para corregirlo en el editor de
+OSM; `counts` los cuenta todos y se guardan hasta 100 de cada tipo. Todas las búsquedas van con `STRtree`:
+la revisión toma menos de un segundo por escena. `--no-quality` la apaga.
+
+`mapgen check <archivo.glb | carpeta>` revisa una salida ya generada (un mapa, un corredor o un mapa por
+partes) leyendo la malla del `.glb` y el `.json` de al lado, y lista lo que encuentra; con `--write` guarda
+el resultado en la sección `quality` de cada `.json` y con `--json` lo escribe entero. Desde el `.glb` no se
+saben los `osm_id` de los edificios ni las etiquetas de OSM: las etiquetas imposibles se toman de la revisión
+anterior guardada en el `.json`, o de los anchos de las calles que trae.
+
 ## Límites conocidos
 
 - **Detalle urbano:** una playa sin sus pasillos dibujados ordena los autos según el rectángulo que la

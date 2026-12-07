@@ -1,4 +1,4 @@
-"""Línea de comandos: ``mapgen generate``, ``mapgen corridor``, ``mapgen extend``, ``mapgen recorrido``, ``mapgen serve``, ``mapgen rules`` y ``mapgen doctor``."""
+"""Línea de comandos: ``mapgen generate``, ``mapgen corridor``, ``mapgen extend``, ``mapgen recorrido``, ``mapgen serve``, ``mapgen check``, ``mapgen rules`` y ``mapgen doctor``."""
 
 from __future__ import annotations
 
@@ -144,6 +144,8 @@ def _add_options(p) -> None:
     p.add_argument("--cache-dir", default=".mapgen-cache", help="Carpeta de caché de descargas")
     p.add_argument("--no-graph", action="store_true", help="No escribir el grafo de calles para navegación (archivo «_grafo.json»)")
     p.add_argument("--no-places", action="store_true", help="No incluir lugares con nombre, direcciones ni nombres de calles en el .json")
+    p.add_argument("--no-quality", "--sin-revision", action="store_true", dest="no_quality",
+                   help="No revisar la escena al terminar (sección «quality» del .json: edificios sobre la vía, agua de más, objetos flotando…)")
     p.add_argument("--offline", action="store_true", help="No usar la red: solo lo ya descargado en la caché")
     p.add_argument("--quiet", action="store_true", help="No mostrar el avance")
 
@@ -192,6 +194,39 @@ def _add_doctor(sub) -> None:
     p.add_argument("--cache-dir", default=".mapgen-cache", help="Carpeta de caché que se va a revisar")
     p.add_argument("--no-network", action="store_true", help="No probar los servidores de datos")
     p.add_argument("--timeout", type=float, default=15.0, help="Segundos de espera por servidor (15)")
+
+
+def _add_check(sub) -> None:
+    p = sub.add_parser("check", help="Revisa una salida ya generada (un .glb, o una carpeta de tramos o partes) y lista lo que se ve mal")
+    p.add_argument("target", help="Archivo .glb o carpeta con archivos .glb (y su .json al lado)")
+    p.add_argument("--write", "--escribir", action="store_true", dest="write", help="Guardar la revisión en la sección «quality» del .json de cada uno")
+    p.add_argument("--json", action="store_true", help="Escribir el resultado completo en JSON en vez del resumen")
+    p.add_argument("--max", type=int, default=20, help="Hallazgos que se muestran por archivo en el resumen (20)")
+
+
+def _check(args) -> int:
+    from . import quality
+
+    try:
+        result = quality.check_output(args.target, args.write, lambda message: print(message, file=sys.stderr))
+    except (ValueError, OSError) as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 1
+    if args.json:
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+        return 0
+    for row in result["results"]:
+        sev = row["by_severity"]
+        print(f"{row['glb']}: {sev.get('error', 0)} errores, {sev.get('aviso', 0)} avisos")
+        for f in row["findings"][: max(0, args.max)]:
+            where = ", ".join(f"{v:g}" for v in f["position"])
+            link = f"  {f['edit_url']}" if f.get("edit_url") else ""
+            print(f"  [{f['severity']}] {f['type']} en ({where}): {f['message']}{link}")
+        if len(row["findings"]) > args.max:
+            print(f"  … y {len(row['findings']) - args.max} más (usa --json para verlos todos)")
+    totals = ", ".join(f"{k}: {n}" for k, n in sorted(result["counts"].items())) or "nada que informar"
+    print(f"{result['files']} archivo(s) revisado(s): {totals}")
+    return 0
 
 
 def options_from_args(args) -> Options:
@@ -246,6 +281,7 @@ def options_from_args(args) -> Options:
         instancing=args.instancing and not args.no_instancing,
         graph=not args.no_graph,
         places=not args.no_places,
+        quality=not getattr(args, "no_quality", False),
         copy_triangles=max(0, args.copy_triangles),
         compact=not args.no_compact,
         tiles=max(0.0, args.tiles),
@@ -283,6 +319,7 @@ def main(argv: list[str] | None = None) -> int:
     _add_ride(sub)
     _add_serve(sub)
     _add_doctor(sub)
+    _add_check(sub)
     sub.add_parser("rules", help="Muestra las reglas de calles por omisión, para copiarlas y editarlas")
     args = parser.parse_args(argv)
 
@@ -294,6 +331,9 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.command == "recorrido":
         return _ride(args)
+
+    if args.command == "check":
+        return _check(args)
 
     if args.command == "doctor":
         from .doctor import report, run_checks
