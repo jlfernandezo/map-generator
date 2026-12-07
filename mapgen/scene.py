@@ -20,7 +20,7 @@ from shapely.ops import nearest_points, unary_union
 
 from . import extras as city_extras, footprints as ml_footprints
 from . import catalog as material_catalog
-from . import barriers, climate, facades, ground, iconic, landmarks, layers, lod, photos, props, textures
+from . import barriers, climate, facades, frontyards, ground, iconic, landmarks, layers, lod, photos, props, textures
 from . import boats, brands, colliders, places, portals as tunnel_portals, roadgraph, stations, streetlife
 from . import tiles as tile_export
 from . import airfield as airfield_marks
@@ -73,6 +73,7 @@ class Options:
     trees: bool = True
     furniture: bool = True  # faroles, semáforos, bancas, paraderos, bolardos
     barriers: bool = True  # rejas, muros, setos y defensas camineras
+    front_yards: bool = True  # antejardines, cierres frontales con portones y medianeros en barrios de casas
     rails: bool = True  # vías, andenes y viaductos ferroviarios; sin ellos su franja igual queda libre
     night_lights: bool = False  # una luz por farol dentro del modelo, y faroles y ventanas que brillan
     max_lights: int = 300  # tope de luces dentro del modelo; el .json las trae todas
@@ -1780,6 +1781,43 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             prims.append((mesh, index))
         if prims:
             nodes.append(Node(f"Barriers{col}", prims))
+
+    # ---- antejardines, rejas y medianeros de las casas (ver ``mapgen.frontyards``)
+    if opts.barriers and opts.front_yards and records:
+        say(0.79, "Cerrando antejardines")
+        yard_out = [*([streets.carriage, streets.decks, streets._raised, streets.paths] if streets else []), water_geom,
+                    *([portal_plan.hole] if portal_plan is not None else [])]  # fmt: skip
+        lots, party = frontyards.plan(records, features, rules, own_area, lat=opts.lat, lon=opts.lon, climate=veg.code, urban=urban,
+                                      seed=opts.seed, keep_out=unary_union([g for g in yard_out if g is not None and not g.is_empty]))  # fmt: skip
+        if lots:
+            yard_mats = {"Grass": ground_material("grass"), "Gravel": ground_material("gravel"),
+                         "Paving": pbr("Sidewalks", "sidewalk", lambda: dict(image=textures.pavement(), repeat=True, roughness=0.9))}  # fmt: skip
+            by_tile, yard_stats = frontyards.build(lots, party, lambda xy: hf.sample(xy[:, 0], xy[:, 1]), lambda x, y: chunks[chunk_of(x, y)].name,
+                                                   {k: v[1] for k, v in yard_mats.items()})  # fmt: skip
+            yard_index: dict[str, int] = {}
+
+            def yard_material(name: str) -> int:  # los mismos materiales de las rejas y muros de OSM, creados una vez
+                if name not in yard_index:
+                    if name == "Walls":
+                        yard_index[name] = pbr("Concrete", "concrete", lambda: dict(image=textures.concrete(), repeat=True, roughness=0.9))[0]
+                    elif name == "Fences":
+                        yard_index[name] = material("Fences", image=textures.fence(), image_mime="image/png", repeat=True, roughness=0.6, metallic=0.3,
+                                                    double_sided=True, alpha_cutoff=0.5)  # fmt: skip
+                    elif name in ("Hedges", "Shrubs"):
+                        yard_index[name] = material("Leaves", image=textures.leaves(), repeat=True, roughness=0.9, double_sided=True)
+                    else:
+                        yard_index[name] = yard_mats[name][0]
+                return yard_index[name]
+
+            for tile, made in sorted(by_tile.items()):
+                solid = [(mesh, yard_material(name)) for name, mesh in made.items() if name in ("Walls", "Fences", "Hedges") and not mesh.empty]
+                flat = [(mesh, yard_material(name)) for name, mesh in made.items() if name not in ("Walls", "Fences", "Hedges") and not mesh.empty]
+                if solid:
+                    nodes.append(Node(f"FrontFences_{tile}{col}", solid))
+                if flat:
+                    nodes.append(Node(f"FrontYards_{tile}", flat))
+            if yard_stats["front_yards"]:
+                stats.update(yard_stats)
 
     def ground_z(xy: np.ndarray) -> np.ndarray:
         z = hf.sample(xy[:, 0], xy[:, 1])

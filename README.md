@@ -150,6 +150,7 @@ El mapa es un cuadrado de `2 × radio` de lado, centrado en el punto. Opciones m
 | `--flat` | Terreno plano | no |
 | `--flatten-window`, `--flatten-slope` | Qué subidas y bajadas se consideran falsas y se aplanan | 200 m y 5° |
 | `--no-buildings`, `--no-roads`, `--no-water`, `--no-trees`, `--no-furniture`, `--no-barriers` | Quitar una capa | — |
+| `--no-front-yards` | Sin antejardines, rejas de las casas ni muros medianeros | con antejardines |
 | `--no-rails` | Sin vías, andenes ni viaductos ferroviarios; su franja queda libre igual (para poner los propios, por ejemplo los de un simulador de trenes) | con ferrocarril |
 | `--no-level-water` | No emparejar el agua (lagos y mar planos, ríos que solo bajan) | se empareja |
 | `--climate` | Clima con que se elige la vegetación y el techo de las casas (`auto`, `temperate`, `arid_hot`…) | `auto` |
@@ -1387,6 +1388,22 @@ barcos y puentes con edificios: se descarta todo lo que cae sobre agua o está a
 
 Las rejas, muros, muros de contención, setos y defensas camineras (`barrier=*`) se levantan siguiendo
 el terreno, con el alto de la etiqueta `height` o uno típico. Las rejas usan una textura calada.
+
+**Antejardines, rejas de las casas y medianeros.** En los barrios de casas bajas (`building=house`,
+`detached`, `semidetached_house`, `terrace`, `bungalow`, o vivienda de uno o dos pisos) la franja entre
+la vereda y la fachada retranqueada se vuelve antejardín: pasto con algunos arbustos, maicillo o
+baldosas (más pasto en climas húmedos, menos en los secos), con la entrada del auto y el camino a la
+puerta pavimentados. En el borde de la vereda va el cierre, elegido con una semilla por casa según la
+región y el clima: reja de barrotes con pilares, muro bajo con reja encima, muro macizo, cerco de
+madera, seto o, donde se acostumbra el jardín abierto (Norteamérica, parte de Oceanía), nada. Lleva un
+portón peatonal frente a la casa y uno vehicular donde OSM dibuja un acceso (`highway=service`), donde
+hay un garaje en el lote o, sin datos, a la suerte. Entre casas vecinas van muros medianeros. El lote
+sale de una parcela de OSM si la hay (`landuse=residential`, `place=plot` o un jardín privado con una
+sola casa); si no, el límite con el vecino es la bisectriz entre las dos plantas (diagrama de Voronoi),
+cortada a la profundidad del lote. Si OSM ya dibuja el cierre (`barrier=fence|wall|hedge…`), se usa ese
+y no se agrega otro. Todo va en dos nodos por baldosa, `FrontFences_<x>_<y>-col` (muros, rejas y setos,
+con colisión) y `FrontYards_<x>_<y>` (suelo y arbustos), con los mismos materiales de las rejas y
+muros de OSM. `--no-front-yards` lo quita.
 
 ### Bocas de túnel
 
