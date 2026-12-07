@@ -1125,7 +1125,7 @@ túnel a la vista. Con un mismo `--origin` las cuatro franjas calzan entre sí:
 for l in l2 l4 l4a l5; do
   skip=$(python -c "import json;print(json.load(open('docs/ejemplos/metro_$l.geojson'))['properties']['skip'])")
   mapgen corridor --path docs/ejemplos/metro_$l.geojson --corridor-width 250 --chunk-along 400 \
-    --skip "$skip" --origin=-33.50,-70.63 -o output/metro_$l
+    --skip "$skip" --origin=-33.50,-70.63 --rules docs/ejemplos/santiago_etiquetas.json -o output/metro_$l
 done
 ```
 
@@ -1136,7 +1136,8 @@ done
 | 4A | 8,3 km | 8,2 km | 21 |
 | 5 | 29,1 km | 11,8 km | 33 |
 
-Con 250 m por lado entran los edificios que se ven desde el tren: el campus San Joaquín de la USM y la
+`santiago_etiquetas.json` agrega lo que OSM aún no dice de esos lugares (el ladrillo del campus de Inacap,
+ver [regla `tags`](#color-de-fachadas-desde-fotos)). Con 250 m por lado entran los edificios que se ven desde el tren: el campus San Joaquín de la USM y la
 sede de Inacap en Camino Agrícola (a unos 110–130 m de la L5), el Florida Center y Mall Plaza Vespucio
 (junto a Bellavista de La Florida). Lo que queda más lejos va en mapas sueltos con `mapgen generate`,
 por ejemplo el Estadio Monumental (`--radius 300 -- -33.5065 -70.6060`, a 540 m de la L5) y el Templo
