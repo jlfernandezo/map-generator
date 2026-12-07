@@ -265,13 +265,15 @@ def block_layout(grid: Grid, H: np.ndarray, max_per_cell: int = 3) -> dict:
     return {k: np.concatenate(v) for k, v in out.items()}
 
 
-def blocks(grid: Grid, H: np.ndarray, ground, dist: np.ndarray, sink: float = 1.5, roof=None, max_per_cell: int = 3) -> MeshBuilder:
+def blocks(grid: Grid, H: np.ndarray, ground, dist: np.ndarray, sink: float = 1.5, roof=None, max_per_cell: int = 3,
+           fade=None) -> MeshBuilder:  # fmt: skip
     """Una malla con los bloques de todas las celdas (ver ``block_layout``): techo y cuatro paredes cada uno.
 
     ``ground(x, y)`` (vectorizada) da el suelo; el bloque se apoya en el punto más bajo de sus esquinas y no va si
     el suelo bajo él tiene mucha pendiente (una ladera). ``roof`` (ny, nx, 3), si está, es el color lineal de
     los techos de cada celda (el de la imagen satelital): de arriba la ciudad sigue pareciéndose a la foto. Las
-    paredes van en tono neutro, más claro o más oscuro según hacia dónde miran, y todo se pierde en la bruma."""
+    paredes van en tono neutro, más claro o más oscuro según hacia dónde miran, y todo se pierde en la bruma: con
+    ``fade(colores, distancia, altura)`` (``mapgen.aerial.fade``), la del lugar; sin él, un tono fijo."""
     m = MeshBuilder()
     L = block_layout(grid, H, max_per_cell)
     if not len(L["h"]):
@@ -299,7 +301,12 @@ def blocks(grid: Grid, H: np.ndarray, ground, dist: np.ndarray, sink: float = 1.
     def emit(pos, normal, colour):
         k = len(pos)
         m.add(pos.reshape(-1, 3), np.asarray(normal, dtype=np.float32), (np.arange(k)[:, None] * 4 + quad).ravel(),
-              None, np.repeat((colour * (1 - haze) + HAZE * haze).astype(np.float32), 4, axis=0))  # fmt: skip
+              None, np.repeat(far_colour(colour), 4, axis=0))  # fmt: skip
+
+    def far_colour(colour):
+        if fade is not None:
+            return fade(np.broadcast_to(colour, (n, 3)), np.asarray(dist)[j, i], (bottom + top) / 2.0)
+        return (colour * (1 - haze) + HAZE * haze).astype(np.float32)
 
     t = top
     emit(np.stack([np.stack([x0, y0, t], -1), np.stack([x1, y0, t], -1), np.stack([x1, y1, t], -1), np.stack([x0, y1, t], -1)], 1),
@@ -322,7 +329,7 @@ def ring_grid(area, cell: float) -> Grid:
 
 
 def ring_mesh(area, hole, cell: float, ground, strip, known=None, landuse=None, satellite=None, cap=None,
-              percentile: float = PERCENTILE, max_per_cell: int = 3, min_height: float = MIN_KNOWN) -> tuple[MeshBuilder, dict]:  # fmt: skip
+              percentile: float = PERCENTILE, max_per_cell: int = 3, min_height: float = MIN_KNOWN, fade=None) -> tuple[MeshBuilder, dict]:  # fmt: skip
     """La malla de un anillo: celdas con el centro en ``area`` que no tocan ``hole`` (la franja con su margen).
 
     ``ground(x, y)`` (vectorizada) da la altura del suelo ya medida desde el origen."""
@@ -349,7 +356,7 @@ def ring_mesh(area, hole, cell: float, ground, strip, known=None, landuse=None, 
     if satellite is not None and hasattr(satellite, "colour") and on.any():
         roof = np.full(H.shape + (3,), np.nan)
         roof[on] = satellite.colour(grid.cx[on], grid.cy[on], grid.cell)
-    mesh = blocks(grid, H, ground, dist, roof=roof, max_per_cell=max_per_cell)
+    mesh = blocks(grid, H, ground, dist, roof=roof, max_per_cell=max_per_cell, fade=fade)
     stats = {"cell_m": round(grid.cell, 1), "cells": int(on.sum()), "from_osm": int((src == 1).sum()),
              "from_landuse": int((src == 2).sum()), "from_satellite": int((src == 3).sum())}  # fmt: skip
     if on.any():

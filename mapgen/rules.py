@@ -346,6 +346,21 @@ DEFAULT_RULES: dict = {
             "polar":         {"cover": (0.45, 0.80), "kind": {"dry": "cirrus",  "wet": "stratus"}, "visibility_km": 80.0, "dust": 0.0, "humidity": 0.6},
         },
     },
+    # Perspectiva aérea (ver ``mapgen.aerial``): niebla de distancia, color, altura y desaturación de lo lejano que
+    # Godot aplica en su WorldEnvironment, y el tinte que la lejanía (relieve, cordillera, ciudad lejana) lleva
+    # horneado. density_scale multiplica la extinción de la bruma; latitude_weight: cuánto pesa la humedad típica de
+    # la latitud frente a la del clima; layer_top_m: cima de la capa de mezcla (la bruma se ralea sobre ella, con
+    # scale_height_m); ground_fog: densidad de la niebla baja (por metro bajo ground_fog_clearance_m bajo el origen);
+    # far_desaturation y desaturation_distance (fracción de la visibilidad): cuánto color pierde lo lejano;
+    # rayleigh_per_m: el azul del aire limpio; bake: parte de la bruma horneada en la lejanía (0: la pone el motor);
+    # max: tope del velo horneado.
+    "aerial": {
+        "enabled": True, "density_scale": 1.0, "latitude_weight": 0.35, "clear_visibility_km": 120.0,
+        "layer_top_m": 1200.0, "min_layer_m": 250.0, "max_layer_m": 3000.0, "scale_height_m": 1200.0,
+        "ground_fog": 0.0012, "ground_fog_clearance_m": 60.0,
+        "aerial_perspective": 0.75, "far_desaturation": 0.35, "desaturation_distance": 0.4,
+        "rayleigh_per_m": 1.2e-5, "bake": 0.0, "max": 0.8,
+    },
 }  # fmt: skip
 
 

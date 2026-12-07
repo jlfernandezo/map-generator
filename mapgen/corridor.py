@@ -714,15 +714,29 @@ def _godot_box(bounds, low: float, high: float) -> tuple[list[float], list[float
     return [round(x0, 2), round(low, 2), round(-y1, 2)], [round(x1, 2), round(high, 2), round(-y0, 2)]
 
 
+def _aerial(folder: Path, rows: list[dict]) -> dict | None:
+    """La perspectiva aérea que calculó el primer tramo que la tenga (en su ``.json``), o None."""
+    for row in rows:
+        try:
+            meta = json.loads((folder / row["metadata"]).read_text(encoding="utf-8"))
+        except (OSError, ValueError, KeyError, TypeError):
+            continue
+        found = (meta.get("atmosphere") or {}).get("aerial")
+        if found:
+            return found
+    return None
+
+
 def _backdrop(opts, layout: Plan, proj, datum: float, folder: Path, state: Path, reach_km: float, city_km: float,
-              notes: list, say) -> dict | None:  # fmt: skip
-    """La lejanía (``lejania.glb``): relieve real y edificios altos fuera de la franja. Se rehace solo si cambió."""
+              notes: list, say, aerial: dict | None = None) -> dict | None:  # fmt: skip
+    """La lejanía (``lejania.glb``): relieve real y edificios altos fuera de la franja. Se rehace solo si cambió.
+    ``aerial``: la perspectiva aérea de los tramos (``mapgen.aerial``), con que la lejanía se aclara y se azula."""
     from . import backdrop
     from .fetch import Fetcher
 
     out = folder / backdrop.FILE
     key = json.dumps({"v": 3, "reach": reach_km, "city": city_km, "origin": layout.origin, "datum": round(datum, 2),
-                      "strip": hashlib.sha1(layout.strip.wkb).hexdigest()})  # fmt: skip
+                      "strip": hashlib.sha1(layout.strip.wkb).hexdigest(), "aerial": aerial})  # fmt: skip
     saved = state / "lejania.json"
     if out.is_file() and saved.is_file():
         old = json.loads(saved.read_text(encoding="utf-8"))
@@ -735,7 +749,7 @@ def _backdrop(opts, layout: Plan, proj, datum: float, folder: Path, state: Path,
         from .imagery import Imagery
 
         imagery = Imagery(fetcher, proj, opts.imagery_url, opts.imagery_max_zoom, opts.imagery_attribution)
-    nodes, info = backdrop.build(fetcher, proj, layout.strip, datum, reach_km * 1000.0, city_km * 1000.0, imagery=imagery)
+    nodes, info = backdrop.build(fetcher, proj, layout.strip, datum, reach_km * 1000.0, city_km * 1000.0, imagery=imagery, aerial=aerial)
     notes += [f"lejanía: {n}" for n in info.pop("notes", []) if n not in notes]
     if not nodes:
         return None
@@ -887,7 +901,7 @@ def generate_corridor(opts, lines_geo: list[np.ndarray], width: float = 200.0, c
         write_index()
     backdrop_row = None
     if backdrop_km > 0 or far_buildings_km > 0:
-        backdrop_row = _backdrop(opts, layout, proj, datum, folder, state, backdrop_km, far_buildings_km, notes, say)
+        backdrop_row = _backdrop(opts, layout, proj, datum, folder, state, backdrop_km, far_buildings_km, notes, say, _aerial(folder, rows))
     index = write_index()
     if backdrop_row:
         index["backdrop"] = backdrop_row
