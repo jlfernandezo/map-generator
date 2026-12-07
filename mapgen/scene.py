@@ -21,7 +21,7 @@ from shapely.ops import nearest_points, unary_union
 from . import extras as city_extras, footprints as ml_footprints
 from . import catalog as material_catalog
 from . import barriers, climate, facades, ground, iconic, landmarks, layers, lod, photos, props, textures
-from . import boats, brands, colliders, places, portals as tunnel_portals, roadgraph, stations, streetlife
+from . import boats, brands, colliders, places, portals as tunnel_portals, roadgraph, stations, streetlife, trees
 from . import tiles as tile_export
 from . import airfield as airfield_marks
 from . import harbour_art
@@ -2000,14 +2000,20 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
         say(0.84, "Plantando árboles")
         rng = np.random.default_rng(opts.seed)
         # Cada entrada: (x, y, etiquetas, origen, clave). Árboles de una misma hilera comparten clave, y con ella especie.
-        planted: list[tuple] = [(f.geom.x, f.geom.y, f.tags, "tree", None) for f in features if f.kind == "tree" and own_area.contains(f.geom)]
+        # Un sexto campo opcional es la semilla propia del árbol (su ``osm_id``); sin él, su posición en la lista.
+        planted: list[tuple] = [(f.geom.x, f.geom.y, f.tags, "tree", None, f.osm_id) for f in features if f.kind == "tree" and own_area.contains(f.geom)]
         for f in features:
             if f.kind == "tree_row":
                 line = f.geom.intersection(own_area)
                 if isinstance(line, LineString) and line.length > 4:
-                    planted += [(p.x, p.y, f.tags, "row", f.osm_id) for p in (line.interpolate(d) for d in np.arange(2.0, line.length, 8.0))]
+                    # Hilera: una especie, a distancia regular según su porte (ver ``mapgen.trees``).
+                    family = props.species_for(f.tags, _hash(f.osm_id, 7), opts.lat, veg.planted_mix())
+                    form, _ = trees.look(family, f.tags, f.osm_id, veg.code)
+                    planted += [(x, y, f.tags, "row", f.osm_id) for x, y in trees.row_points(line, trees.ROW_SPACING.get(form, 8.0))]
         if streets:
-            planted += [(x, y, {}, "street", None) for x, y, _ in streets.props.get("street_trees", [])]
+            street_xy = [(x, y) for x, y, _ in streets.props.get("street_trees", [])]
+            street_roads = [f for f in features if f.kind == "road" and isinstance(f.geom, LineString)]
+            planted += [(x, y, {}, "street", row) for (x, y), row in zip(street_xy, trees.street_keys(street_xy, street_roads))]
         blocked = unary_union([*footprints, water_geom, airfield_geom, *([streets.carriage, streets.decks] if streets else []),
                                *([portal_plan.hole.buffer(0.5)] if portal_plan is not None else []), *([details_keep] if details_keep is not None else [])])  # fmt: skip
         budget = max(0, opts.max_trees - len(planted))
@@ -2072,7 +2078,9 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             groups: dict[tuple[str, int], list] = {}
             planted_mix = veg.planted_mix()
             chosen = []
-            for index, ((px, py, tags, origin, key), pz) in enumerate(zip(planted, z)):
+            for index, (entry, pz) in enumerate(zip(planted, z)):
+                px, py, tags, origin, key = entry[:5]
+                seed = entry[5] if len(entry) > 5 and entry[5] else index
                 # Lo plantado a mano (calles, parques, árboles sueltos) nunca es matorral; el monte sí puede serlo.
                 wild = origin in ("wood", "scrub") or (origin == "imagery" and not urban)  # en ciudad, lo que se ve son árboles plantados
                 mix = veg.mix if wild else planted_mix
@@ -2081,21 +2089,34 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                 if (origin == "scrub" and species != "shrub" and _hash(index, 11) < 0.85) or origin == "border":
                     species = "shrub"
                 chosen.append(species)
+                # Forma de copa, tono, edad y tamaño (ver ``mapgen.trees``): una hilera comparte los suyos.
+                form, tone = trees.look(species, tags, key if key is not None else seed, veg.code)
                 low, high = veg.heights(species)
-                height = (layers.parse_length(tags.get("height")) if origin not in ("scrub", "border") else None) or float(rng.uniform(low, high))
+                height, width, crown = trees.size(species, tags, low, high, key, seed, use_tags=origin not in ("scrub", "border"))
                 height = min(max(height, 0.6 if species == "shrub" else 2.5), 45.0)
-                variant = int(_hash(index, 9) * props.TREE_SPECIES[species][2])
-                groups.setdefault((species, variant), []).append((px, py, pz, rng.uniform(0, 2 * np.pi), rng.uniform(0.85, 1.15), height))
+                count = trees.VARIANTS.get(form, 3) if species == "broadleaf" else props.TREE_SPECIES[species][2]
+                variant = int(_hash(seed, 9) * count)
+                base = "shrub" if species == "shrub" else f"tree_{species}"
+                if opts.models_dir and (Path(opts.models_dir) / (f"{base}_{variant + 1}.glb" if variant else f"{base}.glb")).is_file():
+                    form, tone = species, "mid"  # modelo propio: se usa tal cual para todas las formas y tonos
+                groups.setdefault((species, form, tone, variant), []).append((px, py, pz, rng.uniform(0, 2 * np.pi), width, height, np.nan if crown is None else crown))
                 tree_points.append(_godot(px, py, pz) + [round(height, 1), species])
                 species_count[species] = species_count.get(species, 0) + 1
-            for (species, variant), rows in sorted(groups.items()):
+            for (species, form, tone, variant), rows in sorted(groups.items()):
                 build, _, _ = props.TREE_SPECIES[species]
                 name = "shrub" if species == "shrub" else f"tree_{species}"
-                prims, model_height = model_prims(f"{name}_{variant + 1}" if variant else name, lambda: build(variant + 1))
+                if species == "broadleaf":
+                    make = lambda v=variant, f=form: props.tree_broadleaf(v + 1, form=f)  # noqa: E731
+                else:
+                    make = lambda b=build, v=variant: b(v + 1)  # noqa: E731
+                prims, model_height = model_prims(f"{name}_{variant + 1}" if variant else name, lambda m=make, t=tone: trees.tinted(m(), t))
+                wide = trees.model_width(prims)
                 inst = np.array(rows)
                 scale = inst[:, 5] / model_height
-                inst[:, 4], inst[:, 5] = scale * inst[:, 4], scale
-                nodes.append(Node(f"Trees_{species}_{variant + 1}", prims, inst))
+                inst[:, 4] = [trees.crown_scale(s, w, None if np.isnan(c) else c, wide) for s, w, c in zip(scale, inst[:, 4], inst[:, 6])]
+                inst[:, 5] = scale
+                label = "_".join([species, *([form] if species == "broadleaf" and form != "round" else []), *([tone] if tone != "mid" else []), str(variant + 1)])
+                nodes.append(Node(f"Trees_{label}", prims, inst[:, :6]))
             stats["trees"] = len(planted)
             # Alcorques: al pie de los árboles plantados en la vereda, alineados con la calle y sin tocar la calzada.
             tree_rule = rules["street_trees"]
