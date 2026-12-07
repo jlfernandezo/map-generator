@@ -100,6 +100,7 @@ def _add_options(p) -> None:
                         "auto (por omisión) lo deduce de la latitud, la altura, la región y lo que se ve en el lugar")
     p.add_argument("--no-furniture", action="store_true", help="Sin faroles, semáforos, bancas ni paraderos")
     p.add_argument("--no-barriers", action="store_true", help="Sin rejas, muros ni setos")
+    p.add_argument("--no-front-yards", action="store_true", help="Sin antejardines, rejas de las casas ni muros medianeros")
     p.add_argument("--no-rails", action="store_true",
                    help="Sin vías, andenes ni viaductos ferroviarios (su franja queda libre igual, para poner los propios)")
     p.add_argument("--night-lights", action="store_true", help="Luces de farol dentro del modelo, y faroles y ventanas que brillan")
@@ -192,6 +193,7 @@ def options_from_args(args) -> Options:
         collision=not args.no_collision,
         furniture=not args.no_furniture,
         barriers=not args.no_barriers,
+        front_yards=not args.no_front_yards,
         rails=not args.no_rails,
         night_lights=args.night_lights,
         max_lights=max(1, args.max_lights),

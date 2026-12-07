@@ -40,7 +40,7 @@ PLAN_VERSION = 2  # cambia cuando cambia el reparto de la franja: los tramos de 
 MARGIN = 40.0  # contexto alrededor de cada tramo: lo que se calcula de más para que el borde salga igual en los dos vecinos
 SAMPLE = 20.0  # cada cuántos metros se muestrea el eje para repartir la franja
 # Nodos que no se cortan: los edificios van enteros y las señales ya vienen filtradas por su poste.
-WHOLE = ("Buildings", "Details", "Signs")
+WHOLE = ("Buildings", "Details", "Signs", "FrontFences", "FrontYards")  # los lotes van enteros en el tramo de su casa
 
 
 @dataclass(frozen=True)
