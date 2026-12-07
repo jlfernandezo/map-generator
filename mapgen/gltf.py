@@ -167,6 +167,7 @@ VIEW_RANGES = {
     "Details": (350.0, True),
     "Trees_shrub": (300.0, True),
     "ParkedCars": (450.0, True),
+    "Pedestrians": (160.0, True),
     "Boats": (700.0, True),
 }
 

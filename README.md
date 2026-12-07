@@ -140,6 +140,7 @@ El mapa es un cuadrado de `2 × radio` de lado, centrado en el punto. Opciones m
 | `--no-facade-details` | Fachadas planas, sin relieve, planta baja propia, cornisas ni balcones (archivos más livianos) | con detalle |
 | `--no-urban-details` | Sin letreros con el nombre de los locales ni toldos | con ellos |
 | `--parked-cars` | Autos estacionados donde OpenStreetMap dice que se estaciona (franjas en la calle y playas) | sin autos |
+| `--pedestrians` | Peatones en veredas, cruces, paraderos, plazas y andenes, más donde hay comercio y estaciones | sin peatones |
 | `--no-power-lines` | Sin postes, torres ni cables de las líneas eléctricas | con ellos |
 | `--ground` | `tiled`: materiales que se repiten, nítidos de cerca. `catalog`: una imagen pintada por baldosa. `satellite`: la foto satelital pegada | `tiled` |
 | `--textures` | Carpeta con tus propias texturas (`grass.jpg`, `grass_normal.jpg`, `grass_orm.jpg`…) | — |
@@ -436,6 +437,23 @@ Todo sale de lo que OpenStreetMap ya sabe del lugar, con reglas que valen en cua
   tope. Sus posiciones quedan en `furniture.parked_cars` del `.json`, y con `--models` se reemplazan
   por modelos propios (`car_sedan_1.glb`, `car_hatch_3.glb`, `car_van_2.glb`…). Donde OSM no anota
   estacionamiento no aparece ninguno: no se inventan.
+- **Peatones** (`--pedestrians`, apagado por omisión; ver `mapgen/pedestrians.py`). Figuras humanas de
+  pocos triángulos (unos 230): de pie, caminando, con bolso y niño, cada una en seis tenidas con colores
+  por vértice, copiadas con su alto propio (1,55 a 1,85 m los adultos). Caminan a lo largo de las veredas
+  y sendas peatonales; esperan mirando a la calle en los paraderos y a cada lado de los pasos peatonales;
+  se reparten por las plazas (`highway=pedestrian` con `area=yes`, `place=square`) y por los andenes al
+  aire libre, a la altura de su piso. Hay más gente cerca de locales (`shop`, `amenity`), estaciones y
+  paraderos, poca en calles residenciales y ninguna en autopistas, vías férreas, ciclovías, techos ni
+  dentro de edificios; nadie queda sobre un árbol, banca, poste, paradero o auto. Todo es determinista
+  (la suerte sale del `osm_id` y de la posición). La regla `pedestrians` fija el tope total (`max`, 400),
+  el tope por tesela (`per_tile`, 40, en teselas de `tile` = 100 m o del lado de `--tiles`), la
+  probabilidad base por tipo de calle (`streets`) y cuánto atraen el comercio, las estaciones y los
+  paraderos; `"pedestrians": {"enabled": false}` los apaga aunque se pida `--pedestrians`. Van en los
+  nodos `Pedestrians_<silueta>_<tenida>` (material `People`, sin colisión, visibles hasta 160 m) y sus
+  posiciones en `furniture.pedestrians` del `.json` (posición, giro, silueta y lugar); con `--models` se
+  reemplazan por modelos propios (`person_walking_1.glb`, `person_child_2.glb`…). Sin
+  `--instancing` suman unos 10 kB por persona al `.glb`. No tienen que ver con las estatuas de bronce de
+  los monumentos, que siguen siendo `MonumentBronze`.
 - **Tendido eléctrico.** Torres, postes y cables de las líneas `power=line` y `power=minor_line`, con el
   aspecto que les da su tensión y su país (ver [Tendido eléctrico](#tendido-eléctrico)).
   Solo hay apoyo donde OSM tiene dibujado un poste o una torre; los postes sueltos sin línea se unen con
@@ -467,7 +485,7 @@ bajo lo que lo toca.
   ![Bicicleteros de Ámsterdam junto a los árboles del canal](docs/mobiliario.jpg)
 
 Los letreros y toldos van en los nodos `Details_*` (sin colisión, fuera de la vista lejana de los mapas
-por partes), con los materiales `ShopSigns` y `Awnings`; los autos en `ParkedCars_<modelo>_<color>`.
+por partes), con los materiales `ShopSigns` y `Awnings`; los autos en `ParkedCars_<modelo>_<color>`; los peatones en `Pedestrians_<silueta>_<tenida>`.
 
 ### Plazas, canchas y detalles de la calle
 
@@ -922,7 +940,7 @@ El `.glb` guarda cada dato en el formato más chico que no cambia lo que se ve:
   motor deja de dibujar los grupos que quedan fuera de la vista;
 - lo chico lleva en sus `extras` una distancia de dibujo (`mapgen_range`) y si proyecta sombra
   (`mapgen_shadow`): pasto 80 m, alcorques 120 m, bolardos 150 m, basureros y bicicleteros 180 m,
-  bancas 220 m, autos estacionados 450 m, botes 700 m; pasto, alcorques y bolardos sin sombra. Con el
+  peatones 160 m, bancas 220 m, autos estacionados 450 m, botes 700 m; pasto, alcorques y bolardos sin sombra. Con el
   complemento de Godot pasan a `visibility_range_end` y `cast_shadow` al importar;
 - donde hay bosque, los modelos que más se repiten se simplifican hasta que todas las copias sumen
   cerca de `--copy-triangles` triángulos (500.000). Cada modelo conserva al menos un cuarto de sus

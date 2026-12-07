@@ -69,6 +69,15 @@ DEFAULT_RULES: dict = {
     "shop_signs": {"max": 160, "awnings": True, "logos": True, "brand_bands": True, "institutions": True, "totems": True},  # logos: el de la marca (Wikidata); brand_bands: franja del color de la marca; institutions: logo de universidades, hospitales…
     # Autos estacionados (solo con --parked-cars): cuántos como máximo y qué fracción de los puestos se ocupa.
     "parked_cars": {"max": 500, "occupancy": 0.6},
+    # Peatones (solo con --pedestrians, ver ``mapgen.pedestrians``): tope total y por tesela de ``tile`` metros (o del
+    # lado de las partes del mapa), un puesto cada ``spacing`` metros por lado de calle, y cuánto atraen el comercio a
+    # menos de ``shop_reach`` m, las estaciones y los paraderos. ``streets`` cambia la probabilidad base por tipo de calle.
+    "pedestrians": {"enabled": True, "max": 400, "per_tile": 40, "tile": 100.0, "spacing": 7.0, "shop_reach": 40.0, "shop_bonus": 0.1,
+                    "shop_cap": 6, "station_reach": 150.0, "station_bonus": 0.35, "stop_bonus": 0.2, "busy_cap": 0.85, "crossing": 0.25,
+                    "stop_max": 3, "platform_density": 0.02, "plaza_density": 0.006, "children": 0.08,
+                    "streets": {"primary": 0.2, "secondary": 0.18, "tertiary": 0.14, "unclassified": 0.07, "residential": 0.06,
+                                "living_street": 0.12, "service": 0.02, "primary_link": 0.05, "secondary_link": 0.05, "tertiary_link": 0.04,
+                                "pedestrian": 0.45, "footway": 0.1, "path": 0.03}},  # fmt: skip
     # Mobiliario menor: basureros, bicicleteros, buzones y bebederos de OSM; y un basurero junto a los
     # paraderos y a parte de las bancas cuando OSM no trae ninguno cerca.
     "quays": {"enabled": True},
