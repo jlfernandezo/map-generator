@@ -199,7 +199,7 @@ func _common() -> Dictionary:
 func _generate() -> void:
 	if _thread != null and _thread.is_started():
 		return
-	var corridor := MODES[_mode.selected] == "corridor"
+	var corridor: bool = MODES[_mode.selected] == "corridor"
 	if not corridor and (not _lat.text.strip_edges().is_valid_float() or not _lon.text.strip_edges().is_valid_float()):
 		_status.text = "Las coordenadas deben ser números, por ejemplo -33.4376 y -70.6512."
 		return

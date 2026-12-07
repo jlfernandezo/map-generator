@@ -23,8 +23,8 @@
 - **Jóvenes con tutor:** algunas hileras de calle (y los árboles con ``start_date`` reciente, ``height`` bajo o en
   una calle con ``start_date`` reciente) son árboles recién plantados, bajos, de copa angosta y con tutor.
 - **Estación:** los de hoja caduca (``leaf_cycle``, el género o el clima) brotan en primavera, amarillean o se
-  ponen rojizos en otoño y quedan sin hojas en invierno, según la fecha (opción ``date``, el mes del cielo o la
-  fecha de hoy) y el hemisferio. En el trópico no cambian.
+  ponen rojizos en otoño y quedan sin hojas en invierno, según la fecha (opción ``date`` o el mes del cielo;
+  sin ninguna, todos con hojas) y el hemisferio. En el trópico no cambian.
 """
 
 from __future__ import annotations
@@ -446,22 +446,26 @@ def parse_date(text) -> _dt.date | None:
             year, month = raw.split("-")
             return _dt.date(int(year), int(month), 15)
         if re.fullmatch(r"\d{1,2}", raw) and 1 <= int(raw) <= 12:
-            return _dt.date(_dt.date.today().year, int(raw), 15)  # noqa: DTZ011 (fecha local del usuario)
+            return _dt.date(REFERENCE_DAY.year, int(raw), 15)
     except ValueError:
         return None
     return None
 
 
-def scene_date(option=None, month: int | None = None) -> _dt.date:
-    """Fecha del follaje: la opción ``date``, si no el mes del cielo (día 15), si no hoy."""
+REFERENCE_DAY = _dt.date(2025, 1, 1)  # sin fecha pedida, la edad de árboles y calles se mide a este día: no cambia al regenerar
+
+
+def scene_date(option=None, month: int | None = None) -> _dt.date | None:
+    """Fecha del follaje: la opción ``date``, si no el mes del cielo (día 15). Sin ninguna, ``None``: los árboles
+    quedan con hojas, para que un mapa no salga distinto según el día en que se genera."""
     found = parse_date(option)
     if found is not None:
         return found
     if option not in (None, ""):
         raise ValueError(f"Fecha no válida: {option!r} (se espera AAAA-MM-DD, AAAA-MM o el número del mes)")
     if month and 1 <= int(month) <= 12:
-        return _dt.date(_dt.date.today().year, int(month), 15)  # noqa: DTZ011 (fecha local del usuario)
-    return _dt.date.today()  # noqa: DTZ011 (fecha local del usuario)
+        return _dt.date(REFERENCE_DAY.year, int(month), 15)
+    return None
 
 
 def local_day(day: _dt.date, lat: float) -> int:

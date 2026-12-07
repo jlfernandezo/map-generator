@@ -138,7 +138,7 @@ def test_dates():
     assert trees.parse_date("2026-04-03") == dt.date(2026, 4, 3)
     assert trees.parse_date("2025-10") == dt.date(2025, 10, 15)
     assert trees.scene_date(None, 7).month == 7
-    assert trees.scene_date(None, None) == dt.date.today()  # noqa: DTZ011
+    assert trees.scene_date(None, None) is None  # sin fecha pedida: con hojas, igual cada vez
     try:
         trees.scene_date("mañana")
     except ValueError:

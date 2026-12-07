@@ -115,7 +115,7 @@ def _add_options(p) -> None:
     p.add_argument("--no-haze", "--sin-bruma", action="store_true", dest="no_haze", help="Sin bruma de distancia (niebla según clima, ciudad y valle)")
     p.add_argument("--date", "--fecha", default=None, dest="date", metavar="AAAA-MM-DD",
                    help="Fecha para la estación del follaje (árboles caducos sin hojas o amarillos en otoño-invierno, según el hemisferio). "
-                        "Por omisión, el mes de --mes o la fecha de hoy")
+                        "Por omisión, el mes de --mes; sin ninguno, todos con hojas")
     p.add_argument("--month", "--mes", type=int, default=0, choices=range(0, 13), metavar="1-12", dest="month",
                    help="Mes del año para las nubes, la bruma y el sol (0 = promedio del año)")
     p.add_argument("--pedestrians", action="store_true",

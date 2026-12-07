@@ -1760,8 +1760,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
         streams = []
         for f in features:
             if f.kind == "waterway" and f.tags.get("tunnel") not in ("yes", "culvert"):
-                default = 14.0 if f.tags.get("waterway") == "river" else 6.0 if f.tags.get("waterway") == "canal" else 2.5
-                streams.append((f.geom, layers.parse_length(f.tags.get("width")) or default))
+                streams.append((f.geom, water_levels.stream_width(f.tags)))  # un ancho imposible no inunda el mapa
         if streams:
             shapes.append(layers.buffer_lines(streams, area))
         if shapes:
@@ -2276,8 +2275,10 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
         rng = np.random.default_rng(opts.seed)
         # Fecha del follaje (estación según el hemisferio, ver ``mapgen.trees``); queda en las opciones para que un
         # mapa agrandado después use la misma.
-        tree_day = trees.scene_date(opts.date, (rules.get("atmosphere") or {}).get("month"))
-        opts.date = tree_day.isoformat()
+        season_day = trees.scene_date(opts.date, (rules.get("atmosphere") or {}).get("month"))
+        if season_day is not None:
+            opts.date = season_day.isoformat()
+        tree_day = season_day or trees.REFERENCE_DAY  # para la edad de árboles y calles
         # Cada entrada: (x, y, etiquetas, origen, clave). Árboles de una misma hilera comparten clave, y con ella especie.
         # Un sexto campo opcional es la semilla propia del árbol (su ``osm_id``); sin él, su posición en la lista.
         planted: list[tuple] = [(f.geom.x, f.geom.y, f.tags, "tree", None, f.osm_id) for f in features if f.kind == "tree" and own_area.contains(f.geom)]
@@ -2380,8 +2381,8 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                 chosen.append(species)
                 # Forma de copa, tono, edad y tamaño (ver ``mapgen.trees``): una hilera comparte los suyos.
                 form, tone = trees.look(species, tags, key if key is not None else seed, veg.code)
-                state = trees.foliage(trees.deciduous(species, tags, veg.code, key if key is not None else seed), tree_day, opts.lat, veg.code,
-                                      key if key is not None else seed)
+                state = "leaf" if season_day is None else trees.foliage(trees.deciduous(species, tags, veg.code, key if key is not None else seed),
+                                                                         season_day, opts.lat, veg.code, key if key is not None else seed)  # fmt: skip
                 tone = trees.season_tone(tone, state, tags)
                 states[state] = states.get(state, 0) + 1
                 young = trees.is_young(species, origin, tags, key, tree_day, key in new_streets)
@@ -2421,7 +2422,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                 prims, _ = model_prims("tree_stake", trees.stake)
                 nodes.append(Node("TreeStakes", prims, np.array(stakes)))
                 stats["tree_stakes"] = len(stakes)
-            season = {"season": {"date": tree_day.isoformat(), "hemisphere": "sur" if opts.lat < 0 else "norte",
+            season = {} if season_day is None else {"season": {"date": season_day.isoformat(), "hemisphere": "sur" if opts.lat < 0 else "norte",
                                  "name": trees.season_name(tree_day, opts.lat), "foliage": dict(sorted(states.items()))}}
             # Alcorques: al pie de los árboles plantados en la vereda, alineados con la calle y sin tocar la calzada.
             tree_rule = rules["street_trees"]
