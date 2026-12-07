@@ -229,7 +229,10 @@ la fachada con ventanas en vez de muro liso.
 | `kerb_ramps.enabled`, `width`, `depth` | Rebaje de solera frente a cada paso peatonal | sí, 2,4 m × 1,2 m |
 | `signs.enabled`, `style`, `stop_text` | Señales; forma (`auto`, `vienna`, `mutcd`) y texto del PARE (su forma, octógono o triángulo, sale de `stop_shape` del país) | sí, `auto`, `auto` |
 | `signs.speed_limits`, `speed_spacing` | Señales de `maxspeed` y distancia mínima entre dos iguales del mismo sentido | sí, 150 m |
-| `signs.offset`, `height`, `max` | Distancia al borde de la calzada, altura del centro de la placa y tope de señales | 0,7 m, 2,2 m, 400 |
+| `signs.offset`, `height`, `max` | Distancia al borde de la calzada, altura del centro de la placa y tope de señales | 0,7 m, 2,2 m, 800 |
+| `signs.osm` | Leer los nodos `traffic_sign=*` de OSM (consulta aparte y opcional) | sí |
+| `signs.implied`, `implied_clearance`, `implied_max` | Señal en la calle local que llega a una principal sin control en OSM (`stop`, `give_way` o `none`), distancia libre de semáforos y señales de OSM, y tope | `stop`, 30 m, 200 |
+| `signs.one_way`, `bus_stop_poles` | Placa de sentido único al comienzo de cada cuadra `oneway`; poste con placa en los paraderos con `shelter=no` | sí, sí |
 | `decals.enabled` | Tapas de cámara, rejillas, parches y grietas selladas sobre el asfalto | sí |
 | `shop_signs.max`, `awnings`, `logos` | Tope de letreros con el nombre de los locales (0 los apaga), si algunos llevan toldo y si las marcas con `brand:wikidata` llevan su logo | 160, sí, sí |
 | `shop_signs.totems` | Tótem con el logo junto a la calle, para el centro comercial y las tiendas grandes con edificio propio | sí |

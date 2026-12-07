@@ -37,6 +37,7 @@ from . import rails as railways
 from . import earthworks, overhead, power, railgear, trackside
 from . import grime
 from . import signs as road_signs
+from . import signage as road_signage
 from .fetch import FetchError, Fetcher
 from .geo import Projection, meters_per_pixel
 from .gltf import Material, MeshBuilder, Node, bake_instances, load_glb, split_node, write_glb
@@ -1691,8 +1692,12 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
     if opts.roads:
         say(0.74, "Trazando calles y veredas")
         tracks = railways.plan(features, rules)
+        sign_nodes = road_signage.fetch_signs(fetcher, *geo_box, proj) if opts.furniture and rules["signs"]["enabled"] and rules["signs"].get("osm", True) else []
         streets = build_streets(features, hf, area, rules, footprints, water_geom, drape_cell, urban, looks_unpaved if sat_refs else None,
-                                reserved=railways.corridor(tracks), holes=portal_plan.hole if portal_plan is not None else None)  # fmt: skip
+                                reserved=railways.corridor(tracks), holes=portal_plan.hole if portal_plan is not None else None,
+                                sign_nodes=sign_nodes)  # fmt: skip
+        if sign_nodes:
+            stats["traffic_sign_nodes"] = len(sign_nodes)
         stats["roads"] = streets.count
         if portal_plan is not None and rules["signs"]["enabled"]:
             streets.signs += tunnel_portals.height_signs(portal_plan, rules.get("driving_side", "right") == "right", float(rules["signs"]["offset"]))
@@ -2395,9 +2400,10 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
     if opts.furniture and streets and streets.signs:
         xy = np.array([[row[0], row[1]] for row in streets.signs])
         z = ground_z(xy)
-        poles, plates, atlas = road_signs.build(streets.signs, z, rules)
-        nodes.append(Node("Signs", [(poles, material("Props", roughness=0.55, metallic=0.3)),
-                                    (plates, material("Signs", image=atlas, image_mime="image/png", alpha_cutoff=0.5, roughness=0.6))]))  # fmt: skip
+        _, plates, atlas = road_signs.build(streets.signs, z, rules, poles_too=False)
+        nodes.append(Node("Signs", [(plates, material("Signs", image=atlas, image_mime="image/png", alpha_cutoff=0.5, roughness=0.6))]))
+        nodes.append(Node("SignPoles", [(road_signs.pole_mesh(), material("Props", roughness=0.55, metallic=0.3))],
+                          instances=road_signs.pole_instances(streets.signs, z, rules)))  # fmt: skip
         furniture["signs"] = [_godot(px, py, pz) + [round(float(row[2]), 3), row[3], row[4]] for (px, py), pz, row in zip(xy, z, streets.signs)]
         stats["signs"] = len(streets.signs)
 
