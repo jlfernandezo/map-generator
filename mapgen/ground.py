@@ -258,7 +258,8 @@ def flat_finish(tags: dict, area: float, style: str, warm: bool, pick: float) ->
 def roof_tint(seen: np.ndarray | None, kind: str) -> np.ndarray:
     """Color del techo (lineal, para COLOR_0), a partir del que se ve en la imagen."""
     fallback = {"tiles": (176, 96, 70), "metal": (168, 172, 176), "slate": (92, 96, 104), "flat": (150, 150, 148), "membrane": (118, 120, 124),
-                "cool": (222, 222, 216), "pavers": (176, 170, 160), "green": (104, 128, 70)}[kind]  # fmt: skip
+                "cool": (222, 222, 216), "pavers": (176, 170, 160), "green": (104, 128, 70), "shingles": (84, 82, 80),
+                "concrete": (192, 190, 184), "thatch": (150, 124, 80), "glass": (150, 170, 180)}[kind]  # fmt: skip
     colour = np.asarray(fallback, dtype=np.float32)
     if seen is not None:
         # Lo que se ve trae sombras y suciedad: se mezcla con el color típico del material y se aclara si quedó muy oscuro.

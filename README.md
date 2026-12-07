@@ -13,7 +13,7 @@ lugar del mundo: los datos son abiertos y de cobertura global.
 | Terreno | Elevación abierta (Mapzen Terrain Tiles) | Malla con relieve, cortada en baldosas |
 | Suelo | OpenStreetMap + imagen satelital como referencia | Texturas de catálogo (pasto, tierra, arena, roca, pavimento…) según el material de cada punto; sin árboles, autos ni sombras impresos |
 | Imagen satelital | Esri World Imagery | No va en el modelo: solo se lee para saber qué suelo hay y de qué color son los techos |
-| Edificios | OpenStreetMap + fotos de calle | Plantas extruidas a su altura; techo de catálogo (tejas, metal, pizarra o plano) con el color que se ve desde arriba; fachadas con ventanas y, donde hay fotos, su color real |
+| Edificios | OpenStreetMap + fotos de calle | Plantas extruidas a su altura; techo de catálogo (tejas, zinc, pizarra, tejuela, losa, paja, vidrio o plano) con el color que se ve desde arriba; fachadas con ventanas y, donde hay fotos, su color real |
 | Edificios emblemáticos | OpenStreetMap + Wikidata + Wikimedia Commons | Iglesias, hospitales, universidades, centros comerciales, terminales y otros con fachada propia de su tipo, altura y color tomados de su ficha y su foto de referencia, y techos con forma |
 | Aeropuertos y puertos | OpenStreetMap e imagen satelital | Pistas y calles de rodaje con demarcación; muelles elevados sobre el agua; barcos, contenedores y grúas pórtico |
 | Calles | OpenStreetMap + [reglas](docs/reglas.md) | Calzada, veredas con solera y rebajes, pistas demarcadas, flechas de viraje, líneas de detención, pasos peatonales al estilo del país, ciclovías, pistas de bus, estacionamientos y bandejones |
@@ -661,7 +661,7 @@ incompletos.
 ![Centro histórico: fachadas de piedra en los edificios patrimoniales y vidrio en las torres](docs/emblematicos.jpg)
 
 Los **techos** dejan de ser siempre planos: se respeta `roof:shape` de OSM (dos aguas, cuatro aguas,
-pirámide, cúpula, bóveda, un agua), con `roof:height`, `roof:levels` y `roof:angle`, y, donde falta, una
+pirámide, cúpula, bóveda, un agua, mansarda, holandés...), con `roof:height`, `roof:levels` y `roof:angle`, y, donde falta, una
 regla por tipo (`buildings.default_roofs`): iglesias a dos aguas, casas a cuatro aguas. Plantas muy
 grandes, muy altas o muy irregulares quedan planas. Los techos de aguas rectas se construyen como planos
 exactos sobre el rectángulo que envuelve la planta (dos triángulos por agua en una casa rectangular);
@@ -674,6 +674,20 @@ Además:
 - **El techo normal depende del clima** (ver [Vegetación según el clima](#vegetación-según-el-clima)):
   plano en el desierto cálido, a dos aguas y más empinado donde nieva, a cuatro aguas y más tendido en el
   trópico. Se desactiva con la regla `buildings.roofs_by_climate: false`.
+- **Techos variados** (`mapgen/roofs.py`). También se arman la mansarda (`mansard`), el holandés
+  (`half-hipped`), el de granero (`gambrel`) y el de cumbrera corrida (`saltbox`), como mínimo de varios
+  planos exactos; `roof:orientation=across` y `roof:direction` giran la cumbrera (y en un techo de un agua
+  dejan el lado bajo hacia donde mira). `roof:material` elige teja, calamina/zinc (`metal`, `tin`, `zinc`,
+  fibrocemento), pizarra, tejuela asfáltica (`asphalt_shingle`, o `asphalt` en un techo inclinado), losa de
+  hormigón, membrana, paja, vidrio o techo verde, y `roof:colour` el color. Si OSM no dice nada, cada casa
+  (con semilla por `osm_id`) varía la forma que da la regla (dos o cuatro aguas, holandés, pirámide si es
+  cuadrada, un agua si es un anexo chico, granero en climas fríos); las naves y galpones de hasta 2.500 m²
+  pueden ser de dos aguas bajas o de bóveda. El material sale del tono que se ve desde arriba (rojizo: teja;
+  gris claro parejo: zinc; oscuro: tejuela o pizarra; losa plana clara: hormigón), del tamaño (las naves
+  grandes y los galpones nunca llevan teja) y, sin imagen, del clima, con un color típico del material. La
+  pendiente sigue al material: baja en el zinc, más empinada en la pizarra, la tejuela y la paja. Las
+  texturas nuevas (tejuela, losa, paja, vidrio; la calamina con relieve) son un material por tipo, compartido
+  por todos los edificios. Los techos de iconos, hitos y techos sueltos no cambian de forma.
 - **Partes elevadas.** `min_height` y `building:min_level` levantan la parte y se cierra por abajo.
 - **Zócalo comercial.** Si el edificio trae `shop=*`, es `retail`, `commercial` o `supermarket`, o tiene un
   restaurante, café, banco u hotel, su primer piso lleva vitrinas con letrero. También vale un punto de
