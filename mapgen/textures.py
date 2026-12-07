@@ -680,18 +680,27 @@ def light_pool(size: int = 128) -> tuple[bytes, bytes]:
     return out[0], out[1]
 
 
-def window_glow(facade: bytes, seed: int = 0, lit: float = 0.42, light: str = "warm") -> bytes:
+def window_glow(facade: bytes, seed: int = 0, lit: float = 0.42, light: str = "warm", transmit: bytes | None = None) -> bytes:
     """Mapa de luz propia para una fachada: algunas de sus ventanas encendidas, el resto negro.
 
     Las ventanas se reconocen en la propia textura (vidrio oscuro o azulado), así sirve para cualquier estilo.
-    ``light``: ``warm`` (ampolletas de casa), ``cool`` (tubos de oficina) o ``mixed``.
+    ``light``: ``warm`` (ampolletas de casa), ``cool`` (tubos de oficina) o ``mixed``. ``transmit`` (PNG gris de
+    ``mapgen.facades``) dice cuánta luz de adentro pasa por cada píxel: el cielo raso y la lámpara brillan más que
+    los muebles, una cortina brilla suave y una persiana casi nada. Cada ventana encendida tiene su intensidad y su
+    tono (de la ampolleta cálida al tubo frío), y en las casas alguna queda en penumbra azulada (la tele).
     """
     img = Image.open(io.BytesIO(facade)).convert("RGB")
     arr = np.asarray(img, dtype=np.float32)
-    r, g, b = arr[..., 0], arr[..., 1], arr[..., 2]
-    luminance = arr.mean(axis=-1)
-    glass = ((luminance < 100) & (b >= r + 4)) | ((b > r + 22) & (b > 110))  # vidrio oscuro, o muro cortina
     size = img.size[0]
+    if transmit is not None:
+        mask = Image.open(io.BytesIO(transmit)).convert("L")
+        if mask.size != img.size:
+            mask = mask.resize(img.size, Image.BILINEAR)
+        through = np.asarray(mask, dtype=np.float32) / 255.0
+    else:
+        r, g, b = arr[..., 0], arr[..., 1], arr[..., 2]
+        luminance = arr.mean(axis=-1)
+        through = (((luminance < 100) & (b >= r + 4)) | ((b > r + 22) & (b > 110))).astype(np.float32)  # vidrio oscuro, o muro cortina
     rng = np.random.default_rng(1000 + seed)
     out = np.zeros_like(arr)
     cell = size // FACADE_BAYS
@@ -702,11 +711,13 @@ def window_glow(facade: bytes, seed: int = 0, lit: float = 0.42, light: str = "w
             cool = light == "cool" or (light == "mixed" and rng.random() < 0.5)
             if cool:
                 warm = np.array([rng.uniform(225, 245), rng.uniform(235, 250), 255.0]) * rng.uniform(0.6, 0.95)
+            elif light == "warm" and rng.random() < 0.06:
+                warm = np.array([rng.uniform(90, 120), rng.uniform(120, 150), rng.uniform(180, 220)])  # solo la tele
             else:
                 warm = np.array([255.0, rng.uniform(190, 225), rng.uniform(120, 180)]) * rng.uniform(0.55, 1.0)
             block = (slice(floor * cell, (floor + 1) * cell), slice(bay * cell, (bay + 1) * cell))
-            out[block][glass[block]] = warm
-    glow = Image.fromarray(out.astype(np.uint8)).filter(ImageFilter.GaussianBlur(1.2))
+            out[block] = warm * through[block][..., None]
+    glow = Image.fromarray(np.clip(out, 0, 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(1.2))
     buf = io.BytesIO()
     glow.save(buf, format="JPEG", quality=85, optimize=True)
     return buf.getvalue()

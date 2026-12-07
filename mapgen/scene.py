@@ -796,13 +796,14 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                 sheet = facades.VARIANTS[style][variant]() if style in facades.VARIANTS else facades.from_plain(make(), rough=roughness)
                 image, relief = sheet.color, dict(normal_image=sheet.normal, orm_image=sheet.orm)
                 roughness, metallic = 1.0, 1.0  # los da la textura
+                transmit = sheet.light  # de noche: qué deja pasar cada vidrio (interior, cortinas)
             else:
-                image, relief = make(), {}
+                image, relief, transmit = make(), {}, None
             glow = {}
             if opts.night_lights:
                 lit_share, light = textures.NIGHT_WINDOWS.get(style, (0.42, "warm"))
                 # Cada estilo tiene dos patrones de ventanas encendidas: dos vecinos iguales no se ven idénticos.
-                windows = textures.window_glow(image, len(named) + 7919 * night, lit_share, light)
+                windows = textures.window_glow(image, len(named) + 7919 * night, lit_share, light, transmit)
                 # Un edificio emblemático se ve iluminado con focos: toda la fachada brilla un poco, cálida.
                 glow = dict(emissive=(1.0, 1.0, 1.0), emissive_image=textures.floodlit(image, windows) if floodlit else windows)
             return material(name, image=image, repeat=True, roughness=roughness, metallic=metallic, **relief, **glow)

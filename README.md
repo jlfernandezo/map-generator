@@ -350,6 +350,16 @@ Además:
   cuatro pisos o más y modernos; también como galería en algunos bloques). Cada variante es un material más
   solo si aparece en la escena, y las nuevas usan un único patrón de ventanas encendidas; el color de cada
   edificio sigue siendo el tinte por vértice de siempre.
+- **Vidrios distintos uno de otro.** Cada ventana tiene su tono: arriba refleja el cielo y la silueta de
+  los edificios de enfrente (más claro), abajo deja ver una pieza oscura pintada en perspectiva (cielo raso,
+  paredes, a veces una lámpara y muebles en sombra), así hay fondo sin un sombreador propio. En las
+  viviendas, una parte lleva cortinas, visillos, persianas o enrollables a medio bajar, de telas de varios
+  colores, y los marcos cambian (el de la lámina y algunas ventanas renovadas de aluminio, madera o
+  pintadas). En oficinas los paños de muro cortina reflejan un mismo entorno continuo, parejo de paño a
+  paño. En el ORM el vidrio es liso y algo metálico (refleja) y el muro áspero. De noche la luz sale solo
+  por lo que deja pasar cada vidrio: brilla el cielo raso y la lámpara, los muebles tapan, una cortina se
+  ve suave y una persiana casi nada; cada ventana encendida tiene su intensidad y su tono, y en las casas
+  alguna queda en la penumbra azul de la tele.
 - **Planta baja propia.** En vivienda, puerta y ventanas con reja (y portón de cochera en las casas);
   en oficinas, un acceso vidriado. Donde OSM dice que hay comercio siguen yendo las vitrinas.
 - **Molduras de verdad.** Cornisa bajo el techo plano de los edificios de estilo clásico y una faja
