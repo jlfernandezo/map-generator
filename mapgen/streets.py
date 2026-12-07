@@ -10,7 +10,7 @@ import shapely
 from shapely.geometry import LineString, Point, Polygon
 from shapely.ops import substring, unary_union
 
-from . import bridges, curbside, layers, pavement, roadmarks, signage
+from . import bridges, curbside, layers, luminaires, pavement, roadmarks, signage
 from .gltf import MeshBuilder
 from .osm import Feature, parse_length
 from .rules import country_style, road_rule
@@ -1129,23 +1129,8 @@ def build_streets(
     }  # fmt: skip
 
     # ---- mobiliario
-    lamp_rule = rules["lamps"]
-    lamp_nodes = [f for f in features if f.kind == "street_lamp" and area.contains(f.geom)]
-    lamps = []
-    if lamp_nodes and lamp_rule["prefer_osm"] and tree is not None:
-        for node in lamp_nodes:
-            way = roads[int(tree.nearest(node.geom))]
-            near = way.line.interpolate(way.line.project(node.geom))
-            lamps.append((node.geom.x, node.geom.y, math.atan2(near.y - node.geom.y, near.x - node.geom.x)))
-    # La regla completa lo que OSM no trae: no pone un farol a menos de 20 m de uno real.
-    known = shapely.STRtree([Point(x, y) for x, y, _ in lamps]) if lamps else None
-    for w in roads:
-        spacing = float(w.rule.get("lamps", 0)) if w.lit else 0.0
-        if spacing > 0 and w.line.length > 12:
-            for p in _along(w, spacing, w.width / 2 + float(lamp_rule["offset"]), alternate=True):
-                if free(p[0], p[1]) and (known is None or len(known.query(Point(p[0], p[1]).buffer(20.0), predicate="intersects")) == 0):
-                    lamps.append(p)
-    result.props["lamps"] = lamps[: int(lamp_rule["max"])]
+    # Faroles de OSM con su forma, y los de la regla según la calle, su ancho y su barrio (ver ``mapgen.luminaires``).
+    result.props["lamps"] = luminaires.plan(roads, paths, features, area, free, rules, medians, plaza, urban)
 
     street_trees = []
     tree_rule = rules["street_trees"]

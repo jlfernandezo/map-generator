@@ -599,6 +599,20 @@ Todo sale de lo que OpenStreetMap ya sabe del lugar, con reglas que valen en cua
   consulta aparte y opcional: si no responde, el mapa se hace igual, sin cables. En las ciudades el
   tendido rara vez está en OSM: ahí los postes de barrio se deducen (ver *Cableado aéreo de barrio*).
 
+- **Luminarias según la calle** (`mapgen/luminaires.py`). Cada farol tiene un estilo, un modelo compartido
+  por todas sus copias (nodos `Lamps_<Estilo>`): postes de 12 m y brazo largo en autopistas, de 10 m en
+  avenidas, de doble brazo en el bandejón central de las vías dobles, bajos y de brazo corto en las calles de
+  barrio, farolas ornamentales con linterna en centros históricos (edificios con `heritage`/`historic` o calles
+  de adoquín cerca), plazas y calles peatonales, y faroles peatonales con la luz en la punta por los senderos
+  de los parques (y los que tienen `lit=yes`). Un nodo `highway=street_lamp` manda con sus etiquetas:
+  `support`/`lamp_mount` (muro, poste de distribución, fundición, pedestal), `light:count` (doble brazo),
+  `height` (se escala la copia), `lamp_type` y `light:method` (sodio, LED…, que dan el color de su luz). Los que
+  pone la regla se separan en proporción al alto (el `lamps` de cada vía vale para `lamps.height`) y se ponen a
+  un lado si la calzada no es más ancha que el alto, en tresbolillo hasta 1,5 veces el alto y enfrentados más
+  allá. Un farol de barrio que queda donde va un poste del cableado aéreo se monta en él: solo el brazo
+  (`LampBrackets_Bracket`), sin poste propio. El `.json` cuenta `lamp_styles` y `lamps_mounted`, y
+  `lights.styles` dice el estilo de cada luz.
+
 - **Mobiliario menor.** Basureros (`amenity=waste_basket`), estacionamientos de bicicletas
   (`amenity=bicycle_parking`, con algunas bicicletas según su `capacity`), buzones (`amenity=post_box`,
   del color del correo del país; rojo si no se conoce) y bebederos (`amenity=drinking_water`), donde OSM
@@ -1103,7 +1117,7 @@ tuyos, deja archivos `.glb` en una carpeta y pásala con `--models`:
 | `tree_cypress.glb`, `tree_cypress_2.glb` | Cipreses y álamos | — |
 | `tree_acacia.glb`, `tree_acacia_2.glb` | Acacias y otros árboles de clima seco | — |
 | `shrub.glb`, `shrub_2.glb`, `shrub_3.glb` | Matorrales | — |
-| `lamp.glb` | Faroles | Brazo hacia +X |
+| `lamp.glb` | Faroles de poste con brazo (calle, avenida, autopista); `lamp_<estilo>.glb` reemplaza un estilo | Brazo hacia +X |
 | `traffic_light.glb` | Semáforos | Luces hacia −X |
 | `bench.glb` | Bancas | Respaldo hacia −Z |
 | `bus_shelter.glb` | Paraderos | Abierto hacia +Z |

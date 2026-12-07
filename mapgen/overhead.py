@@ -29,6 +29,7 @@ import numpy as np
 import shapely
 from shapely.geometry import LineString, Point
 
+from . import luminaires
 from .gltf import MeshBuilder
 from .streetlife import fit_along, hits_trunk
 
@@ -160,6 +161,8 @@ def plan(ways: list, zones: Zones, rule: dict, free, trunks=None, lamps=None, ac
     limit = int(rule.get("max_poles", 2500))
     trunks = np.zeros((0, 2)) if trunks is None or not len(trunks) else np.asarray(trunks, float)[:, :2]
     lamp_xy = np.array([[x, y] for x, y, *_ in lamps]) if lamps else np.zeros((0, 2))
+    # Solo un farol de barrio se monta en el poste; uno ornamental, de avenida o de parque conserva el suyo.
+    mountable = np.array([len(row) < 4 or row[3] in luminaires.MOUNTABLE for row in lamps], dtype=bool) if lamps else np.zeros(0, dtype=bool)
     access_tree = shapely.STRtree(accesses) if accesses else None
     stop_tree = shapely.STRtree([Point(p) for p in stops]) if stops else None
     junction_pts = [(Point(k), w) for k, w in (junctions or {}).items()]
@@ -223,7 +226,7 @@ def plan(ways: list, zones: Zones, rule: dict, free, trunks=None, lamps=None, ac
                 lx, ly = lamp_xy[j]
                 # Mismo lado de la calle: la luminaria se monta en el poste, que toma su lugar.
                 same = ((lx - c.x) * -dy + (ly - c.y) * dx) * side > 0
-                if d[j] <= snap and same and j not in used_lamps and zones.at(lx, ly):
+                if d[j] <= snap and same and mountable[j] and j not in used_lamps and zones.at(lx, ly):
                     spot = (float(lx), float(ly))
                     used_lamps.add(j)
             if spot is None:
@@ -275,8 +278,8 @@ def plan(ways: list, zones: Zones, rule: dict, free, trunks=None, lamps=None, ac
             lines.append(("minor_line", LineString(chain), {"power": "minor_line", "generated": "yes"}))
         poles += [(Point(p), "pole", dict(tags)) for p in chain]
     lines += [("minor_line", LineString([p, q]), {"power": "minor_line", "generated": "yes"}) for p, q in links]
-    lamp_count = sum(1 for j in used_lamps if any(math.dist(lamp_xy[j], (pt.x, pt.y)) < 0.01 for pt, _, _ in poles))
-    return {"lines": lines, "poles": poles, "lamps": lamp_count}
+    mounted = sorted(j for j in used_lamps if any(math.dist(lamp_xy[j], (pt.x, pt.y)) < 0.01 for pt, _, _ in poles))
+    return {"lines": lines, "poles": poles, "lamps": len(mounted), "lamp_ids": mounted}
 
 
 # ----------------------------------------------------------------------------------------- telecomunicaciones
@@ -334,7 +337,7 @@ def street_poles(rules: dict, country: str, urban: bool, features: list, records
     """Junta lo que la escena sabe (calles, edificios, árboles, faroles, tendido de OSM) y planifica los postes.
     Devuelve lo mismo que :func:`plan`, vacío si la regla está apagada o no hay calles."""
     rule = rules.get("overhead_lines", {})
-    empty = {"lines": [], "poles": [], "lamps": 0}
+    empty = {"lines": [], "poles": [], "lamps": 0, "lamp_ids": []}
     if rule.get("enabled", "auto") in (False, "no", "off", "false") or streets is None or not getattr(streets, "ways", None):
         return empty
     overhead_ev = [p for p, kind, *_ in power_data.poles if kind == "pole"]

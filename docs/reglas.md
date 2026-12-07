@@ -26,7 +26,7 @@ Para cada vía (`highway=*`) de OpenStreetMap:
 | `sidewalk` | Ancho de vereda por lado; 0 la quita |
 | `centre_line` | Eje central en vías de doble sentido |
 | `edge_lines` | Líneas de borde continuas |
-| `lamps` | Distancia entre faroles, alternando lados; 0 los quita |
+| `lamps` | Distancia entre faroles para un farol de `lamps.height` (se estira en proporción al alto del estilo; a un lado, en tresbolillo o enfrentados según el ancho); 0 los quita |
 | `trees` | Distancia entre árboles de vereda; 0 deja solo los que trae OSM |
 
 Ejemplo: avenidas con veredas más anchas y árboles cada 12 m, y calles residenciales sin faroles.
@@ -57,7 +57,9 @@ Ejemplo: avenidas con veredas más anchas y árboles cada 12 m, y calles residen
 | `markings.solid_centre_from_lanes` | Pistas desde las que el eje central es continuo | 4 |
 | `markings.junction_clearance` | Metros sin pintura antes de cada cruce | 2 m |
 | `markings.crosswalk_*` | Franja, separación y largo del paso de cebra | 0,5 / 0,5 / 3 m |
-| `lamps.offset`, `lamps.height` | Distancia al borde de la calzada y altura del farol | 0,6 m y 8,5 m |
+| `lamps.offset`, `lamps.height` | Distancia al borde de la calzada y altura del farol de barrio | 0,6 m y 8 m |
+| `lamps.heights` | Alto de los otros estilos (`highway`, `avenue`, `median`, `utility`, `bracket`, `wall`, `heritage`, `park`) | 12, 10, 12, 7,5, 7,5, 5, 4,5 y 3,8 m |
+| `lamps.path_spacing` | Como `lamps` de una vía, para senderos de parques y calles peatonales | 40 |
 | `lamps.prefer_osm` | Usar los faroles de OSM; la regla solo rellena donde no hay uno a menos de 20 m | sí |
 | `lamps.pool` | Con luces de noche: radio del charco de luz bajo los faroles sin luz real, como fracción del alto (0 lo quita) | 0,8 |
 | `street_trees.offset` | Distancia del árbol de vereda al borde de la calzada | 1 m |
