@@ -870,6 +870,7 @@ def build_streets(
 
     # ---- líneas de detención: semáforos, PARE y CEDA EL PASO
     hold: dict[tuple[int, int], float] = {}  # (vía, sentido) -> dónde se detiene quien llega
+    waits: list = []  # (vía, distancia, sentido, desde, hasta): donde esperan los autos (goteo y huellas, ``pavement``)
     stop_width, stop_back = float(marks["stop_line_width"]), float(marks["stop_line_setback"])
     sign_rule = rules["signs"]
     controls = [(f, None) for f in features if f.kind in ("traffic_signals", "stop", "give_way") and area.contains(f.geom)] + signalised
@@ -922,6 +923,7 @@ def build_streets(
                     shapes = [shapely.box(-high, -stop_width / 2, -low, stop_width / 2)]
                 white.extend(roadmarks.place(shape, x, y, dx, dy) for shape in shapes)
                 hold[(id(w), direction)] = s
+                waits.append((w, s, direction, low, high))
                 if node.kind in ("stop", "give_way") and sign_rule["enabled"]:
                     px, py, tx, ty = spot(w, s, side * (w.edge(side) + float(sign_rule["offset"])), direction)
                     if area.contains(Point(px, py)) and not built_geom.contains(Point(px, py)):
@@ -1119,7 +1121,10 @@ def build_streets(
     # ---- desgaste del pavimento: parches, zanjas, grietas, rodadas, tapas, sumideros y pintura gastada (``mapgen.pavement``)
     decal_mesh = MeshBuilder()
     if rules.get("decals", {}).get("enabled", True) and not carriage.is_empty:
-        wear = pavement.plan(roads, area, carriage, sidewalks, rules["decals"], white + yellow, no_paint)
+        stops = [f.geom for f in features if f.kind == "bus_stop" and area.contains(f.geom)]
+        lots = [(g.difference(built_geom) if footprints else g, f.tags, f.osm_id) for f in features
+                if f.kind == "ground" and f.tags.get("amenity") == "parking" for g in getattr(f.geom, "geoms", [f.geom]) if g.geom_type == "Polygon"]
+        wear = pavement.plan(roads, area, carriage, sidewalks, rules["decals"], white + yellow, no_paint, waits, stops, lots, driving_right)
         pavement.build(decal_mesh, wear, hf, ROAD_OFFSET, sidewalk_top)
 
     result.meshes = {
