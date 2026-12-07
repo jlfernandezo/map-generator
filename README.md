@@ -249,6 +249,19 @@ Los durmientes son piezas con relieve mientras no pasen de 3.000 (`rails.max_sle
 estación grande pasan a ser una textura calada, que cuesta dos triángulos por tramo de vía. En la
 estación de Tokio (10,5 km de vía en 500 × 500 m) el ferrocarril completo suma unos 60.000 triángulos; con una pieza por durmiente serían 162.000.
 
+**Faja de la vía** (`mapgen/trackside.py`, regla `trackside`): el balasto cambia de tono por tramos y sus taludes son
+más terrosos; bajo cada riel hay una franja de óxido y al centro manchas de aceite (más en el ferrocarril diésel que
+en el metro). Donde la vía va en superficie (no en viaducto, terraplén con muros, túnel ni paso a nivel) crecen
+tierra y maleza en los bordes del balasto y entre vías vecinas, con matas sueltas: poca en un metro
+(`railway=subway`), más en un ferrocarril y mucha en vías de carga, desvíos y patios (`usage=freight`, `service=*`);
+`trackside.weeds` fija cuánta por tipo. A un costado de cada grupo de vías corre una canaleta de cables de hormigón
+con algún armario de señalización (`cabinet_every`), y en la ciudad un cierre perimetral entre la vía y lo que la
+rodea: malla de alambre, o muro de hormigón en un ferrocarril junto a una calle. No se cierra donde OSM ya trae un
+`barrier` a menos de 4 m, frente a calzadas, edificios o andenes, ni donde el terreno salta (trinchera o terraplén).
+Manchas, maleza y malla comparten una sola textura (`TracksideAtlas`); las matas son copias del pasto silvestre y los
+armarios copias de un solo modelo (nodos `Trackside`, `TrackWeeds`, `CableTroughs`, `TrackFencePosts`, `TrackWalls`,
+`SignalCabinets`). Con `"trackside": {"enabled": false}` todo vuelve a ser como antes.
+
 ### Trincheras, catenarias, cruces, aeropuertos y muelles
 
 ![Terraplén; catenaria; paso a nivel con cruz y barrera; tranvía sobre pasto; semáforos con cabeza peatonal; estacionamiento por pasillos; entrada de metro en una fachada; umbral de pista con su número; muelles de ladrillo y de acero](docs/medidas.jpg)

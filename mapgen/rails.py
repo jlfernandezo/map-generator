@@ -26,7 +26,7 @@ from shapely.geometry import LineString, Point, Polygon
 from shapely.geometry.polygon import orient
 from shapely.ops import unary_union
 
-from . import bridges, layers
+from . import bridges, layers, trackside
 from .gltf import MeshBuilder
 from .osm import Feature, parse_length
 from .terrain import HeightField
@@ -61,6 +61,15 @@ class Track:
     xy: np.ndarray | None = None
     rail_top: np.ndarray | None = None
     _sleepers: tuple | None = None
+    # Para la faja de la vía (``mapgen.trackside``): techo del balasto, cuánto asoma (0 a ras, 1 entero), cuánto sube
+    # sobre el terreno, el terreno bajo el eje, si es terraplén de tierra y el medio ancho del techo del balasto.
+    bed_top: np.ndarray | None = None
+    proud: np.ndarray | None = None
+    lift: np.ndarray | None = None
+    terrain: np.ndarray | None = None
+    earth: np.ndarray | None = None
+    top_half: float = 0.0
+    ballasted: bool = False
 
     def height(self, x, y) -> np.ndarray:
         """Altura de la cabeza del riel junto a los puntos dados."""
@@ -159,7 +168,9 @@ def sleeper_texture(colour, size: int = 64) -> bytes:
 
 
 def _strip(mesh: MeshBuilder, a: np.ndarray, b: np.ndarray, keep: np.ndarray, uv_a: np.ndarray, uv_b: np.ndarray, colour=None, up_hint=None) -> None:
-    """Banda de cuadriláteros entre dos bordes ``a`` y ``b`` (n × 3). La cara visible mira hacia ``up_hint`` (n × 3 o un vector)."""
+    """Banda de cuadriláteros entre dos bordes ``a`` y ``b`` (n × 3). La cara visible mira hacia ``up_hint`` (n × 3 o un vector).
+
+    ``colour``: un color para toda la banda o uno por muestra (n × 3)."""
     index = np.flatnonzero(keep)
     if not len(index):
         return
@@ -171,12 +182,19 @@ def _strip(mesh: MeshBuilder, a: np.ndarray, b: np.ndarray, keep: np.ndarray, uv
     if not good.any():
         return
     p, uv, normal, index = p[good], uv[good], normal[good] / size[good, None], index[good]
+    per_sample = colour is not None and np.ndim(colour) == 2
+    if per_sample:
+        colour = np.asarray(colour, dtype=np.float32)
+        corner_colour = np.stack([colour[index], colour[index + 1], colour[index + 1], colour[index]], axis=1)
     hint = np.array([0.0, 0.0, 1.0]) if up_hint is None else up_hint
     hint = hint[index] if np.ndim(hint) == 2 else np.broadcast_to(hint, normal.shape)
     flip = np.einsum("ij,ij->i", normal, hint) < 0
     p[flip] = p[flip][:, [0, 3, 2, 1]]
     uv[flip] = uv[flip][:, [0, 3, 2, 1]]
     normal[flip] *= -1.0
+    if per_sample:
+        corner_colour[flip] = corner_colour[flip][:, [0, 3, 2, 1]]
+        colour = corner_colour.reshape(-1, 3)
     base = np.arange(len(p)) * 4
     idx = np.stack([base, base + 1, base + 2, base, base + 2, base + 3], axis=1).ravel()
     mesh.add(p.reshape(-1, 3), np.repeat(normal, 4, axis=0), idx, uv.reshape(-1, 2), colour)
@@ -373,6 +391,7 @@ def build(tracks: list[Track], features: list[Feature], hf: HeightField, area, r
     out = Rails(tracks=tracks)
     bed_height, shoulder = float(rule["ballast_height"]), float(rule["ballast_shoulder"])
     spacing = float(rule["sleeper_spacing"])
+    varied = bool(rules.get("trackside", {}).get("enabled", True))
     ballast, sleepers, steel, slab, structure, platform_mesh, edge_mesh, earth_mesh, grass_bed, canopy_mesh = (MeshBuilder() for _ in range(10))
     out.meshes = {"Ballast": ballast, "Sleepers": sleepers, "RailSteel": steel, "TramBed": slab, "RailBridges": structure, "Platforms": platform_mesh,
                   "PlatformEdges": edge_mesh, "Embankments": earth_mesh, "TramGrass": grass_bed, "PlatformRoofs": canopy_mesh}  # fmt: skip
@@ -480,6 +499,8 @@ def build(tracks: list[Track], features: list[Feature], hf: HeightField, area, r
                 ratio = _soften(ratio)
         rail_top = bed_top + FLUSH + proud * (SLEEPER_TOP + RAIL_HEIGHT - FLUSH)
         track.s, track.xy, track.rail_top = s, xy, rail_top
+        track.bed_top, track.proud, track.lift, track.terrain, track.earth = bed_top, proud, lift, terrain, earth
+        track.top_half, track.ballasted = top_half, not tram
         out.length += float(seg[keep].sum())
         if not keep.any():
             continue
@@ -506,7 +527,10 @@ def build(tracks: list[Track], features: list[Feature], hf: HeightField, area, r
         else:
             show = keep & (proud[:-1] > 0.05) & (proud[1:] > 0.05)
             a, b = _edge(xy, left, -top_half, bed_top), _edge(xy, left, top_half, bed_top)
-            _strip(ballast, a, b, show, plan_uv(a), plan_uv(b), BALLAST)
+            # Tono por tramo: el balasto no es de un solo color a lo largo de kilómetros (ver ``mapgen.trackside``).
+            tone = trackside.ballast_tone(track.osm_id, s, BALLAST) if varied else BALLAST
+            flank = trackside.flank_tone(tone) if varied else BALLAST
+            _strip(ballast, a, b, show, plan_uv(a), plan_uv(b), tone)
             for side, top_edge in ((-1.0, a), (1.0, b)):
                 # Sobre un tablero el balasto termina en su borde; en el suelo baja en talud hasta el terreno.
                 on_deck = ((lift > 0.5) & ~earth) | own_deck
@@ -519,13 +543,13 @@ def build(tracks: list[Track], features: list[Feature], hf: HeightField, area, r
                     # En el terraplén, el balasto llega hasta su propio pie y de ahí baja un talud de tierra con pasto.
                     mid_reach = np.where(earth, top_half + 0.5 * proud + ratio * proud * bed_height, reach)
                     mid = _edge(xy, left, side * mid_reach, np.where(earth, base - 0.02, foot_z))
-                    _strip(ballast, top_edge, mid, show, plan_uv(top_edge), plan_uv(mid), BALLAST, normal)
+                    _strip(ballast, top_edge, mid, show, plan_uv(top_edge), plan_uv(mid), flank, normal)
                     grassy = show & earth[:-1] & earth[1:]
                     _strip(earth_mesh, mid, foot, grassy, plan_uv(mid), plan_uv(foot), None, normal)
                     rest = show & ~grassy
-                    _strip(ballast, mid, foot, rest, plan_uv(mid), plan_uv(foot), BALLAST, normal)
+                    _strip(ballast, mid, foot, rest, plan_uv(mid), plan_uv(foot), flank, normal)
                 else:
-                    _strip(ballast, top_edge, foot, show, plan_uv(top_edge), plan_uv(foot), BALLAST, normal)
+                    _strip(ballast, top_edge, foot, show, plan_uv(top_edge), plan_uv(foot), flank, normal)
             widest = float((top_half + 0.6 + ratio * (bed_height + np.where(earth, lift, 0.0))).max())
             occupied.append((track.line, 2 * widest))
         # ---- durmientes: se colocan después, cuando se sabe cuántos son

@@ -171,6 +171,8 @@ VIEW_RANGES = {
     "RoofGear": (450.0, False),  # lo chico sobre las azoteas (ver mapgen.rooftops)
     "RoofGear_tank": (450.0, True),
     "RoofGear_antenna": (450.0, True),
+    "TrackWeeds": (120.0, False),
+    "SignalCabinets": (300.0, True),
 }
 
 
