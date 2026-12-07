@@ -691,6 +691,18 @@ que el mismo mapa da siempre lo mismo. Va en los nodos `Grime_t*` (baldosas de 1
 dibujar a 260 m y que no dan sombra). Regla `grime`: `enabled`, `graffiti` y `stains` (multiplican la
 densidad) y `max_decals` (tope, 8000).
 
+**Desgaste según la edad** (`mapgen/weathering.py`). Cada edificio tiene una edad: la de OSM (`start_date`,
+`building:start_date`, `construction_date`) o, si falta, una plausible según el tipo, el estilo de fachada y la
+altura (torre de vidrio reciente, galpón de ladrillo o templo antiguos) mezclada con la mediana de los vecinos
+con fecha a menos de 200 m; la variación sale del osm_id. El desgaste crece rápido los primeros decenios y luego
+se estanca, y es casi nulo en lo nuevo y en el vidrio. Con él suben la suciedad salpicada en la parte baja (más
+alta en lo viejo), el chorreo bajo cornisas y medianeros, el escurrimiento bajo los alféizares, las manchas de
+humedad al pie y el desteñido del color de vértice del muro (salvo el color visto en fotos, que ya viene gastado).
+El clima (`mapgen/climate.py`) decide el tipo: donde llueve, más regueros y humedad con verdín; donde es seco,
+polvo terroso y más sol que destiñe. No agrega texturas: usa el atlas y el material `Grime`, teñidos por color de
+vértice. `stats.building_ages` cuenta de dónde salió cada edad (`osm`, `vecinos`, `tipo`); se apaga con
+`grime.weathering: false`.
+
 ## Color de fachadas desde fotos
 
 La herramienta busca fotos a nivel de calle alrededor del punto, calcula qué edificio aparece en cada

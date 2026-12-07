@@ -379,7 +379,7 @@ class Site:
         self.quad(a, b, z, z + tall, kind, int(rng.integers(len(CELLS[kind]))), colour)
         return True
 
-    def band(self, rng, p0, p1, z0, z1, kind: str, piece: tuple[float, float] = (2.0, 4.5)) -> None:
+    def band(self, rng, p0, p1, z0, z1, kind: str, piece: tuple[float, float] = (2.0, 4.5), colour=(1.0, 1.0, 1.0)) -> None:
         """Franja de manchas a lo largo de un muro, en trozos de ``piece`` metros con variantes al azar."""
         p0, p1 = np.asarray(p0, np.float64), np.asarray(p1, np.float64)
         length = float(np.hypot(*(p1 - p0)))
@@ -396,17 +396,19 @@ class Site:
             zb0 = z0(tb) if callable(z0) else z0
             za1 = z1(ta) if callable(z1) else z1
             zb1 = z1(tb) if callable(z1) else z1
-            self.quad(a, b, (za0, zb0), (za1, zb1), kind, int(rng.integers(len(CELLS[kind]))))
+            self.quad(a, b, (za0, zb0), (za1, zb1), kind, int(rng.integers(len(CELLS[kind]))), colour)
             at += w * rng.uniform(0.75, 1.15)  # algo de traslape o de hueco entre trozos
 
     # -------------------------------------------------------------- edificios
 
     def building(self, poly: Polygon, ref: float, eave: float, osm_id: int, style: str, tags: dict, *, special: bool = False,
                  glass: bool = False, blind=None, shop: bool = False, variant: int = 0, level_height: float = 3.2,
-                 bay_width: float = 3.4, wall_base: float | None = None, windows: bool = False, neighbours: list | None = None) -> int:  # fmt: skip
+                 bay_width: float = 3.4, wall_base: float | None = None, windows: bool = False, neighbours: list | None = None,
+                 wear=None) -> int:  # fmt: skip
         """Calcomanías de un edificio. ``special``: emblemático, icónico o templo (casi nada de grafiti);
         ``blind(p0, p1)``: prueba de medianero; ``neighbours``: (polígono, alto) de los vecinos, para saber desde
-        dónde asoma un medianero; ``windows``: la fachada es la de ventanas por módulo de ``mapgen.facades``.
+        dónde asoma un medianero; ``windows``: la fachada es la de ventanas por módulo de ``mapgen.facades``;
+        ``wear``: desgaste según edad y clima (``mapgen.weathering.Wear``); sin él, la suciedad es al azar.
         Devuelve cuántas calcomanías agregó."""
         if self.full or eave - ref < 2.5:
             return 0
@@ -417,9 +419,20 @@ class Site:
         worship = tags.get("amenity") == "place_of_worship" or tags.get("building") in WORSHIP or bool(tags.get("heritage"))
         paint = 0.0 if (special or worship or glass) else STYLE_GRAFFITI.get(style, 0.3)
         paint *= self.graffiti * pressure
-        age = self.stains * (0.35 if special or glass else 1.0) * rng.uniform(0.5, 1.0)  # unos están más sucios que otros
-        if style == "office" and glass:
-            age *= 0.2
+        if wear is None:
+            age = self.stains * (0.35 if special or glass else 1.0) * rng.uniform(0.5, 1.0)  # unos están más sucios que otros
+            if style == "office" and glass:
+                age *= 0.2
+            # Probabilidades de cada mancha por muro y alto de la salpicadura (sin edad conocida).
+            odds = {"party": 0.75 * age, "streak": 0.55 * age, "splash": 0.6 * age, "drip": 0.16 * age, "damp": 0.0}
+            splash_h, splash_tint, damp_tint, run = (0.35, 0.7), (1.0, 1.0, 1.0), (1.0, 1.0, 1.0), 1.0
+        else:
+            # Edad y clima mandan; el azar solo reparte (un edificio algo más sucio que su gemelo).
+            jitter = self.stains * rng.uniform(0.8, 1.0)
+            odds = {"party": 0.9 * wear.streaks * jitter, "streak": 0.85 * wear.streaks * jitter, "splash": 1.1 * wear.splash * jitter,
+                    "drip": 0.3 * wear.drips * jitter, "damp": 0.9 * wear.damp * jitter}  # fmt: skip
+            splash_h = (0.8 * wear.splash_height, 1.1 * wear.splash_height)
+            splash_tint, damp_tint, run = wear.splash_colour, wear.damp_colour, 0.7 + 0.8 * wear.rain
         wall_base = ref if wall_base is None else wall_base
         tall = eave - ref
         poly = orient(poly, 1.0)
@@ -446,20 +459,26 @@ class Site:
                 exposed = ref + beside
                 if eave - exposed < 1.5:
                     continue
-                if rng.random() < 0.75 * age:
-                    drop = min(eave - exposed, rng.uniform(2.0, 6.0))
+                if rng.random() < odds["party"]:
+                    drop = min(eave - exposed, rng.uniform(2.0, 6.0) * run)
                     self.band(rng, p0, p1, eave - drop, eave, "streak", (3.0, 6.0))
                 if beside > 0 and beside < 9.0 and rng.random() < 2.2 * paint and eave - exposed > 1.0:
                     self.graffito(rng, p0, p1, exposed + 0.25, min(REACH, eave - exposed - 0.3), big=True)
                 continue
             # Muro a la vista: chorreo bajo la cornisa.
-            if tall >= 5.0 and rng.random() < 0.55 * age:
-                drop = min(tall * 0.4, rng.uniform(1.0, 2.8))
+            if tall >= (5.0 if wear is None else 3.5) and rng.random() < odds["streak"]:
+                drop = min(tall * 0.4 * min(1.25, run), rng.uniform(1.0, 2.8) * run)
                 self.band(rng, p0, p1, eave - drop, eave - 0.05, "streak")
             # Tierra salpicada al pie (no frente a vitrinas).
-            if not shop and rng.random() < 0.6 * age:
-                h = rng.uniform(0.35, 0.7)
-                self.band(rng, p0, p1, lambda t, a=g0, b=g1: a + (b - a) * t - 0.05, lambda t, a=g0, b=g1, h=h: a + (b - a) * t + h, "splash", (2.0, 4.0))
+            if not shop and rng.random() < odds["splash"]:
+                h = rng.uniform(*splash_h)
+                self.band(rng, p0, p1, lambda t, a=g0, b=g1: a + (b - a) * t - 0.05, lambda t, a=g0, b=g1, h=h: a + (b - a) * t + h, "splash", (2.0, 4.0),
+                          splash_tint)  # fmt: skip
+            # Humedad que sube del suelo: mancha más alta y pareja, verdín donde llueve mucho.
+            if not shop and odds["damp"] > 0 and rng.random() < odds["damp"]:
+                h = min(tall * 0.3, rng.uniform(0.5, 1.3) * (0.6 + 0.6 * wear.rain))
+                self.band(rng, p0, p1, lambda t, a=g0, b=g1: a + (b - a) * t - 0.05, lambda t, a=g0, b=g1, h=h: a + (b - a) * t + h, "splash", (3.0, 6.0),
+                          damp_tint)  # fmt: skip
             # Grafiti en la parte baja, a la altura de una persona.
             if paint > 0 and not shop and length >= 1.6:
                 low = max(g0, g1) + 0.15
@@ -469,11 +488,11 @@ class Site:
                     if rng.random() < paint:
                         self.graffito(rng, p0, p1, low, room, big=room >= 1.2)
         # Escurrimiento bajo los alféizares: las ventanas van donde las pone ``layers.add_walls``.
-        if windows and style == "residential" and age > 0:
-            self._window_drips(rng, ring, nxt, lengths, flags, ref, eave, wall_base, variant, level_height, bay_width, age)
+        if windows and style == "residential" and odds["drip"] > 0:
+            self._window_drips(rng, ring, nxt, lengths, flags, ref, eave, wall_base, variant, level_height, bay_width, odds["drip"])
         return sum(self.counts.values()) - before
 
-    def _window_drips(self, rng, ring, nxt, lengths, flags, ref, eave, wall_base, variant, level_height, bay_width, age) -> None:
+    def _window_drips(self, rng, ring, nxt, lengths, flags, ref, eave, wall_base, variant, level_height, bay_width, rate) -> None:
         from .layers import _split_runs, _wall_runs
 
         floors = max(1, round((eave - ref) / level_height))
@@ -498,7 +517,7 @@ class Site:
                 d = (p1 - p0) / max(float(lengths[i]), 1e-6)
                 for f in range(floors):
                     z = eave - f * fh - sill * fh  # bajo el alféizar
-                    if z < wall_base + 0.4 or rng.random() > 0.16 * age:
+                    if z < wall_base + 0.4 or rng.random() > rate:
                         continue
                     w = bay * half * rng.uniform(0.6, 1.2)
                     mid = p0 + (p1 - p0) * t + d * bay * rng.uniform(-0.05, 0.05)
