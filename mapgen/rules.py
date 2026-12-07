@@ -105,6 +105,8 @@ DEFAULT_RULES: dict = {
                   "fence_offset": 3.0, "fence_height": 2.0, "wall_height": 2.2, "wall_near_road": 6.0,
                   "urban_reach": 40.0, "barrier_clearance": 4.0},
     "rail_gear": {"enabled": True, "catenary": True, "third_rail": True, "viaduct_railings": True, "mast_spacing": 50.0, "tram_mast_spacing": 30.0, "max_masts": 3000},
+    # Grafitis y manchas de uso (ver ``mapgen.grime``): multiplicadores de densidad y tope de calcomanías.
+    "grime": {"enabled": True, "graffiti": 1.0, "stains": 1.0, "max_decals": 8000},
     "earthworks": {"enabled": True, "cutting_depth": 5.0, "embankment_height": 4.0, "road_share": 0.7, "slope": 1.5,
                    "rail_grade": 0.03, "road_grade": 0.06},
     "details": {"enabled": True, "osm": True, "max_headstones": 3000, "house_numbers": True},

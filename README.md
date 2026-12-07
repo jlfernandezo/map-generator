@@ -593,6 +593,22 @@ opcional: si no responde, el mapa se hace igual. Todo va en los nodos `CityDetai
 `Structures-col` (con colisión), `SolarPanels`, `GroundLines`, `Courts-col`, `FountainWater` y `StreetNames`; los árboles, el pasto y el
 mobiliario no se ponen encima.
 
+### Grafitis y manchas de uso
+
+Las superficies expuestas llevan desgaste (`mapgen/grime.py`), como calcomanías: cuadriláteros a 3 cm del muro,
+todos con un mismo material semitransparente (`Grime`) y un atlas de pocas variantes dibujado por código.
+**Grafitis**: firmas, letras infladas y piezas abstractas (trazos al azar, sin texto legible, marcas ni
+nombres) a la altura de una persona en galpones, muros ciegos, muros de cierre, muros de viaductos y rampas
+de puentes y pilares; en un medianero, sobre el techo del vecino bajo. Hay más junto a las vías férreas,
+bajo y cerca de los puentes y en zonas industriales (`landuse=industrial|railway`), poco en vivienda y nada
+en edificios emblemáticos o icónicos, templos, patrimonio, oficinas y vidrio ni frente a vitrinas.
+**Manchas**: chorreo y hollín bajo la cornisa y en lo alto de los medianeros, escurrimiento bajo los
+alféizares (donde están de verdad las ventanas de la fachada), tierra salpicada al pie de los muros y hollín
+en pilares y frentes de puentes. Todo sale de la semilla del osm_id (o de la posición, en las estructuras), así
+que el mismo mapa da siempre lo mismo. Va en los nodos `Grime_t*` (baldosas de 128 m que Godot deja de
+dibujar a 260 m y que no dan sombra). Regla `grime`: `enabled`, `graffiti` y `stains` (multiplican la
+densidad) y `max_decals` (tope, 8000).
+
 ## Color de fachadas desde fotos
 
 La herramienta busca fotos a nivel de calle alrededor del punto, calcula qué edificio aparece en cada

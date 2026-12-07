@@ -165,6 +165,7 @@ VIEW_RANGES = {
     "Bollards": (150.0, False),
     "Benches": (220.0, True),
     "Details": (350.0, True),
+    "Grime": (260.0, False),
     "Trees_shrub": (300.0, True),
     "ParkedCars": (450.0, True),
     "Boats": (700.0, True),
