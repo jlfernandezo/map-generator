@@ -23,6 +23,10 @@ from .textures import FACADE_BAYS, FACADE_FLOORS, _noise
 WALL = (236.0, 232.0, 224.0)
 FRAME = (222.0, 218.0, 210.0)
 DARK_FRAME = (58.0, 60.0, 64.0)
+# Marcos de ventana de siempre: PVC blanco, aluminio natural, aluminio negro, madera barnizada, madera pintada.
+FRAME_COLOURS = [FRAME, (176.0, 178.0, 180.0), DARK_FRAME, (112.0, 76.0, 48.0), (78.0, 96.0, 82.0), (150.0, 62.0, 50.0)]
+# Telas a la vista tras el vidrio: crudo, blanco, celeste, rosado, verde agua, mostaza.
+FABRICS = [(214.0, 204.0, 184.0), (226.0, 224.0, 218.0), (176.0, 192.0, 210.0), (214.0, 182.0, 176.0), (178.0, 202.0, 188.0), (212.0, 182.0, 112.0)]
 LEVEL = 0.5  # relieve del plano del muro; menos es hundido, más es saliente
 
 
@@ -31,6 +35,7 @@ class FacadeImages:
     color: bytes
     normal: bytes
     orm: bytes
+    light: bytes | None = None  # PNG gris: cuánta luz de adentro deja pasar cada píxel de noche (0 = muro)
 
 
 def _jpeg(arr: np.ndarray, quality: int = 88) -> bytes:
@@ -65,8 +70,26 @@ class Sheet:
         self.rough = np.full((height, width), rough, dtype=np.float32)
         self.metal = np.zeros((height, width), dtype=np.float32)
         self.plain = np.ones((height, width), dtype=bool)  # sigue siendo muro: recibe grano y manchas
+        self.light = np.zeros((height, width), dtype=np.float32)  # luz de adentro que se ve de noche
+        # Perfil del entorno que se refleja en los vidrios (cielo arriba, edificios de enfrente abajo): depende de
+        # la posición en la lámina, así los paños vecinos de un muro cortina muestran un mismo reflejo continuo.
+        # Son bloques de distinto alto y ancho que dan la vuelta a la lámina: se repite sin costura.
+        self.skyline = np.empty(width, dtype=np.float32)
+        x = 0
+        while x < width:
+            run = int(self.rng.integers(width // 14, width // 5))
+            self.skyline[x : x + run] = self.rng.uniform(0.3, 0.7)
+            x += run
+        # Marcos: uno que domina en la lámina y algunas ventanas cambiadas por el dueño (otro material).
+        self.frames = [FRAME_COLOURS[i] for i in self.rng.permutation(len(FRAME_COLOURS))[:3]]
 
-    def rect(self, x0, y0, x1, y1, color=None, relief=None, rough=None, metal=None):
+    def frame_colour(self, base=None, changed: float = 0.22):
+        """Color del marco de una ventana: ``base`` (o el dominante de la lámina) y, a veces, otro de los usuales."""
+        if self.rng.random() < changed:
+            return self.frames[1 + int(self.rng.integers(0, 2))]
+        return base if base is not None else self.frames[0]
+
+    def rect(self, x0, y0, x1, y1, color=None, relief=None, rough=None, metal=None, light=None):
         a, b = max(0, int(round(y0))), min(self.h, int(round(y1)))
         c, d = max(0, int(round(x0))), min(self.w, int(round(x1)))
         if b <= a or d <= c:
@@ -74,6 +97,9 @@ class Sheet:
         if color is not None:
             self.color[a:b, c:d] = color
             self.plain[a:b, c:d] = False
+            self.light[a:b, c:d] = 0.0 if light is None else light  # lo opaco tapa la luz de adentro
+        elif light is not None:
+            self.light[a:b, c:d] = light
         if relief is not None:
             self.relief[a:b, c:d] = relief
         if rough is not None:
@@ -81,17 +107,72 @@ class Sheet:
         if metal is not None:
             self.metal[a:b, c:d] = metal
 
-    def glass(self, x0, y0, x1, y1, tone: float, depth: float = 0.12, tint=(0.0, 10.0, 22.0)):
-        """Vidrio hundido: oscuro arriba y algo más claro abajo, como refleja la calle."""
+    def glass(self, x0, y0, x1, y1, tone: float, depth: float = 0.12, tint=(0.0, 10.0, 22.0), style: str = "window"):
+        """Vidrio hundido: refleja el cielo arriba (más claro) y deja ver un interior oscuro abajo.
+
+        ``style``: ``window`` (ventana: se adivina la pieza de atrás, con su cielo iluminado, alguna lámpara y
+        muebles en sombra, pintados en perspectiva para dar fondo sin un sombreador propio), ``panel`` (paño de
+        muro cortina: reflejo parejo y continuo entre paños, y de noche una planta de oficinas) o ``shop``
+        (vitrina: solo reflejo, la mercadería la pinta quien la llama). El vidrio es liso y algo metálico en el
+        ORM, así refleja el entorno; el muro sigue áspero.
+        """
         a, b = max(0, int(round(y0))), min(self.h, int(round(y1)))
         c, d = max(0, int(round(x0))), min(self.w, int(round(x1)))
         if b <= a or d <= c:
             return
-        ramp = np.linspace(0.0, 16.0, b - a, dtype=np.float32)[:, None, None]
-        self.color[a:b, c:d] = np.array([tone + tint[0], tone + tint[1], tone + tint[2]], dtype=np.float32) + ramp
+        rng, h, w = self.rng, b - a, d - c
+        v = np.linspace(0.0, 1.0, h, dtype=np.float32)[:, None]  # 0 arriba
+        u = np.linspace(0.0, 1.0, w, dtype=np.float32)[None, :]
+        panel = style == "panel"
+        tone = tone + float(rng.uniform(-4.0, 4.0) if panel else rng.uniform(-12.0, 12.0))
+        tint = np.asarray(tint, dtype=np.float32) * (float(rng.uniform(0.9, 1.1)) if panel else float(rng.uniform(0.6, 1.3)))
+        base = np.array([tone, tone, tone], dtype=np.float32) + tint
+        # Interior: la pieza de atrás en perspectiva, más clara arriba (cielo raso iluminado) que abajo.
+        light = np.full((h, w), 0.8, dtype=np.float32)
+        inside = np.broadcast_to(base * 0.7, (h, w, 3)).copy()
+        if style == "window" and h >= 14 and w >= 14:
+            room_tint = np.array([float(rng.uniform(1.0, 1.18)), 1.0, float(rng.uniform(0.78, 0.95))], dtype=np.float32)  # paredes cálidas
+            left, right = float(rng.uniform(0.12, 0.32)), float(rng.uniform(0.68, 0.88))
+            top, bottom = float(rng.uniform(0.16, 0.3)), float(rng.uniform(0.6, 0.78))
+            back = (u >= left) & (u <= right) & (v >= top) & (v <= bottom)
+            ceiling = ~back & (v < top) & (v / top <= np.minimum(u / left, (1.0 - u) / (1.0 - right)))
+            floor = ~back & (v > bottom) & ((1.0 - v) / (1.0 - bottom) <= np.minimum(u / left, (1.0 - u) / (1.0 - right)))
+            shade = np.where(back, 1.0, np.where(ceiling, 1.35, np.where(floor, 0.55, 0.78)))
+            inside = (base * 0.66 * room_tint)[None, None, :] * shade[..., None]
+            light = np.where(back, 0.95, np.where(ceiling, 1.0, np.where(floor, 0.7, 0.85))).astype(np.float32)
+            if rng.random() < 0.45:  # lámpara colgando del cielo
+                cx, cy, r = float(rng.uniform(0.35, 0.65)), top * 0.6, float(rng.uniform(0.05, 0.09))
+                spot = ((u - cx) / r) ** 2 + ((v - cy) / (r * 0.6 * w / h)) ** 2 < 1.0
+                inside[spot] = base * 0.55 + np.array([70.0, 62.0, 48.0], dtype=np.float32)
+                light[spot] = 1.0
+            for _ in range(int(rng.integers(1, 3))):  # muebles en sombra contra la pared del fondo
+                f0 = float(rng.uniform(0.0, 0.6))
+                f1 = f0 + float(rng.uniform(0.18, 0.45))
+                ft = bottom - float(rng.uniform(0.12, 0.4)) * (bottom - top)
+                piece = (u >= f0) & (u <= f1) & (v >= ft) & (v <= bottom + 0.08)
+                inside[piece] = base * 0.3
+                light[piece] = 0.18
+        elif panel:
+            light[:] = np.where(v < 0.08, 1.0, 0.82)  # tubos de la planta de oficinas, justo bajo la losa
+        # Reflejo: cielo sobre la línea del entorno, edificios de enfrente bajo ella; se apaga hacia abajo.
+        horizon = np.clip(self.skyline[c:d][None, :] + (0.0 if panel else float(rng.uniform(-0.15, 0.15))), 0.15, 0.85)
+        horizon = horizon * (1.0 if panel else 0.8)
+        strength = float(rng.uniform(0.55, 0.7)) if panel else float(rng.uniform(0.2, 0.75))
+        sky_colour = base * 0.5 + np.array([92.0, 112.0, 138.0], dtype=np.float32) * float(rng.uniform(0.9, 1.15))
+        city = base * 0.75 + sky_colour * 0.25
+        sky = v < horizon
+        mix = strength * np.where(sky, 1.0 - 0.45 * v / horizon, 0.35 * (1.0 - v) ** 1.5)
+        if not panel and rng.random() < 0.5:  # brillo en diagonal sobre el vidrio
+            k = float(rng.uniform(0.3, 0.9))
+            mix = mix + 0.16 * np.exp(-(((u - v * 0.6 - k + 0.3) / 0.07) ** 2))
+        mix = np.clip(mix, 0.0, 0.9)[..., None]
+        reflected = np.where(sky[..., None], sky_colour, city)
+        street = np.linspace(0.0, 10.0, h, dtype=np.float32)[:, None, None]  # algo de calle abajo
+        self.color[a:b, c:d] = inside * (1.0 - mix) + reflected * mix + street
         self.relief[a:b, c:d] = depth
-        self.rough[a:b, c:d] = 0.12
-        self.metal[a:b, c:d] = 0.35
+        self.rough[a:b, c:d] = (0.06 if panel else float(rng.uniform(0.07, 0.16))) + 0.06 * (1.0 - mix[..., 0])
+        self.metal[a:b, c:d] = 0.5 if panel else float(rng.uniform(0.3, 0.48))
+        self.light[a:b, c:d] = 0.0 if style == "shop" else light
         self.plain[a:b, c:d] = False
 
     def finish(self, grain: float = 5.0, stains: float = 7.0, shadow: float = 0.5, normal_strength: float = 5.0) -> FacadeImages:
@@ -117,7 +198,12 @@ class Sheet:
         color = color * (1.0 - shadow * np.clip(cast * 2.2, 0.0, 1.0))[..., None] * (0.55 + 0.45 * occlusion)[..., None]
         bumps = relief + np.where(self.plain, broad / 255.0 * 0.5, 0.0)  # el grano fino no va al relieve: solo pesa y brilla raro
         orm = np.stack([occlusion * 255.0, np.clip(self.rough + np.where(self.plain, broad / 255.0, 0.0), 0.04, 1.0) * 255.0, self.metal * 255.0], axis=-1)
-        return FacadeImages(_jpeg(color), normal_from_height(bumps * 255.0, normal_strength, quality=82), _half(orm))
+        light = None
+        if self.light.any():
+            out = io.BytesIO()
+            Image.fromarray(np.clip(self.light * 255.0, 0, 255).astype(np.uint8), mode="L").save(out, format="PNG", optimize=True)
+            light = out.getvalue()
+        return FacadeImages(_jpeg(color), normal_from_height(bumps * 255.0, normal_strength, quality=82), _half(orm), light)
 
 
 def _cells(size: int):
@@ -127,27 +213,42 @@ def _cells(size: int):
             yield bay * cell, floor * cell, cell
 
 
-def _curtain(sheet: Sheet, x0, y0, x1, y1, frame):
-    """Lo que se ve tras el vidrio: cortina a media altura, persiana o nada."""
+def _curtain(sheet: Sheet, x0, y0, x1, y1, frame, home: bool = True):
+    """Lo que se ve tras el vidrio: cortina, visillo, persiana o enrollable a medio bajar, o nada.
+
+    ``home``: telas de casa de colores variados; si no, persianas y enrollables grises de oficina. Las telas
+    dejan pasar algo de la luz de adentro (de noche brillan suaves); las persianas casi nada.
+    """
     rng = sheet.rng
     pick = rng.random()
-    if pick < 0.38:
-        tone = float(rng.integers(150, 214))
+    fabric = np.asarray(FABRICS[int(rng.integers(0, len(FABRICS)))] if home else (196.0, 198.0, 196.0), dtype=np.float32) * float(rng.uniform(0.85, 1.05))
+    if home and pick < 0.3:
         drop = y0 + (y1 - y0) * rng.uniform(0.2, 0.8)
-        sheet.rect(x0, y0, x1, drop, color=(tone, tone - 5, tone - 16), relief=0.14, rough=0.8, metal=0.0)
-    elif pick < 0.55:
-        tone = float(rng.integers(165, 205))
+        sheet.rect(x0, y0, x1, drop, color=tuple(fabric), relief=0.14, rough=0.8, metal=0.0, light=0.55)
+    elif pick < (0.45 if home else 0.45):
+        tone = fabric.mean() * float(rng.uniform(0.85, 0.98))
         drop = y0 + (y1 - y0) * rng.uniform(0.35, 1.0)
-        sheet.rect(x0, y0, x1, drop, color=(tone, tone, tone - 8), relief=0.2, rough=0.6, metal=0.0)
+        sheet.rect(x0, y0, x1, drop, color=(tone, tone, tone - 8), relief=0.2, rough=0.6, metal=0.0, light=0.12)
         for y in np.arange(y0, drop, max(3.0, frame * 1.6)):  # tablillas de la persiana
             sheet.rect(x0, y, x1, y + max(1.0, frame * 0.4), color=(tone - 46, tone - 46, tone - 50), relief=0.17)
-    elif pick < 0.68:
-        half = (x0 + x1) / 2
-        tone = float(rng.integers(160, 210))
+    elif home and pick < 0.58:
         width = (x1 - x0) * rng.uniform(0.12, 0.3)
         for a, b in ((x0, x0 + width), (x1 - width, x1)):  # cortinas recogidas a los lados
-            sheet.rect(a, y0, b, y1, color=(tone, tone - 8, tone - 22), relief=0.14, rough=0.8, metal=0.0)
-        del half
+            sheet.rect(a, y0, b, y1, color=tuple(fabric * np.array([1.0, 0.97, 0.92], dtype=np.float32)), relief=0.14, rough=0.8, metal=0.0, light=0.5)
+    elif home and pick < 0.7:
+        # Visillo: tela fina que vela el interior y el reflejo sin taparlos del todo.
+        a, b = max(0, int(round(y0))), min(sheet.h, int(round(y1)))
+        c, d = max(0, int(round(x0))), min(sheet.w, int(round(x1)))
+        if b > a and d > c:
+            veil = float(rng.uniform(0.45, 0.65))
+            sheet.color[a:b, c:d] = sheet.color[a:b, c:d] * (1.0 - veil) + fabric * 0.95 * veil
+            sheet.rough[a:b, c:d] = np.maximum(sheet.rough[a:b, c:d], 0.3)
+            sheet.light[a:b, c:d] = np.maximum(sheet.light[a:b, c:d] * 0.8, 0.45)
+    elif pick < (0.8 if home else 0.7):
+        # Enrollable a medio bajar: un paño liso y su tubo arriba.
+        drop = y0 + (y1 - y0) * rng.uniform(0.25, 0.7)
+        sheet.rect(x0, y0, x1, drop, color=tuple(fabric * 0.92), relief=0.16, rough=0.75, metal=0.0, light=0.3)
+        sheet.rect(x0, drop - max(1.0, frame * 0.5), x1, drop, color=tuple(fabric * 0.7), relief=0.18)
 
 
 @functools.lru_cache(maxsize=None)
@@ -163,7 +264,7 @@ def residential(variant: int = 0, size: int = 1024) -> FacadeImages:
             left, right, top, bottom = x + cell * 0.12, x + cell * 0.88, y + cell * 0.26, y + cell * 0.68
         else:
             left, right, top, bottom = x + cell * 0.27, x + cell * 0.73, y + cell * 0.2, y + cell * 0.72
-        trim = DARK_FRAME if variant == 2 else FRAME
+        trim = sheet.frame_colour(DARK_FRAME if variant == 2 else None)
         if variant != 2:
             # Moldura alrededor del hueco y dintel algo más saliente.
             sheet.rect(left - frame * 3, top - frame * 3, right + frame * 3, bottom + frame, color=FRAME, relief=0.62)
@@ -213,14 +314,14 @@ def office(variant: int = 0, size: int = 1024) -> FacadeImages:
         thin = max(2.0, cell / 60)
         if variant == 0:
             top, bottom = y + cell * 0.04, y + cell * 0.74
-            sheet.glass(x, top, x + cell, bottom, tone, depth=0.3, tint=(0.0, 30.0, 58.0))
+            sheet.glass(x, top, x + cell, bottom, tone, depth=0.3, tint=(0.0, 30.0, 58.0), style="panel")
             sheet.rect(x, bottom, x + cell, y + cell, color=(84.0 + tone * 0.1, 96.0 + tone * 0.1, 110.0 + tone * 0.1), relief=0.34, rough=0.22, metal=0.4)  # antepecho opaco
             for a in (x, x + cell / 2):
                 sheet.rect(a - thin, y, a + thin, y + cell, color=(52.0, 56.0, 62.0), relief=0.62, rough=0.35, metal=0.7)  # montantes
             sheet.rect(x, y, x + cell, y + thin * 1.5, color=(52.0, 56.0, 62.0), relief=0.55, rough=0.35, metal=0.7)
         elif variant == 1:
             top, bottom = y + cell * 0.2, y + cell * 0.7
-            sheet.glass(x, top, x + cell, bottom, tone - 26, depth=0.2, tint=(0.0, 18.0, 36.0))
+            sheet.glass(x, top, x + cell, bottom, tone - 26, depth=0.2, tint=(0.0, 18.0, 36.0), style="panel")
             for a in (x, x + cell / 3, x + 2 * cell / 3):
                 sheet.rect(a - thin / 2, top, a + thin / 2, bottom, color=(40.0, 42.0, 46.0), relief=0.3, rough=0.4, metal=0.6)
             sheet.rect(x, top - thin, x + cell, top, color=(150.0, 154.0, 158.0), relief=0.6)
@@ -228,7 +329,7 @@ def office(variant: int = 0, size: int = 1024) -> FacadeImages:
         else:
             left, right, top, bottom = x + cell * 0.14, x + cell * 0.86, y + cell * 0.16, y + cell * 0.74
             sheet.glass(left, top, right, bottom, tone - 34, depth=0.06, tint=(0.0, 12.0, 26.0))
-            _curtain(sheet, left, top, right, bottom, thin)
+            _curtain(sheet, left, top, right, bottom, thin, home=False)
             sheet.rect((left + right) / 2 - thin / 2, top, (left + right) / 2 + thin / 2, bottom, color=(60.0, 62.0, 66.0), relief=0.2, rough=0.4, metal=0.5)
             sheet.rect(x, y, x + cell * 0.08, y + cell, color=(206.0, 204.0, 198.0), relief=0.8)  # pilar
             sheet.rect(x + cell * 0.92, y, x + cell, y + cell, color=(206.0, 204.0, 198.0), relief=0.8)
@@ -249,7 +350,7 @@ def ground_floor(kind: str = "residential", width: int = 1024, height: int = 256
         thin = max(2.0, cell / 60)
         for bay in range(FACADE_BAYS):
             x = bay * cell
-            sheet.glass(x + cell * 0.06, height * 0.14, x + cell * 0.94, height * 0.97, 70.0 + 10.0 * bay, depth=0.1, tint=(0.0, 22.0, 40.0))
+            sheet.glass(x + cell * 0.06, height * 0.14, x + cell * 0.94, height * 0.97, 70.0 + 10.0 * bay, depth=0.1, tint=(0.0, 22.0, 40.0), style="panel")
             for a in (x + cell * 0.06, x + cell * 0.5, x + cell * 0.94):
                 sheet.rect(a - thin, height * 0.14, a + thin, height * 0.97, color=(48.0, 50.0, 54.0), relief=0.4, rough=0.35, metal=0.7)
             if bay == 1:
@@ -345,18 +446,18 @@ def shopfront() -> tuple[FacadeImages, bytes]:
             mid = (left + right) / 2
             sheet.rect(left, g_top, right, height, color=wood, relief=0.6, rough=0.6)
             for x0, x1 in ((left + frame * 2, mid - cell * 0.13), (mid + cell * 0.13, right - frame * 2)):
-                sheet.glass(x0, g_top + frame * 2, x1, g_bottom - frame, 50.0, depth=0.18, tint=(4.0, 12.0, 20.0))
+                sheet.glass(x0, g_top + frame * 2, x1, g_bottom - frame, 50.0, depth=0.18, tint=(4.0, 12.0, 20.0), style="shop")
                 lit(x0, g_top + frame * 2, x1, g_bottom - frame, 0.9)
                 for xx in np.linspace(x0, x1, 4)[1:-1]:
                     sheet.rect(xx - frame / 2, g_top, xx + frame / 2, g_bottom, color=wood, relief=0.6, rough=0.6)
                     glow[int(g_top) : int(g_bottom), int(xx - frame / 2) : int(xx + frame / 2) + 1] = 0.0
                 sheet.rect(x0, g_top + (g_bottom - g_top) * 0.3, x1, g_top + (g_bottom - g_top) * 0.3 + frame, color=wood, relief=0.6, rough=0.6)
-            sheet.glass(mid - cell * 0.1, g_top + frame * 2, mid + cell * 0.1, height, 58.0, depth=0.14, tint=(4.0, 12.0, 20.0))
+            sheet.glass(mid - cell * 0.1, g_top + frame * 2, mid + cell * 0.1, height, 58.0, depth=0.14, tint=(4.0, 12.0, 20.0), style="shop")
             lit(mid - cell * 0.1, g_top + frame * 2, mid + cell * 0.1, height, 0.6)
             for x0, x1 in ((left + frame * 2, mid - cell * 0.13), (mid + cell * 0.13, right - frame * 2)):
                 sheet.rect(x0, g_bottom + frame, x1, height - frame, color=(84.0, 54.0, 34.0), relief=0.55, rough=0.6)  # tablero bajo
             continue
-        sheet.glass(left + frame, g_top, right - frame, g_bottom, 52.0 + 6.0 * bay, depth=0.16, tint=(0.0, 12.0, 24.0))
+        sheet.glass(left + frame, g_top, right - frame, g_bottom, 52.0 + 6.0 * bay, depth=0.16, tint=(0.0, 12.0, 24.0), style="shop")
         lit(left + frame, g_top, right - frame, g_bottom, 0.85)
         door = left + (right - left) * (0.64 if bay % 2 else 0.06)
         door_w = (right - left) * 0.3
@@ -373,7 +474,7 @@ def shopfront() -> tuple[FacadeImages, bytes]:
                 sheet.rect(xx, y - h, min(xx + w, shop[1] - 3), y, color=tuple(tone))
                 xx += w + float(sheet.rng.uniform(1, 5))
         # Puerta vidriada hasta el suelo, con su tirador.
-        sheet.glass(door, g_top, door + door_w, height, 60.0, depth=0.12, tint=(0.0, 12.0, 24.0))
+        sheet.glass(door, g_top, door + door_w, height, 60.0, depth=0.12, tint=(0.0, 12.0, 24.0), style="shop")
         lit(door, g_top, door + door_w, height, 0.6)
         sheet.rect(door + door_w * 0.78, height * 0.55, door + door_w * 0.82, height * 0.72, color=(200.0, 200.0, 196.0), relief=0.5, rough=0.2, metal=0.9)
         posts = [left, right - frame, door - frame, door + door_w, (left + door) / 2 if bay % 2 else (door + door_w + right) / 2]

@@ -1052,3 +1052,58 @@ def test_class_map_accepts_satellite_crop_one_row_short():
     sat = np.full((479, 480, 3), 120, dtype=np.uint8)  # Mercator: el recorte de un cuadrado puede perder una fila
     out = ground.class_map(sat, 0.0, 0.0, 160.0, 160.0, [], [], [], True, ground.INDEX["grass"])
     assert out[0].shape == (480, 480)
+
+
+def test_window_glass_varies_reflects_and_lights_by_use():
+    """Mejora 18: cada ventana es distinta (reflejo de cielo arriba, interior oscuro abajo, cortinas de colores,
+    marcos variados), el vidrio es liso en el ORM y el muro no, y de noche la luz sale solo por los vidrios."""
+    import io
+
+    from PIL import Image
+
+    from mapgen import facades, textures
+
+    sheet = facades.residential(0)
+    color = np.asarray(Image.open(io.BytesIO(sheet.color)).convert("RGB"), dtype=float)
+    light = np.asarray(Image.open(io.BytesIO(sheet.light)), dtype=float) / 255.0
+    orm = np.asarray(Image.open(io.BytesIO(sheet.orm)).convert("RGB").resize((1024, 1024)), dtype=float)
+    assert light.shape == color.shape[:2]
+    glass = light > 0.6
+    assert 0.05 < glass.mean() < 0.4  # hay vidrio, y el muro no deja pasar luz
+    assert orm[..., 1][glass].mean() < 80 < orm[..., 1][light == 0].mean()  # el vidrio refleja, el muro no
+    # Ventanas distintas entre sí, y en cada una el reflejo de arriba más claro que el interior de abajo.
+    cell, means, brighter_top = 256, [], 0
+    for fl in range(4):
+        for bay in range(4):
+            block = (slice(fl * cell, (fl + 1) * cell), slice(bay * cell, (bay + 1) * cell))
+            ys, xs = np.nonzero(light[block] > 0.6)
+            if len(ys) < 200:
+                continue
+            mid = (ys.min() + ys.max()) / 2
+            top = color[block][ys[ys < mid], xs[ys < mid]].mean()
+            low = color[block][ys[ys >= mid], xs[ys >= mid]].mean()
+            brighter_top += top > low
+            means.append(color[block][ys, xs].mean())
+    assert len(means) >= 6 and np.std(means) > 4 and brighter_top >= len(means) * 0.6
+    # Telas de varios colores tras el vidrio (cortinas, visillos, enrollables) en alguna ventana.
+    cloth = (light > 0.25) & (light < 0.6) & (color.mean(axis=-1) > 120)
+    assert cloth.mean() > 0.005
+    hue = color[cloth]
+    assert np.ptp(hue[:, 0] - hue[:, 2]) > 30
+    # Muro cortina de oficina: paños parejos entre sí.
+    office = facades.office(0)
+    oc = np.asarray(Image.open(io.BytesIO(office.color)).convert("RGB"), dtype=float)
+    ol = np.asarray(Image.open(io.BytesIO(office.light)), dtype=float) / 255.0
+    panes = [oc[f * 256 : (f + 1) * 256, x * 128 : (x + 1) * 128][ol[f * 256 : (f + 1) * 256, x * 128 : (x + 1) * 128] > 0.5].mean() for f in range(4) for x in range(8)]
+    assert np.std(panes) < np.std(means)
+    # De noche, con el mapa de paso: vivienda más encendida que oficina, y nada de luz en el muro.
+    def share(style):
+        lit_share, tone = textures.NIGHT_WINDOWS[style]
+        out = []
+        for seed in range(6):
+            glow = np.asarray(Image.open(io.BytesIO(textures.window_glow(sheet.color, seed, lit_share, tone, sheet.light))), dtype=float).mean(axis=-1)
+            assert glow[light == 0].mean() < 6
+            out.append((glow > 40).mean())
+        return np.mean(out)
+
+    assert share("residential") > share("office") * 1.8
