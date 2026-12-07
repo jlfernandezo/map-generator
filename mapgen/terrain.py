@@ -142,27 +142,9 @@ class HeightField:
         return np.where(u >= v, lower, upper)
 
 
-def fetch_heightfield(
-    fetcher: Fetcher,
-    proj: Projection,
-    x0: float,
-    y0: float,
-    nx: int,
-    ny: int,
-    dx: float,
-    dy: float,
-    smooth_m: float = 12.0,
-    flatten: dict | None = None,
-    building_heights: np.ndarray | None = None,
-) -> HeightField:
-    """Descarga la elevación y la remuestrea a la grilla local pedida."""
-    zoom = zoom_for_resolution(proj.lat0, max(dx, 4.0), TERRARIUM_MAX_ZOOM, min_zoom=8)
-    xs = x0 + np.arange(nx) * dx
-    ys = y0 + np.arange(ny) * dy
-    gx, gy = np.meshgrid(xs, ys)
-    lat, lon = proj.to_geo(gx, gy)
+def _sample_tiles(fetcher: Fetcher, lat: np.ndarray, lon: np.ndarray, zoom: int) -> tuple[np.ndarray, int]:
+    """Elevación bilineal (en centros de píxel) de las baldosas Terrarium en esos puntos, y cuántas baldosas faltaron."""
     tx, ty = lonlat_to_tile_frac(lat, lon, zoom)
-
     tx_min, tx_max = int(math.floor(tx.min())), int(math.floor(tx.max()))
     ty_min, ty_max = int(math.floor(ty.min())), int(math.floor(ty.max()))
     # Un píxel de margen para la interpolación bilineal en el borde.
@@ -191,12 +173,34 @@ def fetch_heightfield(
     py = np.clip((ty - ty_min) * 256 - 0.5, 0, height - 1.001)
     i, j = px.astype(np.int64), py.astype(np.int64)
     u, v = px - i, py - j
-    heights = (
+    return (
         mosaic[j, i] * (1 - u) * (1 - v)
         + mosaic[j, i + 1] * u * (1 - v)
         + mosaic[j + 1, i] * (1 - u) * v
         + mosaic[j + 1, i + 1] * u * v
-    )
+    ), missing
+
+
+def fetch_heightfield(
+    fetcher: Fetcher,
+    proj: Projection,
+    x0: float,
+    y0: float,
+    nx: int,
+    ny: int,
+    dx: float,
+    dy: float,
+    smooth_m: float = 12.0,
+    flatten: dict | None = None,
+    building_heights: np.ndarray | None = None,
+) -> HeightField:
+    """Descarga la elevación y la remuestrea a la grilla local pedida."""
+    zoom = zoom_for_resolution(proj.lat0, max(dx, 4.0), TERRARIUM_MAX_ZOOM, min_zoom=8)
+    xs = x0 + np.arange(nx) * dx
+    ys = y0 + np.arange(ny) * dy
+    gx, gy = np.meshgrid(xs, ys)
+    lat, lon = proj.to_geo(gx, gy)
+    heights, missing = _sample_tiles(fetcher, lat, lon, zoom)
     if flatten and flatten.get("enabled", True):
         heights = flatten_false_relief(
             heights,
@@ -210,6 +214,28 @@ def fetch_heightfield(
     hf = HeightField(x0, y0, dx, dy, heights)
     hf.missing_tiles = missing
     return hf
+
+
+def sample_points(fetcher: Fetcher, proj: Projection, x, y, step: float = 4.0) -> np.ndarray:
+    """Elevación cruda (sin suavizar ni aplanar) en puntos sueltos, con la misma fuente y zoom que ``fetch_heightfield``.
+
+    No depende de qué cuadrado se esté generando: dos tramos vecinos de un corredor leen lo mismo en el mismo punto,
+    aunque el punto quede fuera de su propio relieve (el perfil de un viaducto largo, por ejemplo)."""
+    x, y = np.asarray(x, dtype=np.float64), np.asarray(y, dtype=np.float64)
+    zoom = zoom_for_resolution(proj.lat0, max(step, 4.0), TERRARIUM_MAX_ZOOM, min_zoom=8)
+    lat, lon = proj.to_geo(x, y)
+    lat, lon = np.atleast_1d(lat).ravel(), np.atleast_1d(lon).ravel()
+    out = np.empty(len(lat))
+    # De a una baldosa (y sus vecinas para el borde): una línea larga en diagonal no pide todo su rectángulo.
+    tx, ty = lonlat_to_tile_frac(lat, lon, zoom)
+    tile = np.floor(tx).astype(np.int64) * (1 << 30) + np.floor(ty).astype(np.int64)
+    for key in np.unique(tile):
+        sel = tile == key
+        heights, missing = _sample_tiles(fetcher, lat[sel], lon[sel], zoom)
+        if missing:
+            raise FetchError("Faltan baldosas de elevación en esos puntos")
+        out[sel] = heights
+    return out.reshape(x.shape)
 
 
 def flat_heightfield(x0: float, y0: float, nx: int, ny: int, dx: float, dy: float) -> HeightField:
