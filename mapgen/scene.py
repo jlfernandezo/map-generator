@@ -30,7 +30,7 @@ from . import harbour
 from . import quays as quay_walls
 from . import water as water_levels
 from . import rails as railways
-from . import earthworks, power, railgear
+from . import earthworks, power, railgear, trackside
 from . import signs as road_signs
 from .fetch import FetchError, Fetcher
 from .geo import Projection, meters_per_pixel
@@ -1682,7 +1682,12 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             stats.update({k: int(round(v)) for k, v in (("third_rail_m", gear.third_rail_m), ("viaduct_railing_m", gear.railing_m)) if v})
             stats.update(catenary_masts=gear.masts, switches=gear.switches, buffer_stops=gear.buffer_stops, rail_signals=gear.signals,
                          level_crossings=gear.level_crossings)  # fmt: skip
-        asphalt = ("asphalt", lambda: dict(image=textures.asphalt(), repeat=True, roughness=0.9))
+        if opts.rails and tracks and rules["trackside"]["enabled"]:
+            nodes += trackside.nodes(trackside.build(tracks, features, hf, area, rules, streets.carriage, unary_union(footprints) if footprints else None,
+                                                     unary_union([p for p, _, _ in railway.platform_spots]) if railway.platform_spots else None),
+                                     material, lambda: pbr("Concrete", "concrete", lambda: dict(image=textures.concrete(), repeat=True, roughness=0.9))[0],
+                                     stats)  # fmt: skip
+        asphalt =("asphalt", lambda: dict(image=textures.asphalt(), repeat=True, roughness=0.9))
         paving = ("sidewalk", lambda: dict(image=textures.pavement(), repeat=True, roughness=0.9))
         concrete_spec = ("concrete", lambda: dict(image=textures.concrete(), repeat=True, roughness=0.9))
         paint = dict(color=(0.92, 0.92, 0.88, 1.0), roughness=0.6)

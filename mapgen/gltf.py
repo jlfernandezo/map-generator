@@ -168,6 +168,8 @@ VIEW_RANGES = {
     "Trees_shrub": (300.0, True),
     "ParkedCars": (450.0, True),
     "Boats": (700.0, True),
+    "TrackWeeds": (120.0, False),
+    "SignalCabinets": (300.0, True),
 }
 
 

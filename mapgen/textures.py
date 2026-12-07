@@ -946,3 +946,86 @@ def water_ripples(size: int = 512) -> np.ndarray:
         height += amp * np.sin(2 * np.pi * (fx * x + fy * y) + rng.uniform(0, 2 * np.pi))
     height += _noise(rng, size, 0.35 * float(np.abs(height).max()), octaves=5)
     return (height - height.min()) / max(1e-9, float(np.ptp(height)))
+
+
+# Lámina de la faja de la vía (``mapgen.trackside``): cuatro columnas de TRACKSIDE_COLUMN px de ancho, cada una
+# repetible a lo largo (eje v). Una sola textura para todas las manchas, la maleza de los bordes y la malla del cierre.
+TRACKSIDE_CELLS = {"rust": 0, "oil": 1, "edge": 2, "mesh": 3}
+TRACKSIDE_COLUMNS = 4
+TRACKSIDE_PAD = 6  # px sin dibujo a cada lado de la columna: el mipmap no mezcla una columna con la vecina
+
+
+def trackside_uv(cell: str, frac, size: int = 512) -> np.ndarray:
+    """Coordenada u dentro de la columna ``cell`` para ``frac`` en [0, 1] (de un borde de la franja al otro)."""
+    col = size / TRACKSIDE_COLUMNS
+    lo = TRACKSIDE_CELLS[cell] * col + TRACKSIDE_PAD
+    return (lo + np.clip(np.asarray(frac, dtype=np.float64), 0.0, 1.0) * (col - 2 * TRACKSIDE_PAD)) / size
+
+
+def _grain(rng: np.random.Generator, size: int, radius: float) -> np.ndarray:
+    """Ruido repetible sin costuras, de grano ``radius`` px, normalizado a media 0 y desviación 1."""
+    freq = np.fft.fftfreq(size)
+    kernel = np.exp(-2.0 * (math.pi * radius) ** 2 * (freq[:, None] ** 2 + freq[None, :] ** 2))  # gaussiana, periódica
+    arr = np.real(np.fft.ifft2(np.fft.fft2(rng.standard_normal((size, size))) * kernel))
+    return (arr - arr.mean()) / max(1e-9, arr.std())
+
+
+@functools.lru_cache(maxsize=None)
+def trackside_atlas(size: int = 512) -> bytes:
+    """Manchas de óxido y aceite sobre el balasto, tierra con maleza para sus bordes y malla de alambre (PNG calado).
+
+    Cada columna se repite sin costura a lo largo (v); a lo ancho (u) va de un borde de su franja al otro. El color es
+    claro donde conviene que lo module el color por vértice (la maleza) y propio en lo demás."""
+    rng = np.random.default_rng(311)
+    col = size // TRACKSIDE_COLUMNS
+    rgba = np.zeros((size, size, 4), np.float32)
+    fine = _grain(rng, size, 1.2)
+    mid = _grain(rng, size, 5.0)
+    big = _grain(rng, size, 22.0)
+    inner = col - 2 * TRACKSIDE_PAD
+    across = (np.arange(inner) + 0.5) / inner  # 0..1 a lo ancho de la columna
+    envelope = 1.0
+
+    def window(cell: str, arr: np.ndarray) -> np.ndarray:
+        x0 = TRACKSIDE_CELLS[cell] * col + TRACKSIDE_PAD
+        return arr[:, x0 : x0 + inner]
+
+    def put(cell: str, rgb: np.ndarray, alpha: np.ndarray) -> None:
+        x0 = TRACKSIDE_CELLS[cell] * col + TRACKSIDE_PAD
+        rgba[:, x0 : x0 + inner, :3] = rgb
+        rgba[:, x0 : x0 + inner, 3] = np.clip(alpha * envelope, 0.0, 1.0) * 255.0
+
+    def score(cell: str, profile: np.ndarray) -> tuple:
+        f, m, b = window(cell, fine), window(cell, mid), window(cell, big)
+        return 1.6 * profile[None, :] + 0.55 * b + 0.45 * m + 0.35 * f, f
+
+    envelope = ((across > 0.06) & (across < 0.94))[None, :].astype(np.float32)  # las manchas no tocan el borde de su franja
+    # Óxido: polvo de freno y de riel, pardo rojizo, tupido al centro de la franja (bajo el riel) y en parches.
+    s, f = score("rust", np.exp(-(((across - 0.5) / 0.26) ** 2)))
+    put("rust", np.array([100.0, 72.0, 56.0]) * (0.86 + 0.08 * f)[..., None], s > 1.15)
+    # Aceite y grasa: manchas oscuras al centro de la entrevía, sueltas.
+    s, f = score("oil", np.exp(-(((across - 0.5) / 0.3) ** 2)))
+    put("oil", np.array([52.0, 47.0, 42.0]) * (0.85 + 0.08 * f)[..., None], s + 0.5 * window("oil", big) > 1.55)
+    envelope = 1.0
+    # Borde: adentro (u = 0, sobre el balasto) pocas matas sueltas; al medio tierra con maleza tupida; afuera se
+    # deshilacha hasta nada.
+    s, f = score("edge", np.interp(across, [0.0, 0.2, 0.4, 0.7, 1.0], [-0.3, 0.3, 0.95, 0.75, -0.6]))
+    weedy = window("edge", mid) + 0.6 * window("edge", big) > -0.1
+    soil = np.array([150.0, 128.0, 98.0])  # tierra
+    weed = np.array([128.0, 142.0, 86.0])  # maleza: la tiñe el color por vértice
+    mix = np.where(weedy[..., None], weed, soil) * (0.84 + 0.1 * f)[..., None]
+    put("edge", mix, s > 0.75)
+    # Malla de alambre (bizcocho): u es el alto del cierre (0 abajo), v el largo; un rombo cada ~12 cm.
+    h = across[None, :]
+    rows = (np.arange(size) + 0.5)[:, None] / size  # v: TRACKSIDE_MESH_LENGTH metros por repetición
+    pitch = 1.0 / 16.0
+    d1 = np.abs(((rows / pitch + h / pitch) % 1.0) - 0.5)
+    d2 = np.abs(((rows / pitch - h / pitch) % 1.0) - 0.5)
+    wire = (d1 > 0.43) | (d2 > 0.43) | (h > 0.96) | (h < 0.03)  # y el alambre tenso arriba y abajo
+    put("mesh", np.full((size, inner, 3), 190.0), wire.astype(np.float32))
+    out = io.BytesIO()
+    Image.fromarray(np.clip(rgba, 0, 255).astype(np.uint8), mode="RGBA").save(out, format="PNG", optimize=True)
+    return out.getvalue()
+
+
+TRACKSIDE_MESH_LENGTH = 2.0  # metros de malla por repetición de la columna ``mesh``

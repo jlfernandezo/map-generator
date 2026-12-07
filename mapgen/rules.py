@@ -79,6 +79,13 @@ DEFAULT_RULES: dict = {
     "portals": {"enabled": True},
     # Trincheras (``cutting``) y terraplenes (``embankment``) de OSM: el terreno se excava o se rellena bajo la vía.
     # Catenarias, desvíos, topes, señales y pasos a nivel de las vías férreas (ver ``mapgen.railgear``).
+    # Faja de la vía (``mapgen.trackside``): manchas en el balasto, maleza en sus bordes, canaleta de cables, cierre
+    # perimetral y armarios. ``weeds``: cuánta maleza deja cada tipo de vía (0 nada; ``freight`` vale para carga y servicio).
+    "trackside": {"enabled": True, "stains": True, "troughs": True, "fences": True,
+                  "weeds": {"subway": 0.25, "light_rail": 0.5, "tram": 0.5, "rail": 0.9, "narrow_gauge": 1.0, "freight": 1.4},
+                  "weed_colour": [0.66, 0.66, 0.50], "max_tufts": 4000, "cabinet_every": 220.0, "max_cabinets": 300,
+                  "fence_offset": 3.0, "fence_height": 2.0, "wall_height": 2.2, "wall_near_road": 6.0,
+                  "urban_reach": 40.0, "barrier_clearance": 4.0},
     "rail_gear": {"enabled": True, "catenary": True, "third_rail": True, "viaduct_railings": True, "mast_spacing": 50.0, "tram_mast_spacing": 30.0, "max_masts": 3000},
     "earthworks": {"enabled": True, "cutting_depth": 5.0, "embankment_height": 4.0, "road_share": 0.7, "slope": 1.5,
                    "rail_grade": 0.03, "road_grade": 0.06},
