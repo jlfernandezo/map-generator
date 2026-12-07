@@ -1667,6 +1667,7 @@ No necesita configuración: crea su propio sol y su propio `WorldEnvironment`.
 | `ambient_occlusion` | Oscurece rincones y encuentros entre edificios y suelo (SSAO) | sí |
 | `visibility` | Distancia a la que la niebla ya tapa casi todo; 0 la apaga | 6000 m |
 | `ambient_occlusion` | SSAO: el detalle fino de rincones y encuentros (lo grande ya viene horneado en el mapa) | sí |
+| `far_desaturation` | Lo lejano pierde color con la distancia (cuánto y desde dónde, según `aerial` del mapa) | sí |
 | `glow` | Resplandor de ventanas, faroles y semáforos | sí |
 
 **Cielo y bruma.** Cada mapa trae los suyos (en el `.json`, `atmosphere`, y en un nodo vacío
@@ -1685,6 +1686,21 @@ Las nubes son un sombreador de cielo con ruido (sin texturas). Mismo lugar y opc
 en las reglas (`atmosphere`: nubosidad, tipo de nube y visibilidad por clima, cuánto pesan ciudad, valle, mar
 y altura) y se apaga con `--sin-nubes`, `--sin-bruma` o, en Godot, con `clouds` y `map_atmosphere`.
 El visor web (`?atmo=0` lo apaga) usa los mismos datos.
+
+**Perspectiva aérea.** Junto al cielo va `atmosphere.aerial` ([`mapgen/aerial.py`](mapgen/aerial.py)): la
+densidad de la niebla (de la bruma del lugar, que ya pesa el tamaño y la densidad de la ciudad, el valle, el
+mar y la altura sobre el mar), la humedad (la del clima mezclada con la típica de la latitud: trópico húmedo,
+franja seca de los 20–30°, latitudes medias húmedas), el color (el del cielo cerca del horizonte: azulado con
+aire limpio, del color de la bruma con aire turbio), la cima de la capa de mezcla (más alta con calor seco y
+ciudad, aplastada en valles cerrados en invierno), una niebla baja que llena los bajos bajo el mapa con aire
+húmedo, cuánto toma la niebla del color del cielo y cuánto color pierde lo lejano. `mapgen_environment.gd` lo
+aplica en su `WorldEnvironment` (niebla de profundidad, perspectiva aérea, dispersión del sol, niebla por
+altura) y con un velo de pantalla que destiñe lo lejano según la profundidad (`far_desaturation`). La lejanía
+de los corredores (`lejania.glb`: relieve, cordillera, foto satelital, ciudad lejana y torres) lleva horneado
+el azul del aire (dispersión de Rayleigh): con la distancia se aclara, se azula y pierde color, y las cumbres
+que asoman sobre la capa de mezcla se ven más nítidas que el valle. Todo se ajusta o se apaga en las reglas
+(`aerial`: `density_scale`, `latitude_weight`, `layer_top_m`, `ground_fog`, `far_desaturation`,
+`rayleigh_per_m`, `bake` para hornear también parte de la bruma si el motor no pone niebla, `enabled`).
 
 Las sombras, el cielo, la niebla y el resplandor funcionan en los tres renderizadores de Godot. La
 oclusión ambiental solo existe en *Forward+*; en *Mobile* y *Compatibility* Godot la ignora con un aviso.

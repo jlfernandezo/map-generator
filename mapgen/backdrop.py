@@ -53,14 +53,15 @@ def terrain_colours(z: np.ndarray, base: float, lat: float, slope: np.ndarray) -
 
 
 def far_terrain(heights: np.ndarray, x0: float, y0: float, step: float, datum: float, lat: float, hole=None,
-                centre=(0.0, 0.0), uv_rect=None, inside=None, covered=None, sink: float = 0.0) -> MeshBuilder:  # fmt: skip
+                centre=(0.0, 0.0), uv_rect=None, inside=None, covered=None, sink: float = 0.0, fade=None) -> MeshBuilder:  # fmt: skip
     """Malla del relieve lejano a partir de una grilla ``heights[j, i]`` en ``(x0 + i*step, y0 + j*step)``.
 
     Los triángulos cuyo centro cae en ``hole`` (la franja con su margen) no van: ahí está el terreno fino. Con
     ``inside``, solo los que tienen el centro dentro; con ``covered``, no van los que tienen los tres vértices
     dentro (los del borde quedan, ``sink`` metros más abajo, para que no quede rendija con la malla más fina).
     Con ``uv_rect`` (x0, y0, x1, y1) lleva coordenadas de textura para una imagen de ese rectángulo (arriba el
-    norte) y color blanco; sin él, color por altura."""
+    norte) y color blanco; sin él, color por altura, que con ``fade(colores, x, y, z)`` se aclara, se azula y se
+    destiñe con la distancia (perspectiva aérea, ``mapgen.aerial``)."""
     m = MeshBuilder()
     ny, nx = heights.shape
     if nx < 2 or ny < 2:
@@ -94,7 +95,10 @@ def far_terrain(heights: np.ndarray, x0: float, y0: float, step: float, datum: f
         m.add(pos, normal, tri.ravel(), uv, np.ones(3, dtype=np.float32))
         return m
     base = float(np.nanpercentile(heights, 10))
-    m.add(pos, normal, tri.ravel(), None, terrain_colours(heights.ravel(), base, lat, slope))
+    colours = terrain_colours(heights.ravel(), base, lat, slope)
+    if fade is not None:
+        colours = fade(colours, pos[:, 0], pos[:, 1], pos[:, 2])
+    m.add(pos, normal, tri.ravel(), None, colours)
     return m
 
 
@@ -121,13 +125,14 @@ def tall_query(south: float, west: float, north: float, east: float) -> str:
 
 
 def far_buildings(elements: list[dict], to_local, ground, hole=None, min_height: float = MIN_TALL, within=None,
-                  roof=None) -> tuple[MeshBuilder, int]:  # fmt: skip
+                  roof=None, fade=None) -> tuple[MeshBuilder, int]:  # fmt: skip
     """Prismas de los edificios altos de ``elements`` (respuesta de Overpass con ``geom``) fuera de ``hole``.
 
     ``to_local(lat, lon)`` da (x, y); ``ground(x, y)`` la altura del suelo ahí ya medida desde el origen. El tono
     es neutro y apagado, como el de ``mapgen.skyline``: cada pared más clara o más oscura según hacia dónde mira y
     todo perdiéndose en la bruma con la distancia a ``hole``. ``roof(x, y)``, si está, da el color lineal del techo
-    (el de la imagen satelital) o None."""
+    (el de la imagen satelital) o None. ``fade(colores, distancia, altura)``, si está, hace la bruma del lugar
+    (``mapgen.aerial.fade``) en vez del tono fijo."""
     from .skyline import BASE, HAZE, HAZE_M
 
     base_tone, glass_tone = BASE * 0.95, np.array([0.20, 0.25, 0.30], dtype=np.float32)
@@ -159,9 +164,12 @@ def far_buildings(elements: list[dict], to_local, ground, hole=None, min_height:
         glassy = h >= 90.0 or "glass" in str(tags.get("building:material", ""))
         seed = int(el.get("id", 0)) if str(el.get("id", "")).isdigit() else int(abs(c.x) * 7 + abs(c.y) * 13)
         tone = (glass_tone if glassy else base_tone) * (0.9 + 0.2 * ((seed * 2654435761) % 1000) / 1000.0)
-        haze = 1.0 - math.exp(-(hole.distance(c) if hole is not None else 0.0) / HAZE_M)
+        far = hole.distance(c) if hole is not None else 0.0
+        haze = 1.0 - math.exp(-far / HAZE_M)
 
-        def fade(colour):
+        def tint(colour, far=far, haze=haze, mid=z0 + h / 2.0):
+            if fade is not None:
+                return fade(np.asarray(colour, dtype=np.float32)[None, :], np.array([far]), np.array([mid]))[0]
             return (np.asarray(colour, dtype=np.float32) * (1 - haze) + HAZE * haze).astype(np.float32)
 
         top, bottom = z0 + h, z0 + low - 1.0
@@ -174,7 +182,7 @@ def far_buildings(elements: list[dict], to_local, ground, hole=None, min_height:
             # Tono por orientación, como en el relieve urbano: el norte más claro, el oeste más oscuro.
             shade = 0.85 + 0.11 * normal[1] + 0.08 * normal[0]
             quad = [[*p, bottom], [*q, bottom], [*q, top], [*p, top]]
-            m.add(quad, normal, [0, 1, 2, 0, 2, 3], None, fade(tone * shade))
+            m.add(quad, normal, [0, 1, 2, 0, 2, 3], None, tint(tone * shade))
         from .layers import triangulate
 
         verts, idx = triangulate(poly.simplify(1.0))
@@ -184,7 +192,7 @@ def far_buildings(elements: list[dict], to_local, ground, hole=None, min_height:
                 rc = roof(c.x, c.y)
                 if rc is not None and np.all(np.isfinite(rc)):
                     roof_tone = np.asarray(rc, dtype=np.float32) * 0.9
-            m.add(np.column_stack([verts, np.full(len(verts), top)]), np.array([0.0, 0.0, 1.0]), idx, None, fade(roof_tone))
+            m.add(np.column_stack([verts, np.full(len(verts), top)]), np.array([0.0, 0.0, 1.0]), idx, None, tint(roof_tone))
         count += 1
     return m, count
 
@@ -210,14 +218,18 @@ def _photo(imagery, rect, max_px: int = 4096) -> bytes | None:
 
 def build(fetcher: Fetcher, proj, strip, datum: float, reach_m: float = 60_000.0, city_m: float = 3_000.0,
           step: float | None = None, hole_margin: float = 150.0, imagery=None, near_step: float = 60.0,
-          skyline_m: float = 4_000.0) -> tuple[list[Node], dict]:  # fmt: skip
+          skyline_m: float = 4_000.0, aerial: dict | None = None) -> tuple[list[Node], dict]:  # fmt: skip
     """Nodos de la lejanía alrededor de ``strip`` (la franja del corredor, en coordenadas locales).
 
     Con ``imagery`` (ver ``mapgen.imagery``) el relieve lleva la imagen satelital encima: de lejos la ciudad se
     ve como ciudad (techos, calles, parques) y no como un llano de un color. Hasta ``city_m`` de la franja va una
     malla más fina (``near_step``) con una imagen más detallada; más allá, la malla gruesa hasta ``reach_m``.
     Hasta ``skyline_m`` más allá de ``city_m`` va el relieve urbano (``mapgen.skyline``): bloques por celda con la
-    altura de los edificios de esa celda, o la que sugieren el uso de suelo o la imagen."""
+    altura de los edificios de esa celda, o la que sugieren el uso de suelo o la imagen.
+
+    Todo se aclara, se azula y pierde color con la distancia a la franja (perspectiva aérea, ``mapgen.aerial``):
+    con ``aerial`` (los parámetros del lugar, ``atmosphere["aerial"]``) o, sin ellos, los de un aire común."""
+    from . import aerial as air
     from .terrain import fetch_heightfield
 
     info: dict = {"reach_m": reach_m, "city_m": city_m, "notes": []}
@@ -228,6 +240,14 @@ def build(fetcher: Fetcher, proj, strip, datum: float, reach_m: float = 60_000.0
     minx, miny, maxx, maxy = strip.bounds
     cx, cy = (minx + maxx) / 2, (miny + maxy) / 2
     field = None
+    air_p = aerial or air.default(latitude=proj.lat0)
+    info["aerial"] = {k: air_p[k] for k in ("density_per_m", "colour", "layer_top_m", "desaturation")}
+
+    def far_of(x, y):
+        return shapely.distance(strip, shapely.points(np.asarray(x, float), np.asarray(y, float)))
+
+    def fade_at(colours, dist, z):
+        return air.fade(colours, dist, z, air_p)
     far_image = None
 
     def add_node(name: str, mesh: MeshBuilder, image: bytes | None) -> None:
@@ -245,9 +265,12 @@ def build(fetcher: Fetcher, proj, strip, datum: float, reach_m: float = 60_000.0
         if field is not None:
             rect = (cx - half, cy - half, cx - half + (n - 1) * step, cy - half + (n - 1) * step)
             image = _photo(imagery, rect)
-            far_image = (image, rect) if image else None
+            far_image = (image, rect) if image else None  # la foto sin bruma: de ella salen los colores de los techos
+            if image:
+                image = air.fade_image(image, field.heights, rect, datum, far_of, air_p)
             terrain = far_terrain(field.heights, rect[0], rect[1], step, datum, proj.lat0, hole, (cx, cy),
-                                  uv_rect=rect if image else None, covered=near_area, sink=3.0 if near_area is not None else 0.0)  # fmt: skip
+                                  uv_rect=rect if image else None, covered=near_area, sink=3.0 if near_area is not None else 0.0,
+                                  fade=lambda c, x, y, z: fade_at(c, far_of(x, y), z))  # fmt: skip
             if not terrain.empty:
                 add_node("FarTerrain", terrain, image)
                 info["terrain_triangles"] = terrain.triangle_count
@@ -267,6 +290,7 @@ def build(fetcher: Fetcher, proj, strip, datum: float, reach_m: float = 60_000.0
             rect = (bx0, by0, bx0 + (nx - 1) * near_step, by0 + (ny - 1) * near_step)
             image = _photo(imagery, rect)
             if image is not None:
+                image = air.fade_image(image, near.heights, rect, datum, far_of, air_p)
                 mesh = far_terrain(near.heights, bx0, by0, near_step, datum, proj.lat0, hole, (cx, cy), uv_rect=rect, inside=near_area)
                 if not mesh.empty:
                     add_node("NearTerrain", mesh, image)
@@ -289,7 +313,8 @@ def build(fetcher: Fetcher, proj, strip, datum: float, reach_m: float = 60_000.0
             query = tall_query(float(lat_s), float(lon_w), float(lat_n), float(lon_e))
             data = json.loads(fetcher.post_form(OVERPASS_URLS, {"data": query}, cache_key="overpass:" + query, rounds=3, check=_complete))
             elements = [e for e in data.get("elements", []) if e.get("type") == "way"]
-            towers, count = far_buildings(elements, proj.to_local, ground, hole, within=near_area, roof=(lambda x, y: sat.colour([x], [y], 80.0)[0]) if sat is not None else None)
+            towers, count = far_buildings(elements, proj.to_local, ground, hole, within=near_area,
+                                          roof=(lambda x, y: sat.colour([x], [y], 80.0)[0]) if sat is not None else None, fade=fade_at)  # fmt: skip
             if not towers.empty:
                 materials.append(Material("FarBuildings", roughness=0.7))
                 nodes.append(Node("FarBuildings", [(towers, len(materials) - 1)]))
@@ -297,7 +322,7 @@ def build(fetcher: Fetcher, proj, strip, datum: float, reach_m: float = 60_000.0
         except (FetchError, ValueError) as exc:
             info["notes"].append(f"Sin edificios lejanos: {exc}")
     if skyline_m > 0:
-        _skyline(fetcher, proj, strip, hole, near_area, city_m, skyline_m, field, datum, (cx, cy), sat, nodes, materials, info)
+        _skyline(fetcher, proj, strip, hole, near_area, city_m, skyline_m, field, datum, (cx, cy), sat, nodes, materials, info, fade_at)
     if imagery is not None and any(m.image for m in materials):
         info["attribution"] = [imagery.attribution or "Imagen satelital"]
     info["materials"] = materials
@@ -317,7 +342,8 @@ def _sat_sampler(far_image):
     return satellite_sampler(Image.open(BytesIO(far_image[0])), far_image[1])
 
 
-def _skyline(fetcher, proj, strip, hole, near_area, city_m, skyline_m, field, datum, centre, satellite, nodes, materials, info) -> None:
+def _skyline(fetcher, proj, strip, hole, near_area, city_m, skyline_m, field, datum, centre, satellite, nodes, materials, info,
+             fade=None) -> None:  # fmt: skip
     """Relieve urbano: un nodo por anillo (``SkylineNear`` hasta ``city_m``, ``SkylineFar`` más allá)."""
     from . import skyline
 
@@ -341,7 +367,7 @@ def _skyline(fetcher, proj, strip, hole, near_area, city_m, skyline_m, field, da
     for name, area, cell, cap, pct, per_cell, min_h in rings:
         if area.is_empty:
             continue
-        mesh, st = skyline.ring_mesh(area, hole, cell, ground, strip, known, landuse, satellite, cap, pct, per_cell, min_h)
+        mesh, st = skyline.ring_mesh(area, hole, cell, ground, strip, known, landuse, satellite, cap, pct, per_cell, min_h, fade=fade)
         stats[name] = st
         if not mesh.empty:
             materials.append(Material(name, roughness=0.95))

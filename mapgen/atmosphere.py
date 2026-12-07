@@ -207,6 +207,11 @@ def describe(lat: float, lon: float, elevation: float, climate_code: str, rules:
             "depth_fog": _fit_depth_fog(extinction, cap),
         }
         reasons.append(f"visibilidad unos {vis:.0f} km")
+        from .aerial import params as aerial_params
+
+        aerial = aerial_params(out, elevation, rules)  # niebla de distancia y perspectiva aérea (ver ``mapgen.aerial``)
+        if aerial:
+            out["aerial"] = aerial
     out["why"] = reasons
     return out
 

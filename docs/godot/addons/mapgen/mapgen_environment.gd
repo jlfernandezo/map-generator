@@ -18,6 +18,10 @@
 ## (ver `mapgen/atmosphere.py`). La niebla tinta la lejanía (cerros, cordillera) sin borrarla del todo.
 ## `map_atmosphere = false` vuelve a los valores de este nodo; `clouds = false` deja el cielo liso.
 ##
+## Perspectiva aérea: si el mapa trae `aerial` (ver `mapgen/aerial.py`), la niebla toma de ahí cuánto color saca
+## del cielo, cuánto dispersa el sol y una niebla baja que llena los bajos; y un velo de pantalla destiñe lo
+## lejano (`far_desaturation`): la cordillera se ve más pálida y azul que la calle de enfrente.
+##
 ## La oclusión ambiental (SSAO) solo existe en el renderizador Forward+; en Mobile y
 ## Compatibility se ignora sin dar error. Las sombras, el cielo, la niebla y el resplandor
 ## funcionan en los tres.
@@ -82,6 +86,12 @@ extends Node3D
 	set(value):
 		ambient_occlusion = value
 		_apply()
+## Lo lejano pierde color con la distancia (cuánto y desde dónde lo dice el mapa, `aerial`). Lee la
+## profundidad de la pantalla: en Compatibility puede no estar disponible y entonces no se nota.
+@export var far_desaturation := true:
+	set(value):
+		far_desaturation = value
+		_apply()
 ## Resplandor de lo que brilla: ventanas, faroles, semáforos y el cielo cerca del sol.
 @export var glow := true:
 	set(value):
@@ -92,6 +102,7 @@ var _sun: DirectionalLight3D
 var _world: WorldEnvironment
 var _sky: Material  # ProceduralSkyMaterial sin nubes, ShaderMaterial (SKY_SHADER) con nubes
 var _atmo := {}
+var _far: MeshInstance3D  # velo de pantalla que destiñe lo lejano (FAR_SHADER)
 var _searched := false
 
 const KINDS := {"cumulus": 0, "stratus": 1, "cirrus": 2}
@@ -176,6 +187,37 @@ void sky() {
 	}
 	col = mix(col, haze_color, exp(-max(h, 0.0) * 10.0) * haze_amount);
 	COLOR = col * energy;
+}
+"""
+
+# Velo de pantalla para lo lejano: un cuadro que cubre la pantalla, lee el color ya dibujado y la profundidad, y
+# lo mezcla con su gris (y un poco con el color del aire) según la distancia. El cielo no se toca.
+const FAR_SHADER := """
+shader_type spatial;
+render_mode unshaded, blend_mix, depth_draw_never, depth_test_disabled, cull_disabled, shadows_disabled, fog_disabled;
+uniform sampler2D screen_tex : hint_screen_texture, filter_linear;
+uniform sampler2D depth_tex : hint_depth_texture, filter_nearest;
+uniform float amount = 0.3;
+uniform float distance = 15000.0;
+uniform vec3 air_color : source_color = vec3(0.7, 0.78, 0.88);
+uniform float tint = 0.15;
+uniform bool gl_depth = false;
+
+void vertex() {
+	POSITION = vec4(VERTEX.xy, 1.0, 1.0);
+}
+
+void fragment() {
+	float depth = texture(depth_tex, SCREEN_UV).r;
+	vec3 ndc = gl_depth ? vec3(SCREEN_UV, depth) * 2.0 - 1.0 : vec3(SCREEN_UV * 2.0 - 1.0, depth);
+	vec4 view = INV_PROJECTION_MATRIX * vec4(ndc, 1.0);
+	float d = length(view.xyz / view.w);
+	bool sky = gl_depth ? depth >= 0.99999 : depth <= 0.00001;
+	float k = sky ? 0.0 : amount * (1.0 - exp(-d / distance));
+	vec3 col = texture(screen_tex, SCREEN_UV).rgb;
+	float luma = dot(col, vec3(0.2126, 0.7152, 0.0722));
+	ALBEDO = mix(vec3(luma), air_color * max(luma, 0.0) * 1.6, tint);
+	ALPHA = k;
 }
 """
 
@@ -368,10 +410,19 @@ func _apply() -> void:
 		env.fog_depth_end = float(depth.get("end_m", 20000.0))
 		env.fog_depth_curve = float(depth.get("curve", 0.6))
 		env.fog_sky_affect = 0.0 if clouds else 0.25  # el cielo con nubes ya trae su bruma
-		env.fog_aerial_perspective = 0.35
+		# Perspectiva aérea del mapa: cuánto del color de la niebla sale del cielo cerca del horizonte (aire
+		# limpio: azul) y cuánto es el velo plano de la bruma; la luz del sol que dispersa; y la niebla baja.
+		var air: Dictionary = atmo.get("aerial", {})
+		var ground_fog: Dictionary = air.get("ground_fog", {})
+		env.fog_aerial_perspective = float(air.get("aerial_perspective", 0.35))
+		env.fog_sun_scatter = float(air.get("sun_scatter", 0.12))
+		env.fog_height = float(ground_fog.get("height_m", 0.0))
+		env.fog_height_density = float(ground_fog.get("density_per_m", 0.0))
 		env.fog_light_color = horizon
 		env.fog_light_energy = lerpf(0.3, 1.0, day)
+		_far_veil(air, horizon)
 		return
+	_far_veil({}, horizon)
 	if "fog_mode" in env:
 		env.fog_mode = Environment.FOG_MODE_EXPONENTIAL
 	var reach := float(haze.get("visibility_m", visibility)) if not haze.is_empty() else visibility
@@ -382,3 +433,36 @@ func _apply() -> void:
 		env.fog_density = 3.0 / reach  # a esa distancia queda un 5 % de lo que hay detrás
 		env.fog_light_color = horizon
 		env.fog_light_energy = lerpf(0.3, 1.0, day)
+
+
+## Velo de pantalla que destiñe lo lejano (ver FAR_SHADER): con los datos `aerial` del mapa, o sus valores por
+## omisión según `visibility`. Se apaga con `far_desaturation = false`.
+func _far_veil(air: Dictionary, horizon: Color) -> void:
+	var amount := float(air.get("desaturation", 0.3))
+	var reach := float(air.get("desaturation_distance_m", visibility * 0.4))
+	if not far_desaturation or amount <= 0.0 or reach <= 0.0:
+		if _far != null:
+			_far.visible = false
+		return
+	if _far == null:
+		var shader := Shader.new()
+		shader.code = FAR_SHADER
+		var mat := ShaderMaterial.new()
+		mat.shader = shader
+		var quad := QuadMesh.new()
+		quad.size = Vector2(2.0, 2.0)
+		_far = MeshInstance3D.new()
+		_far.name = "MapgenFarVeil"
+		_far.mesh = quad
+		_far.material_override = mat
+		_far.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_far.extra_cull_margin = 16384.0  # cubre la pantalla desde cualquier cámara: que nunca quede fuera de vista
+		_far.custom_aabb = AABB(Vector3(-1e6, -1e6, -1e6), Vector3(2e6, 2e6, 2e6))
+		add_child(_far, false, Node.INTERNAL_MODE_BACK)
+	_far.visible = true
+	var veil := _far.material_override as ShaderMaterial
+	var tint: Array = air.get("colour", [horizon.r, horizon.g, horizon.b])
+	veil.set_shader_parameter("amount", amount)
+	veil.set_shader_parameter("distance", reach)
+	veil.set_shader_parameter("air_color", Color(tint[0], tint[1], tint[2]))
+	veil.set_shader_parameter("gl_depth", RenderingServer.get_current_rendering_method() == "gl_compatibility")
