@@ -60,6 +60,7 @@ class Streets:
     decks: object = None  # planta de los puentes: nada crece ni se planta ahí
     paths: object = None  # senderos y veredas sueltas: nada crece encima
     parking_spots: list = field(default_factory=list)  # puestos de estacionamiento en la calle: (x, y, giro)
+    ways: list = field(default_factory=list)  # las calzadas a nivel (Way), para lo que se pone a lo largo de ellas
 
     def ground_offset(self, x, y) -> np.ndarray:
         """Cuánto sobre el terreno queda el piso en cada punto (vereda o calzada)."""
@@ -784,6 +785,7 @@ def build_streets(
     on_span = {id(w) for span in spans for w in span.ways}
     roads = [w for w in roads if id(w) not in on_span and w.line is not None]
     paths = [w for w in paths if id(w) not in on_span and w.line is not None]
+    result.ways = roads
     result.spans = spans
     result.decks = unary_union([span.footprint() for span in spans]) if spans else Polygon()
     sidewalk_top = ROAD_OFFSET + curb

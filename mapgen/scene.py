@@ -30,7 +30,7 @@ from . import harbour
 from . import quays as quay_walls
 from . import water as water_levels
 from . import rails as railways
-from . import earthworks, power, railgear
+from . import earthworks, overhead, power, railgear
 from . import signs as road_signs
 from .fetch import FetchError, Fetcher
 from .geo import Projection, meters_per_pixel
@@ -2547,6 +2547,10 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
     if opts.power_lines:
         power_data = fetch_power(fetcher, *geo_box, proj)
         power_lines, power_poles = power_data.lines, power_data.poles
+        # Cableado aéreo de barrio: postes generados por las veredas donde la red de distribución es aérea.
+        street_grid = overhead.street_poles(rules, country, urban, features, records, streets, power_data, area, own_area, footprints,
+                                            trunk_xy, streets.props.get("lamps", []) if opts.furniture and streets else [])  # fmt: skip
+        power_lines, power_poles = power_lines + street_grid["lines"], power_poles + street_grid["poles"]
         supports, spans = [], []
         if power_lines or power_poles:
             walls = shapely.STRtree(footprints) if footprints else None
@@ -2640,20 +2644,45 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                     drops += 1
                     extras_count["service_drops"] += 1
             conductors = 0
+            telecom = bool(rules["overhead_lines"].get("telecom", True))
+            braced: set[tuple[float, float]] = set()
             for a, b, across_a, across_b, style_a, style_b, info_a, info_b in spans:
                 inside = [area.contains(Point(a)), area.contains(Point(b))]
                 za, zb = ground_z(np.array([a if inside[0] else b, b if inside[1] else a]))  # fuera del mapa no hay terreno
-                conductors += power.add_span(cables, (a[0], a[1], float(za)), (b[0], b[1], float(zb)), across_a, across_b,
-                                             spec_of(info_a, style_a), spec_of(info_b, style_b), steps=8 if all(inside) else 24,
-                                             inside=None if all(inside) else lambda x, y: area.contains(Point(x, y)))  # fmt: skip
+                spec_a, spec_b = spec_of(info_a, style_a), spec_of(info_b, style_b)
+                drawn = power.add_span(cables, (a[0], a[1], float(za)), (b[0], b[1], float(zb)), across_a, across_b,
+                                       spec_a, spec_b, steps=8 if all(inside) else 24,
+                                       inside=None if all(inside) else lambda x, y: area.contains(Point(x, y)))  # fmt: skip
+                generated = bool(info_a["node"].get("generated")) and bool(info_b["node"].get("generated"))
+                if generated:
+                    extras_count["street_spans"] = extras_count.get("street_spans", 0) + 1
+                else:
+                    conductors += drawn
+                # Bajo los cables de energía de un barrio, los de telecomunicaciones, de poste en poste.
+                if telecom and all(inside) and (generated or urban) and all(sp.design == "pole" and sp.vclass == "distribution" for sp in (spec_a, spec_b)):
+                    overhead.add_telecom_span(cables, (a[0], a[1], float(za)), (b[0], b[1], float(zb)), across_a, across_b,
+                                              int(abs(a[0] + b[0]) * 7 + abs(a[1] + b[1]) * 13))  # fmt: skip
+                    for p, zp in ((a, za), (b, zb)):
+                        if (round(float(p[0]), 1), round(float(p[1]), 1)) not in braced:
+                            braced.add((round(float(p[0]), 1), round(float(p[1]), 1)))
+                            overhead.add_telecom_brackets(cables, float(p[0]), float(p[1]), float(zp))
+                    extras_count["telecom_spans"] = extras_count.get("telecom_spans", 0) + 1
             prims = [(masts, material("PowerPoles", roughness=0.85)), (insulators, material("Insulators", roughness=0.35))]
             if not lights.empty:
                 prims.append((lights, material("AviationLight", color=(0.9, 0.05, 0.03, 1.0), roughness=0.4, emissive=(1.0, 0.0, 0.0), emissive_strength=1.2)))
-            if not cables.empty:
-                prims.append((cables, material("Cables", roughness=0.6)))
             if any(not p[0].empty for p in prims):
                 nodes.append(Node("PowerLines", [p for p in prims if not p[0].empty]))
-            stats["power_supports"], stats["power_spans"] = len(supports), len(spans)
+            if not cables.empty:
+                # Los cables, finos y muchos, van en una malla por baldosa: el motor descarta las que no ve.
+                for key, part in sorted(tile_export._split_mesh(cables, tile_export.Grid(area.bounds, opts.chunk_size)).items()):
+                    nodes.append(Node(f"PowerLines_Cables_{tile_export.tile_name(key)}", [(part, material("Cables", roughness=0.6))]))
+            made = [s for s in supports if s[4]["node"].get("generated")]
+            if made:
+                stats["street_poles"], stats["street_lamps_on_poles"] = len(made), street_grid["lamps"]
+                for s_made in made:
+                    kinds[spec_of(s_made[4], s_made[3]).design] -= 1
+                kinds = {k: v for k, v in kinds.items() if v > 0}
+            stats["power_supports"], stats["power_spans"] = len(supports) - len(made), len(spans) - extras_count.get("street_spans", 0)
             stats["power_designs"], stats["power_conductors"] = dict(sorted(kinds.items())), conductors
             stats.update({f"power_{k}": v for k, v in extras_count.items()})
         # Instalaciones: subestaciones, aerogeneradores, pórticos sueltos y ductos sobre el suelo.
