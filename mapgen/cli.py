@@ -114,6 +114,8 @@ def _add_options(p) -> None:
     p.add_argument("--no-haze", "--sin-bruma", action="store_true", dest="no_haze", help="Sin bruma de distancia (niebla según clima, ciudad y valle)")
     p.add_argument("--month", "--mes", type=int, default=0, choices=range(0, 13), metavar="1-12", dest="month",
                    help="Mes del año para las nubes, la bruma y el sol (0 = promedio del año)")
+    p.add_argument("--pedestrians", action="store_true",
+                   help="Peatones en veredas, cruces, paraderos, plazas y andenes; más donde hay comercio y estaciones")
     p.add_argument("--no-power-lines", action="store_true", help="Sin postes, torres ni cables de las líneas eléctricas")
     p.add_argument("--no-facade-details", action="store_true",
                    help="Fachadas como antes: planas, sin relieve, planta baja propia, cornisas ni balcones")
@@ -200,6 +202,7 @@ def options_from_args(args) -> Options:
         urban_details=not args.no_urban_details,
         parked_cars=args.parked_cars,
         traffic=args.traffic,
+        pedestrians=args.pedestrians,
         power_lines=not args.no_power_lines,
         photos=not args.no_photos,
         landmarks=not args.no_landmarks,

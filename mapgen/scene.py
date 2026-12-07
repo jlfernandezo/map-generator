@@ -22,7 +22,7 @@ from . import extras as city_extras, footprints as ml_footprints
 from . import catalog as material_catalog
 from . import barriers, climate, facade_types, facades, ground, iconic, landmarks, layers, lod, photos, props, textures
 from . import wallcolour
-from . import boats, brands, colliders, curbside, places, portals as tunnel_portals, roadgraph, stations, streetlife, traffic
+from . import boats, brands, colliders, curbside, pedestrians, places, portals as tunnel_portals, roadgraph, stations, streetlife, traffic
 from . import roofs as roof_styles
 from . import tiles as tile_export
 from . import airfield as airfield_marks
@@ -94,6 +94,7 @@ class Options:
     urban_details: bool = True  # letreros con el nombre de cada local y toldos
     parked_cars: bool = False  # autos estacionados donde OSM dice que se estaciona
     traffic: bool = False  # autos, buses y camiones circulando por las pistas (ver ``mapgen.traffic``)
+    pedestrians: bool = False  # peatones en veredas, cruces, paraderos, plazas y andenes (ver ``mapgen.pedestrians``)
     power_lines: bool = True  # postes, torres y cables de las líneas eléctricas de OSM
     ml_buildings: bool = True  # completar con huellas detectadas en imágenes los edificios que OSM no tiene
     landmarks: bool = True  # edificios emblemáticos: tipo, foto de referencia y datos de Wikidata
@@ -1895,6 +1896,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                 "bark": lambda: material("Bark", image=textures.bark(), normal_image=textures.bark_relief(), repeat=True, roughness=0.95),
                 "props": lambda: material("Props", roughness=0.55, metallic=0.3),
                 "paint": lambda: material("CarPaint", roughness=0.35, metallic=0.35),
+                "people": lambda: material("People", roughness=0.85),
                 "hull": lambda: material("BoatHull", roughness=0.3, metallic=0.1),
                 "soil": lambda: material("TreePits", roughness=0.95),
                 "glow": lambda: material("LampGlow", roughness=0.4, emissive=LAMP_COLOUR, emissive_strength=3.0) if opts.night_lights
@@ -2577,6 +2579,31 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                     furniture[kind + "s"] = [_godot(x, y, h) + [round(float(yaw), 3)] for x, y, h, yaw in rows]
                     stats[kind + "s"] = len(rows)
             stats["furniture"] += len(placed)
+
+    # ---- peatones (solo con --pedestrians): en veredas, cruces, paraderos, plazas y andenes; ver ``mapgen.pedestrians``
+    walker_rule = {**pedestrians.DEFAULTS, **rules.get("pedestrians", {})}
+    if opts.pedestrians and walker_rule["enabled"] and streets is not None:
+        rail_lines = [f.geom for f in features if f.kind == "rail" and f.geom.geom_type == "LineString" and f.tags.get("railway") in railways.TRACK_KINDS
+                      and f.tags.get("tunnel") in (None, "no") and f.tags.get("bridge") in (None, "no")]  # fmt: skip
+        walkers = pedestrians.gather(features, osm, proj, streets, railway.platform_spots if opts.rails else [], footprints, rail_lines,
+                                     unary_union([g for g in (details_keep, portal_plan.hole if portal_plan is not None else None) if g is not None]),
+                                     own_area, furniture, trunk_xy, walker_rule, opts.tiles if opts.tiles > 0 else float(walker_rule["tile"]))  # fmt: skip
+        if walkers:
+            say(0.936, "Poniendo peatones")
+            z = np.array([w[7] for w in walkers], float)
+            for pose, outfit in pedestrians.KINDS:
+                members = [i for i, w in enumerate(walkers) if w[3] == pose and w[4] == outfit]
+                if not members:
+                    continue
+                prims, _ = model_prims(f"person_{pose}_{outfit + 1}", lambda pose=pose, outfit=outfit: pedestrians.person(pose, outfit))
+                xy = np.array([walkers[i][:2] for i in members])
+                floor_z = seat_z(xy, np.array([walkers[i][2] for i in members]), prims)
+                z[members] = np.where(np.isnan(z[members]), floor_z, z[members])
+                nodes.append(Node(f"Pedestrians_{pose}_{outfit + 1}", prims,
+                                  np.array([[walkers[i][0], walkers[i][1], z[i], walkers[i][2], walkers[i][5], walkers[i][6]] for i in members])))
+            furniture["pedestrians"] = [_godot(w[0], w[1], h) + [round(w[2], 3), w[3], w[8]] for w, h in zip(walkers, z)]
+            stats["pedestrians"] = len(walkers)
+            stats["pedestrian_places"] = {place: sum(w[8] == place for w in walkers) for place in sorted({w[8] for w in walkers})}
 
     # ---- botes amarrados: solo donde OSM marca una marina, un borde de amarre o un amarre suelto
     boat_rule = rules["boats"]
