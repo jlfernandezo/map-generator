@@ -444,6 +444,22 @@ Lo que cuesta, medido con los mismos datos: Santiago centro (radio 250 m) pasa d
 186 a 273 mil triángulos; Ámsterdam (radio 300 m) de 20,8 a 33,8 MB. De ese aumento, unos 4 MB son
 texturas, que en un mapa por partes se guardan una sola vez.
 
+**Oclusión ambiental horneada.** Para que los edificios no parezcan apoyados sobre una maqueta, el modelo
+trae oscurecido lo que recibe menos cielo, calculado solo con las plantas y alturas (sin trazar rayos, igual
+en cada corrida). En los muros, multiplicando el color por vértice (el color de la fachada se conserva): la
+base se oscurece hasta 1,5 m sobre el suelo, o sobre el techo de un volumen vecino más bajo (torre sobre
+zócalo); los rincones interiores, patios y pasajes angostos pierden luz según cuánto cielo tapan los
+volúmenes de enfrente; y bajo el alero de los techos inclinados queda una franja en penumbra. Para eso los
+muros se parten en franjas y, solo donde la oclusión cambia a lo largo del muro, en columnas. En el suelo,
+nodos `ContactShadows_*` con una textura negra semitransparente que se desvanece: un halo de 0,8 a 2,4 m
+(según la altura) alrededor de cada edificio, una mancha difusa bajo cada árbol y una sombra bajo los
+puentes y viaductos altos; siguen la vereda y la calzada, no proyectan sombra y se dejan de dibujar a más
+de 600 m. La intensidad de cada parte va en la regla `ambient_occlusion` (`walls`, `corners`, `eaves`,
+`ground`, `trees`, `bridges`, `wall_height`, `halo_width`) y `"ambient_occlusion": {"enabled": false}` la
+apaga. Como ya viene en el modelo, también se ve con *Mobile* y *Compatibility*; con `mapgen_environment.gd`
+la SSAO de Godot queda más corta y suave, para el detalle fino, y no oscurece doble. En Santiago centro
+(radio 250 m) suma unos 2,6 MB (de 25,1 a 27,7) y 70 mil triángulos.
+
 ### Suelo, pasto y plazas
 
 ![Plaza, calle y prado con la variación del suelo, las matas de pasto y el adoquinado de plaza](docs/calidad.jpg)
@@ -1542,6 +1558,8 @@ No necesita configuración: crea su propio sol y su propio `WorldEnvironment`.
 | `atmosphere_json` | `.json` del mapa del que leerlos (para mapas por partes, o si el nodo no está en la escena) | vacío |
 | `clouds`, `cloud_coverage` | Nubes en el cielo, y cuántas si el mapa no lo dice | sí, 0,3 |
 | `ambient_occlusion` | Oscurece rincones y encuentros entre edificios y suelo (SSAO) | sí |
+| `visibility` | Distancia a la que la niebla ya tapa casi todo; 0 la apaga | 6000 m |
+| `ambient_occlusion` | SSAO: el detalle fino de rincones y encuentros (lo grande ya viene horneado en el mapa) | sí |
 | `glow` | Resplandor de ventanas, faroles y semáforos | sí |
 
 **Cielo y bruma.** Cada mapa trae los suyos (en el `.json`, `atmosphere`, y en un nodo vacío

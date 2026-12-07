@@ -37,6 +37,7 @@ from . import water as water_levels
 from . import rails as railways
 from . import earthworks, overhead, power, railgear, trackside
 from . import grime
+from . import occlusion
 from . import signs as road_signs
 from . import signage as road_signage
 from .fetch import FetchError, Fetcher
@@ -2956,6 +2957,11 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
         grime_index = material("Grime", **grime.material_spec())
         nodes.extend(split_node(Node("Grime", [(grime_site.mesh, grime_index)]), 128.0))
         stats["grime"] = dict(grime_site.counts)
+    # ---- oclusión ambiental horneada: muros más oscuros abajo y en los rincones, manchas de contacto en el suelo
+    if occlusion.settings(rules)["enabled"]:
+        say(0.94, "Horneando la oclusión ambiental")
+        ao_spans = (list(streets.spans) + (list(railway.spans) if opts.rails else [])) if streets else []
+        stats["ambient_occlusion"] = occlusion.bake(nodes, records, tree_points, ao_spans, hf, streets, rules, material)
 
     # ---- exportación
     say(0.95, "Escribiendo el modelo")

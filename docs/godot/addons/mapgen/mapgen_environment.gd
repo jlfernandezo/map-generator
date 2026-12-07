@@ -77,6 +77,8 @@ extends Node3D
 		cloud_coverage = value
 		_apply()
 ## Oclusión ambiental: oscurece rincones y encuentros entre edificios y suelo (solo Forward+).
+## Oclusión ambiental en pantalla (SSAO, solo Forward+): el detalle fino de rincones y encuentros. La
+## oclusión grande ya viene horneada en el mapa (ver `ambient_occlusion` en las reglas de mapgen).
 @export var ambient_occlusion := true:
 	set(value):
 		ambient_occlusion = value
@@ -263,9 +265,11 @@ func _build() -> void:
 	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	env.tonemap_white = 6.0
-	env.ssao_radius = 1.6
-	env.ssao_intensity = 2.2
-	env.ssao_power = 1.6
+	# mapgen ya trae horneada la oclusión grande (base de los muros, rincones, halos en el suelo, bajo
+	# árboles y puentes): aquí la SSAO queda más corta y suave, para el detalle fino y sin oscurecer doble.
+	env.ssao_radius = 1.0
+	env.ssao_intensity = 1.5
+	env.ssao_power = 1.4
 	env.glow_intensity = 0.6
 	env.glow_bloom = 0.04
 	env.glow_hdr_threshold = 1.1
