@@ -373,12 +373,22 @@ def building_heights(tags: dict, osm_id: int, area: float, over_track: bool = Fa
     return max(height, min_height + 2.0, 2.5), max(0.0, min_height)
 
 
+STATION_BUILDINGS = {"train_station", "station", "transportation"}
+
+
+def is_station(tags: dict) -> bool:
+    """Edificio de una estación de tren, metro o tranvía."""
+    return (tags.get("building") in STATION_BUILDINGS or tags.get("public_transport") == "station"
+            or tags.get("railway") in ("station", "halt"))  # fmt: skip
+
+
 def split_over_tracks(shape, height: float, min_height: float, tags: dict, strip) -> list[tuple]:
     """Separa la parte de un edificio que pisa una vía a nivel: [(forma, altura, altura mínima), ...].
 
     Un tren no atraviesa muros. Si el edificio cubre la vía (una estación, un terminal o un puente
     habitado sobre la trinchera), esa parte queda en alto, a ``TRACK_CLEARANCE`` sobre el suelo; si el
-    edificio es muy bajo para eso, la parte sobre la vía no se pone. Las partes (``building:part``),
+    edificio es muy bajo para eso, la parte sobre la vía no se pone. El edificio de una estación que pisa
+    la vía queda entero en alto: su planta suele cubrir también los andenes entre las vías. Las partes (``building:part``),
     los techos sueltos y lo que ya está en alto se dejan como vienen."""
     keep = [(shape, height, min_height)]
     if strip is None or shape.is_empty or "building:part" in tags or min_height >= TRACK_CLEARANCE:
@@ -388,6 +398,8 @@ def split_over_tracks(shape, height: float, min_height: float, tags: dict, strip
     under = shape.intersection(strip)
     if under.area < 2.0:
         return keep
+    if is_station(tags):  # el edificio de una estación sobre la vía es una mezzanina: entero en alto
+        return [(shape, max(height, TRACK_CLEARANCE + LEVEL_HEIGHT), TRACK_CLEARANCE)]
     out = [(shape.difference(strip), height, min_height)]
     if height >= TRACK_CLEARANCE + LEVEL_HEIGHT:
         out.append((under, height, TRACK_CLEARANCE))

@@ -385,7 +385,9 @@ que cubre, no como una caja hasta el piso. Si cubre una vía y OSM tampoco da su
 **Edificios sobre la vía.** Un edificio cualquiera cuya planta pisa una vía a nivel o en trinchera (un
 terminal o una estación construida encima) no levanta muros sobre ella: la franja de 3 m a cada lado del
 eje queda libre y, si el edificio es alto, esa parte queda en alto a 6 m del suelo, como un puente por
-donde pasa el tren por debajo. Las vías en viaducto o en túnel no cambian nada.
+donde pasa el tren por debajo. El edificio de una estación (`building=train_station`,
+`public_transport=station`) que pisa la vía queda entero en alto, como la mezzanina que cruza la trinchera:
+su planta suele cubrir también los andenes entre las vías. Las vías en viaducto o en túnel no cambian nada.
 
 **En pendiente.** El piso de la planta baja va casi a la altura del lado de arriba de la cuesta (a lo más
 30 cm bajo tierra), para que ninguna ventana quede enterrada; del lado de abajo queda el cimiento a la

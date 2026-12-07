@@ -140,7 +140,7 @@ def test_edificio_sobre_una_via_a_nivel_queda_en_alto():
 
     strip = LineString([(-100, 0), (100, 0)]).buffer(layers.TRACK_STRIP, cap_style="flat")
     hall = box(-20, -15, 20, 15)
-    rows = layers.split_over_tracks(hall, 12.0, 0.0, {"building": "train_station"}, strip)
+    rows = layers.split_over_tracks(hall, 12.0, 0.0, {"building": "office"}, strip)
     assert len(rows) == 2
     beside, over = rows
     assert not beside[0].intersects(strip.buffer(-0.01)) and beside[2] == 0.0
@@ -151,3 +151,7 @@ def test_edificio_sobre_una_via_a_nivel_queda_en_alto():
     # lejos de la vía, o una parte de edificio: sin cambios
     assert layers.split_over_tracks(box(50, 50, 60, 60), 9.0, 0.0, {"building": "yes"}, strip)[0][0].equals(box(50, 50, 60, 60))
     assert len(layers.split_over_tracks(hall, 12.0, 0.0, {"building:part": "yes"}, strip)) == 1
+    # una estación sobre la vía cubre también el andén: queda entera en alto, aunque OSM la dé baja
+    for tags in ({"building": "train_station"}, {"building": "yes", "public_transport": "station"}):
+        (whole, h, low), = layers.split_over_tracks(hall, 4.0, 0.0, tags, strip)
+        assert whole.equals(hall) and low == layers.TRACK_CLEARANCE and h >= layers.TRACK_CLEARANCE + layers.LEVEL_HEIGHT
