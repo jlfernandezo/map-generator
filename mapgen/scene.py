@@ -265,6 +265,10 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
     # Un techo suelto (``building=roof``, cochera, marquesina) no tiene muros: sobre una vía, que pase el tren.
     tracks = [f.geom for f in features if f.kind == "rail" and f.tags.get("tunnel") not in ("yes", "building_passage")]
     track_tree = shapely.STRtree(tracks) if tracks else None
+    # Franja libre de las vías a nivel o en trinchera (no las de un viaducto, que pasan por encima).
+    ground_tracks = [f.geom for f in features if f.kind == "rail" and f.tags.get("tunnel") not in ("yes", "building_passage")
+                     and f.tags.get("bridge") in (None, "no")]  # fmt: skip
+    track_strip = unary_union([g.buffer(layers.TRACK_STRIP, cap_style="flat") for g in ground_tracks]) if ground_tracks else None
     for feat in kept_features:
         # En un corredor cada edificio va entero en un solo tramo; los de los vecinos solo sirven de contexto.
         for whole in layers.polygons_of(feat.geom):
@@ -276,11 +280,13 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             for shape, context in piece.building_parts(whole, area) if piece else [(whole.intersection(area), False)]:
                 # Una parte chica (``building:part``) es un pilar o una columna que sostiene otra parte: se queda.
                 part = "building:part" in feat.tags
-                for poly in layers.polygons_of(shape):
-                    poly = poly if part and poly.area < 4.0 else poly.simplify(0.15)
-                    if poly.is_empty or poly.area < (0.04 if part else 4.0) or poly.geom_type != "Polygon":
-                        continue
-                    records.append({"feat": feat, "poly": poly, "height": height, "min_height": min_height, "skip": context})
+                # Sobre una vía a nivel el edificio queda en alto (el tren pasa por debajo) o no se pone.
+                for sub, h, low in layers.split_over_tracks(shape, height, min_height, feat.tags, track_strip):
+                    for poly in layers.polygons_of(sub):
+                        poly = poly if part and poly.area < 4.0 else poly.simplify(0.15)
+                        if poly.is_empty or poly.area < (0.04 if part else 4.0) or poly.geom_type != "Polygon":
+                            continue
+                        records.append({"feat": feat, "poly": poly, "height": h, "min_height": low, "skip": context})
     marks: list = []
     if opts.buildings and opts.landmarks and records:
         say(0.05, "Identificando edificios emblemáticos")

@@ -131,3 +131,23 @@ def test_open_roof_is_a_slab_and_clears_the_track():
     top, bottom = layers.building_heights({"building": "roof", "min_height": "1"}, 5, 800.0)
     assert bottom == 1.0
     assert layers.building_heights({"building": "yes"}, 5, 800.0)[1] == 0.0
+
+
+def test_edificio_sobre_una_via_a_nivel_queda_en_alto():
+    from shapely.geometry import LineString, box
+
+    from mapgen import layers
+
+    strip = LineString([(-100, 0), (100, 0)]).buffer(layers.TRACK_STRIP, cap_style="flat")
+    hall = box(-20, -15, 20, 15)
+    rows = layers.split_over_tracks(hall, 12.0, 0.0, {"building": "train_station"}, strip)
+    assert len(rows) == 2
+    beside, over = rows
+    assert not beside[0].intersects(strip.buffer(-0.01)) and beside[2] == 0.0
+    assert over[2] == layers.TRACK_CLEARANCE and over[1] == 12.0
+    # muy bajo para pasar por debajo: esa parte no se pone
+    low = layers.split_over_tracks(hall, 6.5, 0.0, {"building": "yes"}, strip)
+    assert len(low) == 1 and abs(low[0][0].area - (hall.area - 40 * 2 * layers.TRACK_STRIP)) < 1
+    # lejos de la vía, o una parte de edificio: sin cambios
+    assert layers.split_over_tracks(box(50, 50, 60, 60), 9.0, 0.0, {"building": "yes"}, strip)[0][0].equals(box(50, 50, 60, 60))
+    assert len(layers.split_over_tracks(hall, 12.0, 0.0, {"building:part": "yes"}, strip)) == 1

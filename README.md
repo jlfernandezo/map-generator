@@ -382,6 +382,11 @@ no tiene muros: si OSM no da su `min_height`, se dibuja como una losa de 40 cm s
 que cubre, no como una caja hasta el piso. Si cubre una vía y OSM tampoco da su altura, la losa queda a
 6 m como mínimo, para que pase el tren.
 
+**Edificios sobre la vía.** Un edificio cualquiera cuya planta pisa una vía a nivel o en trinchera (un
+terminal o una estación construida encima) no levanta muros sobre ella: la franja de 3 m a cada lado del
+eje queda libre y, si el edificio es alto, esa parte queda en alto a 6 m del suelo, como un puente por
+donde pasa el tren por debajo. Las vías en viaducto o en túnel no cambian nada.
+
 **En pendiente.** El piso de la planta baja va casi a la altura del lado de arriba de la cuesta (a lo más
 30 cm bajo tierra), para que ninguna ventana quede enterrada; del lado de abajo queda el cimiento a la
 vista, como en una casa en cuesta. En un cerro muy empinado no sube más de 3 m sobre el punto más bajo:

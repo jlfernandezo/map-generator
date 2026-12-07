@@ -340,6 +340,7 @@ def parse_colour(value: str | None) -> np.ndarray | None:
 OPEN_ROOFS = {"roof", "carport"}  # techos sin muros (OSM: ``building=roof``): un andén techado, una cochera, una bencinera
 ROOF_SLAB = 0.4  # espesor de un techo suelto sin altura mínima en OSM
 TRACK_CLEARANCE = 6.0  # altura libre bajo un techo suelto que cubre una vía (pasa el tren con su catenaria)
+TRACK_STRIP = 3.0  # m a cada lado del eje de una vía que deben quedar libres de muros
 
 
 def building_heights(tags: dict, osm_id: int, area: float, over_track: bool = False) -> tuple[float, float]:
@@ -370,6 +371,27 @@ def building_heights(tags: dict, osm_id: int, area: float, over_track: bool = Fa
         height = max(height, 2.5)
         return height, height - ROOF_SLAB
     return max(height, min_height + 2.0, 2.5), max(0.0, min_height)
+
+
+def split_over_tracks(shape, height: float, min_height: float, tags: dict, strip) -> list[tuple]:
+    """Separa la parte de un edificio que pisa una vía a nivel: [(forma, altura, altura mínima), ...].
+
+    Un tren no atraviesa muros. Si el edificio cubre la vía (una estación, un terminal o un puente
+    habitado sobre la trinchera), esa parte queda en alto, a ``TRACK_CLEARANCE`` sobre el suelo; si el
+    edificio es muy bajo para eso, la parte sobre la vía no se pone. Las partes (``building:part``),
+    los techos sueltos y lo que ya está en alto se dejan como vienen."""
+    keep = [(shape, height, min_height)]
+    if strip is None or shape.is_empty or "building:part" in tags or min_height >= TRACK_CLEARANCE:
+        return keep
+    if not shape.intersects(strip):
+        return keep
+    under = shape.intersection(strip)
+    if under.area < 2.0:
+        return keep
+    out = [(shape.difference(strip), height, min_height)]
+    if height >= TRACK_CLEARANCE + LEVEL_HEIGHT:
+        out.append((under, height, TRACK_CLEARANCE))
+    return [row for row in out if not row[0].is_empty]
 
 
 RESIDENTIAL_TOWERS = {"apartments", "residential", "dormitory", "house", "terrace", "detached", "semidetached_house"}
