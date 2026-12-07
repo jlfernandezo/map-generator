@@ -21,6 +21,7 @@ const FLAGS := {
 	"night_lights": "--night-lights",
 	"instancing": "--instancing",
 	"parked_cars": "--parked-cars",
+	"traffic": "--traffic",
 	"offline": "--offline",
 	"flat": "--flat",
 }

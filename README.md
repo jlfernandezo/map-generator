@@ -140,6 +140,7 @@ El mapa es un cuadrado de `2 × radio` de lado, centrado en el punto. Opciones m
 | `--no-facade-details` | Fachadas planas, sin relieve, planta baja propia, cornisas ni balcones (archivos más livianos) | con detalle |
 | `--no-urban-details` | Sin letreros con el nombre de los locales ni toldos | con ellos |
 | `--parked-cars` | Autos estacionados donde OpenStreetMap dice que se estaciona (franjas en la calle y playas) | sin autos |
+| `--traffic` | Autos, buses, camiones y furgones circulando por las pistas de las calles | calles vacías |
 | `--no-power-lines` | Sin postes, torres ni cables de las líneas eléctricas | con ellos |
 | `--ground` | `tiled`: materiales que se repiten, nítidos de cerca. `catalog`: una imagen pintada por baldosa. `satellite`: la foto satelital pegada | `tiled` |
 | `--textures` | Carpeta con tus propias texturas (`grass.jpg`, `grass_normal.jpg`, `grass_orm.jpg`…) | — |
@@ -451,6 +452,23 @@ Todo sale de lo que OpenStreetMap ya sabe del lugar, con reglas que valen en cua
   tope. Sus posiciones quedan en `furniture.parked_cars` del `.json`, y con `--models` se reemplazan
   por modelos propios (`car_sedan_1.glb`, `car_hatch_3.glb`, `car_van_2.glb`…). Donde OSM no anota
   estacionamiento no aparece ninguno: no se inventan.
+- **Tránsito** (`--traffic`, apagado por omisión). Autos, furgones, buses y camiones en las pistas, sacados
+  del mismo grafo de calles del `_grafo.json`: cada vehículo va en una pista de su sentido, por el lado que
+  corresponde al país (izquierda en Reino Unido, Japón, India, Australia…; o lo que diga `driving_side` en la
+  vía), mirando hacia donde se circula y respetando `oneway`. La densidad sigue la jerarquía de la vía
+  (autopista, troncal y principal llenas; pasajes casi vacíos), los buses van donde pasan recorridos
+  `route=bus` de OSM (consulta aparte y opcional), en `busway` y en vías con pista de bus, y los camiones en
+  las vías grandes y nunca con `hgv=no`. Nada en túneles, pasos cubiertos, rotondas, pasillos de
+  estacionamiento ni sobre cruces y pasos peatonales; ante un semáforo en rojo (una de las dos fases de
+  cada cruce, fija por cruce) se forma una cola detenida antes de la línea de detención. Un vehículo que
+  asomaría fuera de la calzada dibujada se descarta, y si hay autos estacionados en la calzada la pista
+  de afuera se corre hacia el eje. Son copias de pocos modelos livianos (los de los autos estacionados,
+  más `bus_N` y `truck_N`, reemplazables con `--models`), con tope por tesela (`traffic.per_tile` por
+  cuadro de `traffic.tile` m, o del lado de `--tiles`) y general (`traffic.max`). En el `.json`,
+  `furniture.traffic` trae cada uno con su tramo del grafo (`edge`), sentido (`forward`), pista (`lane`,
+  0 la más cercana al eje), desplazamiento lateral (`offset`, m a la derecha de la marcha), metro desde el
+  nodo `from` (`s`), velocidad sugerida (`speed`, m/s) y si está detenido: con eso Godot puede seguir
+  moviéndolos por el grafo.
 - **Tendido eléctrico.** Torres, postes y cables de las líneas `power=line` y `power=minor_line`, con el
   aspecto que les da su tensión y su país (ver [Tendido eléctrico](#tendido-eléctrico)).
   Solo hay apoyo donde OSM tiene dibujado un poste o una torre; los postes sueltos sin línea se unen con
