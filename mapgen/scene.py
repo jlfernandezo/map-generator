@@ -32,6 +32,7 @@ from . import coast
 from . import harbour
 from . import quays as quay_walls
 from . import rooftops
+from . import pavement
 from . import water as water_levels
 from . import rails as railways
 from . import earthworks, overhead, power, railgear, trackside
@@ -1779,7 +1780,8 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             "Paths": ("Sidewalks", paving, False),
             "PlazaBands": ("Sidewalks", paving, False),
             "Markings": ("Markings", paint, False),
-            "Decals": ("RoadDecals", dict(image=textures.road_decals(), image_mime="image/png", roughness=0.8, alpha_cutoff=0.5), False),
+            # Desgaste del pavimento: un solo material con mezcla (opacidad apenas bajo 1 para que vaya como BLEND).
+            "Decals": ("PavementWear", dict(image=pavement.atlas(), image_mime="image/png", color=(1.0, 1.0, 1.0, 0.98), roughness=0.85), False),
             "ColouredLanes": ("ColouredLanes", dict(roughness=0.85), True),
             "Medians": ("Medians", None, True),
             "Bridges": ("Concrete", concrete_spec, True),

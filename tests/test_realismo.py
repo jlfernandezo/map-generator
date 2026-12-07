@@ -498,7 +498,7 @@ def test_roofs_and_pavement_get_small_things(tmp_path, monkeypatch):
     assert rich["stats"]["building_details"]["roof_extras"] >= 4
     doc = read_glb(out)
     materials = {m["name"]: m for m in doc["materials"]}
-    assert "Decals" in [n["name"] for n in doc["nodes"]] and materials["RoadDecals"]["alphaMode"] == "MASK"
+    assert "Decals" in [n["name"] for n in doc["nodes"]] and materials["PavementWear"]["alphaMode"] == "BLEND"
     scene.generate(scene.Options(**{**base, "rules": {"context": "urban", "decals": {"enabled": False}}}))
     assert "Decals" not in [n["name"] for n in read_glb(out)["nodes"]]
 

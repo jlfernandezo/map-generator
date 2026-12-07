@@ -234,6 +234,12 @@ la fachada con ventanas en vez de muro liso.
 | `signs.implied`, `implied_clearance`, `implied_max` | Señal en la calle local que llega a una principal sin control en OSM (`stop`, `give_way` o `none`), distancia libre de semáforos y señales de OSM, y tope | `stop`, 30 m, 200 |
 | `signs.one_way`, `bus_stop_poles` | Placa de sentido único al comienzo de cada cuadra `oneway`; poste con placa en los paraderos con `shelter=no` | sí, sí |
 | `decals.enabled` | Tapas de cámara, rejillas, parches y grietas selladas sobre el asfalto | sí |
+| `signs.offset`, `height`, `max` | Distancia al borde de la calzada, altura del centro de la placa y tope de señales | 0,7 m, 2,2 m, 400 |
+| `decals.enabled` | Desgaste del pavimento: tapas, sumideros, parches, zanjas, grietas, baches, rodadas, pintura gastada y baldosas rotas | sí |
+| `decals.max_per_hectare` | Tope de cuadros sueltos de desgaste por cada cuadro de 100 × 100 m | 260 |
+| `decals.wheel_tracks` | Rodadas por pista (aceite al centro, huellas pulidas) | sí |
+| `decals.paint_wear` | Pintura gastada a trozos, más en vías viejas que en autopistas | sí |
+| `decals.slab_length` | Largo de las losas cuando `surface=concrete` (metros) | 4,5 |
 | `shop_signs.max`, `awnings`, `logos` | Tope de letreros con el nombre de los locales (0 los apaga), si algunos llevan toldo y si las marcas con `brand:wikidata` llevan su logo | 160, sí, sí |
 | `shop_signs.totems` | Tótem con el logo junto a la calle, para el centro comercial y las tiendas grandes con edificio propio | sí |
 | `station_signs.enabled` | Nombre de la estación en los accesos (tótem o fachada) y placas en los andenes | sí |
