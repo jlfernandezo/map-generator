@@ -31,6 +31,7 @@ from . import quays as quay_walls
 from . import water as water_levels
 from . import rails as railways
 from . import earthworks, power, railgear
+from . import grime
 from . import signs as road_signs
 from .fetch import FetchError, Fetcher
 from .geo import Projection, meters_per_pixel
@@ -743,6 +744,9 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
     if coast_stats.get("coast_lowered_m"):
         stats.update(coast_stats)
 
+    # ---- grafitis y manchas de uso (ver ``mapgen.grime``): se juntan aquí y se escriben al final
+    grime_site = grime.Site(features, hf, rules, urban) if rules["grime"]["enabled"] else None
+
     # ---- edificios: el color desde fotos y luego las mallas
     if not opts.buildings:
         records = []
@@ -1257,6 +1261,13 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                 details["party_walls"] += layers.add_walls(walls, poly, wall_base, eave, ref, colour, feat.osm_id, style, bay_width, level_height,
                                                            blind, builder(home, blind_material(style)) if blind else None)  # fmt: skip
             details["setbacks"] = details.get("setbacks", 0) + rec.get("setbacks", 0)
+            if grime_site is not None and not rec.get("tier") and min_height <= 0:
+                near = [(records[int(j)]["poly"], records[int(j)]["height"]) for j in footprint_tree.query(poly.buffer(1.0)) if int(j) != number]
+                details["grime"] = details.get("grime", 0) + grime_site.building(
+                    poly, ref, eave, feat.osm_id, style, feat.tags, special=bool(lm or icon), glass=bool(photo and photo["glass"]) or style == "office",
+                    blind=blind, shop=number in with_shop and shop_low is not None and style != "residential", variant=variant,
+                    level_height=level_height, bay_width=bay_width, wall_base=wall_base, neighbours=near,
+                    windows=opts.facade_details and not lm and style == "residential")  # fmt: skip
             pieces = None
             if icon and icon != "arch" and (icon != "skyscraper" or rec.get("crown", True)):
                 # Lo que distingue al edificio: torres, cúpulas, minaretes, aleros, remate, accesos (ver mapgen.iconic).
@@ -1723,6 +1734,9 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                 else:
                     index = pbr(mat_name, *spec)[0] if isinstance(spec, tuple) else material(mat_name, **spec)
                 nodes.append(Node(name + (col if solid else ""), [(mesh, index)]))
+        if grime_site is not None:
+            grime_site.surfaces(streets.meshes.get("Bridges"), "bridge")
+            grime_site.surfaces(streets.meshes.get("RailBridges"), "rail")
 
     # ---- aeropuertos y muelles
     airfield = [(f.geom, layers.parse_length(f.tags.get("width")) or (45.0 if f.kind == "runway" else 20.0)) for f in features if f.kind in ("runway", "taxiway")]
@@ -1780,6 +1794,8 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             prims.append((mesh, index))
         if prims:
             nodes.append(Node(f"Barriers{col}", prims))
+        if grime_site is not None:
+            grime_site.surfaces(barrier_meshes.get("Walls"), "wall")
 
     def ground_z(xy: np.ndarray) -> np.ndarray:
         z = hf.sample(xy[:, 0], xy[:, 1])
@@ -2711,6 +2727,12 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
         if prims:
             nodes.append(Node("PowerPlant", prims))
         stats.update({f"power_{k}": v for k, v in plant_counts.items() if v})
+
+    # ---- grafitis y manchas: un solo material para todas las calcomanías, en piezas para que Godot deje de dibujarlas de lejos
+    if grime_site is not None and not grime_site.mesh.empty:
+        grime_index = material("Grime", **grime.material_spec())
+        nodes.extend(split_node(Node("Grime", [(grime_site.mesh, grime_index)]), 128.0))
+        stats["grime"] = dict(grime_site.counts)
 
     # ---- exportación
     say(0.95, "Escribiendo el modelo")
