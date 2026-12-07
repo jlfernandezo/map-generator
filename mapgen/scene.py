@@ -20,7 +20,7 @@ from shapely.ops import nearest_points, unary_union
 
 from . import extras as city_extras, footprints as ml_footprints
 from . import catalog as material_catalog
-from . import barriers, climate, facades, ground, iconic, landmarks, layers, lod, photos, props, textures
+from . import barriers, climate, facade_types, facades, ground, iconic, landmarks, layers, lod, photos, props, textures
 from . import boats, brands, colliders, places, portals as tunnel_portals, roadgraph, stations, streetlife
 from . import tiles as tile_export
 from . import airfield as airfield_marks
@@ -796,7 +796,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             return material(name, image=image, repeat=True, roughness=roughness, metallic=metallic, **relief, **glow)
 
         def ground_floor_material(kind: str) -> int:
-            name = {"office": "Facade_Lobby", "house": "Facade_Ground_House"}.get(kind, "Facade_Ground")
+            name = {"office": "Facade_Lobby", "house": "Facade_Ground_House", "house_shutters": "Facade_Ground_House_2"}.get(kind, "Facade_Ground")
             if name not in named:
                 sheet = facades.ground_floor(kind)
                 return material(name, image=sheet.color, normal_image=sheet.normal, orm_image=sheet.orm, repeat=True, roughness=1.0, metallic=1.0)
@@ -1128,8 +1128,12 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                 style = "office"
             if lm:
                 style = landmarks.facade_style(lm, feat.tags, style)
+                if opts.facade_details:
+                    style = facade_types.landmark_style(lm, feat.tags, style)
             elif landmarks.material_style(feat.tags):
                 style = landmarks.material_style(feat.tags)
+            elif opts.facade_details:  # sin material en OSM: ladrillo o hormigón a la vista según tipo y año (ver mapgen.facade_types)
+                style = facade_types.pick_style(feat.tags, height, feat.osm_id, style, photo.get("colour") if photo else None)
             rec["style"] = style
             colour = layers.building_colour(feat.tags, feat.osm_id, style)
             if style == "brick":
@@ -1203,21 +1207,15 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             floors_here = max(1, round((eave - ref) / level_height))
             variant = 0
             if opts.facade_details and not lm and style in facades.VARIANTS:
-                pick = _hash(feat.osm_id, 31)
-                if style == "office":
-                    # El muro cortina es de torres; lo bajo suele ser de franjas o de retícula de hormigón.
-                    variant = 0 if height > 40 or (photo and photo["glass"]) else int(pick * 3)
-                elif photo and photo.get("window_ratio") is not None and style == "residential":
-                    # Lo que muestran las fotos: mucho hueco, ventanas apaisadas; poco, ventanas verticales chicas.
-                    ratio = photo["window_ratio"]
-                    variant = 2 if ratio >= 0.42 and floors_here >= 2 else 0 if ratio <= 0.24 else (1 if floors_here >= 3 else 0)
+                # Variante según tipo, pisos, año y fotos de calle (ver mapgen.facade_types).
+                variant = facade_types.pick_variant(style, feat.tags, height, floors_here, feat.osm_id, photo)
+                if photo and photo.get("window_ratio") is not None and style == "residential":
                     details["windows_from_photos"] = details.get("windows_from_photos", 0) + 1
-                elif floors_here >= 3:
-                    variant = int(pick * 3)
-                else:
-                    variant = 0 if pick < 0.55 else 2  # una casa no lleva puertas-ventana en altura
+                kinds = details.setdefault("facade_types", {})
+                kinds[facade_types.label(style, variant)] = kinds.get(facade_types.label(style, variant), 0) + 1
             rec["facade_variant"] = variant + 1
-            walls = builder(home, facade_material(style, lit, variant, int(_hash(feat.osm_id, 37) < 0.5)))
+            twin = facade_types.twin_night(style, variant) or variant == 0
+            walls = builder(home, facade_material(style, lit, variant, int(twin and _hash(feat.osm_id, 37) < 0.5)))
             wall_base = base
             shop_low = None  # dónde parte la planta baja con vitrinas o puerta, si la hay
             blind = party_walls(number, poly) if min_height <= 0 else None
@@ -1246,7 +1244,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                 # Planta baja propia: puerta, ventanas con reja y portón en vivienda; acceso vidriado en oficinas.
                 wall_base = min(eave, ref + level_height * (2.0 if rec.get("iconic") == "skyscraper" else 1.1 if style == "office" else 1.0))
                 shop_low = ref
-                band = builder(home, ground_floor_material(style if style == "office" or floors_here >= 3 else "house"))
+                band = builder(home, ground_floor_material(facade_types.ground_kind(style, floors_here, feat.osm_id)))
                 layers.add_shopfront(band, poly, ref, wall_base, colour if style == "residential" else 0.6 + 0.4 * colour, feat.osm_id, bay_width, blind=blind,
                                      blind_mesh=builder(home, blind_material(style)) if blind else None, blind_colour=colour,
                                      ground=hf.sample, filler=(builder(home, blind_material(style)), colour) if opts.facade_details else None)  # fmt: skip
@@ -1382,14 +1380,19 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                         details["awnings"] += 1
             if opts.facade_details and not lm and min_height <= 0 and poly.area >= 30.0:
                 plain = trim(home, material("BuildingTrim", roughness=0.85))
-                classic = style in ("residential", "brick", "institutional") and variant != 2
+                classic = facade_types.classic(style, variant)
                 if wall_base > ref + 2.0 and eave - wall_base > 2.0 and style != "industrial":
                     layers.add_band(plain, poly, wall_base - 0.12, wall_base + 0.1, 0.07 if classic else 0.04, colour * 0.93, top=False)
                 if rise <= 0 and classic and height >= 6.0:
                     layers.add_band(plain, poly, top - 0.5, top - 0.08, 0.22, colour * 1.04)
                     details["cornices"] += 1
-                if style == "residential" and variant == facades.BALCONY_VARIANT:
-                    spots = layers.balcony_spots(poly, ref, eave, feat.osm_id, bay_width, level_height, 1, clear_of_buildings(number))
+                balconies = facade_types.balcony_kind(style, variant, feat.tags, floors_here, feat.osm_id)
+                if balconies:
+                    if balconies == "corrido":  # losa a lo largo de todo el muro, piso a piso
+                        spots = facade_types.continuous_spots(poly, ref, eave, level_height, layers.BALCONY_DEPTH, 1, clear_of_buildings(number), layers.MAX_BALCONIES)
+                        details["continuous_balconies"] = details.get("continuous_balconies", 0) + int(bool(spots))
+                    else:
+                        spots = layers.balcony_spots(poly, ref, eave, feat.osm_id, bay_width, level_height, 1, clear_of_buildings(number))
                     if spots:
                         rail = trim(home, material("Fences", image=textures.fence(), image_mime="image/png", repeat=True, roughness=0.6, metallic=0.3, double_sided=True, alpha_cutoff=0.5))
                         for point, along, width, z in spots:

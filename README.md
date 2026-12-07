@@ -298,6 +298,21 @@ Además:
   bloque «de hormigón» va estucado). Un edificio emblemático sin material escrito cuya foto de referencia
   muestra mucho vidrio azulado bajo el cielo se dibuja de muro cortina. Cada
   edificio toma una según su identificador en OSM, así dos generaciones dan lo mismo.
+- **Más tipos de fachada** (`mapgen/facade_types.py`). Además de las anteriores, en las mismas láminas
+  de 4 × 4 módulos: **bloque de vivienda social** (muro liso, ventanas chicas repetidas, ventanita de baño,
+  caja de escala y losa a la vista), **persianas enrollables** con su cajón, **logias** (balcón metido con
+  antepecho macizo), **revestimiento de placas** con ventanas largas de aluminio (oficinas y comercio bajos y
+  recientes), **ladrillo a la vista** (dintel de ladrillo parado, o ventanas anchas con hilada saliente) y
+  **hormigón a la vista** (moldaje de tablas con vanos profundos, o de placas con perforaciones de amarre y
+  ventanas en franja). Se elige según `building`, la altura o `building:levels` y `start_date` (el bloque de
+  posguerra entre 1940 y 1995, el ladrillo más en lo antiguo, el hormigón en edificios públicos, educacionales
+  o de salud de 1950 a 1990), con semilla por `osm_id` donde los datos no alcanzan; `building:material`,
+  `building:colour` y el color de las fotos de calle mandan sobre todo eso. Las casas bajas llevan a veces una
+  planta baja con puerta de reja, persiana y portón de cortina metálica. Los balcones pueden ser **salientes**
+  (uno por puerta-ventana) o **corridos** (una losa por piso a lo largo de todo el muro, más en edificios de
+  cuatro pisos o más y modernos; también como galería en algunos bloques). Cada variante es un material más
+  solo si aparece en la escena, y las nuevas usan un único patrón de ventanas encendidas; el color de cada
+  edificio sigue siendo el tinte por vértice de siempre.
 - **Planta baja propia.** En vivienda, puerta y ventanas con reja (y portón de cochera en las casas);
   en oficinas, un acceso vidriado. Donde OSM dice que hay comercio siguen yendo las vitrinas.
 - **Molduras de verdad.** Cornisa bajo el techo plano de los edificios de estilo clásico y una faja
