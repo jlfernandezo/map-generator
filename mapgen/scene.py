@@ -38,6 +38,7 @@ from . import rails as railways
 from . import earthworks, overhead, power, railgear, trackside
 from . import grime
 from . import occlusion
+from . import soil
 from . import signs as road_signs
 from . import signage as road_signage
 from .fetch import FetchError, Fetcher
@@ -521,6 +522,8 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
         bed = quay_walls.QuayField(bed, quays)
     seen_tints: dict[str, np.ndarray] = {}  # tinte de cada suelo del lugar: las matas de pasto toman el mismo tono
     ground_cover: dict[str, list] = {}  # suelo -> parches puestos sobre el terreno ("base": el suelo de todo lo demás)
+    soil_rule = rules.get("soil", {})
+    soil_on, soil_dry, soil_zones = False, 0.3, {"weeds": [], "sparse": [], "vacant": []}  # suelo vivo (ver mapgen.soil)
     if catalog:
         # La imagen solo se lee (a ~0,7 m por píxel basta) para saber qué suelo hay; no va al modelo.
         ref_zoom = imagery.pick_zoom(max(0.7, resolution))
@@ -620,6 +623,27 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             for index, colour in seen_colour.items():
                 sat_shade.set_reference(ground.CLASSES[index], colour)
             layers.GROUND_SHADE = sat_shade
+        soil_on = bool(soil_rule.get("enabled", True))
+        if soil_on:
+            # Sequedad del pasto: el clima del lugar (con lo que se ve en el suelo) y el mes, si se fijó.
+            seen_now = {ground.CLASSES[i]: float(v / max(1.0, ground_stats.sum())) for i, v in enumerate(ground_stats) if v > 0}
+            soil_code = climate.classify(opts.lat, opts.lon, elevation, {"surfaces": seen_now, "urban": urban}, opts.climate).code
+            soil_dry = soil.dryness(soil_code, opts.lat, int(rules.get("atmosphere", {}).get("month", 0) or 0))
+            # Donde la imagen ve pasto, su color manda: un pasto que se ve verde está regado aunque el clima sea seco.
+            seen_dry = soil.seen_dryness(seen_colour.get(ground.INDEX["grass"]))
+            soil_grass_dry = soil_dry if seen_dry is None else 0.35 * soil_dry + 0.65 * seen_dry
+            layers.GROUND_SHADE = soil.Tone(soil_grass_dry, layers.GROUND_SHADE)
+
+            def areas_of(pick):
+                return unary_union([f.geom for f in features if f.kind in ("ground", "park") and f.geom.geom_type in ("Polygon", "MultiPolygon") and pick(f.tags)])
+
+            soil_watered = areas_of(soil.irrigated) if urban else None
+            soil_vacant = areas_of(soil.vacant) if soil_rule.get("vacant", True) else shapely.Polygon()
+            yards = areas_of(lambda t: t.get("landuse") == "railway")
+            if not yards.is_empty and soil_rule.get("vacant", True):
+                # Área ferroviaria lejos de los rieles: maleza, no ripio limpio (junto al balasto ya la pone ``trackside``).
+                rails_near = [f.geom.buffer(4.0) for f in features if f.kind == "rail" and f.geom.intersects(yards)]
+                soil_vacant = unary_union([soil_vacant, yards.difference(unary_union(rails_near)) if rails_near else yards])
     for cy in range(n_chunks):
         for cx in range(n_chunks):
             done = len(chunks) / n_chunks**2
@@ -639,6 +663,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                 cell_box = box(x0, y0, x0 + chunk_len, y0 + chunk_len)
                 rect = (x0 - pad, y0 - pad, x0 + chunk_len + pad, y0 + chunk_len + pad)
                 patches: dict[int, list] = {}
+                seen_parts: dict[int, list] = {}  # lo que salió de la imagen y no de OSM
                 claimed = []
                 for geom, name in reversed(osm_ground):  # de la más chica a la más grande: la chica queda encima
                     if not geom.intersects(cell_box):
@@ -661,6 +686,12 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                         found = found.difference(taken)
                     if not found.is_empty:
                         patches.setdefault(int(index), []).append(found)
+                        seen_parts.setdefault(int(index), []).append(found)
+                if soil_on and soil_rule.get("edges", True) and patches:
+                    # Bordes graduales e irregulares entre suelos naturales (ver ``mapgen.soil``).
+                    patches = {i: [g] for i, g in soil.soften(patches, ground.CLASSES, cell_box, float(soil_rule.get("fringe_m", 2.4)),
+                                                              float(soil_rule.get("warp_m", 0.55)),
+                                                              {i: unary_union(p) for i, p in seen_parts.items()}).items()}  # fmt: skip
                 for index, parts in patches.items():
                     ground_cover.setdefault(ground.CLASSES[index], []).extend(parts)
                 ground_cover.setdefault("base", [ground.CLASSES[base_class]])
@@ -676,12 +707,37 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                     layers.drape(patch_mesh, patch, bed, bounds, overlay_cell, 0.025, size_m, ground_tint(index, mean), ground.CLASSES[index])
                     if not patch_mesh.empty:
                         prims.append((patch_mesh, mat))
+                if soil_on:
+                    # Pasto seco, matas sobre la tierra y maleza en los sitios eriazos: manchones encima del suelo.
+                    merged = {i: unary_union(p) for i, p in patches.items()}
+                    grass_z, watered_z, dirt_z, empty_z = soil.chunk_zones(merged, ground.CLASSES, ground.CLASSES[base_class], cell_box,
+                                                                           {i: unary_union(p) for i, p in seen_parts.items()},
+                                                                           soil_watered, soil_vacant, urban)  # fmt: skip
+                    extra = soil.overlays(grass_z if soil_rule.get("dry_grass", True) else None, watered_z,
+                                          dirt_z if soil_rule.get("sparse_grass", True) else None, empty_z, soil_dry, urban, soil_grass_dry)  # fmt: skip
+                    for name, geom in sorted(extra.items()):
+                        if quays is not None:
+                            geom = geom.difference(quays.water)
+                        if portal_plan is not None:
+                            geom = geom.difference(portal_plan.hole)
+                        mat, size_m, mean = ground_material(name)
+                        over_mesh = MeshBuilder()
+                        tint = soil.dry_tint(mean) if name == "scrub" else ground_tint(ground.INDEX[name], mean)
+                        layers.drape(over_mesh, geom, bed, bounds, overlay_cell, 0.035, size_m, tint, name)
+                        if not over_mesh.empty:
+                            prims.append((over_mesh, mat))
+                    if not empty_z.is_empty:
+                        soil_zones["vacant"].append(empty_z)
+                    if "scrub" in extra:
+                        soil_zones["weeds"].append(extra["scrub"])
+                    if "grass" in extra:
+                        soil_zones["sparse"].append(extra["grass"])
                 if prims:
                     nodes.append(Node(f"Ground_{chunk.name}", prims))
                 continue
             if catalog:
                 origin = (int(round((x0 + r) / px_m)) - pad_px, int(round((r - y0 - chunk_len) / px_m)) - pad_px)
-                img = ground.paint(classes, out_px + 2 * pad_px, origin, tones).crop((pad_px, pad_px, pad_px + out_px, pad_px + out_px))
+                img = ground.paint(classes, out_px + 2 * pad_px, origin, tones, rough=0.6 if soil_on and soil_rule.get("edges", True) else 0.0).crop((pad_px, pad_px, pad_px + out_px, pad_px + out_px))
                 materials.append(Material(f"Ground_{cx}_{cy}", image=_jpeg(img, 88), roughness=0.95))
             else:
                 say(0.12 + 0.4 * done, f"Imagen satelital {len(chunks) + 1}/{n_chunks**2} (zoom {zoom})")
@@ -2294,6 +2350,76 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                             nodes.append(Node("TreePitGrates" if with_grate else "TreePits", prims,
                                               np.column_stack([pit_xy[members], seat[:, 0], pit_yaw[members], pit_size[members], np.ones(len(members)), seat[:, 1:]])))
                         stats["tree_pits"] = placed_pits
+
+    # ---- suelo vivo: senderos de tierra, atajos marcados por el uso, maleza y basura en sitios eriazos (ver mapgen.soil)
+    if soil_on and opts.ground == "tiled":
+        soil_out = [*footprints, water_geom, airfield_geom, *([portal_plan.hole] if portal_plan is not None else [])]
+        if streets:
+            soil_out += [streets.carriage, streets.decks, streets.sidewalks, streets._raised]
+        soil_out = unary_union([g for g in soil_out if g is not None and not g.is_empty])
+        trails = []
+        if streets is not None and streets.trails is not None and not streets.trails.is_empty:
+            trails.append(soil.warp(streets.trails, amp=0.14, scale=2.2, salt=131, spacing=0.4))
+        if soil_rule.get("shortcuts", True) and int(soil_rule.get("max_shortcuts", 0)) > 0:
+            grassy = [*ground_cover.get("grass", []), *ground_cover.get("scrub", []), *soil_zones["vacant"]]
+            if ground_cover.get("base") in (["grass"], ["dirt"], ["scrub"]):
+                covered = unary_union([g for name, parts in ground_cover.items() if name != "base" and name != ground_cover["base"][0] for g in parts])
+                grassy.append(own_area.difference(covered) if not covered.is_empty else own_area)
+            walks = [f.geom for f in features if f.kind == "road" and f.geom.geom_type == "LineString" and f.tags.get("highway") in rules["paths"]
+                     and f.tags.get("footway") not in ("crossing",)]  # fmt: skip
+            if streets is not None and streets.sidewalks is not None and not streets.sidewalks.is_empty:
+                walks += [shapely.LineString(p.exterior.coords) for p in layers.polygons_of(streets.sidewalks) if p.area > 20.0]
+            if grassy and walks:
+                allowed = unary_union(grassy).intersection(own_area).difference(soil_out.buffer(0.3))
+                cuts = soil.shortcuts(walks, allowed.buffer(0.05), limit=int(soil_rule["max_shortcuts"]))
+                if cuts:
+                    worn = soil.trail_shapes(cuts).difference(soil_out)
+                    trails.append(worn)
+                    stats["desire_paths"] = len(cuts)
+                    if streets is not None and not worn.is_empty:
+                        streets.paths = worn if streets.paths is None else streets.paths.union(worn)  # ahí no crecen matas
+        trails = [t for t in trails if t is not None and not t.is_empty]
+        if trails:
+            trail_geom = unary_union(trails)
+            mat, size_m, _ = ground_material("dirt")
+            trail_mesh = MeshBuilder()
+            layers.drape(trail_mesh, trail_geom, bed, bounds, drape_cell, 0.045, size_m, None, "dirt")
+            if not trail_mesh.empty:
+                nodes.append(Node("Trails", [(trail_mesh, mat)]))
+                stats["trails_m2"] = round(trail_geom.area, 1)
+        # Matas de maleza (en manchones) y basura liviana: copias de un solo modelo cada una.
+        if opts.trees and (soil_zones["weeds"] or soil_zones["vacant"] or soil_zones["sparse"]):
+            rng = np.random.default_rng(opts.seed + 23)
+            keep = soil_out.buffer(0.3)
+            if streets is not None and streets.paths is not None:
+                keep = keep.union(streets.paths.buffer(0.3))
+            budget = int(soil_rule.get("max_tufts", 0))
+            placed = 0
+            for name, zones, colour in (("weeds", soil_zones["weeds"] + soil_zones["vacant"], soil.weed_colour(soil_dry)),
+                                        ("sparse", soil_zones["sparse"], soil.weed_colour(min(soil_dry, 0.3)))):  # fmt: skip
+                if not zones or placed >= budget:
+                    continue
+                zone = unary_union(zones).intersection(own_area).difference(keep)
+                pts = layers.scatter_points(zone, float(soil_rule.get("tuft_spacing", 1.6)), rng, (budget - placed) * 2)
+                if len(pts):
+                    pts = pts[soil.fbm(pts[:, 0], pts[:, 1], 6.0, 141) > soil.threshold(0.55)][: budget - placed]  # en grupos, no parejo
+                if not len(pts):
+                    continue
+                prims, _ = model_prims(f"grass_{name}", lambda colour=colour: props.grass_tuft("wild", colour))
+                size = rng.uniform(0.6, 1.25, len(pts))
+                nodes.append(Node(f"Weeds_{name}", prims, np.column_stack([pts, ground_z(pts), rng.uniform(0, 2 * np.pi, len(pts)), size, size])))
+                placed += len(pts)
+            stats["weed_tufts"] = placed
+            if soil_zones["vacant"] and int(soil_rule.get("max_litter", 0)) > 0:
+                zone = unary_union(soil_zones["vacant"]).intersection(own_area).difference(keep)
+                pts = layers.scatter_points(zone, float(soil_rule.get("litter_spacing", 7.0)), rng, int(soil_rule["max_litter"]))
+                for variant in range(2):
+                    pick = pts[variant::2]
+                    if len(pick):
+                        prims, _ = model_prims(f"litter_{variant + 1}", lambda v=variant: soil.litter_model(v))
+                        size = rng.uniform(0.8, 1.2, len(pick))
+                        nodes.append(Node(f"Litter_{variant + 1}", prims, np.column_stack([pick, ground_z(pick) + 0.03, rng.uniform(0, 2 * np.pi, len(pick)), size, size])))
+                stats["litter"] = int(len(pts))
 
     # ---- matas de pasto en parques y prados: lo que más cambia el suelo visto a la altura de los ojos
     grass_rule = rules["grass"]

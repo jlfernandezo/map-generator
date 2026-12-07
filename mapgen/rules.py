@@ -63,6 +63,13 @@ DEFAULT_RULES: dict = {
     "decals": {"enabled": True, "max_per_hectare": 260, "wheel_tracks": True, "paint_wear": True, "slab_length": 4.5},
     # Matas de pasto sobre parques y prados: una cada ``spacing`` metros, hasta ``max``.
     "grass": {"enabled": True, "spacing": 1.2, "max": 12000},
+    # Suelo vivo (ver ``mapgen.soil``): ``edges`` bordes graduales e irregulares entre suelos naturales (``fringe_m`` de
+    # ancho, ``warp_m`` de ondulación); ``dry_grass`` pasto seco según clima y estación; ``sparse_grass`` matas sobre
+    # la tierra; ``vacant`` maleza y basura en sitios eriazos; ``trails`` senderos de tierra y ``shortcuts`` atajos
+    # marcados por el uso (hasta ``max_shortcuts``). Topes de matas y de basura para todo el mapa.
+    "soil": {"enabled": True, "edges": True, "fringe_m": 2.4, "warp_m": 0.55, "dry_grass": True, "sparse_grass": True,
+             "vacant": True, "trails": True, "shortcuts": True, "max_shortcuts": 80, "max_tufts": 5000, "tuft_spacing": 1.6,
+             "max_litter": 1200, "litter_spacing": 7.0},
     # Letreros con el nombre de cada local y toldos sobre algunas vitrinas.
     # Letreros de estaciones (ver ``mapgen.stations``): nombre de la estación en el tótem o la fachada de cada acceso
     # y placas en los andenes cada ``board_every`` metros; logos: el de la red o del operador (Wikidata).

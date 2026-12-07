@@ -10,7 +10,7 @@ import shapely
 from shapely.geometry import LineString, Point, Polygon
 from shapely.ops import substring, unary_union
 
-from . import bridges, curbside, layers, pavement, roadmarks, signage
+from . import bridges, curbside, layers, pavement, roadmarks, signage, soil
 from .gltf import MeshBuilder
 from .osm import Feature, parse_length
 from .rules import country_style, road_rule
@@ -59,6 +59,7 @@ class Streets:
     medians: object = None  # bandejones centrales
     decks: object = None  # planta de los puentes: nada crece ni se planta ahí
     paths: object = None  # senderos y veredas sueltas: nada crece encima
+    trails: object = None  # senderos de tierra (también en ``paths``): los dibuja ``scene`` con ``mapgen.soil``
     parking_spots: list = field(default_factory=list)  # puestos de estacionamiento en la calle: (x, y, giro)
     ways: list = field(default_factory=list)  # las calzadas a nivel (Way), para lo que se pone a lo largo de ellas
 
@@ -1069,7 +1070,11 @@ def build_streets(
         _add_curb(colour_mesh, tracks, hf, sidewalk_top, -0.15, cell)
     walkable = [w for w in paths if not (w.highway == "cycleway" and cycle_colour and cycle_rule["colour_paths"])]
     taken = unary_union([carriage, result._raised])
-    paths_geom = layers.buffer_lines([(w.line, w.width) for w in walkable], area).difference(taken)
+    # Senderos de tierra (ver ``mapgen.soil``): no van como baldosa; los dibuja ``scene`` con el suelo de tierra.
+    earthen = [w for w in walkable if soil.is_trail(w.feature.tags, w.highway)] if rules.get("soil", {}).get("trails", True) else []
+    trail_geom = layers.buffer_lines([(w.line, w.width * 0.8) for w in earthen], area).difference(taken) if earthen else Polygon()
+    result.trails = trail_geom
+    paths_geom = layers.buffer_lines([(w.line, w.width) for w in walkable if w not in earthen], area).difference(taken)
     plaza_mesh = MeshBuilder()
     plaza = plaza_areas(features, area).difference(unary_union([taken, built_geom]))
     if not plaza.is_empty:
@@ -1077,7 +1082,7 @@ def build_streets(
         paths_geom = unary_union([paths_geom, plaza])
         drape(plaza_mesh, plaza_bands(plaza), hf, bounds, cell, 0.095, 2.0, [0.62, 0.6, 0.57], kind="paved")
     drape(path_mesh, paths_geom, hf, bounds, cell, 0.09, 2.0, kind="paved")
-    result.paths = paths_geom
+    result.paths = unary_union([paths_geom, trail_geom]) if not trail_geom.is_empty else paths_geom
     if len(walkable) < len(paths):
         riding = [w for w in paths if w not in walkable]
         path_paint: list = []
