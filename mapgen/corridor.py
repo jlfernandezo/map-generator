@@ -721,7 +721,7 @@ def _backdrop(opts, layout: Plan, proj, datum: float, folder: Path, state: Path,
     from .fetch import Fetcher
 
     out = folder / backdrop.FILE
-    key = json.dumps({"v": 2, "reach": reach_km, "city": city_km, "origin": layout.origin, "datum": round(datum, 2),
+    key = json.dumps({"v": 3, "reach": reach_km, "city": city_km, "origin": layout.origin, "datum": round(datum, 2),
                       "strip": hashlib.sha1(layout.strip.wkb).hexdigest()})  # fmt: skip
     saved = state / "lejania.json"
     if out.is_file() and saved.is_file():
