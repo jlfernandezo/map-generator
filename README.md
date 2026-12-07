@@ -541,7 +541,8 @@ Todo sale de lo que OpenStreetMap ya sabe del lugar, con reglas que valen en cua
   o a franjas. Se apagan con `"shop_signs": {"awnings": false}`.
 - **Autos estacionados** (`--parked-cars`, apagado por omisión). Van en las franjas de estacionamiento
   que la calle tiene anotadas (`parking:left`, `parking:both`…) y en las playas (`amenity=parking`),
-  ordenados en filas. Son tres modelos livianos en seis colores, sin colisión; la regla
+  ordenados en filas. Son los modelos de `mapgen/vehicles.py` (sedán, hatchback, SUV, pickup, furgón y unos
+  pocos taxis; ver «Vehículos» más abajo), sin colisión; la regla
   `parked_cars.occupancy` (0,6) dice qué fracción de los puestos se ocupa y `parked_cars.max` (500) el
   tope. Sus posiciones quedan en `furniture.parked_cars` del `.json`, y con `--models` se reemplazan
   por modelos propios (`car_sedan_1.glb`, `car_hatch_3.glb`, `car_van_2.glb`…).
@@ -567,12 +568,31 @@ Todo sale de lo que OpenStreetMap ya sabe del lugar, con reglas que valen en cua
   cada cruce, fija por cruce) se forma una cola detenida antes de la línea de detención. Un vehículo que
   asomaría fuera de la calzada dibujada se descarta, y si hay autos estacionados en la calzada la pista
   de afuera se corre hacia el eje. Son copias de pocos modelos livianos (los de los autos estacionados,
-  más `bus_N` y `truck_N`, reemplazables con `--models`), con tope por tesela (`traffic.per_tile` por
+  más buses, camiones y motos, reemplazables con `--models`), con tope por tesela (`traffic.per_tile` por
   cuadro de `traffic.tile` m, o del lado de `--tiles`) y general (`traffic.max`). En el `.json`,
   `furniture.traffic` trae cada uno con su tramo del grafo (`edge`), sentido (`forward`), pista (`lane`,
   0 la más cercana al eje), desplazamiento lateral (`offset`, m a la derecha de la marcha), metro desde el
   nodo `from` (`s`), velocidad sugerida (`speed`, m/s) y si está detenido: con eso Godot puede seguir
   moviéndolos por el grafo.
+- **Vehículos** (`mapgen/vehicles.py`, para el tránsito y los estacionados). Modelos procedurales con las
+  proporciones de cada segmento: sedán (4,6 m), hatchback (4,05 m), SUV (4,65 m, más alto y despegado),
+  pickup con su caja abierta, taxi, furgón de reparto, camión liviano de caja con cabina sobre el motor y
+  rueda doble, bus urbano de 12 m y moto con conductor. Llevan ruedas con llanta dentro de pasarruedas (la
+  carrocería se corta sobre cada eje y detrás queda un fondo oscuro), parabrisas y ventanas oscuras en un
+  material propio brillante (`CarGlass`), faros, focos traseros, parachoques, espejos y pilares; el bus, su
+  franja de ventanas con parantes, letrero de recorrido y dos puertas del lado de la vereda (a la izquierda
+  donde se conduce por la izquierda). Son unos 290 triángulos por auto (180 con `vehicles.detail: "low"`),
+  copias de un modelo por tipo y color, y se dejan de dibujar a 600 m (`Traffic`) o 450 m (`ParkedCars`). La
+  mezcla es una regla general: proporción base por tipo (`vehicles.mix`), multiplicada por tipo de vía
+  (`vehicles.street`: más taxis en avenidas, menos en pasajes) y por zona de OSM (`vehicles.zones`: en
+  `landuse=commercial`, `retail` e `industrial` hay más furgones, camiones y pickups), con la proporción
+  propia del país donde se conoce (`vehicles.country`: más pickups en Estados Unidos, más motos en el
+  sudeste asiático). Los colores siguen el parque real (un tercio blanco, luego negro, gris y plata, pocos
+  azules y rojos, casi nada de colores vivos; los furgones casi todos blancos). El taxi toma el estilo del
+  país (`vehicles.taxi`: amarillo, negro con techo amarillo, negro, marfil…) y el bus el `colour` de su
+  recorrido en OSM (`bus_e2001a`) o, si no hay, la librea del país (`vehicles.bus`) o una general. Los
+  modelos se llaman `car_sedan_1`, `car_suv_3`, `car_pickup_2`, `car_van_1`, `car_taxi_yellow`, `moto_2`,
+  `truck_4`, `bus_1` o `bus_<color>` (`_izq` con puertas a la izquierda) y se reemplazan con `--models`.
   por modelos propios (`car_sedan_1.glb`, `car_hatch_3.glb`, `car_van_2.glb`…). Donde OSM no anota
   estacionamiento no aparece ninguno: no se inventan.
 - **Peatones** (`--pedestrians`, apagado por omisión; ver `mapgen/pedestrians.py`). Figuras humanas de
