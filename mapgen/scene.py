@@ -29,6 +29,7 @@ from . import harbour_art
 from . import coast
 from . import harbour
 from . import quays as quay_walls
+from . import rooftops
 from . import water as water_levels
 from . import rails as railways
 from . import earthworks, power, railgear
@@ -1113,6 +1114,21 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
         wall_tones = wallcolour.assign([(k, rec["feat"].osm_id, rec["feat"].tags, rec["poly"], rec["height"]) for k, rec in enumerate(records)
                                         if not rec.get("skip")], veg.code, roof_seen if catalog else None) \
             if rules["buildings"].get("colours_by_region", True) else {}  # fmt: skip
+        # Azoteas: estanques, equipos y antenas como copias de modelos compartidos (ver mapgen.rooftops), sin
+        # pisar los paneles solares ni los mástiles que OSM ya pone sobre los techos.
+        roof_gear = rooftops.RoofGear() if opts.roof_details and opts.facade_details else None
+        roof_panels, roof_masts = [], []
+        if roof_gear is not None and opts.urban_details and rules["details"]["enabled"] and rules["details"]["osm"]:
+            try:
+                for f in city_details():
+                    if f.kind == "solar" and f.geom.geom_type == "Polygon":
+                        roof_panels.append(f.geom)
+                    elif f.geom.geom_type == "Point" and f.tags.get("man_made") in ("mast", "communications_tower", "tower", "flagpole"):
+                        roof_masts.append(f.geom)
+            except Exception:  # sin detalles de OSM los techos se llenan igual
+                pass
+        panel_tree = shapely.STRtree(roof_panels) if roof_panels else None
+        mast_tree = shapely.STRtree(roof_masts) if roof_masts else None
         for number, rec in enumerate(records):
             if rec.get("skip"):
                 continue
@@ -1412,6 +1428,11 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                     walls.add(np.column_stack([verts, np.full(len(verts), base)]), -layers.UP, idx.reshape(-1, 3)[:, ::-1].ravel(), np.full((len(verts), 2), 0.004), colour * 0.6)
             roof_cell = float(np.clip(math.sqrt(poly.area) / 10.0, 0.8, 3.0))
             units: list = []
+            roof_block = rooftops.blocker(feat.tags) if rise <= 0 and opts.roof_details else None
+            if roof_block is None and rise <= 0 and roof_gear is not None and rooftops.solar_covered(poly, roof_panels, panel_tree):
+                roof_block = "solar"
+            if roof_block:
+                details["roofs_kept_" + roof_block] = details.get("roofs_kept_" + roof_block, 0) + 1
             if rise > 0:
                 if rise >= 8.0:  # un hastial de varios pisos (o el costado de la punta de una torre) tiene ventanas
                     layers.add_roof_gables(walls, poly, profile, eave, colour, roof_cell, faces, facade=(bay_width, level_height))
@@ -1427,7 +1448,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                     details["parapets"] += 1
                 big = poly.area >= (350.0 if style in ("office", "retail", "institutional", "industrial") else 600.0)
                 parked = pieces is not None and pieces.counts.get("roof_parking")
-                if big and not parked and height >= (6.0 if style != "residential" else 12.0):
+                if big and not parked and not roof_block and height >= (6.0 if style != "residential" else 12.0):
                     units = layers.rooftop_units(poly, feat.osm_id, height, int(np.clip(poly.area / 500.0, 1, 5)))
                     if units:
                         gear = builder(home, material("Rooftop", roughness=0.7, metallic=0.2))
@@ -1437,9 +1458,14 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                         details["rooftop_units"] += len(units)
             if opts.roof_details and opts.facade_details and not lm and min_height <= 0:
                 extras = trim(home, material("BuildingTrim", roughness=0.85))
-                if rise <= 0:
+                if rise <= 0 and not roof_block and not (pieces is not None and pieces.counts.get("helipads")):
                     occupied = [(np.asarray(c), float(max(hu, hv))) for c, _, hu, hv, _ in units]
-                    details["roof_extras"] += layers.add_roof_extras(extras, poly, feat.osm_id, height, top, style, colour, occupied)
+                    details["roof_extras"] += layers.add_roof_extras(extras, poly, feat.osm_id, height, top, style, colour, occupied,
+                                                                     floors_here, instanced=roof_gear is not None)  # fmt: skip
+                    if roof_gear is not None:
+                        masted = mast_tree is not None and len(mast_tree.query(poly, predicate="contains")) > 0
+                        placed = rooftops.plan(poly, feat.osm_id, height, floors_here, style, veg.summary().get("climate"), occupied, not masted)
+                        details["roof_extras"] += roof_gear.add(home, placed, top)
                 elif homely and house_roof != "flat" and veg.summary().get("climate") not in WARM_CLIMATES and shape in ("gabled", "hipped") and _hash(feat.osm_id, 90) < 0.6:
                     details["chimneys"] += int(layers.add_chimney(extras, poly, profile, eave, feat.osm_id, colour * 0.85))
             crown = opts.roof_details and opts.night_lights and height >= 45.0
@@ -1533,6 +1559,9 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             prims = [(mesh, mat) for (ci, mat), mesh in sorted(trims.items(), key=lambda kv: kv[0]) if ci == index and not mesh.empty]
             if prims:
                 nodes.append(Node(f"Details_{chunk.name}", prims))
+        if roof_gear is not None and roof_gear.counts():
+            nodes.extend(roof_gear.nodes(material("RoofGear", roughness=0.6, metallic=0.3)))
+            details.update(roof_gear.counts())
         stats["building_details"] = details
         stats["iconic_buildings"] = icon_rows
         if brand_rows:

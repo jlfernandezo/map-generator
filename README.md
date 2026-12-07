@@ -374,6 +374,16 @@ los edificios de vivienda, equipos de aire, ductos, y tragaluces en fila en galp
 tiendas. Las casas con techo inclinado llevan chimenea, salvo en climas cálidos. Todo depende del
 uso, la altura y el identificador del edificio, y `--no-roof-details` lo quita.
 
+**Azoteas.** Los techos planos de edificios de 3 o más pisos, y los de comercio, oficinas y naves, llevan
+lo que se ve desde arriba en cualquier ciudad: estanques de agua sobre su atril en la vivienda (frecuentes
+en climas cálidos y secos, donde el agua llega con poca presión, y escasos donde hiela), baterías de
+equipos de aire acondicionado y extractores de hongo en oficinas y comercio, extractores en las naves,
+ductos, antenas de televisión y parabólicas, y desde 4 pisos la sala de máquinas del ascensor pegada a la
+caseta de la escalera. Son modelos chicos compartidos (nodos `RoofGear_*`, copias de un mismo modelo, se
+dejan de dibujar a 450 m) con un tope de 500 por tesela. No se ponen sobre un techo verde
+(`roof:material=grass`, `roof:garden`), con paneles solares (en la etiqueta o un área solar de OSM sobre él),
+con helipuerto o con estacionamiento en la azotea, ni junto a un mástil que OSM ya dibuja sobre el techo.
+
 **Pavimento.** A lo largo de las calles pavimentadas se reparten tapas de cámara, rejillas junto a la
 solera, parches de asfalto y grietas selladas (nodo `Decals`, una textura con transparencia). Se
 apagan con la regla `"decals": {"enabled": false}`.
