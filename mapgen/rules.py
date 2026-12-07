@@ -84,6 +84,11 @@ DEFAULT_RULES: dict = {
                    "rail_grade": 0.03, "road_grade": 0.06},
     "details": {"enabled": True, "osm": True, "max_headstones": 3000, "house_numbers": True},
     "occluders": {"enabled": True},
+    # Oclusión ambiental horneada (ver mapgen.occlusion): oscurece la base de los muros, los rincones entre volúmenes
+    # y bajo los aleros (en el color por vértice), y pone manchas de contacto en el suelo junto a edificios, bajo
+    # árboles y bajo puentes. Cada número es cuánto oscurece (0 = nada); "enabled": false lo apaga entero.
+    "ambient_occlusion": {"enabled": True, "walls": 0.4, "wall_height": 1.5, "corners": 0.45, "eaves": 0.18,
+                          "ground": 0.5, "halo_width": [0.8, 2.4], "trees": 0.35, "bridges": 0.45},
     "boats": {"enabled": True, "max": 400},
     "street_items": {"enabled": True, "generated_bins": True, "max": 600, "max_bikes": 200},
     "markings": {

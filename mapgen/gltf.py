@@ -168,6 +168,7 @@ VIEW_RANGES = {
     "Trees_shrub": (300.0, True),
     "ParkedCars": (450.0, True),
     "Boats": (700.0, True),
+    "ContactShadows": (600.0, False),  # manchas de oclusión en el suelo (mapgen.occlusion)
 }
 
 

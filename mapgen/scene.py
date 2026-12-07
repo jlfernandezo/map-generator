@@ -31,6 +31,7 @@ from . import quays as quay_walls
 from . import water as water_levels
 from . import rails as railways
 from . import earthworks, power, railgear
+from . import occlusion
 from . import signs as road_signs
 from .fetch import FetchError, Fetcher
 from .geo import Projection, meters_per_pixel
@@ -2711,6 +2712,12 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
         if prims:
             nodes.append(Node("PowerPlant", prims))
         stats.update({f"power_{k}": v for k, v in plant_counts.items() if v})
+
+    # ---- oclusión ambiental horneada: muros más oscuros abajo y en los rincones, manchas de contacto en el suelo
+    if occlusion.settings(rules)["enabled"]:
+        say(0.94, "Horneando la oclusión ambiental")
+        ao_spans = (list(streets.spans) + (list(railway.spans) if opts.rails else [])) if streets else []
+        stats["ambient_occlusion"] = occlusion.bake(nodes, records, tree_points, ao_spans, hf, streets, rules, material)
 
     # ---- exportación
     say(0.95, "Escribiendo el modelo")
