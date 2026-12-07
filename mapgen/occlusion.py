@@ -11,9 +11,16 @@ los puentes); no hay trazado de rayos 3D y el resultado es el mismo en cada corr
   Los muros vienen como un rectángulo de base a cornisa: se parten en franjas (piso, 0,5 m, 1,5 m y bajo el
   alero) y, solo donde la oclusión cambia a lo largo del muro, en columnas.
 * **Suelo**: una franja negra semitransparente pegada al suelo alrededor de cada edificio (halo de contacto),
-  una mancha difusa bajo cada árbol y una sombra a lo largo de los puentes y viaductos altos. Van en una
-  malla aparte (``ContactShadows``) con una textura de caída radial, así no dependen de lo fina que sea la
-  malla del terreno o de las calles; no proyectan sombra y se dejan de dibujar de lejos.
+  más oscura en la junta misma con la vereda; una mancha en cada rincón interior (esquinas entrantes de la
+  manzana y de los patios); una mancha difusa bajo cada árbol, del ancho de su copa; y una sombra a lo largo
+  de los puentes y viaductos altos. Van en una malla aparte (``ContactShadows``) con una textura de caída
+  radial, así no dependen de lo fina que sea la malla del terreno o de las calles; no proyectan sombra y se
+  dejan de dibujar de lejos.
+* **Objetos** (autos estacionados y en tránsito, paraderos, bancas, postes, quioscos, personas y el
+  mobiliario menor): una sombra de contacto bajo cada uno, un solo cuadrado por tipo de objeto, del tamaño de
+  lo que el objeto apoya en el suelo y con su mismo giro, que se instancia con las mismas copias del objeto
+  (sigue la pendiente si el objeto la sigue). Todas comparten un material con una textura de dos celdas:
+  caída redonda (postes, personas) y rectángulo de esquinas suaves (autos, bancas, paraderos).
 
 La intensidad de cada parte se ajusta en ``rules["ambient_occlusion"]`` y ``enabled: false`` lo apaga entero.
 """
@@ -27,7 +34,7 @@ import shapely
 from PIL import Image
 from shapely.geometry.polygon import orient
 
-from .gltf import MeshBuilder, Node
+from .gltf import MeshBuilder, Node, view_range
 
 DEFAULTS = {
     "enabled": True,
@@ -39,6 +46,9 @@ DEFAULTS = {
     "halo_width": [0.8, 2.4],  # ancho del halo (m): crece con la altura del edificio entre estos límites
     "trees": 0.35,  # mancha bajo los árboles
     "bridges": 0.45,  # sombra bajo puentes y viaductos
+    "seam": 0.3,  # oscuridad extra en la junta muro-vereda: el halo es más oscuro contra el muro y cae más rápido
+    "inner_corners": 0.35,  # mancha en los rincones interiores de manzanas y patios
+    "objects": 0.7,  # sombra de contacto bajo autos, mobiliario, postes y personas
 }
 
 FLOOR = 0.6  # el factor de un vértice nunca baja de esto (los efectos se multiplican)
@@ -62,6 +72,22 @@ def falloff_texture(size: int = 64) -> bytes:
     fall = np.clip(1.0 - r, 0.0, 1.0) ** 2
     rgba = np.zeros((size, size, 4), dtype=np.uint8)
     rgba[..., 3] = np.round(fall * 255).astype(np.uint8)
+    buf = io.BytesIO()
+    Image.fromarray(rgba).save(buf, format="PNG")
+    return buf.getvalue()
+
+
+def object_atlas(size: int = 64) -> bytes:
+    """PNG negro de dos celdas (``size`` × ``size`` cada una): a la izquierda la caída redonda, a la derecha un
+    rectángulo de núcleo parejo y bordes suaves (superelipse), para lo que apoya un rectángulo en el suelo."""
+    t = np.linspace(-1, 1, size)
+    x, y = np.meshgrid(t, t)
+    disc = np.clip(1.0 - np.hypot(x, y), 0.0, 1.0) ** 1.6
+    d = (np.abs(x) ** 4 + np.abs(y) ** 4) ** 0.25
+    rect = _smooth((1.0 - d) / 0.32)  # parejo hasta el 68 % y de ahí al borde: lo oscuro llega hasta la carrocería
+    rgba = np.zeros((size, 2 * size, 4), dtype=np.uint8)
+    rgba[:, :size, 3] = np.round(disc * 255)
+    rgba[:, size:, 3] = np.round(rect * 255)
     buf = io.BytesIO()
     Image.fromarray(rgba).save(buf, format="PNG")
     return buf.getvalue()
@@ -318,9 +344,13 @@ class _Spots:
         return out
 
 
-def _halo(spots: _Spots, poly, width: float) -> None:
-    """Franja alrededor del contorno: opaca contra el muro y transparente a ``width`` metros; abanicos en las esquinas."""
+def _halo(spots: _Spots, poly, width: float, mid_uv: float = HALO_MID) -> None:
+    """Franja alrededor del contorno: opaca contra el muro y transparente a ``width`` metros; abanicos en las esquinas.
+
+    ``mid_uv`` es el radio de textura de la fila intermedia: más que ``HALO_MID`` hace caer la sombra más rápido
+    entre el muro y esa fila (la junta queda oscura y el resto del halo como antes, ver ``seam_mid``)."""
     poly = orient(poly, 1.0)
+    tex = np.array([0.0, mid_uv, 1.0])
     for line in [poly.exterior, *poly.interiors]:
         ring = np.asarray(line.coords)[:-1, :2]
         if len(ring) < 3:
@@ -342,7 +372,7 @@ def _halo(spots: _Spots, poly, width: float) -> None:
             dist = rows * width
             xy = (along[None] + n[None, None] * np.maximum(dist, -0.05)[:, None, None]).reshape(-1, 2)
             xy[: pieces + 1] -= n * 0.05  # la primera fila entra un poco bajo el muro: sin rendija
-            uv = np.column_stack([np.full(len(xy), 0.5), np.repeat(0.5 + 0.5 * rows, pieces + 1)])
+            uv = np.column_stack([np.full(len(xy), 0.5), np.repeat(0.5 + 0.5 * tex, pieces + 1)])
             probe = (along[None] + n[None, None] * np.maximum(dist, 0.15)[:, None, None]).reshape(-1, 2)
             spots.add(xy, uv, _grid_tris(len(rows), pieces + 1), np.repeat(probe[:, None], PROBES, axis=1))
         # Esquinas salientes: el hueco entre las franjas de dos lados se llena con un abanico.
@@ -361,7 +391,7 @@ def _halo(spots: _Spots, poly, width: float) -> None:
             arc = np.column_stack([np.cos(ang), np.sin(ang)])
             bisector = (n0 + n1) / max(1e-6, float(np.linalg.norm(n0 + n1)))
             xy = np.vstack([ring[i], ring[i] + arc * width * HALO_MID, ring[i] + arc * width])
-            uv = np.vstack([[0.5, 0.5], 0.5 + 0.5 * HALO_MID * arc, 0.5 + 0.5 * arc])
+            uv = np.vstack([[0.5, 0.5], 0.5 + 0.5 * mid_uv * arc, 0.5 + 0.5 * arc])
             probe = np.vstack([ring[i] + bisector * 0.15, xy[1:]])
             k = np.arange(steps)
             m = steps + 1
@@ -412,25 +442,127 @@ def _deck(spots: _Spots, span, scale: float = 1.25) -> float:
     return total
 
 
+def seam_mid(ground: float, seam: float) -> tuple[float, float]:
+    """Intensidad del material del halo y radio de textura de su fila intermedia para que la junta con el muro
+    llegue a ``ground + seam`` y desde la fila intermedia hacia afuera el halo quede igual que con ``ground``."""
+    strength = min(0.98, ground + max(0.0, seam))
+    if strength <= 0:
+        return 0.0, HALO_MID
+    return strength, float(1.0 - (1.0 - HALO_MID) * np.sqrt(ground / strength))
+
+
+def inner_corners(polys: list, widths: list, min_edge: float = 1.0) -> list[tuple[float, float, float]]:
+    """Rincones interiores: vértices entrantes del contorno de las manzanas (las plantas unidas, así un rincón
+    entre dos edificios vecinos cuenta y un muro medianero no) y todas las esquinas de los patios.
+
+    Devuelve (x, y, radio, ángulo inicial, abertura) con el radio de la mancha (1,6 veces el ancho del halo del
+    edificio más ancho que toca el rincón, y un tercio más dentro de un patio, que recibe aún menos cielo) y el
+    sector abierto del rincón, de la dirección de vuelta por el muro de llegada a la del muro de salida."""
+    if not polys:
+        return []
+    merged = shapely.union_all([shapely.make_valid(p).buffer(0.05, join_style="mitre") for p in polys]).simplify(0.15)
+    tree = shapely.STRtree(polys)
+    out = []
+    for part in getattr(merged, "geoms", [merged]):
+        if part.geom_type != "Polygon" or part.is_empty:
+            continue
+        part = orient(part, 1.0)
+        for ring, patio in [(part.exterior, False)] + [(r, True) for r in part.interiors]:
+            pts = np.asarray(ring.coords)[:-1, :2]
+            if len(pts) < 3:
+                continue
+            prev, nxt = pts - np.roll(pts, 1, axis=0), np.roll(pts, -1, axis=0) - pts
+            lp, ln = np.linalg.norm(prev, axis=1), np.linalg.norm(nxt, axis=1)
+            cross = prev[:, 0] * nxt[:, 1] - prev[:, 1] * nxt[:, 0]
+            sin = cross / np.maximum(lp * ln, 1e-9)
+            # Entrante (el contorno gira a la derecha con el edificio a la izquierda), de 30° a 150°.
+            for i in np.flatnonzero((sin < -0.5) & (lp > min_edge) & (ln > min_edge)):
+                x, y = (float(v) for v in pts[i])
+                near = tree.query(shapely.Point(x, y).buffer(0.5))
+                width = max((widths[int(k)] for k in near), default=float(np.mean(widths)))
+                start = float(np.arctan2(-prev[i, 1], -prev[i, 0]))
+                sweep = float(np.arctan2(-sin[i], float(-(prev[i] @ nxt[i])) / max(lp[i] * ln[i], 1e-9)))
+                out.append((x, y, width * 1.6 * (1.33 if patio else 1.0), start, sweep))
+    return out
+
+
+def _wedge(spots: _Spots, centre, radius: float, start: float, sweep: float, margin: float = 0.25) -> None:
+    """Mancha en abanico: solo el sector abierto de un rincón (más un margen que queda bajo los muros)."""
+    a = start - margin + np.linspace(0.0, sweep + 2 * margin, max(2, int(np.ceil((sweep + 2 * margin) / (np.pi / 6)))) + 1)
+    arc = np.column_stack([np.cos(a), np.sin(a)])
+    m = len(a)
+    unit = np.vstack([[0.0, 0.0], arc * 0.5, arc])
+    xy = np.asarray(centre, np.float64)[None] + unit * radius
+    k = np.arange(m - 1)
+    tri = [np.stack([np.zeros(m - 1, int), 1 + k, 2 + k], axis=1), np.stack([1 + k, 1 + m + k, 2 + m + k, 1 + k, 2 + m + k, 2 + k], axis=1)]
+    toward = np.asarray(centre, np.float64)[None, None] + unit[:, None] * radius * np.array([0.0, 0.3, 0.6, 1.0])[None, :, None]
+    # El centro está en la esquina misma: mira el suelo un poco hacia adentro del sector.
+    mid = start + sweep / 2
+    toward[0] = np.asarray(centre, np.float64) + np.array([np.cos(mid), np.sin(mid)]) * 0.15
+    spots.add(xy, 0.5 + 0.5 * unit, np.concatenate([t.reshape(-1) for t in tri]), toward)
+
+
+def tree_crowns(nodes: list) -> list[tuple[float, float, float, bool]]:
+    """(x, y, radio de copa, ¿matorral?) de cada copia de los nodos ``Trees_*``: el radio sale del modelo, medido
+    en la copa (la mitad de arriba), por la escala horizontal de la copia."""
+    out = []
+    cache: dict = {}
+    for node in nodes:
+        if not node.name.startswith("Trees_") or node.instances is None or not len(node.instances):
+            continue
+        key = tuple(id(m) for m, _ in node.primitives)
+        if key not in cache:
+            pts = [m.arrays()[0] for m, _ in node.primitives if not m.empty]
+            if not pts:
+                continue
+            pts = np.vstack(pts)
+            z0, z1 = float(pts[:, 2].min()), float(pts[:, 2].max())
+            crown = pts[pts[:, 2] >= z0 + 0.4 * (z1 - z0)]
+            cache[key] = float(np.percentile(np.hypot(crown[:, 0], crown[:, 1]), 95)) if len(crown) else 0.0
+        reach = cache[key]
+        if reach <= 0:
+            continue
+        shrub = node.name.startswith("Trees_shrub")
+        for row in np.asarray(node.instances, np.float64):
+            out.append((float(row[0]), float(row[1]), float(reach * row[4]), shrub))
+    return out
+
+
+def _tree_radius(tree) -> float:
+    """Radio de la mancha bajo un árbol: el de su copa si se conoce (5.º campo), si no según el alto."""
+    if len(tree) > 4 and tree[4] is not None:
+        return float(np.clip(tree[4] * (1.1 if tree[3] else 1.0), 0.4, 9.0))
+    height, shrub = float(tree[2]), bool(tree[3])
+    return float(np.clip(0.7 * height, 0.5, 1.6) if shrub else np.clip(0.36 * height, 1.2, 6.0))
+
+
 def contact_nodes(records: list, tops: list, trees: list, spans: list, terrain, offset, deck_offset, cfg: dict, material) -> tuple[list, dict]:
-    """Nodos con las manchas de contacto. ``material(nombre, intensidad)`` da el índice del material de cada clase."""
+    """Nodos con las manchas de contacto. ``material(nombre, intensidad)`` da el índice del material de cada clase.
+
+    ``trees``: (x, y, alto, ¿matorral?) y, si se conoce, el radio de la copa como quinto campo."""
     nodes, stats = [], {}
     low, high = (float(v) for v in cfg["halo_width"])
     groups = []
+    widths = [float(np.clip(0.6 + 0.08 * float(rec["height"]), low, high)) for rec in records]
     if float(cfg["ground"]) > 0:
         halo = _Spots()
-        for rec, top in zip(records, tops):
-            height = float(rec["height"])
-            width = float(np.clip(0.6 + 0.08 * height, low, high))
+        strength, mid = seam_mid(float(cfg["ground"]), float(cfg.get("seam", 0.0)))
+        for rec, width in zip(records, widths):
             for part in getattr(rec["poly"], "geoms", [rec["poly"]]):
-                _halo(halo, part, width)
-        groups.append(("ContactShadows_Buildings", halo, float(cfg["ground"]), offset))
+                _halo(halo, part, width, mid)
+        groups.append(("ContactShadows_Buildings", halo, strength, offset))
         stats["building_halos"] = len(records)
+    if float(cfg.get("inner_corners", 0.0)) > 0 and records:
+        corners = _Spots()
+        found = inner_corners([rec["poly"] for rec in records], widths)
+        for x, y, radius, start, sweep in found:
+            _wedge(corners, (x, y), radius, start, sweep)
+        groups.append(("ContactShadows_Corners", corners, float(cfg["inner_corners"]), offset))
+        stats["inner_corners"] = len(found)
     if float(cfg["trees"]) > 0 and trees:
         under = _Spots()
-        for x, y, height, shrub in trees:
-            radius = float(np.clip(0.7 * height, 0.5, 1.6) if shrub else np.clip(0.36 * height, 1.2, 6.0))
-            _disc(under, (x, y), radius)
+        for tree in trees:
+            _disc(under, (tree[0], tree[1]), _tree_radius(tree))
         groups.append(("ContactShadows_Trees", under, float(cfg["trees"]), offset))
         stats["tree_spots"] = len(trees)
     if float(cfg["bridges"]) > 0 and spans:
@@ -443,6 +575,149 @@ def contact_nodes(records: list, tops: list, trees: list, spans: list, terrain, 
         if not mesh.empty:
             nodes.append(Node(name, [(mesh, material(name, min(0.98, strength)))]))
     return nodes, stats
+
+
+# ---- sombras de contacto de los objetos: un cuadrado por tipo, instanciado con las copias del objeto
+
+# Nombre del nodo del objeto (exacto o seguido de «_») -> (forma de la mancha, margen en metros alrededor de lo
+# que el objeto apoya en el suelo). «disc» usa la celda redonda del atlas, «box» la rectangular.
+OBJECT_SHADOWS = {
+    "ParkedCars": ("box", 0.45),
+    "Traffic": ("box", 0.45),
+    "BusShelters": ("box", 0.35),
+    "Benches": ("box", 0.25),
+    "Kiosks": ("box", 0.3),
+    "PostBoxes": ("box", 0.2),
+    "BikeParking": ("box", 0.2),
+    "WasteBins": ("disc", 0.2),
+    "DrinkingFountains": ("disc", 0.2),
+    "Lamps": ("disc", 0.3),
+    "SignPoles": ("disc", 0.22),
+    "TrafficLights": ("disc", 0.3),
+    "PowerPoles": ("disc", 0.35),
+    "PowerTowers": ("box", 0.5),
+    "Bollards": ("disc", 0.12),
+    "Pedestrians": ("disc", 0.22),
+}
+BASE_BAND = (0.4, 0.35, 1.0)  # lo que apoya en el suelo: bajo max(0,4 m, 35 % del alto), sin pasar de 1 m
+
+
+def object_kind(name: str) -> str | None:
+    for key in OBJECT_SHADOWS:
+        if name == key or name.startswith(key + "_"):
+            return key
+    return None
+
+
+def base_box(meshes) -> tuple[float, float, float, float, float]:
+    """(x0, x1, y0, y1, z0) en coordenadas del modelo de lo que apoya en el suelo: lo que queda bajo una franja
+    que crece con el alto del objeto (ruedas y carrocería baja de un auto, el fuste de un farol sin su brazo,
+    los pilares de un paradero sin su techo). ``z0`` es el suelo del modelo: su origen (los modelos se
+    apoyan en z = 0, aunque un poste se entierre o las ruedas queden a ras), o su punto más bajo si el modelo
+    entero flota más de 15 cm sobre su origen."""
+    pts = np.vstack([m.arrays()[0] for m in meshes if not m.empty])
+    z0, z1 = float(pts[:, 2].min()), float(pts[:, 2].max())
+    z0 = z0 if z0 > 0.15 else 0.0
+    low, share, cap = BASE_BAND
+    band = min(cap, max(low, share * (z1 - z0)))
+    foot = pts[pts[:, 2] <= z0 + band]
+    if not len(foot):
+        foot = pts
+    return float(foot[:, 0].min()), float(foot[:, 0].max()), float(foot[:, 1].min()), float(foot[:, 1].max()), z0
+
+
+def shadow_quad(meshes, shape: str, pad: float) -> MeshBuilder:
+    """Cuadrado horizontal, hacia arriba, bajo lo que el objeto apoya en el suelo, con ``pad`` metros de margen
+    (redondo: un cuadrado con el lado del círculo que lo cubre) y la celda del atlas de su forma."""
+    x0, x1, y0, y1, z0 = base_box(meshes)
+    cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
+    hx, hy = (x1 - x0) / 2 + pad, (y1 - y0) / 2 + pad
+    if shape == "disc":
+        hx = hy = max(hx, hy)
+    pos = np.array([[cx - hx, cy - hy], [cx + hx, cy - hy], [cx + hx, cy + hy], [cx - hx, cy + hy]])
+    u0 = 0.0 if shape == "disc" else 0.5
+    uv = np.array([[u0, 1.0], [u0 + 0.5, 1.0], [u0 + 0.5, 0.0], [u0, 0.0]])
+    mesh = MeshBuilder()
+    mesh.add(np.column_stack([pos, np.full(4, z0 + LIFT)]), np.tile([0.0, 0.0, 1.0], (4, 1)), np.array([0, 1, 2, 0, 2, 3]), uv, None)
+    return mesh
+
+
+MAX_RAISE = 0.3  # lo más que se sube una sombra para quedar sobre la calzada o la vereda (más es otro piso)
+
+
+def raise_to_surface(rows: np.ndarray, box, surface) -> np.ndarray:
+    """Copias con la z subida lo justo para que la sombra no quede bajo el pavimento: el objeto se apoya en el
+    terreno, pero la calzada y la vereda van unos centímetros encima. Se mira el suelo en el centro y las cuatro
+    esquinas de lo que el objeto apoya (no del margen, que puede caer sobre una solera)."""
+    x0, x1, y0, y1 = box
+    local = np.array([[(x0 + x1) / 2, (y0 + y1) / 2], [x0, y0], [x1, y0], [x1, y1], [x0, y1]])
+    c, sn = np.cos(rows[:, 3])[:, None], np.sin(rows[:, 3])[:, None]
+    lx, ly = local[None, :, 0] * rows[:, 4:5], local[None, :, 1] * rows[:, 4:5]
+    dx, dy = c * lx - sn * ly, sn * lx + c * ly
+    px, py = rows[:, 0:1] + dx, rows[:, 1:2] + dy
+    floor = np.asarray(surface(px.ravel(), py.ravel()), np.float64).reshape(px.shape)
+    plane = rows[:, 2:3] + (rows[:, 6:7] * dx + rows[:, 7:8] * dy if rows.shape[1] >= 8 else 0.0)
+    out = rows.copy()
+    out[:, 2] += np.clip((floor - plane).max(axis=1), 0.0, MAX_RAISE)
+    return out
+
+
+def object_shadows(nodes: list, cfg: dict, material, surface=None) -> tuple[list, dict]:
+    """Nodos ``ContactShadows_Objects_*``: una sombra bajo cada copia de los objetos de ``OBJECT_SHADOWS``.
+
+    Un cuadrado por tipo de objeto (los nodos del mismo tipo con el mismo apoyo lo comparten) con las mismas
+    copias del objeto (posición, giro, escala horizontal y pendiente), y un único material para todos.
+    Los semáforos, que van como nodos propios, se toman de sus hijos. ``material(nombre, intensidad)``;
+    ``surface(x, y)``, si se da, la altura del pavimento (ver ``raise_to_surface``)."""
+    strength = float(cfg.get("objects", 0.0))
+    if strength <= 0:
+        return [], {}
+    found: dict[tuple, list] = {}
+    quads: dict[tuple, MeshBuilder] = {}
+
+    def take(kind: str, prims, rows: np.ndarray) -> None:
+        meshes = [m for m, _ in prims if not m.empty]
+        if not meshes or not len(rows):
+            return
+        shape, pad = OBJECT_SHADOWS[kind]
+        quad = shadow_quad(meshes, shape, pad)
+        key = (kind, *np.round(quad.arrays()[0][[0, 2]].ravel(), 2))
+        quads.setdefault(key, quad)
+        full = np.zeros((len(rows), 8))
+        full[:, : min(8, rows.shape[1])] = rows[:, :8]
+        full[:, 5] = 1.0  # el cuadrado no crece con el alto del objeto (los postes de señales se estiran así)
+        if surface is not None:
+            full = raise_to_surface(full, base_box(meshes)[:4], surface)
+        found.setdefault(key, []).append(full)
+
+    for node in nodes:
+        kind = object_kind(node.name)
+        if kind is None:
+            continue
+        if node.instances is not None:
+            take(kind, node.primitives, np.asarray(node.instances, np.float64))
+        else:
+            placed = [child for child in node.children if child.placement is not None and child.primitives]
+            for child in placed:
+                x, y, z, yaw = child.placement
+                take(kind, child.primitives, np.array([[x, y, z, yaw, 1.0, 1.0]]))
+    if not found:
+        return [], {}
+    mat = material("ContactShadows_Objects", min(0.98, strength))
+    out, counts = [], {}
+    numbers: dict[str, int] = {}
+    for key, parts in found.items():
+        kind = key[0]
+        rows = np.vstack(parts)
+        if not np.any(rows[:, 6:8]):
+            rows = rows[:, :6]
+        number = numbers.get(kind, 0)
+        numbers[kind] = number + 1
+        name = f"ContactShadows_Objects_{kind}" + (f"_{number}" if number else "")
+        # La distancia de dibujo también en el nodo que agrupa las copias, si al exportar se reparten en grupos.
+        out.append(Node(name, [(quads[key], mat)], rows, extras=view_range(name)))
+        counts[kind] = counts.get(kind, 0) + len(rows)
+    return out, {"object_shadows": dict(sorted(counts.items()))}
 
 
 def bake(nodes: list, records: list, tree_points: list, spans: list, hf, streets, rules: dict, material) -> dict:
@@ -475,10 +750,15 @@ def bake(nodes: list, records: list, tree_points: list, spans: list, hf, streets
                     touched += shade_walls(mesh, grid, terrain, cfg)
         stats["wall_vertices"] = touched
     if streets is not None:
-        offset = streets.ground_offset
         from dataclasses import replace
 
-        deck_offset = replace(streets, spans=[]).ground_offset  # bajo un puente manda el suelo, no el tablero
+        from .streets import ROAD_OFFSET
+
+        # La calzada va ROAD_OFFSET sobre el terreno y ``ground_offset`` no lo cuenta: sin esto las manchas quedan
+        # bajo el pavimento de la calle (en el pasto quedan esos centímetros más arriba, sin que se note).
+        bare, bare_deck = streets.ground_offset, replace(streets, spans=[]).ground_offset  # bajo un puente manda el suelo
+        offset = lambda x, y: np.maximum(bare(x, y), ROAD_OFFSET)  # noqa: E731
+        deck_offset = lambda x, y: np.maximum(bare_deck(x, y), ROAD_OFFSET)  # noqa: E731
     else:
         offset = deck_offset = lambda x, y: np.zeros(len(np.atleast_1d(x)))
     texture = falloff_texture()
@@ -486,9 +766,19 @@ def bake(nodes: list, records: list, tree_points: list, spans: list, hf, streets
     def spot_material(name: str, strength: float) -> int:
         return material(name, color=(0.0, 0.0, 0.0, strength), image=texture, image_mime="image/png", roughness=1.0)
 
+    def object_material(name: str, strength: float) -> int:
+        return material(name, color=(0.0, 0.0, 0.0, strength), image=object_atlas(), image_mime="image/png", roughness=1.0)
+
     grounded = [(rec, top) for rec, top in zip(built, tops) if float(rec.get("min_height") or 0.0) <= 0.0]
-    trees = [(float(row[0]), -float(row[2]), float(row[3]), row[4] == "shrub") for row in tree_points]
+    # Bajo los árboles, del ancho de la copa de cada copia; sin nodos de árboles, según el alto del JSON.
+    trees = tree_crowns(nodes)
+    if trees:
+        trees = [(x, y, 0.0, shrub, radius) for x, y, radius, shrub in trees]
+    else:
+        trees = [(float(row[0]), -float(row[2]), float(row[3]), row[4] == "shrub") for row in tree_points]
     extra, found = contact_nodes([r for r, _ in grounded], [t for _, t in grounded], trees, spans, terrain, offset, deck_offset, cfg, spot_material)
-    nodes.extend(extra)
+    objects, counted = object_shadows(nodes, cfg, object_material, lambda x, y: terrain(x, y) + deck_offset(x, y))
+    nodes.extend(extra + objects)
     stats.update(found)
+    stats.update(counted)
     return stats

@@ -514,6 +514,20 @@ apaga. Como ya viene en el modelo, también se ve con *Mobile* y *Compatibility*
 la SSAO de Godot queda más corta y suave, para el detalle fino, y no oscurece doble. En Santiago centro
 (radio 250 m) suma unos 2,6 MB (de 25,1 a 27,7) y 70 mil triángulos.
 
+**Sombras de contacto.** Además del halo, lo que toca el suelo queda asentado: bajo cada auto (estacionado
+o en tránsito), paradero, banca, quiosco, farol, poste de señal, semáforo, poste eléctrico, basurero,
+bicicletero y persona va una sombra suave (nodos `ContactShadows_Objects_*`). Es un solo cuadrado por tipo
+de objeto, del tamaño de lo que el objeto apoya en el suelo (las ruedas y la carrocería baja de un auto, el
+fuste de un farol sin su brazo, los pilares de un paradero sin su techo) más un margen, instanciado con las
+mismas copias que el objeto: mismo giro, escala y pendiente, y apenas sobre la calzada o la vereda. Todas
+usan un material con una textura de dos celdas (caída redonda para postes y personas, rectángulo de núcleo
+parejo para autos y bancas) y se dejan de dibujar a la misma distancia que su objeto. El halo de los
+edificios es más oscuro en la junta misma con la vereda (`seam`) sin cambiar más afuera ni sumar
+vértices; cada rincón interior de una manzana o de un patio lleva una mancha en abanico (`inner_corners`,
+más grande dentro de los patios); y la mancha bajo cada árbol toma el ancho de su copa. Las intensidades van
+en `ambient_occlusion` (`objects`, `seam`, `inner_corners`; 0 apaga cada parte). En Santiago centro (radio
+250 m, con autos, tránsito y peatones) suma 0,5 MB (de 41,5 a 42,0).
+
 ### Suelo, pasto y plazas
 
 ![Plaza, calle y prado con la variación del suelo, las matas de pasto y el adoquinado de plaza](docs/calidad.jpg)

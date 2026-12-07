@@ -158,9 +158,11 @@ DEFAULT_RULES: dict = {
     "occluders": {"enabled": True},
     # Oclusión ambiental horneada (ver mapgen.occlusion): oscurece la base de los muros, los rincones entre volúmenes
     # y bajo los aleros (en el color por vértice), y pone manchas de contacto en el suelo junto a edificios, bajo
-    # árboles y bajo puentes. Cada número es cuánto oscurece (0 = nada); "enabled": false lo apaga entero.
+    # árboles, bajo puentes, en los rincones interiores y bajo autos, mobiliario, postes y personas. Cada número es
+    # cuánto oscurece (0 = nada); "enabled": false lo apaga entero.
     "ambient_occlusion": {"enabled": True, "walls": 0.4, "wall_height": 1.5, "corners": 0.45, "eaves": 0.18,
-                          "ground": 0.5, "halo_width": [0.8, 2.4], "trees": 0.35, "bridges": 0.45},
+                          "ground": 0.5, "halo_width": [0.8, 2.4], "trees": 0.35, "bridges": 0.45,
+                          "seam": 0.3, "inner_corners": 0.35, "objects": 0.7},
     "boats": {"enabled": True, "max": 400},
     "street_items": {"enabled": True, "generated_bins": True, "max": 600, "max_bikes": 200},
     "markings": {
