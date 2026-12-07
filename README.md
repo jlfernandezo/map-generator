@@ -360,8 +360,8 @@ Además:
   por lo que deja pasar cada vidrio: brilla el cielo raso y la lámpara, los muebles tapan, una cortina se
   ve suave y una persiana casi nada; cada ventana encendida tiene su intensidad y su tono, y en las casas
   alguna queda en la penumbra azul de la tele.
-- **Planta baja propia.** En vivienda, puerta y ventanas con reja (y portón de cochera en las casas);
-  en oficinas, un acceso vidriado. Donde OSM dice que hay comercio siguen yendo las vitrinas.
+- **Planta baja propia.** En vivienda, puerta y ventanas (con o sin reja, ver abajo); en oficinas, un
+  acceso vidriado. Donde OSM dice que hay comercio siguen yendo las vitrinas.
 - **Molduras de verdad.** Cornisa bajo el techo plano de los edificios de estilo clásico y una faja
   sobre la planta baja.
 - **Balcones** con losa y baranda en los edificios de puertas-ventana, salvo contra el edificio vecino.
@@ -376,6 +376,27 @@ edificio vecino no llevan ventanas: lo que asoma sobre el vecino más bajo es un
 con parches o de ladrillo, con la textura repetida cada 4 m en vez de estirada. No cuentan como vecinos
 los techos sueltos (portales, cobertizos), los cuerpos en altura ni los contornos que se montan, porque
 eso suele ser un dato mal dibujado.
+
+**Primer piso creíble** (`mapgen/groundfloor.py`, reglas `ground_floor`). Llevan vitrinas los edificios
+con un local en OSM (`shop`, comida, banco, o un punto de esos adentro) y también los que tienen una oficina
+o un servicio que atiende a la calle (corredora de propiedades, notaría, correo, casa de cambio, dentista;
+cualquier `office` con `level=0`); un punto con `level` de 1 o más está arriba y no cuenta. Un edificio de
+uso mixto (`building:use=mixed`, `residential;retail`…) que da de frente a una avenida o calle importante
+(`trunk` a `tertiary`), y algunos edificios de departamentos de tres pisos o más dentro de un suelo
+`landuse=commercial`/`retail` frente a una de ellas, también tienen locales abajo (las fracciones,
+deterministas por `osm_id`, son `mixed_use_share` y `commercial_zone_share`). Qué muro da a qué se decide
+mirando de frente desde cada muro: a la avenida, a otra calle o plaza, o atrás (patio interior, fondo del
+sitio, medianera); lo que da a un patio nunca lleva vitrina, letrero ni toldo. Una parte de los zócalos
+(`closed_shutters`, 25 %) usa la lámina hermana con dos cortinas metálicas bajadas hasta el suelo, que de
+noche no se encienden; los locales sin letrero llevan a veces toldos de colores sobre una o dos vitrinas
+de los muros a la calle (`awnings`). En vivienda, las rejas de ventanas y puerta van según el país
+(`country_styles.<país>.window_bars`, la fracción de casas con rejas: alta en buena parte de América Latina
+y Sudáfrica, baja en el norte de Europa, Norteamérica y Japón; un país sin dato usa 0,35). El portón de
+garaje ya no viene pintado en la lámina: va como una pieza aparte (una sola lámina compartida de cuatro
+portones: seccional, cortina enrollable, madera y plancha) donde un acceso `service=driveway` llega a la
+casa, centrado en un módulo de la planta baja; en un `building=garages` hay uno por box, y donde el barrio
+no tiene accesos dibujados, una fracción de las casas (`garage_share`) tiene uno en su muro más largo a la
+calle. Todo usa láminas compartidas: no hay texturas por edificio.
 
 **Techos sueltos.** Un `building=roof` o `building=carport` (un andén techado, una cochera, una bencinera)
 no tiene muros: si OSM no da su `min_height`, se dibuja como una losa de 40 cm sobre lo más alto del suelo

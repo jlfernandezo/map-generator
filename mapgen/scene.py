@@ -40,6 +40,7 @@ from . import grime
 from . import occlusion
 from . import signs as road_signs
 from . import signage as road_signage
+from . import groundfloor
 from .fetch import FetchError, Fetcher
 from .geo import Projection, meters_per_pixel
 from .gltf import Material, MeshBuilder, Node, bake_instances, load_glb, split_node, write_glb
@@ -819,21 +820,24 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                 glow = dict(emissive=(1.0, 1.0, 1.0), emissive_image=textures.floodlit(image, windows) if floodlit else windows)
             return material(name, image=image, repeat=True, roughness=roughness, metallic=metallic, **relief, **glow)
 
-        def ground_floor_material(kind: str) -> int:
+        def ground_floor_material(kind: str, bars: bool = True, gate: bool = True) -> int:
             name = {"office": "Facade_Lobby", "house": "Facade_Ground_House", "house_shutters": "Facade_Ground_House_2"}.get(kind, "Facade_Ground")
+            if kind != "office":  # variantes del primer piso (ver mapgen.groundfloor): sin rejas, sin portón pintado
+                name += ("" if bars else "_Open") + ("" if gate or kind == "residential" else "_NoGate")
             if name not in named:
-                sheet = facades.ground_floor(kind)
+                sheet = facades.ground_floor(kind, bars=bars, gate=gate)
                 return material(name, image=sheet.color, normal_image=sheet.normal, orm_image=sheet.orm, repeat=True, roughness=1.0, metallic=1.0)
             return named[name]
 
-        def shopfront_material() -> int:
-            if "Facade_Shopfront" in named:
-                return named["Facade_Shopfront"]
+        def shopfront_material(closed: bool = False) -> int:
+            if "Facade_Shopfront" + ("_Closed" if closed else "") in named:
+                return named["Facade_Shopfront" + ("_Closed" if closed else "")]
             if opts.facade_details:
                 # Vitrinas con relieve y un tablero liso arriba, donde van los letreros con el nombre de cada local.
-                sheet, lit = facades.shopfront()
+                # ``closed``: la misma fila con cortinas metálicas bajadas (ver mapgen.groundfloor).
+                sheet, lit = facades.shopfront(closed)
                 glow = dict(emissive=(1.0, 1.0, 1.0), emissive_image=lit, emissive_strength=1.6) if opts.night_lights else {}
-                return material("Facade_Shopfront", image=sheet.color, normal_image=sheet.normal, orm_image=sheet.orm, repeat=True,
+                return material("Facade_Shopfront" + ("_Closed" if closed else ""), image=sheet.color, normal_image=sheet.normal, orm_image=sheet.orm, repeat=True,
                                 roughness=1.0, metallic=1.0, **glow)  # fmt: skip
             glow = dict(emissive=(1.0, 1.0, 1.0), emissive_image=textures.shopfront_glow(), emissive_strength=1.6) if opts.night_lights else {}
             return material("Facade_Shopfront", image=textures.facade_shopfront(), repeat=True, roughness=0.5, **glow)
@@ -881,7 +885,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
         # Los puntos con nombre no pasan por ``parse_osm`` (no son geometría del mapa): se leen de la respuesta misma.
         shop_nodes, anchor_areas = [], []
         for el in osm.get("elements", []):
-            if el.get("type") == "node" and "lat" in el and layers.is_retail(el.get("tags") or {}):
+            if el.get("type") == "node" and "lat" in el and groundfloor.street_trade(el.get("tags") or {}):
                 px, py = proj.to_local(el["lat"], el["lon"])
                 shop_nodes.append(Feature("shop", Point(float(px), float(py)), el["tags"], int(el.get("id", 0))))
             elif el.get("type") == "way" and el.get("geometry") and brands.is_anchor(el.get("tags") or {}) and not (el.get("tags") or {}).get("building"):
@@ -896,6 +900,42 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             hit_pt, hit_rec = shapely.STRtree(footprints).query(shop_points, predicate="dwithin", distance=1.5)
             with_shop.update(int(i) for i in hit_rec)
         footprint_tree = shapely.STRtree(footprints)
+
+        # Primer piso (ver mapgen.groundfloor): calles importantes, suelo comercial, accesos vehiculares y rejas del país.
+        ground_rules = groundfloor.settings(rules)
+        ground_on = bool(ground_rules["enabled"]) and opts.facade_details
+        ground_ctx: dict = {}
+        if ground_on:
+            major_ways = [f.geom for f in features if f.kind == "road" and f.tags.get("highway") in groundfloor.MAJOR_STREETS
+                          and f.tags.get("tunnel") not in ("yes", "building_passage")]  # fmt: skip
+            ground_ctx["major"] = unary_union(major_ways).buffer(1.0) if major_ways else None
+            zones = [f.geom for f in features if f.kind == "landuse" and f.tags.get("landuse") in groundfloor.COMMERCIAL_LANDUSE]
+            ground_ctx["zone"] = unary_union(zones) if zones else None
+            for key in ("major", "zone"):
+                if ground_ctx[key] is not None:
+                    shapely.prepare(ground_ctx[key])
+            drives = [f.geom for f in features if f.kind == "road" and f.tags.get("highway") == "service" and f.tags.get("service") == "driveway"]
+            ground_ctx["drives"] = drives
+            ground_ctx["drive_tree"] = shapely.STRtree(drives) if drives else None
+            ground_ctx["bars"] = groundfloor.bars_share(rules)
+            ground_ctx["garages"] = 0
+
+        def ground_neighbours(number: int, poly) -> list:
+            return [records[int(j)]["poly"] for j in footprint_tree.query(poly.buffer(groundfloor.FRONT_REACH)) if int(j) != number
+                    and records[int(j)]["min_height"] <= 0 and records[int(j)]["feat"].kind == "building"]  # fmt: skip
+
+        def ground_becomes_shop(number: int, feat, poly, style: str, floors: int) -> bool:
+            """¿Un edificio sin local en OSM tiene igual vitrinas? Uso mixto o departamentos en suelo comercial, frente a una avenida."""
+            if not ground_on or ground_ctx.get("major") is None:
+                return False
+            in_zone = ground_ctx["zone"] is not None and ground_ctx["zone"].contains(poly.representative_point())
+            if not groundfloor.mixed_use(feat.tags) and not (in_zone and floors >= 3):
+                return False
+            if not ground_ctx["major"].intersects(poly.buffer(groundfloor.FRONT_REACH)):
+                return False
+            walls = groundfloor.facing_walls(poly, ground_ctx["major"], ground_neighbours(number, poly))
+            fronts = any(w[2] for w in walls)
+            return groundfloor.ground_use(feat.tags, style, floors, feat.osm_id, fronts_major=fronts, commercial_zone=in_zone, rules=ground_rules) == "shop"
 
         # Letreros: un local con nombre (punto dentro del edificio, o el edificio mismo) lleva el suyo sobre la vitrina.
         shop_signs: dict[int, list] = {}
@@ -1124,6 +1164,63 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             cy = min(n_chunks - 1, max(0, int((y + r) / chunk_len)))
             return cy * n_chunks + cx
 
+        def add_garages(number: int, rec: dict, poly, home: int, ref: float, top_free: float, blind, bay: float) -> None:
+            """Portones de garaje donde llega un acceso vehicular (o, sin accesos en el mapa, en algunas casas): una
+            sola lámina compartida para todos (ver mapgen.groundfloor)."""
+            feat = rec["feat"]
+            tree, drives = ground_ctx["drive_tree"], []
+            near = False
+            if tree is not None:
+                drives = [ground_ctx["drives"][int(j)] for j in tree.query(poly.buffer(groundfloor.DRIVEWAY_REACH))]
+                near = len(tree.query(poly.buffer(150.0))) > 0  # el barrio tiene accesos dibujados: no se inventan
+            own_garage = feat.tags.get("building") in groundfloor.GARAGE_BUILDINGS
+            fallback = 1.0 if own_garage else (0.0 if near else float(ground_rules["garage_share"]))
+            if not drives and fallback <= 0:
+                return
+            walls = groundfloor.wall_fronts(poly, public_space, None, ground_neighbours(number, poly))
+            spots = groundfloor.garage_spots(poly, walls, drives, feat.osm_id, row=feat.tags.get("building") == "garages", fallback=fallback, closed=blind,
+                                               bay=bay if rec.get("ground_kind") else None)  # fmt: skip
+            if not spots:
+                return
+            if "GarageDoors" not in named:
+                sheet = facades.garage_doors()
+                material("GarageDoors", image=sheet.color, normal_image=sheet.normal, orm_image=sheet.orm, roughness=1.0, metallic=1.0)
+            doors = trim(home, named["GarageDoors"])
+            kind = groundfloor.garage_style(feat.osm_id)
+            tint = np.full(3, 0.86 + 0.14 * _hash(feat.osm_id, 71), dtype=np.float32)
+            for centre, along, out, wide in spots:
+                if ground_ctx["garages"] >= int(ground_rules["max_garages"]):
+                    break
+                ends = np.array([centre - along * wide / 2, centre, centre + along * wide / 2])
+                z0 = float(np.min(hf.sample(ends[:, 0], ends[:, 1])))
+                z0 = max(z0, ref - 1.0)
+                tall = min(groundfloor.GARAGE_HEIGHT, top_free - 0.25 - z0)
+                if tall < 1.8 or not sign_area.contains(Point(*centre)):
+                    continue
+                groundfloor.add_garage_door(doors, centre, along, out, wide, z0, tall, kind, tint)
+                ground_ctx["garages"] += 1
+                details["garage_doors"] = details.get("garage_doors", 0) + 1
+
+        def add_shop_awnings(number: int, feat, poly, home: int, shop_low: float, wall_base: float, blind) -> None:
+            """Toldos de colores sobre vitrinas de locales sin letrero, solo en los muros a la calle (no al patio)."""
+            walls = groundfloor.wall_fronts(poly, public_space, None, ground_neighbours(number, poly))
+            if blind is not None:
+                walls = [(a, b, "back" if blind(a, b) else f) for a, b, f in walls]
+            trade = feat.tags.get("shop") or feat.tags.get("amenity") or ""
+            share = float(ground_rules["awnings"]) * (2.0 if trade in streetlife.AWNING_TRADES else 1.0)
+            for centre, along, out, wide in groundfloor.awning_spots(walls, feat.osm_id, min(1.0, share), layers.SHOPFRONT_BAY):
+                if not sign_area.contains(Point(*centre)):
+                    continue
+                ends = np.array([centre - along * wide / 2, centre, centre + along * wide / 2])
+                zg = float(np.min(hf.sample(ends[:, 0], ends[:, 1])))
+                z = layers.place_in_span(shop_low + streetlife.SIGN_BASE, shop_low, wall_base, layers.shop_span(shop_low, wall_base, zg))
+                seed = feat.osm_id * 7 + int(round(centre[0] * 10 + centre[1]))
+                tone = streetlife.AWNING_COLOURS[int(_hash(seed, 53) * len(streetlife.AWNING_COLOURS))]
+                cloth = trim(home, material("Awnings", roughness=0.9, double_sided=True))
+                streetlife.add_awning(cloth, centre, along, out, wide, z - 0.06, tone, _hash(seed, 59) < 0.5)
+                details["awnings"] += 1
+                details["shop_awnings"] = details.get("shop_awnings", 0) + 1
+
         default_roofs = dict(rules["buildings"]["default_roofs"])
         house_roof = veg.profile["house_roof"] if rules["buildings"].get("roofs_by_climate", True) else None
         if house_roof:
@@ -1271,13 +1368,19 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             wall_base = base
             shop_low = None  # dónde parte la planta baja con vitrinas o puerta, si la hay
             blind = party_walls(number, poly) if min_height <= 0 else None
+            if number not in with_shop and min_height <= 0 and not lm and ground_becomes_shop(number, feat, poly, style, floors_here):
+                with_shop.add(number)  # uso mixto o suelo comercial frente a una avenida: locales en la planta baja
+                details["mixed_use_shops"] = details.get("mixed_use_shops", 0) + 1
             rear = street_front(number, poly, blind) if min_height <= 0 and opts.facade_details and number in with_shop else None
             closed = (lambda a, b: rear(a, b) or blind(a, b)) if rear is not None and blind is not None else (rear or blind)
             if opts.roof_details and number in with_shop and min_height <= 0 and style != "industrial" and eave - ref >= layers.SHOPFRONT_HEIGHT + 1.5:
                 # Zócalo comercial: vitrinas y letreros en el primer piso; el resto de la fachada parte encima.
                 wall_base = ref + layers.SHOPFRONT_HEIGHT
                 shop_low = ref
-                band = builder(home, shopfront_material())
+                shut = ground_on and groundfloor.shutters_closed(feat.osm_id, float(ground_rules["closed_shutters"]))
+                details["closed_shopfronts"] = details.get("closed_shopfronts", 0) + int(shut)
+                rec["shopfront"] = True
+                band = builder(home, shopfront_material(shut))
                 layers.add_shopfront(band, poly, wall_base - layers.SHOPFRONT_HEIGHT, wall_base, 0.5 + 0.5 * colour, feat.osm_id, blind=blind,
                                      blind_mesh=builder(home, blind_material(style)) if blind else None, blind_colour=colour,
                                      ground=hf.sample, filler=(builder(home, blind_material(style)), colour) if opts.facade_details else None,
@@ -1285,7 +1388,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                 if rear is not None:
                     # El fondo del local (patio, pasaje, sitio de atrás): puerta de servicio y ventanas con reja, sin vitrina.
                     kind = "office" if style == "office" else ("residential" if floors_here >= 3 else "house")
-                    layers.add_shopfront(builder(home, ground_floor_material(kind)), poly, wall_base - layers.SHOPFRONT_HEIGHT, wall_base,
+                    layers.add_shopfront(builder(home, ground_floor_material(kind, gate=not (ground_on and ground_rules["garages"]))), poly, wall_base - layers.SHOPFRONT_HEIGHT, wall_base,
                                          colour if kind != "office" else 0.6 + 0.4 * colour, feat.osm_id, bay_width, ground=hf.sample,
                                          filler=(builder(home, blind_material(style)), colour) if opts.facade_details else None,
                                          skip=lambda a, b: not rear(a, b))  # fmt: skip
@@ -1296,13 +1399,23 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                 # Planta baja propia: puerta, ventanas con reja y portón en vivienda; acceso vidriado en oficinas.
                 wall_base = min(eave, ref + level_height * (2.0 if rec.get("iconic") == "skyscraper" else 1.1 if style == "office" else 1.0))
                 shop_low = ref
-                band = builder(home, ground_floor_material(facade_types.ground_kind(style, floors_here, feat.osm_id)))
+                ground_kind = facade_types.ground_kind(style, floors_here, feat.osm_id)
+                bars = True
+                if ground_on and ground_kind != "office":  # rejas según el país; el portón va aparte, donde llega un acceso
+                    ground_kind, bars = groundfloor.dress_house(ground_kind, feat.osm_id, ground_ctx["bars"])
+                    details["barred_ground_floors"] = details.get("barred_ground_floors", 0) + int(bars)
+                rec["ground_kind"] = ground_kind
+                band = builder(home, ground_floor_material(ground_kind, bars, gate=not (ground_on and ground_rules["garages"])))
                 layers.add_shopfront(band, poly, ref, wall_base, colour if style == "residential" else 0.6 + 0.4 * colour, feat.osm_id, bay_width, blind=blind,
                                      blind_mesh=builder(home, blind_material(style)) if blind else None, blind_colour=colour,
                                      ground=hf.sample, filler=(builder(home, blind_material(style)), colour) if opts.facade_details else None)  # fmt: skip
                 if base < ref:
                     layers.add_parapet(walls, poly, base, ref - base, colour * 0.8)  # cimiento en pendiente
                 details["ground_floors"] += 1
+            if ground_on and ground_rules["garages"] and min_height <= 0 and not lm and ground_ctx["garages"] < int(ground_rules["max_garages"]) \
+                    and (rec.get("ground_kind") in groundfloor.HOUSE_KINDS or feat.tags.get("building") in groundfloor.GARAGE_BUILDINGS) \
+                    and eave - ref >= 2.2:  # fmt: skip
+                add_garages(number, rec, poly, home, ref, (wall_base if shop_low is not None else eave), blind, bay_width)
             if wall_base < eave - 0.05:
                 details["party_walls"] += layers.add_walls(walls, poly, wall_base, eave, ref, colour, feat.osm_id, style, bay_width, level_height,
                                                            blind, builder(home, blind_material(style)) if blind else None)  # fmt: skip
@@ -1437,6 +1550,8 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                         cloth = trim(home, material("Awnings", roughness=0.9, double_sided=True))
                         streetlife.add_awning(cloth, centre, along, out, wide + 0.3, sign_z - 0.06, tone, _hash(shop_id, 59) < 0.5)
                         details["awnings"] += 1
+            if ground_on and rec.get("shopfront") and rules["shop_signs"]["awnings"] and number not in shop_signs and shop_low is not None:
+                add_shop_awnings(number, feat, poly, home, shop_low, wall_base, blind)
             if opts.facade_details and not lm and min_height <= 0 and poly.area >= 30.0:
                 plain = trim(home, material("BuildingTrim", roughness=0.85))
                 classic = facade_types.classic(style, variant)

@@ -304,6 +304,7 @@ vale para todos y cada país anota solo lo que cambia:
 | `cycle`, `bus` | `red`, `green`, `blue`, `none` | `green`, `none` |
 | `signs` | `vienna` (disco con borde rojo), `mutcd` (rectángulo blanco) | `vienna` |
 | `stop_text` | texto del octágono | `STOP` |
+| `window_bars` | fracción (0 a 1) de viviendas con rejas en ventanas y puerta de la planta baja | la tabla de `mapgen/groundfloor.py`; sin país en ella, 0,35 |
 
 Vienen anotados, entre otros: eje amarillo en casi toda América, Noruega y parte de Asia; pasos de dos
 líneas con semáforo en Estados Unidos y Canadá; líneas segmentadas con semáforo en Alemania, Austria,
@@ -314,6 +315,21 @@ corregir un país:
 ```json
 { "country_styles": { "CL": { "cycle": "red" }, "FI": { "centre": "yellow" } } }
 ```
+
+### Primer piso (`ground_floor`)
+
+Ver `mapgen/groundfloor.py`. Todas las fracciones son deterministas por `osm_id`.
+
+| Clave | Qué hace | Por omisión |
+|---|---|---|
+| `enabled` | vitrinas por uso mixto o suelo comercial, cortinas, toldos, rejas por país y portones | `true` |
+| `closed_shutters` | fracción de zócalos comerciales con dos cortinas metálicas bajadas | 0,25 |
+| `awnings` | probabilidad de toldo en cada muro a la calle de un local sin letrero (el doble en cafés, panaderías…) | 0,35 |
+| `mixed_use_share` | edificios de uso mixto frente a una calle importante que tienen locales abajo | 0,85 |
+| `commercial_zone_share` | departamentos de 3 pisos o más en suelo comercial frente a una calle importante con locales | 0,6 |
+| `garages` | portones de garaje como pieza aparte donde llega un `service=driveway` | `true` |
+| `garage_share` | casas con portón donde el barrio no tiene accesos dibujados (a 150 m) | 0,35 |
+| `max_garages` | tope de portones por mapa | 600 |
 
 ## Ferrocarril (`rails`)
 
