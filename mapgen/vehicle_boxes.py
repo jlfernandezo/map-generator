@@ -20,8 +20,10 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from . import vehicles
+
 # Alto de cada tipo de vehículo (m), para decidir si dos cajas que se cruzan en planta también se cruzan en altura.
-HEIGHTS = {"sedan": 1.5, "hatch": 1.5, "van": 1.95, "bus": 3.35, "truck": 3.5, "parked": 1.95, "shelter": 2.6}
+HEIGHTS = {**vehicles.HEIGHTS, "parked": 1.95, "shelter": 2.6}  # alto de cada tipo (los de ``mapgen.vehicles``)
 DECK_THICK = 1.4  # espesor de la losa de un tablero con sus vigas
 RIDE = 0.6  # a menos de esto de la calzada de un tablero, el vehículo va sobre él
 CELL = 16.0  # lado de la grilla de búsqueda (más que el largo de un bus)

@@ -168,6 +168,7 @@ VIEW_RANGES = {
     "Grime": (260.0, False),
     "Trees_shrub": (300.0, True),
     "ParkedCars": (450.0, True),
+    "Traffic": (600.0, True),  # vehículos en las pistas (mapgen.vehicles)
     "Pedestrians": (160.0, True),
     "Boats": (700.0, True),
     "RoofGear": (450.0, False),  # lo chico sobre las azoteas (ver mapgen.rooftops)

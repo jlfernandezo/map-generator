@@ -24,6 +24,7 @@ from . import barriers, climate, facade_types, facades, frontyards, ground, icon
 from . import wallcolour
 from . import luminaires
 from . import boats, brands, colliders, curbside, pedestrians, places, portals as tunnel_portals, roadgraph, stations, streetlife, traffic, trees, vehicle_boxes
+from . import vehicles
 from . import roofs as roof_styles
 from . import tiles as tile_export
 from . import airfield as airfield_marks
@@ -2088,6 +2089,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                 "bark": lambda: material("Bark", image=textures.bark(), normal_image=textures.bark_relief(), repeat=True, roughness=0.95),
                 "props": lambda: material("Props", roughness=0.55, metallic=0.3),
                 "paint": lambda: material("CarPaint", roughness=0.35, metallic=0.35),
+                "glass": lambda: material("CarGlass", roughness=0.08, metallic=0.55),
                 "people": lambda: material("People", roughness=0.85),
                 "hull": lambda: material("BoatHull", roughness=0.3, metallic=0.1),
                 "soil": lambda: material("TreePits", roughness=0.95),
@@ -2693,9 +2695,10 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
         if len(kept) > int(car_rule["max"]):
             kept = kept[:: int(np.ceil(len(kept) / max(1, int(car_rule["max"]))))]
         # Ningún auto encima de otro ni de un paradero: revisión con cajas orientadas (ver mapgen.vehicle_boxes).
-        car_kind = [int(_hash(int(x * 7.0) * 100_003 + int(y * 7.0), 67) * len(streetlife.CAR_KINDS)) for x, y, _ in kept]
+        fleet = vehicles.Fleet(rules)  # tipo y color según el parque (ver mapgen.vehicles)
+        car_kind = [fleet.parked((int(x * 7.0) * 100_003 + int(y * 7.0), 67)) for x, y, _ in kept]
         stop_boxes = [vehicle_boxes.box(float(r[0]), float(r[1]), float(r[2]), 4.2, 1.6, "shelter") for r in (streets.props.get("bus_shelters", []) if streets else [])]
-        alone, overlapped = curbside.untangle(kept, [streetlife.CAR_SHAPES[streetlife.CAR_KINDS[k][0]][:2] for k in car_kind], stop_boxes)
+        alone, overlapped = curbside.untangle(kept, [vehicles.SIZES[k[0]] for k in car_kind], stop_boxes)
         kept, car_kind = [kept[i] for i in alone], [car_kind[i] for i in alone]
         if overlapped:
             stats["parked_cars_removed"] = overlapped
@@ -2703,19 +2706,18 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             say(0.93, "Estacionando autos")
             xy = np.array([[x, y] for x, y, _ in kept])
             z = np.zeros(len(kept))
-            groups: dict[int, list] = {}
+            groups: dict[tuple, list] = {}
             for index, kind in enumerate(car_kind):
                 groups.setdefault(kind, []).append(index)
-            for kind, members in sorted(groups.items()):
-                shape, tone = streetlife.CAR_KINDS[kind]
-                prims, _ = model_prims(f"car_{shape}_{tone + 1}", lambda: streetlife.car(shape, tone))
+            for (shape, tone), members in sorted(groups.items()):
+                prims, _ = model_prims(vehicles.model_key(shape, tone), lambda: vehicles.build(shape, tone, detail=fleet.detail))
                 seat = seat_tilted(xy[members], np.array([kept[i][2] for i in members]), prims)
                 z[members] = seat[:, 0]
-                nodes.append(Node(f"ParkedCars_{shape}_{tone + 1}", prims,
+                nodes.append(Node(f"ParkedCars_{vehicles.model_key(shape, tone).removeprefix('car_')}", prims,
                                   np.array([[*kept[i][:2], h, kept[i][2], 1.0, 1.0, gx, gy] for i, (h, gx, gy) in zip(members, seat)])))
             furniture["parked_cars"] = [_godot(x, y, h) + [round(float(yaw), 3)] for (x, y, yaw), h in zip(kept, z)]
             stats["parked_cars"] = len(kept)
-            parked_boxes = [vehicle_boxes.box(x, y, yaw, *streetlife.CAR_SHAPES[streetlife.CAR_KINDS[k][0]][:2], "parked", float(h))
+            parked_boxes = [vehicle_boxes.box(x, y, yaw, *vehicles.SIZES[k[0]], "parked", float(h))
                             for (x, y, yaw), k, h in zip(kept, car_kind, z)]  # fmt: skip
 
     # ---- tránsito: vehículos en las pistas, sacados del grafo de calles (el mismo que va en «_grafo.json»)
@@ -2729,9 +2731,12 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
         shelter_boxes = [vehicle_boxes.box(float(r[0]), float(r[1]), float(r[2]), 4.2, 1.6, "shelter") for r in streets.props.get("bus_shelters", [])]
         deck_spans = [vehicle_boxes.Deck.from_span(span) for span in [*streets.spans, *(railway.spans if opts.rails else [])]]
         moved_out: dict = {}
-        moving = traffic.plan(road_graph, rules, traffic.fetch_bus_ways(fetcher, *geo_box), way_tags, own_area, streets.carriage,
+        bus_counts, bus_tones = traffic.fetch_bus_routes(fetcher, *geo_box)
+        land_zones = [(f.geom, f.tags.get("landuse")) for f in features if f.kind == "landuse" and f.geom.geom_type in ("Polygon", "MultiPolygon")
+                      and f.tags.get("landuse") in ("commercial", "retail", "industrial")]  # fmt: skip
+        moving = traffic.plan(road_graph, rules, bus_counts, way_tags, own_area, streets.carriage,
                               opts.tiles if opts.tiles > 0 else None, list(streets.parking_spots or []) if opts.parked_cars else None,
-                              parked_boxes + shelter_boxes, deck_spans, moved_out)  # fmt: skip
+                              parked_boxes + shelter_boxes, deck_spans, moved_out, zones=land_zones, route_colours=bus_tones)  # fmt: skip
         if any(moved_out.values()):
             stats["traffic_removed"] = {key: n for key, n in moved_out.items() if n}
         if moving:
@@ -2739,19 +2744,22 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             xy = np.array([[v["x"], v["y"]] for v in moving])
             seat = np.zeros((len(moving), 3))
             groups = {}
+            fleet = vehicles.Fleet(rules)
             for index, v in enumerate(moving):
-                groups.setdefault((v["kind"], v["colour"]), []).append(index)
-            for (kind, tone), members in sorted(groups.items()):
-                prims, _ = model_prims(traffic.model_key(kind, tone), lambda: traffic.model(kind, tone))
+                groups.setdefault((v["kind"], v["colour"], v.get("livery") or ""), []).append(index)
+            for (kind, tone, livery), members in sorted(groups.items()):
+                key = traffic.model_key(kind, tone, livery or None, fleet.curb_side)
+                prims, _ = model_prims(key, lambda: traffic.model(kind, tone, livery or None, fleet.curb_side, fleet.detail, fleet.liveries))
                 seat[members] = seat_tilted(xy[members], np.array([moving[i]["yaw"] for i in members]), prims)
                 for i in members:
                     v = moving[i]
                     if v["z"] > seat[i, 0] + 0.5:
                         # Sobre un tablero o su rampa: la altura del grafo, que sigue al puente y no al suelo de abajo.
                         seat[i] = (v["z"], v["grade"] * v["dx"], v["grade"] * v["dy"])
-                nodes.append(Node(f"Traffic_{traffic.model_key(kind, tone)}", prims,
+                nodes.append(Node(f"Traffic_{key}", prims,
                                   np.array([[moving[i]["x"], moving[i]["y"], seat[i, 0], moving[i]["yaw"], 1.0, 1.0, seat[i, 1], seat[i, 2]] for i in members])))
-            furniture["traffic"] = [{"position": _godot(v["x"], v["y"], h), "yaw": round(v["yaw"], 3), "kind": v["kind"], "model": traffic.model_key(v["kind"], v["colour"]),
+            furniture["traffic"] = [{"position": _godot(v["x"], v["y"], h), "yaw": round(v["yaw"], 3), "kind": v["kind"],
+                                     "model": traffic.model_key(v["kind"], v["colour"], v.get("livery"), fleet.curb_side),
                                      "edge": v["edge"], "forward": v["forward"], "lane": v["lane"], "offset": v["offset"], "s": v["s"],
                                      "stopped": v["stopped"], "speed": v["speed"]} for v, h in zip(moving, seat[:, 0])]  # fmt: skip
             stats["traffic"] = len(moving)

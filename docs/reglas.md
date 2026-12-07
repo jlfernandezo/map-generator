@@ -255,6 +255,9 @@ la fachada con ventanas en vez de muro liso.
 | `traffic.bus_share_route`, `bus_share`, `truck_share` | Fracción de buses donde pasan recorridos (o por tipo de vía si no se conocen) y de camiones por tipo de vía | 0,22; principal 0,06; principal 0,07 |
 | `traffic.scale`, `queue` | Multiplicador de la densidad; largo máximo de la cola ante un semáforo en rojo | 1, 6 |
 | `traffic.max`, `per_tile`, `tile` | Tope general de vehículos, tope por tesela y lado de la tesela (m; con `--tiles`, el de las partes) | 1500, 150, 250 |
+| `vehicles.mix`, `street`, `zones` | Proporción base de cada tipo de auto (sedán, hatch, SUV, pickup, furgón, moto, taxi) y sus multiplicadores por tipo de vía y por zona `landuse` (`truck` en una zona multiplica los camiones) | sedán 0,3 … taxi 0,06; principal taxi ×1,6; industrial furgón ×3 |
+| `vehicles.country`, `country_mix` | Proporciones propias de cada país (reemplazan las de `mix`) y si se usan | US pickup 0,18; VN moto 0,75; sí |
+| `vehicles.taxi`, `bus`, `detail` | Estilo de taxi por país (`default` para el resto); libreas de bus [principal, franja] por país cuando OSM no trae el color del recorrido; `full` o `low` (modelos livianos) | white, CL black_yellow, US yellow; GB rojo; full |
 | `parked_cars.curbside` | Autos junto a la solera sin franja dibujada: `roads` (tipo de vía → ancho libre que debe quedar), `oneway_clear`, `max_speed`, distancias libres `corner`, `driveway`, `crossing`, `hydrant`, `stop`; `empty_sides` y `density` (ocupación por cuadra); `enabled` | residential 4, living_street 3, unclassified 4,5, tertiary 5,5; 3; 60; 5, 1, 5, 3, 12; 0,15, 0,6–1 |
 | `quays.enabled` | Muelles verticales donde el agua de la ciudad toca suelo duro | sí |
 | `portals.enabled` | Bocas de túnel: rampa o escalera bajo el suelo hasta donde la vía entra al túnel | sí |

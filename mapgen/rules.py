@@ -95,6 +95,33 @@ DEFAULT_RULES: dict = {
         "bus_share": {"trunk": 0.05, "primary": 0.06, "secondary": 0.04, "tertiary": 0.02},
         "truck_share": {"motorway": 0.15, "trunk": 0.12, "primary": 0.07, "secondary": 0.04, "tertiary": 0.02, "unclassified": 0.02},
     },
+    # Vehículos (ver ``mapgen.vehicles``), para el tránsito y los autos estacionados. ``detail``: "full" o "low"
+    # (modelos más livianos). ``mix``: proporción base de cada tipo entre los autos; ``street`` y ``zones``
+    # la multiplican por tipo de vía y por zona de OSM (``landuse``; en ``zones``, ``truck`` multiplica la fracción
+    # de camiones); ``country``: proporciones propias de cada país (reemplazan las de ``mix``, con
+    # ``country_mix``). ``taxi``: estilo del taxi por país (white, yellow, black_yellow, black, ivory, red, green,
+    # blue). ``bus``: libreas [principal, franja] por país, cuando OSM no anota el color del recorrido.
+    "vehicles": {
+        "detail": "full", "country_mix": True,
+        "mix": {"sedan": 0.3, "hatch": 0.25, "suv": 0.22, "pickup": 0.05, "van": 0.07, "moto": 0.05, "taxi": 0.06},
+        "street": {"motorway": {"moto": 0.5, "taxi": 0.5, "van": 1.3}, "trunk": {"taxi": 1.1, "van": 1.2}, "primary": {"taxi": 1.6},
+                   "secondary": {"taxi": 1.4}, "tertiary": {"taxi": 1.0}, "residential": {"taxi": 0.35, "van": 0.7, "moto": 1.2},
+                   "living_street": {"taxi": 0.2, "van": 0.6}, "service": {"taxi": 0.2, "van": 1.8, "pickup": 1.5}},
+        "zones": {"commercial": {"van": 2.5, "truck": 1.5, "taxi": 1.3}, "retail": {"van": 2.5, "truck": 1.4, "taxi": 1.3},
+                  "industrial": {"van": 3.0, "pickup": 2.0, "truck": 2.5, "taxi": 0.4, "moto": 0.6}},
+        "country": {"US": {"sedan": 0.24, "hatch": 0.05, "suv": 0.38, "pickup": 0.18, "moto": 0.01, "taxi": 0.03},
+                    "CA": {"sedan": 0.24, "hatch": 0.08, "suv": 0.38, "pickup": 0.15, "moto": 0.01, "taxi": 0.03},
+                    "AU": {"suv": 0.32, "pickup": 0.14, "moto": 0.02}, "NZ": {"suv": 0.3, "pickup": 0.12, "moto": 0.02},
+                    "MX": {"pickup": 0.1, "moto": 0.06}, "CL": {"suv": 0.27, "pickup": 0.09}, "AR": {"pickup": 0.09, "moto": 0.07},
+                    "BR": {"hatch": 0.3, "moto": 0.12}, "CO": {"moto": 0.25}, "PE": {"moto": 0.1, "taxi": 0.1},
+                    "TH": {"pickup": 0.16, "moto": 0.35}, "VN": {"moto": 0.75}, "ID": {"moto": 0.6}, "MY": {"moto": 0.3},
+                    "PH": {"moto": 0.3}, "IN": {"hatch": 0.35, "moto": 0.45}, "PK": {"hatch": 0.3, "moto": 0.4}, "TW": {"moto": 0.45},
+                    "JP": {"hatch": 0.4, "suv": 0.17, "moto": 0.04}, "IT": {"hatch": 0.42, "moto": 0.1}, "FR": {"hatch": 0.4},
+                    "ES": {"hatch": 0.34}, "GB": {"hatch": 0.36}, "DE": {"sedan": 0.32}, "CN": {"sedan": 0.38, "moto": 0.02}},
+        "taxi": {"default": "white", "US": "yellow", "CL": "black_yellow", "AR": "black_yellow", "IN": "black_yellow", "GB": "black",
+                 "DE": "ivory", "AT": "ivory", "PT": "ivory", "CO": "yellow", "EC": "yellow", "VE": "yellow", "TR": "yellow", "HK": "red"},
+        "bus": {"GB": [["#d0202a", "#d0202a"]], "CL": [["#f2f2ee", "#d52b1e"]], "US": [["#f2f2ee", "#1f4e9c"], ["#f2f2ee", "#c8202a"]]},
+    },  # fmt: skip
     # Peatones (solo con --pedestrians, ver ``mapgen.pedestrians``): tope total y por tesela de ``tile`` metros (o del
     # lado de las partes del mapa), un puesto cada ``spacing`` metros por lado de calle, y cuánto atraen el comercio a
     # menos de ``shop_reach`` m, las estaciones y los paraderos. ``streets`` cambia la probabilidad base por tipo de calle.
@@ -388,7 +415,7 @@ def _merge(base: dict, extra: dict, where: str = "") -> dict:
     for key, value in extra.items():
         if isinstance(value, dict) and isinstance(base.get(key), dict):
             _merge(base[key], value, f"{where}{key}.")
-        elif key in base or where.startswith(("roads.", "country_styles.")) or where in ("buildings.default_roofs.", "country_styles.", "speeds.", "tags.") \
+        elif key in base or where.startswith(("roads.", "country_styles.", "vehicles.street.", "vehicles.zones.", "vehicles.country.", "vehicles.taxi.", "vehicles.bus.")) or where in ("buildings.default_roofs.", "country_styles.", "speeds.", "tags.") \
                 or where.startswith("tags."):
             base[key] = value
         else:

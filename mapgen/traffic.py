@@ -11,6 +11,9 @@ Reglas generales, iguales en cualquier ciudad:
 * los buses van donde pasan recorridos de bus (relaciones ``route=bus`` de OSM), en vías ``busway`` y en las
   que tienen pistas de bus; sin recorridos conocidos, unos pocos en las avenidas;
 * los camiones, en las vías grandes y nunca donde ``hgv=no``;
+* entre los autos, la mezcla de ``mapgen.vehicles``: sedanes, hatchbacks, SUV, pickups, furgones, motos y taxis
+  según el tipo de vía, la zona (más furgones y camiones en zonas comerciales e industriales) y el país; los
+  buses con el color de su recorrido si OSM lo anota (``colour`` de la relación);
 * nada en túneles, pasos cubiertos, rotondas, estacionamientos ni sobre cruces y pasos peatonales;
 * ante un semáforo en rojo, una cola detenida antes de la línea de detención.
 
@@ -27,16 +30,10 @@ import numpy as np
 import shapely
 import shapely.ops
 
-from . import vehicle_boxes
-from .gltf import MeshBuilder
-from .streetlife import CAR_COLOURS, CAR_SHAPES, GLASS, TYRE, _prism, car
+from . import vehicle_boxes, vehicles
 
-# Largo y ancho de cada tipo de vehículo (los autos, los de ``streetlife``).
-SIZES = {**{shape: (spec[0], spec[1]) for shape, spec in CAR_SHAPES.items()}, "bus": (12.0, 2.55), "truck": (7.6, 2.4)}
-BUS_COLOURS = [(0.86, 0.86, 0.83), (0.7, 0.1, 0.1), (0.9, 0.68, 0.1), (0.12, 0.3, 0.6), (0.14, 0.45, 0.26), (0.9, 0.42, 0.08)]
-TRUCK_COLOURS = [(0.88, 0.88, 0.86), (0.12, 0.22, 0.48), (0.62, 0.08, 0.08), (0.2, 0.2, 0.22)]
-BOX_COLOURS = [(0.92, 0.92, 0.9), (0.8, 0.8, 0.78), (0.55, 0.57, 0.6)]
-CAR_MIX = (("sedan", 0.45), ("hatch", 0.35), ("van", 0.2))  # proporción de cada forma entre los autos
+# Largo y ancho de cada tipo de vehículo (ver ``mapgen.vehicles``).
+SIZES = vehicles.SIZES
 BUS_ROUTES = ("bus", "trolleybus", "minibus", "share_taxi")
 SKIP_SERVICE = {"parking_aisle", "driveway", "drive-through", "parking", "emergency_access"}
 BUMPER_GAP = 1.4  # metros entre vehículos detenidos en cola (más un poco según el largo, ver ``min_gap``)
@@ -68,59 +65,18 @@ def _base(highway: str) -> str:
 # ------------------------------------------------------------------ modelos
 
 
-def _wheels(m: MeshBuilder, xs, width: float, radius: float) -> None:
-    ring = [(radius * math.cos(a), radius + radius * math.sin(a)) for a in np.arange(8) * math.pi / 4 + math.pi / 8]
-    for x in xs:
-        for side in (-1, 1):
-            y = side * (width / 2 - 0.14)
-            _prism(m, [(x + px, pz) for px, pz in ring], y - 0.14, y + 0.14, TYRE)
+def model(kind: str, colour: int, livery: str | None = None, curb_side: int = -1, detail: str = "full", liveries=None) -> dict:
+    """Mallas del vehículo ``kind`` (sedan, hatch, suv, pickup, taxi, van, moto, bus, truck) en el color ``colour``."""
+    return vehicles.build(kind, colour, livery, curb_side, detail, liveries)
 
 
-def bus(colour_index: int) -> dict:
-    """Bus urbano de 12 m: caja con franja de ventanas, parabrisas y dos ejes. Mira hacia +x."""
-    length, width = SIZES["bus"]
-    half = length / 2
-    paint = BUS_COLOURS[colour_index % len(BUS_COLOURS)]
-    m = MeshBuilder()
-    _prism(m, [(-half, 0.38), (half, 0.38), (half, 2.95), (half - 0.15, 3.1), (-half + 0.1, 3.1), (-half, 3.0)], -width / 2, width / 2, paint)
-    # Ventanas laterales y parabrisas: un vidrio apenas más ancho que la caja.
-    _prism(m, [(-half + 0.5, 1.2), (half + 0.02, 1.0), (half + 0.02, 2.6), (-half + 0.5, 2.6)], -width / 2 - 0.02, width / 2 + 0.02, GLASS)
-    _prism(m, [(-1.6, 3.1), (1.6, 3.1), (1.5, 3.32), (-1.5, 3.32)], -width / 2 + 0.35, width / 2 - 0.35, (0.32, 0.33, 0.35))  # equipo de clima
-    _wheels(m, (-half + 2.9, half - 2.6), width, 0.5)
-    return {"paint": m}
-
-
-def truck(colour_index: int) -> dict:
-    """Camión de reparto: cabina, chasis y caja de carga. Mira hacia +x."""
-    length, width = SIZES["truck"]
-    half = length / 2
-    cab = TRUCK_COLOURS[colour_index % len(TRUCK_COLOURS)]
-    box = BOX_COLOURS[colour_index % len(BOX_COLOURS)]
-    m = MeshBuilder()
-    _prism(m, [(-half, 0.5), (half - 0.1, 0.5), (half - 0.1, 0.95), (-half, 0.95)], -width / 2 + 0.15, width / 2 - 0.15, (0.12, 0.12, 0.13))
-    _prism(m, [(-half, 0.95), (half - 1.95, 0.95), (half - 1.95, 3.45), (-half, 3.45)], -width / 2, width / 2, box)
-    _prism(m, [(half - 1.85, 0.6), (half, 0.6), (half, 1.55), (half - 0.25, 2.65), (half - 1.85, 2.75)], -width / 2 + 0.05, width / 2 - 0.05, cab)
-    _prism(m, [(half - 0.4, 1.6), (half + 0.02, 1.55), (half - 0.24, 2.55), (half - 0.55, 2.58)], -width / 2 + 0.15, width / 2 - 0.15, GLASS)
-    _wheels(m, (-half + 1.7, half - 1.2), width, 0.48)
-    return {"paint": m}
-
-
-def model(kind: str, colour: int) -> dict:
-    """Mallas del vehículo ``kind`` (sedan, hatch, van, bus, truck) en el color ``colour``."""
-    if kind == "bus":
-        return bus(colour)
-    if kind == "truck":
-        return truck(colour)
-    return car(kind, colour)
-
-
-def model_key(kind: str, colour: int) -> str:
+def model_key(kind: str, colour: int, livery: str | None = None, curb_side: int = -1) -> str:
     """Nombre del modelo (y del ``.glb`` propio que lo reemplaza con ``--models``): car_sedan_2, bus_1, truck_3…"""
-    return f"{kind}_{colour + 1}" if kind in ("bus", "truck") else f"car_{kind}_{colour + 1}"
+    return vehicles.model_key(kind, colour, livery, curb_side)
 
 
 def colours(kind: str) -> int:
-    return len(BUS_COLOURS) if kind == "bus" else len(TRUCK_COLOURS) if kind == "truck" else len(CAR_COLOURS)
+    return vehicles.paint_count(kind)
 
 
 # ------------------------------------------------------------------ recorridos de bus
@@ -132,17 +88,33 @@ out body;"""
 
 def bus_ways(data: dict) -> dict[int, int]:
     """Cuántos recorridos de bus pasan por cada vía, según las relaciones ``route=bus`` de una respuesta de Overpass."""
-    out: dict[int, int] = {}
+    return bus_routes(data)[0]
+
+
+def bus_routes(data: dict) -> tuple[dict[int, int], dict[int, tuple[str, ...]]]:
+    """Por cada vía: cuántos recorridos de bus pasan y los colores («#rrggbb») que OSM anota en ellos
+    (``colour`` del recorrido o, si falta, ``network:colour``), para pintar los buses con su librea."""
+    counts: dict[int, int] = {}
+    tones: dict[int, set] = {}
     for el in (data or {}).get("elements", []):
-        if el.get("type") != "relation" or (el.get("tags") or {}).get("route") not in BUS_ROUTES:
+        tags = el.get("tags") or {}
+        if el.get("type") != "relation" or tags.get("route") not in BUS_ROUTES:
             continue
+        tone = vehicles.normalize_colour(tags.get("colour") or tags.get("network:colour"))
         for member in {int(m["ref"]) for m in el.get("members") or [] if m.get("type") == "way" and "ref" in m}:
-            out[member] = out.get(member, 0) + 1
-    return out
+            counts[member] = counts.get(member, 0) + 1
+            if tone:
+                tones.setdefault(member, set()).add(tone)
+    return counts, {way: tuple(sorted(found)) for way, found in tones.items()}
 
 
 def fetch_bus_ways(fetcher, south: float, west: float, north: float, east: float) -> dict[int, int]:
     """Consulta aparte y opcional: si no sale (sin red y sin caché), los buses se reparten solo por tipo de vía."""
+    return fetch_bus_routes(fetcher, south, west, north, east)[0]
+
+
+def fetch_bus_routes(fetcher, south: float, west: float, north: float, east: float) -> tuple[dict[int, int], dict[int, tuple[str, ...]]]:
+    """Como ``fetch_bus_ways``, más los colores de los recorridos por vía (ver ``bus_routes``)."""
     from .fetch import FetchError
     from .osm import OVERPASS_URLS, _complete
 
@@ -150,10 +122,10 @@ def fetch_bus_ways(fetcher, south: float, west: float, north: float, east: float
     key = "overpass:" + query
     try:
         if getattr(fetcher, "offline", False) and fetcher._read_cache(key, _complete) is None:
-            return {}
-        return bus_ways(json.loads(fetcher.post_form(OVERPASS_URLS, {"data": query}, cache_key=key, rounds=1, timeout=45.0, check=_complete)))
+            return {}, {}
+        return bus_routes(json.loads(fetcher.post_form(OVERPASS_URLS, {"data": query}, cache_key=key, rounds=1, timeout=45.0, check=_complete)))
     except (FetchError, ValueError, AttributeError, OSError):
-        return {}
+        return {}, {}
 
 
 # ------------------------------------------------------------------ dónde van
@@ -197,23 +169,6 @@ def mix(edge: dict, tags: dict, rule: dict, routes: int, known_routes: bool) -> 
     else:
         truck_share = _share(rule["truck_share"], highway)
     return bus_share, truck_share
-
-
-def _pick(edge: dict, key, bus_share: float, truck_share: float) -> tuple[str, int]:
-    roll = _hash(*key, 1)
-    if roll < bus_share:
-        kind = "bus"
-    elif roll < bus_share + truck_share:
-        kind = "truck"
-    else:
-        pick, acc = _hash(*key, 2), 0.0
-        kind = CAR_MIX[-1][0]
-        for shape, share in CAR_MIX:
-            acc += share
-            if pick < acc:
-                kind = shape
-                break
-    return kind, int(_hash(*key, 3) * colours(kind)) % colours(kind)
 
 
 def _polyline(edge: dict) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
@@ -445,7 +400,8 @@ class _Run:
 
 
 def plan(graph: dict, rules: dict, routes: dict[int, int] | None = None, way_tags: dict[int, dict] | None = None, area=None, carriage=None,
-         tile: float | None = None, parked=None, obstacles=None, decks=None, stats: dict | None = None) -> list[dict]:  # fmt: skip
+         tile: float | None = None, parked=None, obstacles=None, decks=None, stats: dict | None = None, zones=None,
+         route_colours: dict[int, tuple] | None = None) -> list[dict]:  # fmt: skip
     """Vehículos sobre las pistas del grafo: lista de dicts con posición (x, y en el plano local; z la del grafo),
     giro, tipo, color, tramo, sentido, pista, desplazamiento, metro a lo largo del tramo y si está detenido.
 
@@ -453,7 +409,9 @@ def plan(graph: dict, rules: dict, routes: dict[int, int] | None = None, way_tag
     no guarda (``hgv``, pistas de bus). Con ``area`` solo quedan los que caen dentro; con ``carriage`` (la calzada
     del modelo) se descartan los que asomarían fuera de ella. ``tile`` fija el lado de la tesela para el tope.
     ``parked`` son puestos de estacionamiento [(x, y, giro)] en la calzada: quien circula por la pista de afuera
-    se corre hacia el eje para no pisarlos, o no aparece.
+    se corre hacia el eje para no pisarlos, o no aparece. ``zones`` son [(polígono, uso)] de ``landuse`` comercial,
+    de tiendas o industrial (cambian la mezcla, ver ``mapgen.vehicles``); ``route_colours``, los colores de los
+    recorridos de bus por vía (osm_id): el bus lleva esa librea (``livery`` en el dict).
 
     Al final, una revisión con cajas orientadas (``mapgen.vehicle_boxes``) quita los vehículos que tocan a otro, a
     un obstáculo fijo de ``obstacles`` (cajas de autos estacionados de verdad, paraderos) o a la losa de uno de los
@@ -467,6 +425,17 @@ def plan(graph: dict, rules: dict, routes: dict[int, int] | None = None, way_tag
     scale = float(rule.get("scale", 1.0))
     density = rule["density"]
     queue_max = int(rule.get("queue", 6))
+    fleet = vehicles.Fleet(rules)
+    zone_at = vehicles.zone_finder(zones)
+    route_colours = route_colours or {}
+    zone_of: dict[int, str] = {}
+
+    def zone(edge: dict) -> str:
+        if edge["id"] not in zone_of:
+            xy, _, s = _polyline(edge)
+            mid = _at(xy, np.zeros(len(xy)), s, float(s[-1]) / 2.0) if len(xy) > 1 else (0.0, 0.0)
+            zone_of[edge["id"]] = zone_at(float(mid[0]), float(mid[1])) if len(xy) > 1 else ""
+        return zone_of[edge["id"]]
 
     ok = []
     for e in edges:
@@ -552,7 +521,8 @@ def plan(graph: dict, rules: dict, routes: dict[int, int] | None = None, way_tag
                         continue
                     edge_here, _, _ = run.part(travel(min(max(head - 2.0, 0.0), total)))
                     bus_share, truck_share = mix(edge_here, way_tags.get(edge_here["osm_id"], {}), rule, routes.get(edge_here["osm_id"], 0), bool(routes))
-                    kind, colour = _pick(edge_here, (*key, "v", k), bus_share, truck_share)
+                    kind, colour, livery = fleet.pick((*key, "v", k), edge_here["highway"], zone(edge_here), bus_share, truck_share,
+                                                      route_colours.get(edge_here["osm_id"], ()))  # fmt: skip
                     length = SIZES[kind][0]
                     if ahead:
                         # Separación según el largo de los dos: detrás de un bus (o siendo uno) se deja más espacio.
@@ -569,6 +539,8 @@ def plan(graph: dict, rules: dict, routes: dict[int, int] | None = None, way_tag
                         gap = 0.0 if is_red else mean_gap * _hash(*key, "tras", round(start))
                         continue
                     v = _vehicle(run, travel(head - length / 2.0), along_run, lane, offset, kind, colour, stopped)
+                    if livery:
+                        v["livery"] = livery
                     (queued if stopped else flowing).append(v)
                     front, ahead = rear, length
                     if stopped:
