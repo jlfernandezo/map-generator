@@ -24,6 +24,7 @@ from . import barriers, climate, facades, ground, iconic, landmarks, layers, lod
 from . import boats, brands, colliders, places, portals as tunnel_portals, roadgraph, stations, streetlife
 from . import tiles as tile_export
 from . import airfield as airfield_marks
+from . import atmosphere
 from . import harbour_art
 from . import coast
 from . import harbour
@@ -2731,6 +2732,16 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
     out = Path(opts.output)
     out.parent.mkdir(parents=True, exist_ok=True)
     extras = {"origin_lat": opts.lat, "origin_lon": opts.lon, "origin_elevation": round(elevation, 2), "attribution": sources}
+    # Cielo y bruma del lugar (ver ``mapgen.atmosphere``): en el .json y en un nodo vacío del .glb para Godot y el visor.
+    atmo_rules = rules["atmosphere"]
+    atmo = atmosphere.describe(opts.lat, opts.lon, elevation, veg.code, rules, urban=urban, seed=opts.seed,
+                               built_fraction=sum(rec["poly"].area for rec in records) / land,
+                               mean_height=float(np.mean([rec["height"] for rec in records])) if records else 0.0,
+                               coast=levels is not None and any(b["kind"] == "sea" for b in levels.bodies),
+                               enclosed=atmosphere.probe_basin(fetcher, proj, atmo_rules["basin_probe_km"] * 1000.0)
+                               if atmo_rules["enabled"] and atmo_rules["haze"] and not opts.flat else None)  # fmt: skip
+    if atmo:
+        extras["atmosphere"] = atmo
     if not opts.instancing and opts.copy_triangles > 0:
         lightened = lod.lighten_copies(nodes, opts.copy_triangles)
         if lightened["after"] < lightened["before"]:
@@ -2761,6 +2772,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
     tile_manifest = None
     if piece:
         nodes = piece.cut(nodes)
+        nodes += [atmosphere.node(atmo)] if atmo else []
         extras = {**extras, "corridor_origin_lat": piece.origin[0], "corridor_origin_lon": piece.origin[1],
                   "corridor_offset": [round(piece.offset[0], 3), 0.0, round(-piece.offset[1], 3)]}  # fmt: skip
         piece.row = piece.write(str(out), nodes, materials, extras, instancing=opts.instancing, compact=opts.compact,
@@ -2776,7 +2788,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
 
         extend.save_map_state(tiles_dir, opts, bounds, hf, elevation, country, rules["driving_side"], veg.summary().get("climate", opts.climate))
     else:
-        nodes = light_pieces(nodes)
+        nodes = light_pieces(nodes) + ([atmosphere.node(atmo)] if atmo else [])
         write_glb(str(out), nodes, materials, extras, instancing=opts.instancing, compact=opts.compact)
         file_bytes = out.stat().st_size
     triangles = 0
@@ -2848,6 +2860,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
         "stats": {**stats, "triangles": triangles, "nodes": len(nodes), "file_mb": round(file_bytes / 1e6, 2), "seconds": round(time.time() - started, 1)},
         "notes": notes,
         "network": dict(getattr(fetcher, "stats", {})),
+        "atmosphere": atmo or {},
         "attribution": sources,
         "options": {k: v for k, v in asdict(replace(opts, piece=None)).items() if k not in hidden and k != "piece"},
     }

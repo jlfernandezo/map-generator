@@ -109,6 +109,10 @@ def _add_options(p) -> None:
                    help="Temperatura de color de los faroles, en Kelvin: 2000 sodio, 3000 cálido, 4000 neutro, 5500 frío (por omisión: 3000)")
     p.add_argument("--no-urban-details", action="store_true", help="Sin letreros con el nombre de los locales, toldos ni detalles de la ciudad (canchas, juegos, tumbas, fuentes, monumentos, nombres de calle…)")
     p.add_argument("--parked-cars", action="store_true", help="Autos estacionados donde OpenStreetMap dice que se estaciona (calles y playas)")
+    p.add_argument("--no-clouds", "--sin-nubes", action="store_true", dest="no_clouds", help="Sin datos de nubes para el cielo de Godot y del visor")
+    p.add_argument("--no-haze", "--sin-bruma", action="store_true", dest="no_haze", help="Sin bruma de distancia (niebla según clima, ciudad y valle)")
+    p.add_argument("--month", "--mes", type=int, default=0, choices=range(0, 13), metavar="1-12", dest="month",
+                   help="Mes del año para las nubes, la bruma y el sol (0 = promedio del año)")
     p.add_argument("--no-power-lines", action="store_true", help="Sin postes, torres ni cables de las líneas eléctricas")
     p.add_argument("--no-facade-details", action="store_true",
                    help="Fachadas como antes: planas, sin relieve, planta baja propia, cornisas ni balcones")
@@ -222,6 +226,9 @@ def options_from_args(args) -> Options:
         flatten["enabled"] = False
     if flatten:
         opts.rules = {"terrain": {"flatten": flatten}}
+    sky = {k: v for k, v in (("clouds", False if args.no_clouds else None), ("haze", False if args.no_haze else None), ("month", args.month or None)) if v is not None}
+    if sky:
+        opts.rules = {**(opts.rules or {}), "atmosphere": sky}
     if args.imagery_url:
         opts.imagery_url = args.imagery_url
         opts.imagery_attribution = args.imagery_attribution or "Imagen: proveedor indicado por el usuario"

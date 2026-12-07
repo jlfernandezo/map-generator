@@ -153,6 +153,7 @@ El mapa es un cuadrado de `2 × radio` de lado, centrado en el punto. Opciones m
 | `--no-rails` | Sin vías, andenes ni viaductos ferroviarios; su franja queda libre igual (para poner los propios, por ejemplo los de un simulador de trenes) | con ferrocarril |
 | `--no-level-water` | No emparejar el agua (lagos y mar planos, ríos que solo bajan) | se empareja |
 | `--climate` | Clima con que se elige la vegetación y el techo de las casas (`auto`, `temperate`, `arid_hot`…) | `auto` |
+| `--mes`, `--sin-nubes`, `--sin-bruma` | Mes del año (1–12) para las nubes, la bruma y el sol; quitar las nubes o la bruma del cielo que el mapa le pasa a Godot y al visor | promedio del año, con ambas |
 | `--no-roof-details` | Sin pretiles, equipos de techo, vitrinas ni balizas | con detalles |
 | `--night-lights` | Luces de farol dentro del modelo, y faroles, ventanas, vitrinas y edificios emblemáticos que brillan | no |
 | `--light-temperature` | Color de los faroles, en Kelvin (2000 sodio … 5500 frío) | 3000 |
@@ -1120,8 +1121,9 @@ La carpeta `output/linea5/` queda con:
   la lleva encima: unos 35 m por píxel en lo lejano y unos 5 m en los `--edificios-lejanos` km alrededor
   de la línea, con una malla más fina ahí; de lejos la ciudad se ve como ciudad (techos, calles, parques)
   y no como un llano de un color, y la cordillera con la nieve que tenga la imagen. El índice lo trae en
-  `backdrop`, con la atribución de la imagen. Se rehace solo si cambia la franja. En Godot, sube la
-  `visibility` de `mapgen_environment.gd` (6 km por omisión) a 40–80 km para que se vea la cordillera.
+  `backdrop`, con la atribución de la imagen. Se rehace solo si cambia la franja. En Godot,
+  `mapgen_environment.gd` toma la bruma de los tramos (ver *Cielo y bruma*): la cordillera queda tintada
+  por ella y se funde con el horizonte; sin esos datos, sube su `visibility` a 40–80 km.
 - `corredor.json`: el índice.
 
 **Coordenadas.** Cada `.glb` está en metros alrededor del centro de su propio tramo, no del origen
@@ -1327,9 +1329,29 @@ No necesita configuración: crea su propio sol y su propio `WorldEnvironment`.
 | `latitude`, `declination` | Latitud del mapa y época del año: deciden por dónde pasa el sol y qué tan alto llega | −33 y 0 (equinoccio) |
 | `sun_energy` | Energía del sol al mediodía | 1,0 |
 | `shadow_distance` | Hasta dónde llegan las sombras; más corto, más nítidas de cerca | 350 m |
-| `visibility` | Distancia a la que la niebla ya tapa casi todo; 0 la apaga | 6000 m |
+| `visibility` | Distancia a la que la niebla ya tapa casi todo; 0 la apaga (si el mapa trae su bruma, manda la del mapa) | 6000 m |
+| `map_atmosphere` | Usar el cielo y la bruma que mapgen calculó para el mapa (nodo `MapgenAtmosphere`) | sí |
+| `atmosphere_json` | `.json` del mapa del que leerlos (para mapas por partes, o si el nodo no está en la escena) | vacío |
+| `clouds`, `cloud_coverage` | Nubes en el cielo, y cuántas si el mapa no lo dice | sí, 0,3 |
 | `ambient_occlusion` | Oscurece rincones y encuentros entre edificios y suelo (SSAO) | sí |
 | `glow` | Resplandor de ventanas, faroles y semáforos | sí |
+
+**Cielo y bruma.** Cada mapa trae los suyos (en el `.json`, `atmosphere`, y en un nodo vacío
+`MapgenAtmosphere` del `.glb`, que Godot importa con los datos como metadato `extras` y el visor web como
+`userData`), calculados sin descargar nada más que un relieve grueso de 30 km alrededor
+([`mapgen/atmosphere.py`](mapgen/atmosphere.py)). **Nubes:** cobertura y tipo (cúmulos, estratos o cirros)
+según el clima de la vegetación y la estación: el mediterráneo y el templado llueven en invierno, la sabana y
+el trópico en verano; con `--mes` se elige el mes (también fija la altura del sol), sin él se usa el promedio
+del año. **Bruma:** la visibilidad del aire limpio de ese clima baja con el polvo de los climas secos, la
+humedad junto al mar, el tamaño de la ciudad (cuánto hay construido y qué tan alto) y los valles cerrados por
+cerros, donde el aire se estanca bajo la inversión térmica (más en invierno y si hay ciudad), y sube con la
+altura; el color va de azulado (aire limpio) a blanquecino (húmedo), ocre (polvo) o pardo grisáceo (smog).
+En Godot es una niebla de profundidad con tope: de cerca crece como la real y de lejos no tapa todo, así la
+lejanía (cerros, cordillera) queda tintada y se funde con el horizonte, que el cielo pinta del mismo color.
+Las nubes son un sombreador de cielo con ruido (sin texturas). Mismo lugar y opciones, mismo cielo. Todo está
+en las reglas (`atmosphere`: nubosidad, tipo de nube y visibilidad por clima, cuánto pesan ciudad, valle, mar
+y altura) y se apaga con `--sin-nubes`, `--sin-bruma` o, en Godot, con `clouds` y `map_atmosphere`.
+El visor web (`?atmo=0` lo apaga) usa los mismos datos.
 
 Las sombras, el cielo, la niebla y el resplandor funcionan en los tres renderizadores de Godot. La
 oclusión ambiental solo existe en *Forward+*; en *Mobile* y *Compatibility* Godot la ignora con un aviso.
