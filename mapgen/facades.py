@@ -338,14 +338,16 @@ def office(variant: int = 0, size: int = 1024) -> FacadeImages:
 
 
 @functools.lru_cache(maxsize=None)
-def ground_floor(kind: str = "residential", width: int = 1024, height: int = 256) -> FacadeImages:
+def ground_floor(kind: str = "residential", width: int = 1024, height: int = 256, bars: bool = True, gate: bool = True) -> FacadeImages:
     """Planta baja: cuatro módulos en una fila.
 
     ``house``: puerta, ventanas con reja y portón de cochera. ``residential`` (edificio): lo mismo sin portón.
     ``office``: acceso vidriado. ``house_shutters``: casa con rejas y cortinas metálicas (ver ``house_shutters``).
+    ``bars=False``: sin rejas en ventanas ni puerta. ``gate=False``: sin portón pintado (el portón va aparte, como
+    pieza, donde llega un acceso vehicular: ver ``mapgen.groundfloor``); con rejas, la puerta lleva reja delante.
     """
     if kind == "house_shutters":
-        return house_shutters(width, height)
+        return house_shutters(width, height, gate=gate)
     cell = width // FACADE_BAYS
     if kind == "office":
         sheet = Sheet(width, height, 61, wall=(196.0, 196.0, 194.0), rough=0.6)
@@ -364,8 +366,9 @@ def ground_floor(kind: str = "residential", width: int = 1024, height: int = 256
         sheet.rect(0, 0, width, height * 0.06, color=(180.0, 180.0, 178.0), relief=0.75)
         sheet.rect(0, height * 0.97, width, height, color=(120.0, 120.0, 118.0), relief=0.6)
         return sheet.finish(grain=2.5, stains=4.0)
-    sheet = Sheet(width, height, 53 if kind == "house" else 57)
+    sheet = Sheet(width, height, (53 if kind == "house" else 57) + (0 if bars else 2) + (0 if gate else 4))
     frame = max(2.0, cell / 44)
+    modern = bars and not gate  # la variante nueva: también la puerta tras una reja
     wood = (132.0, 96.0, 66.0)
     for bay in range(FACADE_BAYS):
         x = bay * cell
@@ -379,8 +382,10 @@ def ground_floor(kind: str = "residential", width: int = 1024, height: int = 256
                 for c, d in ((0.2, 0.52), (0.58, 0.9)):
                     sheet.rect(left + (right - left) * a, top + (bottom - top) * c, left + (right - left) * b, top + (bottom - top) * d, color=(118.0, 84.0, 58.0), relief=0.24, rough=0.55)
             sheet.rect(right - frame * 4, top + (bottom - top) * 0.56, right - frame * 2.5, top + (bottom - top) * 0.6, color=(196.0, 178.0, 110.0), relief=0.4, rough=0.3, metal=0.9)
+            if modern:
+                _bars(sheet, left, top, right, bottom, frame, 6, (0.2, 0.5, 0.8))  # puerta de reja delante
             sheet.rect(left - frame * 5, bottom, right + frame * 5, height, color=(176.0, 172.0, 166.0), relief=0.9)
-        elif bay == 2 and kind == "house":
+        elif bay == 2 and kind == "house" and gate:
             # Portón de cochera, de tablas horizontales.
             left, right, top, bottom = x + cell * 0.1, x + cell * 0.9, height * 0.28, height * 0.97
             sheet.rect(left - frame * 2, top - frame * 2, right + frame * 2, bottom, color=FRAME, relief=0.6)
@@ -393,10 +398,13 @@ def ground_floor(kind: str = "residential", width: int = 1024, height: int = 256
             sheet.rect(left - frame * 3, top - frame * 3, right + frame * 3, bottom + frame, color=FRAME, relief=0.62)
             sheet.glass(left, top, right, bottom, 44.0 + 8.0 * bay)
             _curtain(sheet, left, top, right, bottom, frame)
-            for a in np.linspace(left, right, 7):
-                sheet.rect(a - frame * 0.35, top, a + frame * 0.35, bottom, color=(34.0, 34.0, 36.0), relief=0.44, rough=0.5, metal=0.8)
-            for b in (top + (bottom - top) * 0.25, top + (bottom - top) * 0.75):
-                sheet.rect(left, b - frame * 0.35, right, b + frame * 0.35, color=(34.0, 34.0, 36.0), relief=0.44, rough=0.5, metal=0.8)
+            if bars:
+                for a in np.linspace(left, right, 7):
+                    sheet.rect(a - frame * 0.35, top, a + frame * 0.35, bottom, color=(34.0, 34.0, 36.0), relief=0.44, rough=0.5, metal=0.8)
+                for b in (top + (bottom - top) * 0.25, top + (bottom - top) * 0.75):
+                    sheet.rect(left, b - frame * 0.35, right, b + frame * 0.35, color=(34.0, 34.0, 36.0), relief=0.44, rough=0.5, metal=0.8)
+            else:  # sin reja: marco con un parteluz
+                sheet.rect((left + right) / 2 - frame * 0.5, top, (left + right) / 2 + frame * 0.5, bottom, color=FRAME, relief=0.6)
             sheet.rect(left - frame * 4, bottom + frame, right + frame * 4, bottom + frame * 3, color=(204.0, 200.0, 192.0), relief=0.85)
     # Zócalo oscuro, más sucio, y la cornisa que separa del resto de la fachada.
     sheet.rect(0, 0, width, height * 0.05, color=(212.0, 208.0, 200.0), relief=0.74)
@@ -412,16 +420,18 @@ FASCIA = (0.055, 0.235)  # franja del letrero, en fracción del alto desde arrib
 
 
 @functools.lru_cache(maxsize=None)
-def shopfront() -> tuple[FacadeImages, bytes]:
+def shopfront(closed: bool = False) -> tuple[FacadeImages, bytes]:
     """Zócalo comercial con relieve: (láminas, luz propia en JPEG).
 
     Cuatro locales distintos en una fila: vitrina con puerta, vitrina con la cortina metálica a medio bajar,
     vitrina con antepecho de azulejo y un local de marcos de madera. La franja de arriba es un tablero liso, sin letrero
     pintado: los letreros con el nombre de cada local los pone ``mapgen.streetlife`` encima.
+    ``closed``: la misma fila con dos locales de cortina metálica bajada hasta el suelo (cerrados o en arriendo), que de
+    noche no dejan ver luz.
     """
     width, height = SHOPFRONT_SIZE
     cell = width // FACADE_BAYS
-    sheet = Sheet(width, height, 67, rough=0.8)
+    sheet = Sheet(width, height, 73 if closed else 67, rough=0.8)
     glow = np.zeros((height, width, 3), dtype=np.float32)
     frame = max(2.0, cell / 70)
     f_top, f_bottom = height * FASCIA[0], height * FASCIA[1]
@@ -494,6 +504,16 @@ def shopfront() -> tuple[FacadeImages, bytes]:
         else:
             sheet.rect(low[0], g_bottom, low[1], height, color=(124.0, 120.0, 114.0), relief=0.55, rough=0.75)
         glow[int(g_bottom) :, int(low[0]) : int(low[1])] = 0.0
+        if closed and bay in (0, 2):
+            # Cortina metálica bajada hasta el suelo, con su cajón arriba y el candado abajo.
+            tone = 164.0 if bay == 0 else 138.0
+            _slats(sheet, left, g_top, right, height, tone, height / 46, metal=0.7, relief=0.5)
+            sheet.rect(left, g_top - frame, right, g_top + frame * 2, color=(120.0, 122.0, 126.0), relief=0.62, rough=0.4, metal=0.7)
+            sheet.rect(left, height - frame * 3, right, height - frame * 1.5, color=(90.0, 92.0, 96.0), relief=0.55, rough=0.4, metal=0.8)
+            mid = (left + right) / 2
+            sheet.rect(mid - frame * 1.5, height - frame * 6, mid + frame * 1.5, height - frame * 3, color=(60.0, 60.0, 62.0), relief=0.6, metal=0.9)
+            glow[int(g_top) :, int(left) : int(right) + 1] = 0.0
+            continue
         if bay == 1:
             # Cortina metálica a medio bajar sobre la vitrina.
             shut = g_top + (g_bottom - g_top) * 0.38
@@ -505,6 +525,50 @@ def shopfront() -> tuple[FacadeImages, bytes]:
     sheet.rect(0, 0, width, f_top, color=(214.0, 210.0, 202.0), relief=0.74)
     images = sheet.finish(grain=3.0, stains=5.0)
     return images, _jpeg(np.asarray(Image.fromarray(np.clip(glow, 0, 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(1.2)), dtype=np.float32), 85)
+
+
+GARAGE_SIZE = (1024, 224)  # cuatro portones de 2,7 x 2,25 m en una fila
+
+
+@functools.lru_cache(maxsize=None)
+def garage_doors() -> FacadeImages:
+    """Lámina compartida de portones de garaje, uno por celda: seccional de paneles, cortina metálica enrollable,
+    tablas de madera y plancha de fierro con nervios. Todas las casas usan esta misma lámina (ver ``mapgen.groundfloor``)."""
+    width, height = GARAGE_SIZE
+    cell = width // 4
+    sheet = Sheet(width, height, 181, wall=(120.0, 118.0, 114.0), rough=0.8)
+    frame = max(2.0, cell / 60)
+    for style in range(4):
+        x0, x1 = style * cell + frame * 2, (style + 1) * cell - frame * 2
+        top, bottom = frame * 2, height
+        sheet.rect(style * cell, 0, (style + 1) * cell, height, color=FRAME, relief=0.75)  # marco
+        if style == 0:  # seccional: paneles horizontales con relieve, claro
+            sheet.rect(x0, top, x1, bottom, color=(224.0, 222.0, 216.0), relief=0.42, rough=0.5, metal=0.2)
+            for y in np.linspace(top, bottom, 5)[1:-1]:
+                sheet.rect(x0, y - frame * 0.6, x1, y + frame * 0.6, color=(170.0, 168.0, 162.0), relief=0.36, rough=0.5, metal=0.2)
+            for y0, y1 in zip(np.linspace(top, bottom, 5)[:-1], np.linspace(top, bottom, 5)[1:]):
+                for xa, xb in zip(np.linspace(x0, x1, 5)[:-1], np.linspace(x0, x1, 5)[1:]):
+                    sheet.rect(xa + frame * 2, y0 + frame * 2.5, xb - frame * 2, y1 - frame * 2.5, color=(214.0, 212.0, 206.0), relief=0.46, rough=0.5, metal=0.2)
+        elif style == 1:  # cortina metálica enrollable con cajón
+            _slats(sheet, x0, top + frame * 6, x1, bottom, 168.0, max(3.0, height / 44), metal=0.7, relief=0.4)
+            sheet.rect(x0 - frame, top, x1 + frame, top + frame * 6, color=(146.0, 148.0, 152.0), relief=0.7, rough=0.4, metal=0.7)
+        elif style == 2:  # tablas verticales de madera, con travesaños
+            sheet.rect(x0, top, x1, bottom, color=(124.0, 86.0, 56.0), relief=0.4, rough=0.7)
+            for xa in np.arange(x0, x1, cell / 14):
+                tone = float(sheet.rng.uniform(0.85, 1.1))
+                sheet.rect(xa + 1, top, xa + cell / 14 - 1, bottom, color=(128.0 * tone, 88.0 * tone, 58.0 * tone), relief=0.42, rough=0.7)
+            for y in (top + (bottom - top) * 0.15, top + (bottom - top) * 0.82):
+                sheet.rect(x0, y, x1, y + frame * 3, color=(104.0, 72.0, 46.0), relief=0.46, rough=0.7)
+            sheet.rect((x0 + x1) / 2 - frame * 0.4, top, (x0 + x1) / 2 + frame * 0.4, bottom, color=(70.0, 48.0, 32.0), relief=0.36)
+        else:  # plancha de fierro pintada, con nervios verticales y una puerta peatonal
+            sheet.rect(x0, top, x1, bottom, color=(72.0, 92.0, 80.0), relief=0.42, rough=0.55, metal=0.5)
+            for xa in np.arange(x0 + cell / 20, x1, cell / 10):
+                sheet.rect(xa - frame * 0.5, top, xa + frame * 0.5, bottom, color=(56.0, 74.0, 64.0), relief=0.48, rough=0.55, metal=0.5)
+            door = x0 + (x1 - x0) * 0.62
+            sheet.rect(door, top + (bottom - top) * 0.12, door + frame, bottom, color=(36.0, 44.0, 40.0), relief=0.3)
+            sheet.rect(door + (x1 - x0) * 0.2, top + (bottom - top) * 0.55, door + (x1 - x0) * 0.2 + frame * 2, top + (bottom - top) * 0.6,
+                       color=(190.0, 188.0, 180.0), relief=0.5, metal=0.9)  # fmt: skip
+    return sheet.finish(grain=3.0, stains=6.0, normal_strength=4.0)
 
 
 BLIND_SIZE_M = 4.0  # metros que cubre la lámina del muro ciego antes de repetirse
@@ -816,11 +880,12 @@ def concrete(variant: int = 0, size: int = 1024) -> FacadeImages:
 
 
 @functools.lru_cache(maxsize=None)
-def house_shutters(width: int = 1024, height: int = 256) -> FacadeImages:
+def house_shutters(width: int = 1024, height: int = 256, gate: bool = True) -> FacadeImages:
     """Planta baja de casa con cortinas metálicas: puerta tras una reja, ventana con persiana a medio bajar y reja,
-    portón de cortina metálica enrollable y una ventana de reja con puntas."""
+    portón de cortina metálica enrollable y una ventana de reja con puntas. ``gate=False``: otra ventana con
+    persiana en lugar del portón (el portón va como pieza aparte, ver ``mapgen.groundfloor``)."""
     cell = width // FACADE_BAYS
-    sheet = Sheet(width, height, 163)
+    sheet = Sheet(width, height, 163 if gate else 167)
     frame = max(2.0, cell / 44)
     for bay in range(FACADE_BAYS):
         x = bay * cell
@@ -830,7 +895,7 @@ def house_shutters(width: int = 1024, height: int = 256) -> FacadeImages:
             sheet.rect(left, top, right, bottom, color=(110.0, 82.0, 60.0), relief=0.28, rough=0.55)  # puerta de madera
             _bars(sheet, left, top, right, bottom, frame, 6, (0.2, 0.5, 0.8))  # puerta de reja delante
             sheet.rect(left - frame * 5, bottom, right + frame * 5, height, color=(176.0, 172.0, 166.0), relief=0.9)
-        elif bay == 2:
+        elif bay == 2 and gate:
             # Portón de cortina metálica enrollable, con su cajón arriba.
             left, right, top, bottom = x + cell * 0.08, x + cell * 0.92, height * 0.3, height * 0.97
             sheet.rect(left - frame * 2, top - frame * 6, right + frame * 2, bottom, color=FRAME, relief=0.6)
@@ -841,8 +906,8 @@ def house_shutters(width: int = 1024, height: int = 256) -> FacadeImages:
             sheet.rect(left - frame * 3, top - frame * 3, right + frame * 3, bottom + frame, color=FRAME, relief=0.62)
             sheet.glass(left, top, right, bottom, 46.0 + 6.0 * bay)
             _curtain(sheet, left, top, right, bottom, frame)
-            if bay == 1:
-                _slats(sheet, left, top, right, top + (bottom - top) * 0.55, 196.0, max(3.0, height / 52), metal=0.5)
+            if bay in (1, 2):
+                _slats(sheet, left, top, right, top + (bottom - top) * (0.55 if bay == 1 else 0.85), 196.0 - 14.0 * (bay - 1), max(3.0, height / 52), metal=0.5)
                 _bars(sheet, left, top, right, bottom, frame, 6)
             else:
                 _bars(sheet, left, top, right, bottom, frame, 7, (0.15, 0.85), points=True)

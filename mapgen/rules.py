@@ -68,6 +68,12 @@ DEFAULT_RULES: dict = {
     # Letreros de estaciones (ver ``mapgen.stations``): nombre de la estación en el tótem o la fachada de cada acceso
     # y placas en los andenes cada ``board_every`` metros; logos: el de la red o del operador (Wikidata).
     "station_signs": {"enabled": True, "logos": True, "board_every": 45.0},
+    # Primer piso (ver ``mapgen.groundfloor``): fracción de zócalos comerciales con cortinas metálicas bajadas, de locales
+    # sin letrero con toldo, de edificios de uso mixto y de departamentos en suelo comercial que tienen locales cuando dan
+    # a una calle importante; portones de garaje donde llega un acceso vehicular (``garage_share``: probabilidad de una
+    # casa con portón cuando el mapa no dibuja accesos). Las rejas de la planta baja van por país: ``window_bars``.
+    "ground_floor": {"enabled": True, "closed_shutters": 0.25, "awnings": 0.35, "mixed_use_share": 0.85, "commercial_zone_share": 0.6,
+                     "garages": True, "garage_share": 0.35, "max_garages": 600},
     "shop_signs": {"max": 160, "awnings": True, "logos": True, "brand_bands": True, "institutions": True, "totems": True},  # logos: el de la marca (Wikidata); brand_bands: franja del color de la marca; institutions: logo de universidades, hospitales…
     # Autos estacionados (solo con --parked-cars): cuántos como máximo y qué fracción de los puestos se ocupa.
     # ``curbside``: autos junto a la solera (ver ``mapgen.curbside``). Lo que OSM dice manda; sin etiquetas, en las
@@ -204,6 +210,8 @@ DEFAULT_RULES: dict = {
     #   crosswalk_colour, centre        color de la pintura: "white" o "yellow"
     #   cycle, bus                      color del pavimento de ciclovías y pistas de bus
     #   signs, stop_text                forma de las señales y texto del PARE
+    #   window_bars                     fracción de viviendas con rejas en ventanas y puerta de la planta baja (sin
+    #                                   anotar: la tabla de ``mapgen.groundfloor.WINDOW_BARS``, o 0,35)
     "country_styles": {
         "default": {"crosswalk": "zebra", "crosswalk_signals": "zebra", "crosswalk_colour": "white", "centre": "white",
                     "cycle": "green", "bus": "none", "signs": "vienna", "stop_text": "STOP", "stop_shape": "octagon", "street_names": "blue", "house_numbers": "blue"},
