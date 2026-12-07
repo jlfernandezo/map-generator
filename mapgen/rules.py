@@ -233,6 +233,26 @@ DEFAULT_RULES: dict = {
         "pool": 0.8,               # con luces de noche: radio del charco de luz en el suelo, como fracción del alto (0 = sin)
     },
     "street_trees": {"offset": 1.0, "max": 3000, "pit": 1.2, "grates": 0.3},
+    # Cableado aéreo de barrio: postes de distribución por una vereda de las calles residenciales, con sus cables,
+    # acometidas, transformadores y cables de telecomunicaciones (ver mapgen/overhead.py).
+    "overhead_lines": {
+        "enabled": "auto",         # "auto": donde OSM trae postes o el barrio es de casas; true: en todas; false: nunca
+        "highways": ["residential", "tertiary", "unclassified", "living_street"],
+        "spacing": 35.0,           # metros entre postes
+        "offset": 0.45,            # desde el borde de la calzada
+        "corner": 8.0,             # metros libres desde el borde del cruce
+        "max_span": 55.0,          # vano más largo dentro de una calle
+        "link": 40.0,              # en los cruces, se une con el poste más cercano de la otra calle hasta esta distancia
+        "lamps_on_poles": True,    # un farol en el tramo de vereda queda montado en el poste
+        "lamp_snap": 6.0,
+        "telecom": True,           # cables de telecomunicaciones más abajo
+        "cell": 100.0,             # lado de las celdas en que se decide si la red es aérea (el barrio: la celda y sus 8 vecinas)
+        "evidence_reach": 150.0,   # postes de OSM a esta distancia hacen aérea la celda
+        "min_buildings": 4,        # sin evidencia en OSM: celdas con al menos tantos edificios,
+        "max_height": 12.0,        #   de alto medio hasta esto
+        "max_coverage": 0.55,      #   y que no cubran más que esta fracción del suelo
+        "max_poles": 2500,
+    },
     # Etiquetas propias por objeto de OSM, encima de las del mapa: para lo que OSM aún no dice y uno sabe
     # (por ejemplo {"way/39611831": {"building:material": "brick"}} o una altura). Un valor vacío borra la etiqueta.
     # Lo correcto a la larga es agregarlo en OpenStreetMap, donde le sirve a todos.

@@ -515,7 +515,7 @@ Todo sale de lo que OpenStreetMap ya sabe del lugar, con reglas que valen en cua
   Solo hay apoyo donde OSM tiene dibujado un poste o una torre; los postes sueltos sin línea se unen con
   sus vecinos si están a una distancia corriente y el cable no cruza un edificio. Los datos vienen en una
   consulta aparte y opcional: si no responde, el mapa se hace igual, sin cables. En las ciudades el
-  tendido rara vez está en OSM; se nota sobre todo en zonas rurales y suburbanas.
+  tendido rara vez está en OSM: ahí los postes de barrio se deducen (ver *Cableado aéreo de barrio*).
 
 - **Mobiliario menor.** Basureros (`amenity=waste_basket`), estacionamientos de bicicletas
   (`amenity=bicycle_parking`, con algunas bicicletas según su `capacity`), buzones (`amenity=post_box`,
@@ -1506,6 +1506,18 @@ Cada apoyo se arma con las etiquetas de su línea y de su nodo, en cualquier pa�
   las torres son de anclaje, con los aisladores horizontales.
 - **Barrio.** Los postes de esquina y de fin de línea llevan tirante; algunos con casas alrededor llevan
   transformador, y de ellos salen las acometidas a las casas cercanas.
+- **Cableado aéreo de barrio.** Como OSM casi nunca dibuja los postes de cada cuadra, donde la red de
+  distribución es aérea se ponen solos (`mapgen/overhead.py`, regla `overhead_lines`): una fila de postes por
+  la vereda con más casas de cada calle residencial o terciaria, cada ~35 m, lejos de esquinas, accesos de
+  vehículos, paraderos y troncos, con cables en catenaria entre vecinos (y de una calle a la otra en los
+  cruces), acometidas, transformadores ocasionales, tirantes en los extremos y, más abajo, los cables de
+  telecomunicaciones con alguna caja de empalme. Si un farol ya estaba en ese tramo de vereda, el poste
+  toma su lugar y la luminaria queda montada en él. Es aérea donde OSM trae postes o líneas de distribución
+  cerca; nunca donde hay calles peatonales o cables de distribución subterráneos, ni (salvo esos postes) en
+  países de red urbana enterrada; si no, donde el barrio es bajo y poco tupido. `"enabled": false` la apaga
+  y `true` la fuerza. Los postes van como copias de un modelo y los cables, en una malla por baldosa
+  (`PowerLines_Cables_<x>_<y>`); el `.json` cuenta `street_poles`, `street_lamps_on_poles` y
+  `power_telecom_spans`, aparte de los apoyos de OSM.
 - **Instalaciones.** Subestaciones con reja, ripio, pórticos y transformadores; aerogeneradores con su buje
   y rotor de OSM; ductos aéreos de gas, petróleo o agua sobre soportes; y bajadas de cable donde la
   línea pasa a ser subterránea.
@@ -1807,7 +1819,7 @@ elegir un nodo de `entry_nodes("car")` como origen y uno de `exit_nodes("car")` 
 
 - **Detalle urbano:** una playa sin sus pasillos dibujados ordena los autos según el rectángulo que la
   contiene. Los letreros usan una sola letra; el pictograma de un local sin nombre cubre los rubros más
-  comunes y los demás llevan uno genérico. Los cables solo existen donde OSM tiene el tendido dibujado.
+  comunes y los demás llevan uno genérico. Los cables de alta solo existen donde OSM tiene el tendido dibujado; los de barrio se deducen y pueden faltar o sobrar donde la red real es distinta.
 
 - **Corredor:** el nivel de un lago o un río se calcula por tramo, así que un cuerpo de agua que cruza un
   corte puede quedar con unos centímetros de diferencia entre un lado y otro (el terreno y las calles sí

@@ -464,6 +464,35 @@ reticulado, o tubular con `structure=tubular`.
   14 % de los postes con tres o más casas a menos de 28 m (siempre los mismos para el mismo lugar).
 - **Acometidas:** hasta tres cables por poste hacia las casas a menos de 28 m (600 en todo el mapa).
 
+### Cableado aéreo de barrio (`mapgen/overhead.py`, regla `overhead_lines`)
+
+Esta parte sí se cambia desde `rules.json`. Donde la red de distribución es aérea se agregan postes
+(`generated=yes`) por una vereda de las calles `residential`, `tertiary`, `unclassified` y `living_street`,
+que luego se dibujan como cualquier poste de distribución (con lo de la sección anterior).
+
+- **Dónde es aérea**, por celdas de 100 m (el barrio es la celda y sus ocho vecinas): sí, si hay un
+  `power=pole` o una `minor_line` aérea en la celda o a menos de 150 m; no, si en la celda hay una calle o
+  plaza `highway=pedestrian` o un cable de distribución subterráneo (`power=cable` o una línea con
+  `location=underground`, hasta 36 kV); no, sin esos postes, en Países Bajos, Alemania, Bélgica,
+  Luxemburgo, Dinamarca, Suiza, Austria, Reino Unido, Suecia, Singapur, Hong Kong, Macao y el Golfo; si no,
+  sí cuando hay al menos 4 edificios, de alto medio hasta 12 m y que cubren hasta el 55 % del suelo, y solo
+  en entorno urbano. `"enabled": true` la pone en todas partes y `false` en ninguna.
+- **Dónde va cada poste:** en la vereda con más casas enfrente (si empatan, una fija por la vía), a 0,45 m
+  del borde de la calzada, repartidos parejo cada ~35 m dejando 8 m libres más medio ancho de calle desde
+  cada cruce. Se corre hasta 3 m a lo largo de la vereda para no caer en un tronco, un acceso de vehículos
+  o un sendero que cruza (`highway=service|footway|path…`, no las veredas dibujadas aparte), a menos de
+  6 m de un paradero ni a menos de 1,5 m de un farol; si no cabe, se omite. No se ponen donde OSM ya trae
+  postes o una `minor_line` a menos de 15 m.
+- **Farol en el poste:** si un farol está en la misma vereda a menos de 6 m, el poste toma su lugar y la
+  luminaria queda montada en él; por eso los postes generados miden el alto del farol más 1,5 m (10 m).
+- **Vanos:** entre postes vecinos de la misma calle hasta 55 m; en los cruces, el poste del extremo se une
+  con el más cercano de otra calle a menos de 40 m si el cable no cruza un edificio. Un poste sin vecinos
+  no se pone. Bajo los cables de energía van uno o dos de telecomunicaciones a 5,7 y 6,2 m, con más
+  flecha, abrazaderas en el poste y a veces una caja de empalme (también en los postes de distribución de
+  OSM en entorno urbano).
+- Los cables de todo el tendido van en una malla por baldosa (`PowerLines_Cables_<x>_<y>`, del lado de
+  `chunk_size`).
+
 ### Instalaciones
 
 - **Subestación** (`power=substation`): ripio, reja, pórticos de barras y transformadores según su área y
