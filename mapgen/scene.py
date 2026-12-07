@@ -1137,7 +1137,8 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             if rules["buildings"].get("colours_by_region", True) else {}  # fmt: skip
         # Azoteas: estanques, equipos y antenas como copias de modelos compartidos (ver mapgen.rooftops), sin
         # pisar los paneles solares ni los mástiles que OSM ya pone sobre los techos.
-        roof_gear = rooftops.RoofGear() if opts.roof_details and opts.facade_details else None
+        roof_prefs = rules["buildings"].get("rooftops", {})
+        roof_gear = rooftops.RoofGear(int(roof_prefs.get("max_per_tile", rooftops.MAX_PER_TILE))) if opts.roof_details and opts.facade_details else None
         roof_panels, roof_masts = [], []
         if roof_gear is not None and opts.urban_details and rules["details"]["enabled"] and rules["details"]["osm"]:
             try:
@@ -1479,8 +1480,9 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                 rec["roof"] = shape
                 details["pitched_roofs"] += 1
             elif opts.roof_details and (not lm or icon == "mall") and not (pieces is not None and pieces.counts.get("helipads")):
-                if height >= 6.5 and poly.area >= 60.0 and style != "industrial":
-                    layers.add_parapet(walls, poly, top, 0.45 + 0.5 * _hash(feat.osm_id, 21), colour * 0.92)
+                parapet = rooftops.parapet_height(style, height, poly.area, feat.osm_id)  # según uso y altura
+                if parapet > 0:
+                    layers.add_parapet(walls, poly, top, parapet, colour * 0.92, thickness=0.2 if opts.facade_details else 0.0)
                     details["parapets"] += 1
                 big = poly.area >= (350.0 if style in ("office", "retail", "institutional", "industrial") else 600.0)
                 parked = pieces is not None and pieces.counts.get("roof_parking")
@@ -1500,7 +1502,8 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                                                                      floors_here, instanced=roof_gear is not None)  # fmt: skip
                     if roof_gear is not None:
                         masted = mast_tree is not None and len(mast_tree.query(poly, predicate="contains")) > 0
-                        placed = rooftops.plan(poly, feat.osm_id, height, floors_here, style, veg.summary().get("climate"), occupied, not masted)
+                        placed = rooftops.plan(poly, feat.osm_id, height, floors_here, style, veg.summary().get("climate"), occupied, not masted,
+                                               lat=opts.lat, country=rules.get("country"), prefs=roof_prefs)  # fmt: skip
                         details["roof_extras"] += roof_gear.add(home, placed, top)
                 elif homely and house_roof != "flat" and veg.summary().get("climate") not in WARM_CLIMATES and shape in ("gabled", "hipped", *roof_styles.PLANE_SHAPES) and _hash(feat.osm_id, 90) < 0.6:
                     details["chimneys"] += int(layers.add_chimney(extras, poly, profile, eave, feat.osm_id, colour * 0.85))

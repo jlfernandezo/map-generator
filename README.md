@@ -431,6 +431,16 @@ caseta de la escalera. Son modelos chicos compartidos (nodos `RoofGear_*`, copia
 dejan de dibujar a 450 m) con un tope de 500 por tesela. No se ponen sobre un techo verde
 (`roof:material=grass`, `roof:garden`), con paneles solares (en la etiqueta o un área solar de OSM sobre él),
 con helipuerto o con estacionamiento en la azotea, ni junto a un mástil que OSM ya dibuja sobre el techo.
+Además, según uso, tamaño y altura: el pretil tiene grosor y albardilla (0,45–0,95 m en vivienda y oficinas
+desde 6,5 m; uno más alto en el comercio de un piso, que esconde el techo desde la calle; a veces un
+antepecho bajo en las naves); desde 6 pisos siempre hay caseta de escalera con sala de ascensor; los galpones
+desde 250 m² llevan lucarnas en fila; y algunos techos llevan paneles solares en hileras que miran al
+ecuador (más en naves y en climas soleados, menos lejos del ecuador). El estanque depende del país donde
+guardar agua en la azotea es lo normal (Brasil, México, India, Medio Oriente, Andes, etc.; ahí también sobre
+la casa baja, más chico) y si no, del clima; donde el agua caliente solar es lo común (Israel, Chipre,
+Grecia, Turquía, China…) la vivienda lleva colectores con su termo. Todo es determinista por `osm_id`, y
+`buildings.rooftops` en las reglas fija `tanks`, `solar` (probabilidad de 0 a 1 o `"auto"`) y
+`max_per_tile`.
 
 **Pavimento.** A lo largo de las calles pavimentadas se reparten tapas de cámara, rejillas junto a la
 solera, parches de asfalto y grietas selladas (nodo `Decals`, una textura con transparencia). Se
