@@ -1,4 +1,4 @@
-"""Línea de comandos: ``mapgen generate``, ``mapgen corridor``, ``mapgen extend``, ``mapgen serve``, ``mapgen rules`` y ``mapgen doctor``."""
+"""Línea de comandos: ``mapgen generate``, ``mapgen corridor``, ``mapgen extend``, ``mapgen recorrido``, ``mapgen serve``, ``mapgen rules`` y ``mapgen doctor``."""
 
 from __future__ import annotations
 
@@ -158,6 +158,35 @@ def _add_serve(sub) -> None:
     p.add_argument("--models", help="Carpeta con modelos .glb propios")
 
 
+def _add_ride(sub) -> None:
+    p = sub.add_parser("recorrido", help="Arma un recorrido desde la ventana del tren por un corredor ya generado")
+    p.add_argument("folder", help="Carpeta del corredor (la que tiene corredor.json)")
+    p.add_argument("--desde", help="Tramo inicial (p. ej. parte_010); por omisión, el primero")
+    p.add_argument("--hasta", help="Tramo final; por omisión, el último. Si va antes que --desde, se recorre al revés")
+    p.add_argument("--otra-via", action="store_true", help="Ir por la otra vía (la de enfrente)")
+    p.add_argument("--vistas", type=float, metavar="METROS", help="Además, escribir vistas cada METROS para un render cuadro a cuadro")
+    p.add_argument("-o", "--output", help="Archivo de salida (por omisión recorrido.json dentro de la carpeta)")
+
+
+def _ride(args) -> int:
+    from pathlib import Path
+
+    from . import ride
+
+    data = ride.track(args.folder, args.desde, args.hasta, -1.0 if args.otra_via else 1.0)
+    if len(data["points"]) < 2:
+        print("Error: no se encontraron rieles que seguir en esos tramos.", file=sys.stderr)
+        return 1
+    out = Path(args.output or Path(args.folder) / "recorrido.json")
+    out.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+    print(f"{out}: {data['length']:.0f} m por {len(data['pieces'])} tramos", file=sys.stderr)
+    if args.vistas:
+        rows = [f"f{n:05d}:" + ",".join(f"{v:.2f}" for v in (*eye, *aim)) for n, (eye, aim) in enumerate(ride.views(data, args.vistas))]
+        out.with_suffix(".views").write_text(";".join(rows), encoding="utf-8")
+        print(f"{out.with_suffix('.views')}: {len(rows)} cuadros", file=sys.stderr)
+    return 0
+
+
 def _add_doctor(sub) -> None:
     p = sub.add_parser("doctor", help="Revisa que Python, las bibliotecas, la caché y los servidores de datos estén en orden")
     p.add_argument("--cache-dir", default=".mapgen-cache", help="Carpeta de caché que se va a revisar")
@@ -251,6 +280,7 @@ def main(argv: list[str] | None = None) -> int:
     _add_generate(sub)
     _add_corridor(sub)
     _add_extend(sub)
+    _add_ride(sub)
     _add_serve(sub)
     _add_doctor(sub)
     sub.add_parser("rules", help="Muestra las reglas de calles por omisión, para copiarlas y editarlas")
@@ -261,6 +291,9 @@ def main(argv: list[str] | None = None) -> int:
 
         print(json.dumps(DEFAULT_RULES, ensure_ascii=False, indent=2))
         return 0
+
+    if args.command == "recorrido":
+        return _ride(args)
 
     if args.command == "doctor":
         from .doctor import report, run_checks

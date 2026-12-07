@@ -1426,6 +1426,16 @@ geometría de OpenStreetMap), con `--no-rails`, 200 m por lado y tramos de 400 m
 
 ![Corredor de la Línea 5 en Godot](docs/corredor.jpg)
 
+### Recorrido desde la ventana del tren
+
+Con el corredor ya generado, `mapgen recorrido <carpeta>` sigue una de las vías por los rieles de los
+tramos (de punta a punta, o de `--desde parte_010` a `--hasta parte_020`; si `--hasta` va antes, al revés)
+y escribe `recorrido.json`: una línea suavizada cada 2 m a la altura del riel. `--otra-via` toma la vía de
+enfrente. En Godot, un `Camera3D` con `addons/mapgen/mapgen_ride.gd` (archivo en `ride`, velocidad en
+`speed_kmh`) viaja por ella a 2,2 m sobre el riel, mirando 60 m más adelante, mientras
+`mapgen_streamer.gd` carga los tramos. Con `--vistas METROS` escribe además `recorrido.views`, una vista
+cada tantos metros, para renderizar un video cuadro a cuadro.
+
 ### Las líneas en superficie del Metro de Santiago
 
 `docs/ejemplos/` trae las líneas 2, 4, 4A y 5 completas (`metro_l2.geojson`, `metro_l4.geojson`,
