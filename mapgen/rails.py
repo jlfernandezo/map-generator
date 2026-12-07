@@ -469,8 +469,11 @@ def build(tracks: list[Track], features: list[Feature], hf: HeightField, area, r
             proud = np.zeros(n)
         else:
             proud = np.ones(n)
-            if not carriage.is_empty and not own_deck:
-                near = shapely.distance(carriage, shapely.points(xy))
+            # Solo un paso a nivel deja la vía a ras: donde la calzada pisa los durmientes. Una calle que corre
+            # al lado, aunque esté a pocos metros, no la hunde.
+            crossing = carriage.intersection(track.line.buffer(sleeper_half + 0.3)) if not carriage.is_empty and not own_deck else None
+            if crossing is not None and not crossing.is_empty:
+                near = shapely.distance(crossing, shapely.points(xy))
                 t = np.clip((near - 0.5) / 6.0, 0.0, 1.0)
                 proud = np.where(lift > 0.3, 1.0, t * t * (3.0 - 2.0 * t))
         bed_top = base + proud * bed_height

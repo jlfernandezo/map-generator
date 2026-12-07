@@ -1860,3 +1860,18 @@ def test_rail_embankments_are_earth_where_there_is_room_and_walls_in_the_city():
     out, _ = _rail_scene(built)
     earth = out.meshes["Embankments"].arrays()[0]
     assert not len(earth) or not np.any((earth[:, 0] < -35.0) & (earth[:, 0] > -105.0))
+
+
+def test_a_road_alongside_the_track_does_not_sink_it():
+    # Una avenida que corre a pocos metros de la vía no es un paso a nivel: durmientes y balasto completos.
+    feats = [
+        Feature("rail", LineString([(-120, 0), (120, 0)]), {"railway": "rail"}, 1),
+        Feature("road", LineString([(-120, 9), (120, 9)]), {"highway": "primary", "lanes": "3"}, 2),
+        Feature("road", LineString([(60, -120), (60, 120)]), {"highway": "secondary"}, 3),
+    ]
+    out, built = _rail_scene(feats)
+    track = out.tracks[0]
+    assert not built.carriage.is_empty and built.carriage.distance(LineString([(-120, 0), (40, 0)])) < 6.0
+    beside = (track.xy[:, 0] > -100) & (track.xy[:, 0] < 40)
+    assert (track.proud[beside] > 0.99).all()
+    assert track.proud[np.abs(track.xy[:, 0] - 60) < 1].max() < 0.05  # el cruce sí queda a ras
