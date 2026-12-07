@@ -708,7 +708,7 @@ Todo sale de lo que OpenStreetMap ya sabe del lugar, con reglas que valen en cua
 - **Luminarias según la calle** (`mapgen/luminaires.py`). Cada farol tiene un estilo, un modelo compartido
   por todas sus copias (nodos `Lamps_<Estilo>`): postes de 12 m y brazo largo en autopistas, de 10 m en
   avenidas, de doble brazo en el bandejón central de las vías dobles, bajos y de brazo corto en las calles de
-  barrio, farolas ornamentales con linterna en centros históricos (edificios con `heritage`/`historic` o calles
+  barrio, farolas ornamentales con linterna en centros históricos (cinco o más edificios con `heritage`/`historic` o calles
   de adoquín cerca), plazas y calles peatonales, y faroles peatonales con la luz en la punta por los senderos
   de los parques (y los que tienen `lit=yes`). Un nodo `highway=street_lamp` manda con sus etiquetas:
   `support`/`lamp_mount` (muro, poste de distribución, fundición, pedestal), `light:count` (doble brazo),

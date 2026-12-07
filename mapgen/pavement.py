@@ -363,8 +363,8 @@ def _seal(c: int, rng) -> Image.Image:
     line = np.clip(1.0 - np.abs(u - centre) / width, 0, 1) ** 0.35
     branch = 0.5 - 0.3 * _periodic(rng, e, 4)[:, None]
     hair = np.clip(1.0 - np.abs(u - branch) / 0.025, 0, 1) * np.clip(_periodic(rng, e, 2)[:, None] * 2.0, 0, 1)
-    alpha = np.maximum(line * 235, hair * 170)
-    tone = np.where(line * 235 >= hair * 170, 14.0, 28.0)
+    alpha = np.maximum(line * 160, hair * 120)  # de cerca, un sello muy negro parece una raya pintada
+    tone = np.where(line * 160 >= hair * 120, 20.0, 30.0)
     return _rgba(np.dstack([tone, tone, tone + 2]), alpha).resize((c, c), Image.LANCZOS)
 
 

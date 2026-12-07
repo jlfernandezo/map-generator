@@ -197,7 +197,7 @@ def stations(length: float, step: float, mode: str, side: float = 1.0, phase: fl
 class Context:
     """Lo que rodea a un punto: plaza, parque, barrio histórico y bandejón."""
 
-    def __init__(self, features: list, area, medians=None, plazas=None, reach: float = 120.0, min_marks: int = 3):
+    def __init__(self, features: list, area, medians=None, plazas=None, reach: float = 100.0, min_marks: int = 5):
         self.reach, self.min_marks = reach, min_marks
         parks = [f.geom for f in features if f.kind in ("park",) and f.geom.geom_type in ("Polygon", "MultiPolygon")]
         self.parks = shapely.STRtree(parks) if parks else None
@@ -437,18 +437,19 @@ def heritage_lamp(height: float = 4.5) -> props.Model:
     """Farola ornamental: basa ancha, fuste de fundición con anillos y linterna de cuatro caras con su sombrerete."""
     m, glow = MeshBuilder(), MeshBuilder()
     shaft = height - 0.75
-    props.tube(m, [[0, 0, -0.3], [0, 0, 0.0], [0, 0, 0.35], [0, 0, 0.6], [0, 0, 1.0], [0, 0, shaft * 0.55], [0, 0, shaft]],
-               [0.2, 0.2, 0.17, 0.1, 0.075, 0.06, 0.05], 10, CAST)  # fmt: skip
-    for z, r in ((0.62, 0.12), (1.02, 0.09), (shaft * 0.55, 0.075), (shaft - 0.05, 0.09)):
-        props.tube(m, [[0, 0, z - 0.04], [0, 0, z + 0.04]], [r, r], 10, CAST, cap=True)  # anillos
+    # Pocas caras: es la copia más repetida de un centro histórico (cientos por mapa) y se ve de lejos.
+    props.tube(m, [[0, 0, -0.3], [0, 0, 0.35], [0, 0, 0.6], [0, 0, 1.0], [0, 0, shaft]],
+               [0.2, 0.17, 0.1, 0.075, 0.05], 6, CAST)  # fmt: skip
+    for z, r in ((0.62, 0.12), (shaft - 0.05, 0.09)):
+        props.tube(m, [[0, 0, z - 0.04], [0, 0, z + 0.04]], [r, r], 6, CAST, cap=True)  # anillos
     base = shaft
-    props.tube(m, [[0, 0, base], [0, 0, base + 0.12]], [0.09, 0.16], 8, CAST)  # copa que recibe la linterna
+    props.tube(m, [[0, 0, base], [0, 0, base + 0.12]], [0.09, 0.16], 6, CAST)  # copa que recibe la linterna
     top = base + 0.12 + 0.5
     for sx in (-1, 1):
         for sy in (-1, 1):
             props.box_mesh(m, [sx * 0.15 - 0.012, sy * 0.15 - 0.012, base + 0.12], [sx * 0.15 + 0.012, sy * 0.15 + 0.012, top], CAST)
     props.box_mesh(glow, [-0.14, -0.14, base + 0.14], [0.14, 0.14, top - 0.02], WHITE)
-    props.tube(m, [[0, 0, top], [0, 0, top + 0.08], [0, 0, top + 0.25], [0, 0, top + 0.33]], [0.22, 0.2, 0.06, 0.02], 8, CAST, cap=True)
+    props.tube(m, [[0, 0, top], [0, 0, top + 0.08], [0, 0, top + 0.3]], [0.22, 0.2, 0.03], 6, CAST, cap=True)
     return {"props": m, "glow": glow}
 
 

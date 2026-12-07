@@ -144,7 +144,7 @@ def test_dual_carriageway_gets_double_arm_poles_in_the_median():
 
 
 def test_heritage_district_and_park_paths():
-    old = [Feature("building", box(x, 20, x + 15, 35), {"building": "yes", "heritage": "2"}, 100 + k) for k, x in enumerate((-60, -30, 0, 30))]
+    old = [Feature("building", box(x, 20, x + 15, 35), {"building": "yes", "heritage": "2"}, 100 + k) for k, x in enumerate((-75, -45, -15, 15, 45, 75))]
     street = _way([(-200, 0), (200, 0)], "residential", osm_id=20)
     rows = _plan([street], features=old)
     assert rows and all(r[3] == "heritage" for r in rows)
