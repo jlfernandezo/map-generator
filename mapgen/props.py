@@ -573,6 +573,10 @@ def tagged_species(tags: dict) -> str | None:
         return "palm"
     if any(word in text for word in CYPRESS_WORDS):
         return "cypress"
+    from .trees import GENERA, genus_of
+
+    if genus_of(tags) in GENERA and leaf != "needleleaved":  # «Carpinus» no es un pino ni «Robinia pseudoacacia» una acacia
+        return "broadleaf"
     if leaf == "needleleaved" or any(word in text for word in CONIFER_WORDS):
         return "conifer"
     if any(word in text for word in ACACIA_WORDS):

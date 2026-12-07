@@ -156,6 +156,7 @@ El mapa es un cuadrado de `2 × radio` de lado, centrado en el punto. Opciones m
 | `--no-rails` | Sin vías, andenes ni viaductos ferroviarios; su franja queda libre igual (para poner los propios, por ejemplo los de un simulador de trenes) | con ferrocarril |
 | `--no-level-water` | No emparejar el agua (lagos y mar planos, ríos que solo bajan) | se empareja |
 | `--climate` | Clima con que se elige la vegetación y el techo de las casas (`auto`, `temperate`, `arid_hot`…) | `auto` |
+| `--fecha` | Fecha (`AAAA-MM-DD`) para la estación del follaje: caducos sin hojas en invierno y amarillos en otoño, según el hemisferio | el mes de `--mes` o hoy |
 | `--mes`, `--sin-nubes`, `--sin-bruma` | Mes del año (1–12) para las nubes, la bruma y el sol; quitar las nubes o la bruma del cielo que el mapa le pasa a Godot y al visor | promedio del año, con ambas |
 | `--no-roof-details` | Sin pretiles, equipos de techo, vitrinas ni balizas | con detalles |
 | `--night-lights` | Luces de farol dentro del modelo, y faroles, ventanas, vitrinas y edificios emblemáticos que brillan | no |
@@ -1071,8 +1072,22 @@ cada combinación es otra malla con los mismos materiales, compartida por todas 
 tronco) da la edad y la altura, y `diameter_crown` el ancho de la copa; sin datos, una edad por semilla dentro
 del rango del clima, con copas más angostas en los jóvenes. Cada `natural=tree_row` y cada cuadra con arbolado
 de calle lleva una sola especie, forma, tono y casi la misma edad, y las hileras van a distancia regular según
-el porte (4 m los cipreses, 6 m las palmeras, 8 a 10 m los de hoja ancha), centradas en su tramo. No hay
-estaciones: mapgen no tiene opción de mes, así que el follaje es siempre el de verano.
+el porte (4 m los cipreses, 6 m las palmeras, 8 a 10 m los de hoja ancha), centradas en su tramo.
+
+**Especies, edad y estación.** Sin `species` ni `genus`, la especie sale de una tabla por clima con lo que de
+verdad se planta en veredas y en parques (plátanos, tilos y arces en clima templado; melias, almeces, encinas y
+algunas palmeras en el mediterráneo; jacarandás, lagerstroemias y alcanforeros en el subtropical; palmeras
+datileras y algarrobos en el desierto; abedules y piceas en el frío). Las palmeras solo están en las tablas de
+climas cálidos. Una calle lleva la misma especie en toda la cuadra; los árboles sueltos de OSM sin especie que
+bordean una misma calle (tres o más) se tratan como su hilera; en un parque cada árbol tiene su especie y su
+edad. Algunas hileras de calle (y los árboles con `start_date` reciente, `height` menor de 4 m o en una calle
+con `start_date` reciente) son árboles recién plantados, de 2,6 a 4 m, con tutor de madera (nodo `TreeStakes`).
+Los de hoja caduca (`leaf_cycle`, la especie o el género, o la proporción del clima) cambian con la estación
+del hemisferio: brote verde claro en primavera, amarillo, rojo o pardo en otoño según el género (material
+`LeafCardsAutumn`) y sin hojas en invierno. Las coníferas, palmeras y cipreses no cambian, ni nada en el
+trópico. La fecha es `--fecha AAAA-MM-DD` (o `--date`); sin ella, el mes de `--mes` o la fecha de hoy. El
+resumen la anota en `"vegetation": {"season": {"date", "hemisphere", "name", "foliage"}}`. Arreglo de paso:
+«Carpinus» ya no se toma por un pino ni «Robinia pseudoacacia» por una acacia.
 
 **Copas que no se borran de lejos.** Cada lámina de hojas tiene su cara de atrás con vértices propios, 4 mm
 detrás de la de adelante. Antes compartían vértices: la simplificación automática de Godot (LOD), que se genera

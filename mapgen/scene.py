@@ -89,6 +89,7 @@ class Options:
     light_tile: float = 40.0  # con luces, el suelo y las calles se parten en piezas de este lado (m)
     light_temperature: float = 3000.0  # Kelvin: 2000 sodio anaranjado, 3000 LED cálido, 4000 neutro, 5500 frío
     max_trees: int = 6000
+    date: str | None = None  # fecha (AAAA-MM-DD) para la estación del follaje; sin ella, el mes del cielo o la fecha de hoy
     climate: str = "auto"  # clima para elegir la vegetación: auto, o una clase de ``mapgen.climate`` (temperate, arid_hot…)
     roof_satellite_max_height: float = 30.0  # sobre esta altura el techo usa textura genérica
     collision: bool = True  # sufijo -col: Godot genera la colisión al importar
@@ -1949,6 +1950,8 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                 "leaves": lambda: material("Leaves", image=textures.leaves(), repeat=True, roughness=0.9, double_sided=True),
                 "grass": lambda: material("GrassCards", image=textures.grass_cards(), image_mime="image/png", roughness=0.9, alpha_cutoff=0.4),
                 "cards": lambda: material("LeafCards", image=textures.leaf_cards(), image_mime="image/png", roughness=0.85, alpha_cutoff=0.45),
+                "autumn_cards": lambda: material("LeafCardsAutumn", image=trees.autumn_cards(textures.leaf_cards()), image_mime="image/png",
+                                                 roughness=0.85, alpha_cutoff=0.45),
                 "bark": lambda: material("Bark", image=textures.bark(), normal_image=textures.bark_relief(), repeat=True, roughness=0.95),
                 "props": lambda: material("Props", roughness=0.55, metallic=0.3),
                 "paint": lambda: material("CarPaint", roughness=0.35, metallic=0.35),
@@ -2132,9 +2135,14 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
     tree_points = []
     trunk_xy = np.zeros((0, 2))  # dónde quedó cada árbol: al pie crece pasto que la cortadora no alcanza
     species_count: dict[str, int] = {}
+    season: dict = {}
     if opts.trees:
         say(0.84, "Plantando árboles")
         rng = np.random.default_rng(opts.seed)
+        # Fecha del follaje (estación según el hemisferio, ver ``mapgen.trees``); queda en las opciones para que un
+        # mapa agrandado después use la misma.
+        tree_day = trees.scene_date(opts.date, (rules.get("atmosphere") or {}).get("month"))
+        opts.date = tree_day.isoformat()
         # Cada entrada: (x, y, etiquetas, origen, clave). Árboles de una misma hilera comparten clave, y con ella especie.
         # Un sexto campo opcional es la semilla propia del árbol (su ``osm_id``); sin él, su posición en la lista.
         planted: list[tuple] = [(f.geom.x, f.geom.y, f.tags, "tree", None, f.osm_id) for f in features if f.kind == "tree" and own_area.contains(f.geom)]
@@ -2143,12 +2151,18 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                 line = f.geom.intersection(own_area)
                 if isinstance(line, LineString) and line.length > 4:
                     # Hilera: una especie, a distancia regular según su porte (ver ``mapgen.trees``).
-                    family = props.species_for(f.tags, _hash(f.osm_id, 7), opts.lat, veg.planted_mix())
-                    form, _ = trees.look(family, f.tags, f.osm_id, veg.code)
+                    family, row_tags = trees.choose(f.tags, _hash(f.osm_id, 7), opts.lat, veg.planted_mix(), veg.code, "street", f.osm_id)
+                    form, _ = trees.look(family, row_tags, f.osm_id, veg.code)
                     planted += [(x, y, f.tags, "row", f.osm_id) for x, y in trees.row_points(line, trees.ROW_SPACING.get(form, 8.0))]
+        street_roads = [f for f in features if f.kind == "road" and isinstance(f.geom, LineString)]
+        new_streets = {("street", f.osm_id) for f in street_roads if trees.recent(f.tags, tree_day)}  # calles recién abiertas
+        # Árboles sueltos de OSM sin especie a lo largo de una misma calle: una hilera, con una sola especie.
+        loose = [k for k, p in enumerate(planted) if p[3] == "tree" and not trees.genus_of(p[2]) and not props.tagged_species(p[2])]
+        for k, row in zip(loose, trees.street_neighbours([(planted[k][0], planted[k][1]) for k in loose], street_roads)):
+            if row is not None:
+                planted[k] = (*planted[k][:4], row, planted[k][5])
         if streets:
             street_xy = [(x, y) for x, y, _ in streets.props.get("street_trees", [])]
-            street_roads = [f for f in features if f.kind == "road" and isinstance(f.geom, LineString)]
             planted += [(x, y, {}, "street", row) for (x, y), row in zip(street_xy, trees.street_keys(street_xy, street_roads))]
         blocked = unary_union([*footprints, water_geom, airfield_geom, *([streets.carriage, streets.decks] if streets else []),
                                *([portal_plan.hole.buffer(0.5)] if portal_plan is not None else []), *([details_keep] if details_keep is not None else [])])  # fmt: skip
@@ -2214,6 +2228,8 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             groups: dict[tuple[str, int], list] = {}
             planted_mix = veg.planted_mix()
             chosen = []
+            stakes = []  # tutores de los árboles recién plantados
+            states: dict[str, int] = {}
             for index, (entry, pz) in enumerate(zip(planted, z)):
                 px, py, tags, origin, key = entry[:5]
                 seed = entry[5] if len(entry) > 5 and entry[5] else index
@@ -2221,20 +2237,29 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                 wild = origin in ("wood", "scrub") or (origin == "imagery" and not urban)  # en ciudad, lo que se ve son árboles plantados
                 mix = veg.mix if wild else planted_mix
                 chance = _hash(key, 7) if key is not None else _hash(index, 7)
-                species = props.species_for(tags, chance, opts.lat, mix)
+                # Familia y, sin especie en OSM, la especie por omisión del clima: la misma en toda una hilera.
+                species, tags = trees.choose(tags, chance, opts.lat, mix, veg.code, "street" if origin in ("row", "street") else "park",
+                                             key if key is not None else seed)
                 if (origin == "scrub" and species != "shrub" and _hash(index, 11) < 0.85) or origin == "border":
                     species = "shrub"
                 chosen.append(species)
                 # Forma de copa, tono, edad y tamaño (ver ``mapgen.trees``): una hilera comparte los suyos.
                 form, tone = trees.look(species, tags, key if key is not None else seed, veg.code)
+                state = trees.foliage(trees.deciduous(species, tags, veg.code, key if key is not None else seed), tree_day, opts.lat, veg.code,
+                                      key if key is not None else seed)
+                tone = trees.season_tone(tone, state, tags)
+                states[state] = states.get(state, 0) + 1
+                young = trees.is_young(species, origin, tags, key, tree_day, key in new_streets)
                 low, high = veg.heights(species)
-                height, width, crown = trees.size(species, tags, low, high, key, seed, use_tags=origin not in ("scrub", "border"))
+                height, width, crown = trees.size(species, tags, low, high, key, seed, use_tags=origin not in ("scrub", "border"), young=young)
                 height = min(max(height, 0.6 if species == "shrub" else 2.5), 45.0)
                 count = trees.VARIANTS.get(form, 3) if species == "broadleaf" else props.TREE_SPECIES[species][2]
                 variant = int(_hash(seed, 9) * count)
                 base = "shrub" if species == "shrub" else f"tree_{species}"
                 if opts.models_dir and (Path(opts.models_dir) / (f"{base}_{variant + 1}.glb" if variant else f"{base}.glb")).is_file():
                     form, tone = species, "mid"  # modelo propio: se usa tal cual para todas las formas y tonos
+                if young and urban:
+                    stakes.append((px, py, pz, _hash(seed, 51) * np.pi, 1.0, 1.0))
                 groups.setdefault((species, form, tone, variant), []).append((px, py, pz, rng.uniform(0, 2 * np.pi), width, height, np.nan if crown is None else crown))
                 tree_points.append(_godot(px, py, pz) + [round(height, 1), species])
                 species_count[species] = species_count.get(species, 0) + 1
@@ -2247,6 +2272,9 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                     make = lambda b=build, v=variant: b(v + 1)  # noqa: E731
                 prims, model_height = model_prims(f"{name}_{variant + 1}" if variant else name, lambda m=make, t=tone: trees.tinted(m(), t))
                 wide = trees.model_width(prims)
+                if tone == "bare" and not (opts.models_dir and (Path(opts.models_dir) / f"{name}.glb").is_file()):
+                    full = make()  # sin hojas se escala como el árbol con copa: el mismo tronco a la misma altura
+                    model_height, wide = trees.model_top(full), trees.model_width([(m, 0) for m in full.values() if not m.empty])
                 inst = np.array(rows)
                 scale = inst[:, 5] / model_height
                 inst[:, 4] = [trees.crown_scale(s, w, None if np.isnan(c) else c, wide) for s, w, c in zip(scale, inst[:, 4], inst[:, 6])]
@@ -2254,6 +2282,12 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                 label = "_".join([species, *([form] if species == "broadleaf" and form != "round" else []), *([tone] if tone != "mid" else []), str(variant + 1)])
                 nodes.append(Node(f"Trees_{label}", prims, inst[:, :6]))
             stats["trees"] = len(planted)
+            if stakes:
+                prims, _ = model_prims("tree_stake", trees.stake)
+                nodes.append(Node("TreeStakes", prims, np.array(stakes)))
+                stats["tree_stakes"] = len(stakes)
+            season = {"season": {"date": tree_day.isoformat(), "hemisphere": "sur" if opts.lat < 0 else "norte",
+                                 "name": trees.season_name(tree_day, opts.lat), "foliage": dict(sorted(states.items()))}}
             # Alcorques: al pie de los árboles plantados en la vereda, alineados con la calle y sin tocar la calzada.
             tree_rule = rules["street_trees"]
             if streets is not None and urban and float(tree_rule["pit"]) > 0 and streets.carriage is not None and not streets.carriage.is_empty:
@@ -3109,7 +3143,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
         "driving_side": rules["driving_side"],
         "context": "urban" if urban else "rural",
         "water": levels.summary() if levels is not None else {},
-        "vegetation": {**veg.summary(), "planted": dict(sorted(species_count.items(), key=lambda kv: -kv[1]))},
+        "vegetation": {**veg.summary(), "planted": dict(sorted(species_count.items(), key=lambda kv: -kv[1])), **season},
         "ground": {
             "mode": opts.ground if catalog else "satellite",
             "m_per_px": round(px_m, 3) if catalog else round(meters_per_pixel(opts.lat, zoom), 3),
