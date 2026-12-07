@@ -199,6 +199,65 @@ def ballast_texture(size: int = 256) -> bytes:
     return out.getvalue()
 
 
+def open_sides(spans: list) -> None:
+    """Entre dos vías paralelas del mismo viaducto no hay baranda, pero solo donde la vecina de verdad lleva tablero
+    a la misma altura: donde ella baja a tierra (o sube a otro nivel), el muro de esta sigue de corrido."""
+    pieces, owner, heights = [], [], []
+    for k, span in enumerate(spans):
+        index = np.flatnonzero(span.inside)
+        if not len(index):
+            continue
+        pieces += list(shapely.linestrings(np.stack([span.xy[index], span.xy[index + 1]], axis=1)))
+        owner += [k] * len(index)
+        heights += list((span.z[index] + span.z[index + 1]) / 2)
+    tree = shapely.STRtree(pieces) if pieces else None
+    owner, heights = np.asarray(owner), np.asarray(heights)
+    for k, span in enumerate(spans):
+        for side, name in ((1.0, "open_left"), (-1.0, "open_right")):
+            mask = np.zeros(len(span.s), bool)
+            if tree is not None:
+                probe = shapely.points(span.xy + side * (DECK_HALF + 1.5) * span.left)
+                found = tree.query(probe, predicate="dwithin", distance=DECK_HALF)
+                for i, j in zip(*found):
+                    if owner[j] != k and abs(heights[j] - span.z[i]) < 1.0:
+                        mask[i] = True
+            setattr(span, name, mask)
+
+
+
+
+def grade_envelope(s: np.ndarray, ground: np.ndarray, grade: float) -> np.ndarray:
+    """El perfil más bajo que no queda bajo el terreno y no cambia de altura más que ``grade`` por metro:
+    ``max_j (ground_j - grade * |s_i - s_j|)``. Un tren no baja a una quebrada ni sube cada loma: pasa por encima."""
+    out = np.asarray(ground, dtype=np.float64).copy()
+    step = np.diff(s) * grade
+    for i in range(1, len(out)):
+        out[i] = max(out[i], out[i - 1] - step[i - 1])
+    for i in range(len(out) - 2, -1, -1):
+        out[i] = max(out[i], out[i + 1] - step[i])
+    return out
+
+
+def deck_profile(s: np.ndarray, xy: np.ndarray, terrain: np.ndarray, far_ground, grade: float) -> np.ndarray:
+    """Altura del terreno bajo el tablero de un puente ferroviario, por muestra de la vía completa (sin ``lift``).
+
+    Cuánto se despega el tablero del suelo (para pasar una hondonada con la pendiente de la vía) se calcula sobre toda
+    la vía de OSM con el relieve de ``far_ground``, que es el mismo en cualquier tramo de un corredor, y se suma al
+    terreno del mapa en cada punto. Así un viaducto de kilómetros que cruza varios tramos queda a la misma altura a los
+    dos lados de cada corte, y sus muros y barandas siguen de corrido. Sin ``far_ground`` se usa el terreno del mapa."""
+    ground = None
+    if far_ground is not None:
+        try:
+            ground = np.asarray(far_ground(xy[:, 0], xy[:, 1]), dtype=np.float64)
+        except Exception:  # sin elevación para toda la vía: se queda con la del mapa
+            ground = None
+        if ground is not None and (ground.shape != terrain.shape or not np.isfinite(ground).all()):
+            ground = None
+    if ground is None:
+        ground = np.asarray(terrain, dtype=np.float64)
+    return terrain + (grade_envelope(s, ground, grade) - ground)
+
+
 SLOPES = (1.5, 1.0, 0.67)  # taludes de tierra, del más tendido al más empinado (base por alto)
 
 
@@ -305,8 +364,11 @@ def canopy(mesh: MeshBuilder, poly: Polygon, top, cell: float, bounds, colour=(0
 
 
 def build(tracks: list[Track], features: list[Feature], hf: HeightField, area, rules: dict, cell: float, streets=None, water=None,
-          roofs=None) -> Rails:
-    """Construye las mallas del ferrocarril. ``streets`` (lo que devuelve ``build_streets``) dice dónde hay calzada y puentes."""
+          roofs=None, far_ground=None) -> Rails:
+    """Construye las mallas del ferrocarril. ``streets`` (lo que devuelve ``build_streets``) dice dónde hay calzada y puentes.
+
+    ``far_ground(x, y)`` da la altura del terreno en cualquier punto, también fuera de ``hf`` (en el mismo cero): con ella
+    el perfil de un puente que sigue más allá del mapa sale igual en todos los tramos de un corredor."""
     rule = rules["rails"]
     out = Rails(tracks=tracks)
     bed_height, shoulder = float(rule["ballast_height"]), float(rule["ballast_shoulder"])
@@ -345,8 +407,6 @@ def build(tracks: list[Track], features: list[Feature], hf: HeightField, area, r
     grade = {"rail": float(rule["max_grade"]), "tram": float(rule["tram_max_grade"]), "light_rail": float(rule["tram_max_grade"])}
     lifts = _lift_profile(tracks, samples, rises, grade)
     # Lo que queda en alto lleva estructura: tablero con pilares en los puentes y muros hasta el suelo en lo demás.
-    lifted_lines = [t.line for t, shared, lift in zip(tracks, on_road_deck, lifts) if not shared and (t.bridge or lift.max() > 0.5)]
-    deck_tree = shapely.STRtree(lifted_lines) if lifted_lines else None
     avoid = below
     spans = []
     # Un terraplén de tierra necesita lugar a los lados (1,5 de base por 1 de alto): donde hay edificios, calzada o agua
@@ -376,8 +436,7 @@ def build(tracks: list[Track], features: list[Feature], hf: HeightField, area, r
         terrain = np.max([hf.sample(xy[:, 0] + k * across[:, 0], xy[:, 1] + k * across[:, 1]) for k in (-1.0, 0.0, 1.0)], axis=0)
         own_deck = track.bridge and not shared
         if own_deck:
-            straight = np.interp(s, [0.0, s[-1]], [terrain[0], terrain[-1]])
-            base = np.maximum(straight, terrain) + lift + BASE + 0.01
+            base = deck_profile(s, xy, terrain, far_ground, grade.get(track.kind, grade["rail"])) + lift + BASE + 0.01
         else:
             base = terrain + lift + BASE
             riding = np.zeros(n, bool)  # muestras sobre el tablero de un puente de calle
@@ -478,17 +537,9 @@ def build(tracks: list[Track], features: list[Feature], hf: HeightField, area, r
             zeros = np.zeros(n)
             covered = keep if own_deck else keep & ((lift[:-1] > 0.05) | (lift[1:] > 0.05)) & ~(earth[:-1] & earth[1:])
             span = bridges.Span(track.line, "rail", s, xy, left, base, terrain, lift, np.full(n, own_deck), np.full(n, DECK_HALF), zeros, zeros, covered, [], float(lift.max()))
-            # Entre dos vías paralelas del mismo viaducto no hay baranda.
-            for side, name in ((1.0, "open_left"), (-1.0, "open_right")):
-                probe = shapely.points(xy + side * (DECK_HALF + 1.5) * left)
-                found = deck_tree.query(probe, predicate="dwithin", distance=DECK_HALF)
-                mask = np.zeros(n, bool)
-                for i, j in zip(*found):
-                    if lifted_lines[int(j)] is not track.line:
-                        mask[i] = True
-                setattr(span, name, mask)
             spans.append(span)
     if spans:
+        open_sides(spans)
         bridges.build(spans, hf, 0.0, structure, structure, structure, avoid)
         occupied += [(span.line, 2 * DECK_HALF + 1.0) for span in spans]
     out.spans = spans

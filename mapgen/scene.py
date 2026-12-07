@@ -40,7 +40,7 @@ from .imagery import PROVIDERS, Imagery
 from .osm import Feature, LEFT_HAND_TRAFFIC, country_of, fetch_moorings, fetch_stadiums, fetch_osm, fetch_power, fetch_rail_items, fetch_street_items, ground_class, parse_osm, sea_polygons
 from .rules import apply_tags, load_rules
 from .streets import classify_way, signal_phases, _add_curb, _add_flat, build_streets
-from .terrain import HeightField, fetch_heightfield, flat_heightfield
+from .terrain import HeightField, fetch_heightfield, flat_heightfield, sample_points
 
 MAX_RADIUS = 5000.0
 WATER_BED = 1.5  # metros que se hunde el fondo bajo el agua abierta
@@ -1653,8 +1653,10 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             streets.props = {kind: piece.rows_inside(rows) for kind, rows in streets.props.items()}
             streets.signs = piece.rows_inside(streets.signs)
             streets.lines = piece.clip_lines(streets.lines)
+        # El perfil de un viaducto que sigue fuera del mapa sale del relieve en sus propios puntos: igual en cada tramo.
+        far_ground = None if opts.flat else (lambda x, y, d=step, z0=elevation: sample_points(fetcher, proj, x, y, d) - z0)
         railway = railways.build(tracks, features, hf, area, rules, drape_cell, streets, water_geom,
-                                 roofs=unary_union(footprints) if footprints else None)
+                                 roofs=unary_union(footprints) if footprints else None, far_ground=far_ground)
         if opts.rails:
             streets.meshes.update(railway.meshes)
         # Sobre las vías y los andenes, igual que sobre un puente, no se planta ni se cierra nada.

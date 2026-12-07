@@ -234,6 +234,13 @@ Una vía con `bridge=*` (o con `layer` sobre cero) que pasa sobre una calle, un 
 rampas de 7 %, esa altura baja por las vías vecinas al 3 %: el terraplén. Donde hay lugar a los lados es de
 tierra, con taludes de pasto (1,5 de base por 1 de alto, nodo `Embankments`); junto a edificios, calles, agua
 u otro viaducto queda entre muros de contención.
+El tablero de un puente ferroviario sigue el terreno, pero no baja a las hondonadas más de lo que deja la
+pendiente de la vía (`rails.max_grade`); ese perfil se calcula sobre la vía completa de OSM con la elevación
+leída en sus propios puntos, no con el relieve del mapa. Así un viaducto de varios kilómetros, cortado en
+tramos de un corredor, tiene la misma altura a los dos lados de cada corte y sus muros y barandas siguen de
+corrido (antes cada tramo trazaba una recta entre los extremos de la vía según su propio borde de relieve, y el
+viaducto daba escalones de 2 a 5 m entre tramos). Entre dos vías paralelas de un viaducto se quita la baranda
+solo donde la vecina de verdad lleva tablero a la misma altura: donde ella baja a tierra, el muro sigue.
 Los andenes (`railway=platform`, `public_transport=platform`) se levantan 0,9 m sobre el riel más
 cercano (0,3 m junto a un tranvía) y llevan una franja amarilla en los bordes que dan a una vía.
 
