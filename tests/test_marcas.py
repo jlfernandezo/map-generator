@@ -1,0 +1,90 @@
+"""Logos de marca en letreros, tiendas ancla, ladrillo visto en fotos y etiquetas propias por objeto."""
+
+import io
+import json
+
+import numpy as np
+from PIL import Image
+
+from mapgen import brands, photos, rules
+
+
+def _png(colour, size=(60, 20), alpha=True):
+    img = Image.new("RGBA", size, (0, 0, 0, 0) if alpha else (255, 255, 255, 255))
+    img.paste(Image.new("RGBA", (size[0] - 10, size[1] - 6), colour), (5, 3))
+    out = io.BytesIO()
+    img.save(out, "PNG")
+    return out.getvalue()
+
+
+def test_qids_and_anchors():
+    assert brands.qids_of({"brand:wikidata": "Q123;Q45", "wikidata": "Q7"}) == ["Q123", "Q45", "Q7"]
+    assert brands.qids_of({"brand:wikidata": "no"}) == []
+    assert brands.is_anchor({"shop": "department_store", "name": "Ripley"})
+    assert brands.is_anchor({"amenity": "cinema", "brand": "Cinemark"})
+    assert not brands.is_anchor({"shop": "electronics", "name": "Samsung"})  # una tienda chica no es ancla
+    assert not brands.is_anchor({"shop": "supermarket"})  # sin nombre ni marca no hay letrero que poner
+
+
+def test_panel_follows_logo():
+    dark = Image.open(io.BytesIO(_png((20, 90, 160, 255))))
+    light = Image.open(io.BytesIO(_png((255, 255, 255, 255))))
+    boxed = Image.open(io.BytesIO(_png((200, 20, 30, 255), alpha=False)))
+    assert brands.panel_colour(dark) == (245, 245, 242)  # logo de color sin fondo: panel blanco
+    assert brands.panel_colour(light) == (36, 38, 42)  # letras blancas: panel oscuro
+    assert brands.panel_colour(boxed) == (255, 255, 255)  # logo con fondo propio: ese fondo
+
+
+def test_atlas_keeps_logo_proportion():
+    logos = [brands.Logo("Q1", "a.svg", Image.open(io.BytesIO(_png((20, 90, 160, 255), (120, 20))))),
+             brands.Logo("Q2", "b.svg", Image.open(io.BytesIO(_png((200, 20, 30, 255), (40, 40)))))]
+    for logo in logos:
+        logo.image = brands._trim(logo.image)
+    png, glow = brands.atlas(logos)
+    sheet = Image.open(io.BytesIO(png))
+    assert sheet.size == (2 * brands.CELL, brands.CELL) and glow[:2] == b"\xff\xd8"
+    wide, square = logos
+    assert 2.0 < wide.aspect <= 6.0 and 0.9 < square.aspect < 1.1
+    u0, v0, u1, v1 = wide.uv
+    assert 0 <= u0 < u1 <= 0.5 and 0 <= v0 < v1 <= 1
+
+
+class FakeWiki:
+    """Wikidata y Commons de mentira: un logo con licencia."""
+
+    def get(self, url, **kw):
+        if "sparql" in url:
+            return json.dumps({"results": {"bindings": [{"i": {"value": "http://www.wikidata.org/entity/Q5135229"},
+                                                         "logo": {"value": "http://commons.wikimedia.org/wiki/Special:FilePath/Falabella.svg"}}]}}).encode()
+        if "api.php" in url:
+            return json.dumps({"query": {"pages": {"1": {"title": "File:Falabella.svg", "imageinfo": [{"extmetadata": {
+                "LicenseShortName": {"value": "Public domain"}, "Artist": {"value": "<a href='x'>Grupo Falabella</a>"}}}]}}}}).encode()
+        raise AssertionError(url)
+
+    def get_many(self, urls, **kw):
+        return [_png((150, 200, 40, 255)) for _ in urls]
+
+
+def test_fetch_logos_records_licence():
+    logos = brands.fetch_logos(FakeWiki(), ["Q5135229", "Q999", "malo"])
+    assert list(logos) == ["Q5135229"]
+    logo = logos["Q5135229"]
+    assert logo.licence == "Public domain" and logo.author == "Grupo Falabella" and logo.image.size == (50, 14)
+    assert "Falabella.svg" in brands.attribution([logo]) and "marcas registradas" in brands.attribution([logo])
+
+
+def test_brick_seen_in_photos():
+    lin = lambda *c: np.array([(x / 255) ** 2.2 for x in c])
+    assert photos.looks_like_brick(lin(150, 70, 50))
+    assert photos.looks_like_brick(lin(178, 104, 78))
+    assert not photos.looks_like_brick(lin(225, 210, 180))  # crema
+    assert not photos.looks_like_brick(lin(200, 30, 30))  # rojo pintado
+    assert not photos.looks_like_brick(lin(128, 128, 128))
+
+
+def test_own_tags_per_osm_object():
+    r = rules.load_rules(overrides={"tags": {"way/7": {"building:material": "brick", "height": 18, "name": ""}}})
+    osm = {"elements": [{"type": "way", "id": 7, "tags": {"building": "yes", "name": "X"}}, {"type": "node", "id": 7, "tags": {}}]}
+    assert rules.apply_tags(osm, r) == 1
+    assert osm["elements"][0]["tags"] == {"building": "yes", "building:material": "brick", "height": "18"}
+    assert osm["elements"][1]["tags"] == {}

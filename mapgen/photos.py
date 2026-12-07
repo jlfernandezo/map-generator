@@ -137,6 +137,24 @@ def sample_photo(photo: Photo, image: np.ndarray, polys: list, heights: list[flo
     return {p: np.concatenate(chunks) for p, chunks in out.items()}
 
 
+# Estilos de fachada que un color de ladrillo en las fotos puede cambiar a ladrillo (no los de vidrio ni los industriales).
+BRICK_STYLES = ("residential", "institutional", "retail")
+
+
+def looks_like_brick(colour) -> bool:
+    """¿Es este color de muro (RGB lineal 0..1) el de un ladrillo a la vista?
+
+    Rojos, anaranjados y cafés de saturación media y luz media: así se ve el ladrillo en una foto a cualquier hora del
+    día. Un estuco rosado o crema es más claro o más pálido; un rojo pintado, más saturado."""
+    r, g, b = (float(max(0.0, c)) ** (1 / 2.2) for c in colour[:3])
+    hi, lo = max(r, g, b), min(r, g, b)
+    if hi <= 0 or r != hi:
+        return False
+    sat = (hi - lo) / hi
+    hue = 60.0 * ((g - b) / (hi - lo) % 6) if hi > lo else 0.0
+    return hue <= 32.0 and 0.28 <= sat <= 0.72 and 0.22 <= hi <= 0.74
+
+
 def facade_colours(samples: dict[int, list[np.ndarray]], min_samples: int = 24) -> dict[int, dict]:
     """Color de fachada por edificio a partir de las muestras de todas las fotos.
 

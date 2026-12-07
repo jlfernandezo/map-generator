@@ -221,7 +221,8 @@ la fachada con ventanas en vez de muro liso.
 | `signs.speed_limits`, `speed_spacing` | Señales de `maxspeed` y distancia mínima entre dos iguales del mismo sentido | sí, 150 m |
 | `signs.offset`, `height`, `max` | Distancia al borde de la calzada, altura del centro de la placa y tope de señales | 0,7 m, 2,2 m, 400 |
 | `decals.enabled` | Tapas de cámara, rejillas, parches y grietas selladas sobre el asfalto | sí |
-| `shop_signs.max`, `awnings` | Tope de letreros con el nombre de los locales (0 los apaga) y si algunos llevan toldo | 160, sí |
+| `shop_signs.max`, `awnings`, `logos` | Tope de letreros con el nombre de los locales (0 los apaga), si algunos llevan toldo y si las marcas con `brand:wikidata` llevan su logo | 160, sí, sí |
+| `tags` | Etiquetas propias por objeto de OSM (`{"way/123": {"building:material": "brick"}}`), encima de las del mapa; un valor vacío la borra | vacío |
 | `grass.enabled`, `spacing`, `max` | Matas de pasto en prados del campo y en los bordes de los céspedes; distancia entre matas y tope | sí, 1,2 m, 12 000 |
 | `parked_cars.max`, `occupancy` | Con `--parked-cars`: tope de autos y fracción de los puestos que se ocupa | 500, 0,6 |
 | `quays.enabled` | Muelles verticales donde el agua de la ciudad toca suelo duro | sí |

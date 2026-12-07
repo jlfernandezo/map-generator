@@ -373,6 +373,18 @@ Todo sale de lo que OpenStreetMap ya sabe del lugar, con reglas que valen en cua
   sistema si la hay; si no, sin tildes. Los nombres en escrituras que necesitan componer las letras
   (árabe, hebreo, devanagari, tailandés…) usan `name:en` o `int_name` si existen; si no, ese local queda
   sin letrero antes que con uno mal escrito. Tope: regla `shop_signs.max` (160).
+- **Logos de marca.** Un local con `brand:wikidata` (lo traen casi todas las cadenas en OSM, gracias al
+  Name Suggestion Index) lleva en su letrero el logo de la marca en vez del nombre escrito: se busca en
+  Wikidata (propiedad P154) y se baja de Wikimedia Commons, que solo guarda archivos de licencia libre. El
+  letrero toma la proporción del logo, sobre un panel blanco, oscuro o del fondo propio del logo según
+  convenga. La licencia y el autor de cada logo quedan en `attribution` del `.json`; las marcas siguen
+  siendo de sus dueños. Sin logo, o con `"shop_signs": {"logos": false}`, vuelve el nombre escrito.
+  Cada letrero con logo queda en `stats.brand_signs` (marca, posición, ancho, alto y hacia dónde mira).
+- **Centros comerciales y tiendas ancla.** El centro comercial lleva su nombre o su logo en grande sobre
+  la marquesina, aunque OSM lo dibuje como recinto con los edificios aparte. Sus tiendas ancla (grandes
+  tiendas, supermercados, mejoramiento del hogar, mueblerías, cines) dan la cara en el muro más cercano a
+  ellas con un letrero grande en lo alto de la fachada, aunque estén dibujadas adentro; hasta 8 por centro.
+  Lo mismo una tienda ancla en un edificio propio de más de 1.500 m².
 - **Toldos.** Sobre algunos locales, más seguido en cafés, restaurantes, panaderías y verdulerías; lisos
   o a franjas. Se apagan con `"shop_signs": {"awnings": false}`.
 - **Autos estacionados** (`--parked-cars`, apagado por omisión). Van en las franjas de estacionamiento
@@ -464,7 +476,21 @@ mobiliario no se ponen encima.
 
 La herramienta busca fotos a nivel de calle alrededor del punto, calcula qué edificio aparece en cada
 parte de cada foto y toma de ahí el color del muro, descartando cielo, vegetación, ventanas y sombras.
-Donde no hay fotos, el edificio queda con un color de una paleta neutra.
+Donde no hay fotos, el edificio queda con un color de una paleta neutra. Si el color visto es el de un
+ladrillo a la vista (rojo, anaranjado o café de saturación y luz medias) y OSM no dice el material, la
+fachada se dibuja de ladrillo (`stats.brick_from_photos`).
+
+Lo que ni OSM ni las fotos dicen se puede fijar a mano, objeto por objeto, con la regla `tags` en el
+archivo de `--rules`. Por ejemplo, los tres edificios del campus de Inacap en Camino Agrícola:
+
+```json
+{"tags": {"way/156380617": {"building:material": "brick"},
+          "way/165671879": {"building:material": "brick"},
+          "way/165671891": {"building:material": "brick"}}}
+```
+
+Sirve para cualquier etiqueta (`height`, `roof:shape`, `building:colour`…); un valor vacío la borra. Lo
+mejor a la larga es agregarlo en OpenStreetMap, donde le sirve a todos.
 
 - **Panoramax** se usa siempre; es abierto y no pide clave. Su cobertura es muy dispareja: buena en Francia y parte de Europa, escasa en casi todo el resto.
 - **Mapillary** tiene mucha más cobertura. Crea un token gratuito en

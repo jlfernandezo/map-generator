@@ -276,10 +276,13 @@ def wall_spot(poly: Polygon, point: Point, width: float, free=None, taken: list 
     return None
 
 
-def add_sign(mesh: MeshBuilder, centre, along, out, wide: float, z0: float, uv: tuple[float, float, float, float]) -> None:
-    """Letrero: una caja delgada contra el muro, con el nombre en la cara de frente."""
+def add_sign(mesh: MeshBuilder, centre, along, out, wide: float, z0: float, uv: tuple[float, float, float, float],
+             tall: float | None = None) -> None:
+    """Letrero: una caja delgada contra el muro, con el nombre en la cara de frente.
+
+    ``tall``: alto en metros; por omisión, la proporción del casillero de texto."""
     u0, v0, u1, v1 = uv
-    z1 = z0 + wide * SIGN_SIZE[1] / SIGN_SIZE[0]
+    z1 = z0 + (tall if tall is not None else wide * SIGN_SIZE[1] / SIGN_SIZE[0])
     half = along * wide / 2
     back0, back1 = centre - half + out * 0.01, centre + half + out * 0.01
     front0, front1 = back0 + out * SIGN_DEPTH, back1 + out * SIGN_DEPTH

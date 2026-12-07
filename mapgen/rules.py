@@ -63,7 +63,7 @@ DEFAULT_RULES: dict = {
     # Matas de pasto sobre parques y prados: una cada ``spacing`` metros, hasta ``max``.
     "grass": {"enabled": True, "spacing": 1.2, "max": 12000},
     # Letreros con el nombre de cada local y toldos sobre algunas vitrinas.
-    "shop_signs": {"max": 160, "awnings": True},
+    "shop_signs": {"max": 160, "awnings": True, "logos": True},  # logos: el de la marca (Wikidata) en vez del nombre escrito
     # Autos estacionados (solo con --parked-cars): cuántos como máximo y qué fracción de los puestos se ocupa.
     "parked_cars": {"max": 500, "occupancy": 0.6},
     # Mobiliario menor: basureros, bicicleteros, buzones y bebederos de OSM; y un basurero junto a los
@@ -202,6 +202,10 @@ DEFAULT_RULES: dict = {
         "pool": 0.8,               # con luces de noche: radio del charco de luz en el suelo, como fracción del alto (0 = sin)
     },
     "street_trees": {"offset": 1.0, "max": 3000, "pit": 1.2, "grates": 0.3},
+    # Etiquetas propias por objeto de OSM, encima de las del mapa: para lo que OSM aún no dice y uno sabe
+    # (por ejemplo {"way/39611831": {"building:material": "brick"}} o una altura). Un valor vacío borra la etiqueta.
+    # Lo correcto a la larga es agregarlo en OpenStreetMap, donde le sirve a todos.
+    "tags": {},
     "buildings": {
         # Forma de techo que se asume por tipo de edificio cuando OSM no trae roof:shape.
         # Formas: flat, gabled (dos aguas), hipped (cuatro aguas), pyramidal, dome, round, skillion.
@@ -247,7 +251,8 @@ def _merge(base: dict, extra: dict, where: str = "") -> dict:
     for key, value in extra.items():
         if isinstance(value, dict) and isinstance(base.get(key), dict):
             _merge(base[key], value, f"{where}{key}.")
-        elif key in base or where.startswith(("roads.", "country_styles.")) or where in ("buildings.default_roofs.", "country_styles.", "speeds."):
+        elif key in base or where.startswith(("roads.", "country_styles.")) or where in ("buildings.default_roofs.", "country_styles.", "speeds.", "tags.") \
+                or where.startswith("tags."):
             base[key] = value
         else:
             raise ValueError(f"Regla desconocida: {where}{key}")
@@ -263,6 +268,28 @@ def load_rules(path: str | None = None, overrides: dict | None = None) -> dict:
     if overrides:
         _merge(rules, overrides)
     return rules
+
+
+def apply_tags(osm: dict, rules: dict) -> int:
+    """Pone las etiquetas propias de ``rules["tags"]`` (claves ``way/123``, ``node/…``, ``relation/…``) en los
+    elementos descargados. Devuelve cuántos elementos cambió."""
+    wanted = rules.get("tags") or {}
+    if not wanted:
+        return 0
+    changed = 0
+    for el in osm.get("elements", []):
+        extra = wanted.get(f"{el.get('type')}/{el.get('id')}")
+        if not extra:
+            continue
+        tags = dict(el.get("tags") or {})
+        for key, value in extra.items():
+            if value in ("", None):
+                tags.pop(key, None)
+            else:
+                tags[key] = str(value)
+        el["tags"] = tags
+        changed += 1
+    return changed
 
 
 def road_rule(rules: dict, highway: str) -> dict | None:
