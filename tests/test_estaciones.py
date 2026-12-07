@@ -117,3 +117,17 @@ def test_sign_atlas_takes_a_seen_colour():
     image = np.asarray(Image.open(io.BytesIO(png)).convert("RGB"))
     corner = image[8, 8]
     assert corner[0] > 180 and corner[1] < 60
+
+
+def test_open_roof_is_a_slab_and_clears_the_track():
+    from mapgen import layers
+
+    top, bottom = layers.building_heights({"building": "roof"}, 5, 800.0)
+    assert abs(top - bottom - layers.ROOF_SLAB) < 1e-9 and bottom > 2.0  # losa arriba, no una caja hasta el suelo
+    top, bottom = layers.building_heights({"building": "roof"}, 5, 800.0, over_track=True)
+    assert bottom >= layers.TRACK_CLEARANCE
+    top, bottom = layers.building_heights({"building": "roof", "height": "4.5"}, 5, 800.0, over_track=True)
+    assert abs(top - 4.5) < 1e-9  # la altura de OSM manda
+    top, bottom = layers.building_heights({"building": "roof", "min_height": "1"}, 5, 800.0)
+    assert bottom == 1.0
+    assert layers.building_heights({"building": "yes"}, 5, 800.0)[1] == 0.0

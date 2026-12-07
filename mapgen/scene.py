@@ -251,12 +251,17 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             if not any(abs(bases[int(i)] - top) <= 0.5 for i in hits):
                 drop.add(id(f))
         kept_features = [f for f in kept_features if id(f) not in drop]
+    # Un techo suelto (``building=roof``, cochera, marquesina) no tiene muros: sobre una vía, que pase el tren.
+    tracks = [f.geom for f in features if f.kind == "rail" and f.tags.get("tunnel") not in ("yes", "building_passage")]
+    track_tree = shapely.STRtree(tracks) if tracks else None
     for feat in kept_features:
         # En un corredor cada edificio va entero en un solo tramo; los de los vecinos solo sirven de contexto.
         for whole in layers.polygons_of(feat.geom):
             # La altura sin datos se estima con la planta completa: un edificio cortado por el borde del mapa
             # queda igual de alto que su otra mitad en el mapa vecino.
-            height, min_height = layers.building_heights(feat.tags, feat.osm_id, whole.area)
+            over_track = track_tree is not None and feat.tags.get("building") in layers.OPEN_ROOFS \
+                and len(track_tree.query(whole, predicate="intersects")) > 0
+            height, min_height = layers.building_heights(feat.tags, feat.osm_id, whole.area, over_track=over_track)
             for shape, context in piece.building_parts(whole, area) if piece else [(whole.intersection(area), False)]:
                 # Una parte chica (``building:part``) es un pilar o una columna que sostiene otra parte: se queda.
                 part = "building:part" in feat.tags
@@ -1107,12 +1112,15 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             if rec.get("skip"):
                 continue
             feat, poly, height, min_height = rec["feat"], rec["poly"], rec["height"], rec["min_height"]
-            height = max(height, min_height + 2.0)
+            # Un techo suelto sin altura mínima en OSM es una losa delgada sobre lo más alto del suelo que cubre.
+            open_roof = feat.tags.get("building") in layers.OPEN_ROOFS and min_height > 0 \
+                and not feat.tags.get("min_height") and not feat.tags.get("building:min_level")
+            height = max(height, min_height + (layers.ROOF_SLAB if open_roof else 2.0))
             lm = rec.get("landmark")
             ring = np.asarray(poly.exterior.coords)
             ring_z = hf.sample(ring[:, 0], ring[:, 1])
-            ref = layers.floor_level(ring_z)
-            top = max(ref + height, float(ring_z.max()) + 2.0)
+            ref = float(ring_z.max()) if open_roof else layers.floor_level(ring_z)
+            top = ref + height if open_roof else max(ref + height, float(ring_z.max()) + 2.0)
             base = ref + min_height if min_height > 0 else float(ring_z.min()) - 0.5
             style = layers.facade_style(feat.tags, height)
             photo = rec.get("photo")

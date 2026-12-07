@@ -336,8 +336,16 @@ def parse_colour(value: str | None) -> np.ndarray | None:
     return None
 
 
-def building_heights(tags: dict, osm_id: int, area: float) -> tuple[float, float]:
-    """(altura sobre el suelo, altura mínima) en metros, con valores razonables si OSM no los trae."""
+OPEN_ROOFS = {"roof", "carport"}  # techos sin muros (OSM: ``building=roof``): un andén techado, una cochera, una bencinera
+ROOF_SLAB = 0.4  # espesor de un techo suelto sin altura mínima en OSM
+TRACK_CLEARANCE = 6.0  # altura libre bajo un techo suelto que cubre una vía (pasa el tren con su catenaria)
+
+
+def building_heights(tags: dict, osm_id: int, area: float, over_track: bool = False) -> tuple[float, float]:
+    """(altura sobre el suelo, altura mínima) en metros, con valores razonables si OSM no los trae.
+
+    Un techo suelto (``OPEN_ROOFS``) sin altura mínima es una losa delgada arriba, no una caja hasta el suelo; si
+    cubre una vía (``over_track``) y OSM no da su altura, queda a ``TRACK_CLEARANCE`` metros como mínimo."""
     min_height = parse_length(tags.get("min_height")) or 0.0
     if not min_height and tags.get("building:min_level"):
         min_height = (parse_length(tags["building:min_level"]) or 0.0) * LEVEL_HEIGHT
@@ -354,6 +362,12 @@ def building_heights(tags: dict, osm_id: int, area: float) -> tuple[float, float
                 base = 1 if area < 40 else 2 if area < 250 else 3 if area < 1200 else 4
             # Variación determinista para que la ciudad no quede pareja.
             height = (base + (_hash01(osm_id) - 0.3) * 0.8) * LEVEL_HEIGHT
+    kind = tags.get("building") or tags.get("building:part") or ""
+    if kind in OPEN_ROOFS and not min_height and not tags.get("building:min_level"):
+        if over_track and not (tags.get("height") or tags.get("building:height")):
+            height = max(height, TRACK_CLEARANCE + ROOF_SLAB)
+        height = max(height, 2.5)
+        return height, height - ROOF_SLAB
     return max(height, min_height + 2.0, 2.5), max(0.0, min_height)
 
 

@@ -315,6 +315,11 @@ con parches o de ladrillo, con la textura repetida cada 4 m en vez de estirada. 
 los techos sueltos (portales, cobertizos), los cuerpos en altura ni los contornos que se montan, porque
 eso suele ser un dato mal dibujado.
 
+**Techos sueltos.** Un `building=roof` o `building=carport` (un andén techado, una cochera, una bencinera)
+no tiene muros: si OSM no da su `min_height`, se dibuja como una losa de 40 cm sobre lo más alto del suelo
+que cubre, no como una caja hasta el piso. Si cubre una vía y OSM tampoco da su altura, la losa queda a
+6 m como mínimo, para que pase el tren.
+
 **En pendiente.** El piso de la planta baja va casi a la altura del lado de arriba de la cuesta (a lo más
 30 cm bajo tierra), para que ninguna ventana quede enterrada; del lado de abajo queda el cimiento a la
 vista, como en una casa en cuesta. En un cerro muy empinado no sube más de 3 m sobre el punto más bajo:
