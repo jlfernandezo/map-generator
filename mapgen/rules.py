@@ -60,7 +60,8 @@ DEFAULT_RULES: dict = {
     },
     # Desgaste del pavimento (ver ``mapgen.pavement``): tapas, sumideros, parches, zanjas, grietas, rodadas, pintura
     # gastada, losas de hormigón y baldosas rotas. Tope de cuadros sueltos por cada cuadro de 100 × 100 m.
-    "decals": {"enabled": True, "max_per_hectare": 260, "wheel_tracks": True, "paint_wear": True, "slab_length": 4.5},
+    # ``history``: cortes de servicio, grietas selladas, colector por el eje y goteo donde esperan los autos.
+    "decals": {"enabled": True, "max_per_hectare": 260, "wheel_tracks": True, "paint_wear": True, "slab_length": 4.5, "history": True},
     # Matas de pasto sobre parques y prados: una cada ``spacing`` metros, hasta ``max``.
     "grass": {"enabled": True, "spacing": 1.2, "max": 12000},
     # Letreros con el nombre de cada local y toldos sobre algunas vitrinas.

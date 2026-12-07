@@ -28,9 +28,9 @@ def _plan(features, rules=None):
     return built
 
 
-def test_atlas_is_a_square_png_with_transparency_and_every_cell_drawn():
+def test_atlas_is_a_png_of_square_cells_with_transparency_and_every_cell_drawn():
     img = Image.open(io.BytesIO(pavement.atlas()))
-    assert img.mode == "RGBA" and img.size == (1024, 1024)
+    assert img.mode == "RGBA" and img.size == (1024, 1024 * pavement.ROWS // pavement.GRID)
     alpha = np.asarray(img)[..., 3]
     c = 1024 // pavement.GRID
     for name, (col, row) in pavement.CELLS.items():
@@ -39,7 +39,9 @@ def test_atlas_is_a_square_png_with_transparency_and_every_cell_drawn():
         assert cell.min() < 255 or name in pavement.STRIPS or name == "slab", name  # y no tapa todo
     assert len(pavement.atlas()) < 1_200_000
     u0, v0, u1, v1 = pavement.cell_uv("lane")
-    assert 0 <= u0 < u1 <= 0.25 and 0.5 <= v0 < v1 <= 0.75
+    assert 0 <= u0 < u1 <= 0.25 and 2 / pavement.ROWS <= v0 < v1 <= 3 / pavement.ROWS
+    assert len(set(pavement.CELLS.values())) == len(pavement.CELLS) == len(pavement.DRAW) == len(pavement.LIFT)
+    assert all(col < pavement.GRID and row < pavement.ROWS for col, row in pavement.CELLS.values())
 
 
 def test_wear_follows_smoothness_and_road_class():
@@ -128,3 +130,94 @@ def test_build_layers_sit_just_above_the_floor_in_drawing_order():
     first_patch = np.argmax(np.isclose(lifted, 0.05 + pavement.LIFT["patch"]))
     first_lid = np.argmax(np.isclose(lifted, 0.05 + pavement.LIFT["manhole"]))
     assert first_patch < first_lid
+
+
+# ---------------------------------------------------------------- asfalto con historia
+def _ways(feats, rules):
+    return [streets.classify_way(f, rules) for f in feats]
+
+
+def _inside(geom, q) -> bool:
+    return geom.contains(Polygon([(q[0] - 0.01, q[1]), (q[0] + 0.01, q[1]), (q[0], q[1] + 0.01)]))
+
+
+def test_service_cuts_and_sealed_cracks_follow_street_class_and_age():
+    rules = load_rules()
+    area = box(-200, -200, 200, 200)
+    counts = {}
+    for highway, smooth in (("residential", "bad"), ("primary", "good")):
+        feats = [Feature("road", LineString([(-150, -150 + 30 * k), (150, -150 + 30 * k)]), {"highway": highway, "smoothness": smooth, "lanes": "2"}, 300 + k)
+                 for k in range(10)]  # fmt: skip
+        built = _plan(feats, rules)
+        p = pavement.plan(_ways(feats, rules), area, built.carriage, built.sidewalks, rules["decals"])
+        counts[highway] = (p.count("cut"), p.count("seal"))
+        cuts = [q for q in p.quads if q[6] == "cut"]
+        assert all(_inside(built.carriage, q) for q in cuts)
+        for line, wide, *_ in (r for r in p.ribbons if r[2] == "seal"):
+            assert built.carriage.buffer(0.05).contains(line), highway  # las grietas no salen de la calzada
+    assert counts["residential"][0] > 3 * max(1, counts["primary"][0])  # calles de barrio viejas: muchos cortes
+    assert counts["residential"][1] > counts["primary"][1] > 0
+    # Sin historia de asfalto en adoquines.
+    feats = [_street(400, 0.0, surface="sett", smoothness="bad")]
+    built = _plan(feats, rules)
+    p = pavement.plan(_ways(feats, rules), area, built.carriage, built.sidewalks, rules["decals"])
+    assert p.count("cut") == p.count("seal") == p.count("patch") == 0
+
+
+def test_sewer_manholes_run_along_the_axis():
+    rules = load_rules()
+    feats = [_street(500, 0.0, lanes="2")]
+    built = _plan(feats, rules)
+    p = pavement.plan(_ways(feats, rules), box(-200, -200, 200, 200), built.carriage, built.sidewalks, {**rules["decals"], "wheel_tracks": False})
+    axis = [q for q in p.quads if q[6] == "manhole" and abs(q[1]) < 0.3]
+    assert 2 <= len(axis) <= 6  # 300 m con una tapa cada 60 a 100 m
+
+
+def test_oil_drips_where_cars_wait_at_bus_stops_and_in_parking_lots():
+    from shapely.geometry import Point
+
+    rules = load_rules()
+    area = box(-200, -200, 200, 200)
+    feats = [_street(600, 0.0, lanes="2")]
+    built = _plan(feats, rules)
+    way = streets.classify_way(feats[0], rules)
+    lot = box(20, 30, 60, 60)
+    waits = [(way, 250.0, 1, -way.width / 2 + 0.15, -0.1)]  # se conduce por la derecha: avanza hacia +x por y < 0
+    p = pavement.plan([way], area, built.carriage, built.sidewalks, rules["decals"], None, None, waits, [Point(-80.0, -way.width / 2 - 1.5)], [(lot, {}, 7)])
+    drips = [q for q in p.quads if q[6] == "drip"]
+    queue = [q for q in drips if 0.0 < q[0] < 100.0 and q[7] == "road" and q[0] > 70.0]
+    assert queue and all(q[1] < 0 for q in queue)  # antes de la línea, en la pista que llega
+    stop = [q for q in drips if -110.0 < q[0] < -60.0]
+    assert stop and all(q[1] < -1.0 for q in stop)  # en la pista de la orilla, junto al paradero
+    parked = [q for q in drips if q[7] == "lot"]
+    assert 10 < len(parked) <= 120 and all(lot.contains(Point(q[0], q[1])) for q in parked)
+    assert all(_inside(built.carriage, q) for q in drips if q[7] == "road")
+    skids = [r for r in p.ribbons if r[2] == "skid"]
+    assert len(skids) >= 2 and all(r[0].bounds[1] < 0 for r in skids)
+    # Sin estacionamiento pavimentado: nada.
+    gravel = pavement.plan([way], area, built.carriage, built.sidewalks, rules["decals"], lots=[(lot, {"surface": "gravel"}, 7)])
+    assert not [q for q in gravel.quads if q[7] == "lot"]
+    again = pavement.plan([way], area, built.carriage, built.sidewalks, rules["decals"], None, None, waits, [Point(-80.0, -way.width / 2 - 1.5)], [(lot, {}, 7)])
+    assert again.quads == p.quads  # determinista
+
+
+def test_paint_wears_most_under_the_wheels():
+    rules = load_rules()
+    area = box(-200, -200, 200, 200)
+    f = Feature("road", LineString([(-150, 0), (150, 0)]), {"highway": "residential", "smoothness": "intermediate", "lanes": "2"}, 8)
+    way = streets.classify_way(f, rules)
+    half = way.width / 2
+    lane = way.width / 2
+    wheel_y = -half + lane / 2 + 0.85  # una línea de rodado de la pista de la derecha
+    between = -half + lane / 2  # centro de la pista: entre las ruedas
+    stripes = [box(x, y - 0.25, x + 3.0, y + 0.25) for x in range(-140, 140, 4) for y in (wheel_y, between)]
+    p = pavement.plan([way], area, way.line.buffer(half), Polygon(), {**rules["decals"], "wheel_tracks": False, "history": False}, stripes)
+    worn = [q for q in p.quads if q[6] == "paint_wear"]
+    on = sum(1 for q in worn if abs(q[1] - wheel_y) < 0.3)
+    off = sum(1 for q in worn if abs(q[1] - between) < 0.3)
+    assert on > 1.5 * max(1, off)
+    # Una línea de detención de lado a lado se gasta en trozos cortos, sobre todo bajo las ruedas.
+    stop = [box(-0.15 + x, -half + 0.15, 0.15 + x, -0.1) for x in range(-100, 100, 10)]
+    p = pavement.plan([way], area, way.line.buffer(half), Polygon(), {**rules["decals"], "wheel_tracks": False, "history": False}, stop)
+    pieces = [q for q in p.quads if q[6] == "paint_wear"]
+    assert pieces and max(q[4] for q in pieces) < 1.3

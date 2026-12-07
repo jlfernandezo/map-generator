@@ -437,9 +437,9 @@ solera, parches de asfalto y grietas selladas (nodo `Decals`, una textura con tr
 apagan con la regla `"decals": {"enabled": false}`.
 **Pavimento.** La calzada y la vereda no son parejas: sobre ellas va una malla fina, despegada uno a tres
 centímetros, con un solo material semitransparente (`PavementWear`, nodo `Decals`) cuya textura es una lámina
-de 16 dibujos (`mapgen/pavement.py`). Lleva parches de asfalto nuevo y zanjas reparadas (de lado a lado o a lo
+de 20 dibujos (`mapgen/pavement.py`). Lleva parches de asfalto nuevo y zanjas reparadas (de lado a lado o a lo
 largo), grietas finas y piel de cocodrilo en las rodadas, baches, rodadas por pista (mancha de aceite al centro
-y dos huellas pulidas, más claras, cortadas en los cruces), manchas de aceite, tapas de alcantarilla redondas y
+y dos huellas oscuras en la línea de rodado, cortadas en los cruces), manchas de aceite, tapas de alcantarilla redondas y
 cámaras rectangulares, sumideros junto a la solera cerca de cada esquina, y en la vereda baldosas rotas,
 manchas y tapas de servicios. La pintura se gasta a trozos, con opacidad dispareja. Cuánto de todo eso sale de
 `smoothness` de OSM si viene (`bad` o peor: más grietas, cocodrilo y baches) y si no de la clase de la vía
@@ -448,6 +448,19 @@ salen de `lanes`, y con `surface=concrete` la calzada son losas por pista con ju
 `slab_length` metros. Hay un tope de cuadros sueltos por cada cuadro de 100 m (`max_per_hectare`). Se apaga
 con la regla `"decals": {"enabled": false}`; `wheel_tracks` y `paint_wear` apagan las rodadas y la pintura
 gastada.
+
+**Asfalto con historia.** El asfalto, además, guarda lo que le ha pasado. Cortes de servicio rectangulares desde
+la solera hacia el centro, uno cada pocas casas, muchos en calles de barrio viejas y casi ninguno en las grandes
+avenidas, que se repavimentan enteras; grietas selladas con alquitrán (líneas negras finas que serpentean) en las
+juntas entre pistas, junto a la solera y de lado a lado, más en las calles gastadas; tapas del colector por el eje
+cada 60 a 100 m; goteo de aceite y huellas negras de frenado donde los autos esperan: antes de cada línea de
+detención (semáforo, PARE, CEDA EL PASO; más autos en fila en las vías principales), en la pista de la orilla
+junto a cada paradero (`highway=bus_stop`) y en los puestos de los estacionamientos pavimentados
+(`amenity=parking`, sin `surface` de tierra o ripio). La pintura se gasta sobre todo donde pisan las ruedas: los
+pasos de cebra en la línea de rodado de cada pista y las líneas de detención en trozos cortos bajo las ruedas.
+Con adoquines o piedra (`surface=sett`, `paving_stones`…) no hay cortes, sellos ni parches de asfalto. Todo va
+en la misma lámina y la misma malla (unos 6 mil triángulos más en Santiago centro, radio 250 m); se apaga con
+`"decals": {"history": false}`.
 
 Lo que cuesta, medido con los mismos datos: Santiago centro (radio 250 m) pasa de 14,1 a 20,6 MB y de
 186 a 273 mil triángulos; Ámsterdam (radio 300 m) de 20,8 a 33,8 MB. De ese aumento, unos 4 MB son

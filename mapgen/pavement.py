@@ -1,13 +1,19 @@
 """Desgaste del pavimento: parches, zanjas, grietas, rodadas, tapas, sumideros, pintura gastada y losas.
 
 Todo va en una malla fina apoyada uno a tres centímetros sobre la calzada o la vereda, con un único material
-semitransparente cuya textura es una lámina de 4 × 4 dibujos (``atlas``). Lo que se pone y cuánto sale de las
+semitransparente cuya textura es una lámina de 4 × 5 dibujos (``atlas``). Lo que se pone y cuánto sale de las
 etiquetas de OSM cuando existen (``surface``, ``smoothness``, ``highway``, ``lanes``) y, si no, de un azar fijo
 por ``osm_id``: la misma calle siempre se ve igual.
 
 - ``wear_level``: cuán gastada está una vía (0 nueva, 1 destrozada).
 - ``plan``: qué va dónde (cuadros sueltos y cintas a lo largo de la vía), con tope por hectárea.
 - ``build``: lo apoya en el terreno y lo agrega a una malla.
+
+La historia del asfalto: cortes de servicio (agua, gas, alcantarillado) desde la solera, más en calles de barrio y
+viejas; grietas selladas con alquitrán a lo largo de las juntas entre pistas, junto a la solera y de lado a lado;
+tapas del colector en el eje cada 60 a 100 m; huellas oscuras en la línea de rodado de cada pista, más marcadas
+donde se frena; goteo de aceite donde los autos esperan (líneas de detención, paraderos y estacionamientos); y
+pintura gastada donde la pisan las ruedas.
 """
 
 from __future__ import annotations
@@ -27,16 +33,18 @@ from . import layers
 
 # ---------------------------------------------------------------- lámina de dibujos
 #
-# Celda (columna, fila) de cada dibujo en la lámina de 4 × 4. Las marcadas en ``STRIPS`` se repiten sin costura
+# Celda (columna, fila) de cada dibujo en la lámina de 4 columnas × 5 filas. Las marcadas en ``STRIPS`` se repiten sin costura
 # a lo largo (eje v): se usan en cintas que siguen la vía.
 CELLS = {
     "manhole": (0, 0), "chamber": (1, 0), "grate": (2, 0), "lid": (3, 0),
     "patch": (0, 1), "trench": (1, 1), "cracks": (2, 1), "alligator": (3, 1),
     "lane": (0, 2), "paint_wear": (1, 2), "slab": (2, 2), "oil": (3, 2),
     "broken_tiles": (0, 3), "stain": (1, 3), "pothole": (2, 3), "valve": (3, 3),
+    "seal": (0, 4), "skid": (1, 4), "cut": (2, 4), "drip": (3, 4),
 }  # fmt: skip
-STRIPS = {"trench", "lane", "paint_wear"}
-GRID = 4
+STRIPS = {"trench", "lane", "paint_wear", "seal", "skid"}
+GRID = 4  # columnas
+ROWS = 5  # filas: la lámina mide ``size`` de ancho y ``size * ROWS / GRID`` de alto
 ASPHALT = (64, 64, 66)  # color medio del asfalto: lo que tapa la pintura gastada
 
 # Altura sobre el piso de cada capa (metros). La pintura va a 2 cm: lo de abajo queda bajo las líneas y lo de
@@ -45,8 +53,9 @@ LIFT = {
     "slab": 0.008, "patch": 0.011, "trench": 0.012, "cracks": 0.014, "alligator": 0.014, "pothole": 0.015,
     "lane": 0.016, "oil": 0.017, "manhole": 0.024, "chamber": 0.024, "grate": 0.024, "valve": 0.024,
     "paint_wear": 0.03, "broken_tiles": 0.01, "stain": 0.011, "lid": 0.012,
+    "cut": 0.0115, "seal": 0.0145, "skid": 0.0165, "drip": 0.0175,
 }  # fmt: skip
-ORDER = list(LIFT)
+ORDER = sorted(LIFT, key=LIFT.get)
 
 
 def _rng(seed: int) -> np.random.Generator:
@@ -221,7 +230,7 @@ def _alligator(c: int, rng) -> Image.Image:
 
 
 def _lane(c: int, rng) -> Image.Image:
-    """Desgaste de una pista, repetible a lo largo: mancha de aceite al centro y dos rodadas pulidas, más claras.
+    """Desgaste de una pista, repetible a lo largo: mancha de aceite al centro y dos huellas oscuras de goma y polvo.
 
     La cinta mide ``LANE_WEAR_WIDTH`` metros: las rodadas quedan a 0,85 m del centro."""
     e = 2 * c
@@ -231,9 +240,9 @@ def _lane(c: int, rng) -> Image.Image:
     oil = np.exp(-(((u - 0.5) / 0.075) ** 2)) * np.clip(0.55 + 0.45 * n + 0.6 * np.maximum(blot, 0), 0, 1.4)
     track = sum(np.exp(-(((u - k) / 0.06) ** 2)) for k in (0.5 - 0.85 / LANE_WEAR_WIDTH, 0.5 + 0.85 / LANE_WEAR_WIDTH))
     track = track * np.clip(0.75 + 0.35 * n, 0, 1)
-    oil_a, track_a = 120 * oil, 30 * track
+    oil_a, track_a = 120 * oil, 62 * track
     alpha = oil_a + track_a
-    tone = (oil_a * 18 + track_a * 150) / np.maximum(alpha, 1e-6)
+    tone = (oil_a * 18 + track_a * 30) / np.maximum(alpha, 1e-6)
     return _rgba(np.dstack([tone, tone, tone + 2]), alpha).resize((c, c), Image.LANCZOS)
 
 
@@ -337,11 +346,73 @@ def _valve(c: int, rng) -> Image.Image:
     return _shrink(rgb, alpha, c)
 
 
+def _periodic(rng, e: int, waves: int = 4) -> np.ndarray:
+    """Curva suave en [-1, 1] a lo largo de ``e`` píxeles que empalma consigo misma (para las cintas)."""
+    t = np.arange(e) / e * 2 * math.pi
+    out = sum(rng.uniform(0.3, 1.0) / k * np.sin(k * t + rng.uniform(0, 2 * math.pi)) for k in range(1, waves + 1))
+    return out / max(1e-9, float(np.abs(out).max()))
+
+
+def _seal(c: int, rng) -> Image.Image:
+    """Grieta sellada con alquitrán, repetible a lo largo: una línea negra y brillante que serpentea, de ancho
+    disparejo (el sello se desborda), con una grieta fina abierta que a ratos se separa de ella."""
+    e = 2 * c
+    u = (np.arange(e)[None, :] + 0.5) / e
+    centre = 0.5 + 0.2 * _periodic(rng, e, 5)[:, None]
+    width = 0.11 + 0.05 * _periodic(rng, e, 3)[:, None]
+    line = np.clip(1.0 - np.abs(u - centre) / width, 0, 1) ** 0.35
+    branch = 0.5 - 0.3 * _periodic(rng, e, 4)[:, None]
+    hair = np.clip(1.0 - np.abs(u - branch) / 0.025, 0, 1) * np.clip(_periodic(rng, e, 2)[:, None] * 2.0, 0, 1)
+    alpha = np.maximum(line * 235, hair * 170)
+    tone = np.where(line * 235 >= hair * 170, 14.0, 28.0)
+    return _rgba(np.dstack([tone, tone, tone + 2]), alpha).resize((c, c), Image.LANCZOS)
+
+
+def _skid(c: int, rng) -> Image.Image:
+    """Donde se frena y se espera: dos huellas negras de goma, con rayas a lo largo, y goteo al centro."""
+    e = 2 * c
+    u = (np.arange(e)[None, :] + 0.5) / e
+    streak = np.interp(np.arange(e), np.linspace(0, e, 33), np.r_[rng.uniform(0.3, 1.0, 32), 0])  # rayas por columna
+    streak = np.broadcast_to(streak[None, :], (e, e)) * (0.75 + 0.25 * _periodic(rng, e, 3)[:, None])
+    tracks = sum(np.exp(-(((u - k) / 0.07) ** 2)) for k in (0.5 - 0.85 / LANE_WEAR_WIDTH, 0.5 + 0.85 / LANE_WEAR_WIDTH))
+    oil = np.exp(-(((u - 0.5) / 0.09) ** 2)) * np.clip(0.4 + 0.6 * _noise(rng, e, 4, 4), 0, 1)
+    alpha = np.clip(tracks * streak * 120 + oil * 110, 0, 200)
+    return _rgba(np.dstack([np.full((e, e), 14.0)] * 3), alpha).resize((c, c), Image.LANCZOS)
+
+
+def _cut(c: int, rng) -> Image.Image:
+    """Corte de servicio: rectángulo aserrado de asfalto más nuevo, de bordes rectos y junta sellada."""
+    e = 2 * c
+    n = _noise(rng, e, 4, 8)
+    tone = 50 + 7 * n + rng.normal(0, 6, (e, e))
+    rgb = np.dstack([tone, tone, tone + 2])
+    alpha = np.zeros((e, e))
+    m, j = int(e * 0.04), max(4, e // 60)
+    alpha[m:-m, m:-m] = 228
+    rim = np.zeros((e, e), bool)
+    rim[m : m + j, m:-m] = rim[-m - j : -m, m:-m] = rim[m:-m, m : m + j] = rim[m:-m, -m - j : -m] = True
+    rgb[rim], alpha[rim] = 18, 250
+    return _rgba(rgb, alpha).resize((c, c), Image.LANCZOS)
+
+
+def _drip(c: int, rng) -> Image.Image:
+    """Goteo de un auto detenido: manchas chicas y una más grande, oscuras, donde queda el motor."""
+    e = 2 * c
+    yy, xx = np.mgrid[0:e, 0:e] / e
+    n = _noise(rng, e, 4, 8)
+    alpha = np.clip(1.0 - np.hypot((xx - 0.5) / 0.3, (yy - 0.45) / 0.22) + 0.3 * n, 0, 1) ** 0.8 * 165
+    for x, y, r in zip(rng.normal(0.5, 0.12, 26), rng.normal(0.5, 0.18, 26), rng.uniform(0.015, 0.05, 26)):
+        spot = np.clip(1.0 - np.hypot(xx - x, yy - y) / r, 0, 1) ** 0.5 * 190
+        alpha = np.maximum(alpha, spot)
+    alpha *= np.clip(np.minimum.reduce([xx, 1 - xx, yy, 1 - yy]) / 0.05, 0, 1)
+    return _rgba(np.dstack([np.full((e, e), 12.0), np.full((e, e), 12.0), np.full((e, e), 14.0)]), alpha).resize((c, c), Image.LANCZOS)
+
+
 LANE_WEAR_WIDTH = 2.6  # metros que cubre la cinta de rodadas de una pista
 DRAW = {
     "manhole": _manhole, "chamber": _chamber, "grate": _grate, "lid": _lid, "patch": _patch, "trench": _trench, "cracks": _cracks,
     "alligator": _alligator, "lane": _lane, "paint_wear": _paint_wear, "slab": _slab, "oil": _oil, "broken_tiles": _broken_tiles,
-    "stain": _stain, "pothole": _pothole, "valve": _valve,
+    "stain": _stain, "pothole": _pothole, "valve": _valve, "seal": _seal, "skid": _skid, "cut": _cut, "drip": _drip,
 }  # fmt: skip
 
 
@@ -349,7 +420,7 @@ DRAW = {
 def atlas(size: int = 1024) -> bytes:
     """La lámina completa (PNG con transparencia), siempre igual."""
     c = size // GRID
-    sheet = Image.new("RGBA", (size, size), (*ASPHALT, 0))
+    sheet = Image.new("RGBA", (size, c * ROWS), (*ASPHALT, 0))
     for k, (name, (col, row)) in enumerate(CELLS.items()):
         sheet.paste(DRAW[name](c, _rng(400 + k)), (col * c, row * c))
     out = io.BytesIO()
@@ -361,7 +432,8 @@ def cell_uv(name: str, size: int = 1024) -> tuple[float, float, float, float]:
     """(u0, v0, u1, v1) de un dibujo, medio texel adentro. Las cintas usan todo el alto de la celda."""
     col, row = CELLS[name]
     pad = 0.5 / size if name in STRIPS else 2.0 / size
-    return col / GRID + pad, row / GRID + pad, (col + 1) / GRID - pad, (row + 1) / GRID - pad
+    vpad = pad * GRID / ROWS
+    return col / GRID + pad, row / ROWS + vpad, (col + 1) / GRID - pad, (row + 1) / ROWS - vpad
 
 
 # ---------------------------------------------------------------- cuánto desgaste
@@ -400,7 +472,18 @@ class Plan:
         return sum(1 for q in self.quads if q[6] == name) + sum(1 for r in self.ribbons if r[2] == name)
 
 
-PRIORITY = {"manhole": 3, "grate": 3, "chamber": 2, "valve": 2, "lid": 2, "pothole": 2, "patch": 1, "slab": 9}
+PRIORITY = {"manhole": 3, "grate": 3, "chamber": 2, "valve": 2, "lid": 2, "pothole": 2, "patch": 1, "cut": 1, "drip": 1, "slab": 9}
+
+# Cuánto se ha roto una calle para tender o arreglar servicios (agua, gas, alcantarillado, electricidad): las de
+# barrio, con una conexión por casa, mucho; las grandes, que se repavimentan entera, poco.
+CUTS = {
+    "residential": 1.0, "living_street": 0.9, "unclassified": 0.8, "tertiary": 0.6, "tertiary_link": 0.4, "service": 0.5,
+    "secondary": 0.35, "secondary_link": 0.25, "primary": 0.2, "primary_link": 0.15, "trunk": 0.05,
+}  # fmt: skip
+# Superficies de bloques (adoquín, piedra): no tienen parches de asfalto ni grietas selladas.
+BLOCKS = {"paving_stones", "sett", "cobblestone", "unhewn_cobblestone", "bricks", "grass_paver"}
+UNPAVED = {"unpaved", "gravel", "fine_gravel", "dirt", "earth", "grass", "ground", "sand", "mud", "compacted", "pebblestone", "woodchips"}
+WHEEL = 0.85  # metros del centro de la pista a cada línea de rodado
 
 
 def _runs(seed: int, salt: int, length: float, on=(20.0, 60.0), off=(0.0, 15.0)) -> list[tuple[float, float]]:
@@ -414,12 +497,19 @@ def _runs(seed: int, salt: int, length: float, on=(20.0, 60.0), off=(0.0, 15.0))
     return out
 
 
-def plan(roads: list, area, carriage, sidewalks, rule: dict | None = None, paint: list | None = None, skip=None) -> Plan:
+def plan(
+    roads: list, area, carriage, sidewalks, rule: dict | None = None, paint: list | None = None, skip=None,
+    waits: list | None = None, bus_stops: list | None = None, lots: list | None = None, driving_right: bool = True,
+) -> Plan:
     """Reparte el desgaste sobre las vías (``streets.Way``) pavimentadas. ``paint`` son los trazos de pintura (para
-    gastarlos); ``skip``, los cruces, donde no hay rodadas por pista."""
+    gastarlos); ``skip``, los cruces, donde no hay rodadas por pista. ``waits`` son los lugares donde los autos se
+    detienen ante una línea de detención: ``(vía, distancia, sentido, desde, hasta)`` con la franja de la calzada
+    (metros a la izquierda del eje) que cubre la línea. ``bus_stops`` son puntos de paraderos y ``lots``, polígonos
+    de estacionamientos (``amenity=parking``) con sus etiquetas: ``(polígono, etiquetas, osm_id)``."""
     rule = rule or {}
     out = Plan()
     worn: list[tuple[LineString, float]] = []
+    wheels: list[LineString] = []  # líneas de rodado: ahí se gasta la pintura
     for w in roads:
         if w.kind != "road" or w.unpaved or w.line is None or w.line.length < 10.0:
             continue
@@ -431,15 +521,7 @@ def plan(roads: list, area, carriage, sidewalks, rule: dict | None = None, paint
         lane_w = w.width / lanes
         centres = [-half + (i + 0.5) * lane_w for i in range(lanes)]
         h = lambda salt: layers._hash01(seed, salt)  # noqa: E731
-
-        def at(distance: float, lateral: float):
-            distance = min(max(distance, 0.0), length)
-            p, q = w.line.interpolate(max(0.0, distance - 0.25)), w.line.interpolate(min(length, distance + 0.25))
-            tx, ty = q.x - p.x, q.y - p.y
-            norm = math.hypot(tx, ty) or 1.0
-            tx, ty = tx / norm, ty / norm
-            c = w.line.interpolate(distance)
-            return c.x - ty * lateral, c.y + tx * lateral, tx, ty
+        at = _frame(w, length)
 
         # Hormigón: losas por pista, con junta transversal cada ``slab_length`` metros.
         if is_concrete(tags):
@@ -449,8 +531,18 @@ def plan(roads: list, area, carriage, sidewalks, rule: dict | None = None, paint
                     x, y, tx, ty = at(float(s), c)
                     out.quads.append((x, y, tx, ty, slab, lane_w, "slab", "road", 0.9 + 0.1 * h(700 + 31 * i + k)))
 
-        # Rodadas: una cinta por pista, cortada en tramos y fuera de los cruces.
-        if rule.get("wheel_tracks", True) and lane_w >= 2.4 and (w.highway in BUSY or h(80) < 0.4 + 0.5 * wear):
+        for c in centres:
+            for side in (-WHEEL, WHEEL):
+                shifted = w.line.offset_curve(c + side)
+                if shifted is not None and shifted.geom_type == "LineString" and not shifted.is_empty:
+                    wheels.append(shifted)
+        blocks = str(tags.get("surface", "")).strip() in BLOCKS
+        history = rule.get("history", True) and not blocks
+
+        # Rodadas: una cinta por pista con sus huellas oscuras, cortada en tramos y fuera de los cruces. Toda vía con
+        # tránsito las tiene; los pasajes y caminos de servicio, a veces.
+        quiet = w.highway in ("service", "track", "living_street")
+        if rule.get("wheel_tracks", True) and lane_w >= 2.4 and (not quiet or h(80) < 0.4 + 0.5 * wear):
             for i, c in enumerate(centres):
                 shifted = w.line.offset_curve(c) if abs(c) > 0.01 else w.line
                 if shifted is None or shifted.is_empty or shifted.geom_type != "LineString":
@@ -484,9 +576,12 @@ def plan(roads: list, area, carriage, sidewalks, rule: dict | None = None, paint
                     if piece.length > 3.0:
                         out.ribbons.append((piece, 0.6 + 0.6 * h(207 + k), "trench", "road", 4.0, 0.9 + 0.1 * h(208 + k)))
 
+        if history:
+            _history(out, w, wear, centres, lane_w, at, h, skip, is_concrete(tags))
+
         # Cosas sueltas en la calzada: tapas, cámaras, parches, grietas, baches y aceite.
         weights = {
-            "manhole": 0.2, "chamber": 0.08, "patch": 0.22 * (0.4 + wear), "cracks": 0.3 * wear * (0.5 if w.highway in BUSY else 1.0),
+            "manhole": 0.1, "chamber": 0.08, "patch": 0.22 * (0.4 + wear) * (0.6 + 0.8 * CUTS.get(w.highway, 0.3)) * (0 if blocks else 1), "cracks": 0.3 * wear * (0.5 if w.highway in BUSY else 1.0),
             "alligator": 0.25 * max(0.0, wear - 0.4), "pothole": 0.2 * max(0.0, wear - 0.75), "oil": 0.06,
         }  # fmt: skip
         names, probs = list(weights), np.array(list(weights.values()))
@@ -546,10 +641,210 @@ def plan(roads: list, area, carriage, sidewalks, rule: dict | None = None, paint
                     out.quads.append((*at(d, lateral), 0.35, 0.35, "valve", "walk", 1.0))
                 d += step * (0.6 + 0.8 * h(505 + 5 * k))
 
+    if rule.get("history", True):
+        by_id = {id(w): w for w in roads}
+        for item in waits or []:
+            if id(item[0]) in by_id:
+                _queue(out, *item)
+        _bus_stops(out, [w for w in roads if w.kind == "road" and not w.unpaved and w.line is not None], bus_stops or [], driving_right)
+        lot_floor = _lots(out, lots or [], carriage)
+    else:
+        lot_floor = Polygon()
     if paint and worn and rule.get("paint_wear", True):
-        out.quads += _paint_wear(paint, worn)
-    _filter(out, area, carriage, sidewalks, int(rule.get("max_per_hectare", 260)))
+        out.quads += _paint_wear(paint, worn, wheels)
+    _filter(out, area, carriage, sidewalks, int(rule.get("max_per_hectare", 260)), lot_floor)
     return out
+
+
+def _frame(w, length: float):
+    """``at(distancia, lateral)`` de una vía: punto a ``lateral`` metros a la izquierda del eje y su rumbo."""
+
+    def at(distance: float, lateral: float):
+        distance = min(max(distance, 0.0), length)
+        p, q = w.line.interpolate(max(0.0, distance - 0.25)), w.line.interpolate(min(length, distance + 0.25))
+        tx, ty = q.x - p.x, q.y - p.y
+        norm = math.hypot(tx, ty) or 1.0
+        tx, ty = tx / norm, ty / norm
+        c = w.line.interpolate(distance)
+        return c.x - ty * lateral, c.y + tx * lateral, tx, ty
+
+    return at
+
+
+def _history(out: Plan, w, wear: float, centres: list, lane_w: float, at, h, skip, concrete: bool) -> None:
+    """Lo que deja el tiempo en una calzada de asfalto: cortes de servicio, grietas selladas y el colector."""
+    length, half = w.line.length, w.width / 2
+    cuts = CUTS.get(w.highway, 0.3)
+    # Cortes de servicio: de la solera hacia el centro, uno cada pocas casas; más en calles viejas y de barrio.
+    for sign, walk in ((1.0, w.sidewalk_left), (-1.0, w.sidewalk_right)):
+        if walk <= 0 and w.highway not in ("residential", "living_street", "unclassified"):
+            continue
+        step = 9.0 + 6.0 * h(900 + int(sign))
+        for k, d in enumerate(np.arange(step * h(901 + int(sign)) + 4.0, length - 4.0, step)):
+            if h(910 + 13 * k + int(sign)) > cuts * (0.25 + 0.6 * wear):
+                continue
+            reach = min(half - 0.3, 1.2 + (half - 1.2) * h(911 + 13 * k + int(sign)))
+            if reach < 1.0:
+                continue
+            wide = 0.7 + 0.7 * h(912 + 13 * k + int(sign))
+            x, y, tx, ty = at(float(d), sign * (w.edge(sign) - 0.15 - reach / 2))
+            # Cuadro a lo ancho de la calzada: el largo del dibujo va de la solera al centro.
+            out.quads.append((x, y, -ty, tx, reach, wide, "cut", "road", 0.82 + 0.25 * h(913 + 13 * k + int(sign))))
+    if concrete:
+        return  # el hormigón ya tiene sus juntas: las losas
+    # Grietas selladas: a lo largo de las juntas entre pistas y junto a la solera, y de lado a lado (por el frío).
+    sealed = 0.15 + 0.75 * wear
+    lines = [-half + i * lane_w for i in range(1, len(centres))] + [half - 0.35, -half + 0.35]
+    for i, lateral in enumerate(lines):
+        if h(950 + i) > sealed:
+            continue
+        shifted = w.line.offset_curve(lateral) if abs(lateral) > 0.01 else w.line
+        if shifted is None or shifted.is_empty or shifted.geom_type != "LineString":
+            continue
+        for a, b in _runs(int(w.feature.osm_id), 960 + 40 * i, shifted.length, on=(8.0, 40.0), off=(4.0, 30.0)):
+            piece = substring(shifted, a, b)
+            if skip is not None and not skip.is_empty:
+                piece = piece.difference(skip)
+            for part in _parts(piece):
+                if part.length > 2.0:
+                    out.ribbons.append((part, 0.32, "seal", "road", 2.5, 1.0))
+    gap = 30.0 - 18.0 * wear
+    for k, d in enumerate(np.arange(gap * h(990), length - 2.0, gap)):
+        d = float(d) + (h(991 + 3 * k) - 0.5) * gap * 0.6
+        if not 2.0 < d < length - 2.0 or h(992 + 3 * k) > sealed:
+            continue
+        x, y, tx, ty = at(d, 0.0)
+        bend = (h(993 + 3 * k) - 0.5) * 0.25  # no del todo perpendicular
+        nx, ny = -ty + tx * bend, tx + ty * bend
+        norm = math.hypot(nx, ny)
+        span = w.width / 2 - 0.3
+        line = LineString([(x - nx / norm * span, y - ny / norm * span), (x + nx / norm * span, y + ny / norm * span)])
+        out.ribbons.append((line, 0.32, "seal", "road", 2.5, 1.0))
+    # Colector de aguas servidas por el eje: una tapa cada 60 a 100 m, la primera cerca del cruce.
+    if w.highway not in ("motorway", "motorway_link", "trunk", "trunk_link", "service", "track"):
+        spacing = 60.0 + 40.0 * h(980)
+        for k, d in enumerate(np.arange(5.0 + 10.0 * h(981), length - 3.0, spacing)):
+            lateral = 0.0 if len(centres) % 2 == 0 else lane_w / 2  # en una pista con número impar, fuera de la línea
+            out.quads.append((*at(float(d), lateral + (h(982 + k) - 0.5) * 0.4), 0.7, 0.7, "manhole", "road", 0.85 + 0.15 * h(983 + k)))
+
+
+def _lanes_between(w, low: float, high: float) -> list[float]:
+    """Centros de las pistas (metros a la izquierda del eje) que caen entre ``low`` y ``high``."""
+    lanes = max(1, int(w.lanes or 1))
+    lane_w = w.width / lanes
+    centres = [-w.width / 2 + (i + 0.5) * lane_w for i in range(lanes)]
+    inside = [c for c in centres if low - 0.1 <= c <= high + 0.1]
+    if not inside and high - low > 1.5:
+        inside = [(low + high) / 2]
+    return inside
+
+
+def _queue(out: Plan, w, s: float, direction: int, low: float, high: float) -> None:
+    """Autos que esperan ante una línea de detención: goteo bajo cada motor y huellas negras al frenar."""
+    if w.unpaved or w.line is None:
+        return
+    length = w.line.length
+    at = _frame(w, length)
+    seed = int(w.feature.osm_id) * 7 + (1 if direction > 0 else 0) + int(s)
+    cars = 4 if w.highway in BUSY else 2
+    for i, c in enumerate(_lanes_between(w, low, high)):
+        for k in range(cars):
+            d = s - direction * (1.8 + 6.2 * k + 0.6 * layers._hash01(seed, 10 * i + k))
+            # El primer puesto, junto a la línea, se ocupa en cada luz roja: siempre tiene goteo.
+            if 1.0 < d < length - 1.0 and (k == 0 or layers._hash01(seed, 50 + 10 * i + k) < 0.9 - 0.15 * k):
+                x, y, tx, ty = at(d, c + (layers._hash01(seed, 70 + 10 * i + k) - 0.5) * 0.4)
+                size = 0.8 + 0.5 * layers._hash01(seed, 90 + 10 * i + k)
+                out.quads.append((x, y, tx, ty, 1.4 * size, 1.0 * size, "drip", "road", 1.0))
+        a, b = sorted((s, s - direction * min(18.0 + 6.0 * cars, length)))
+        a, b = max(0.0, a), min(length, b)
+        if b - a < 4.0:
+            continue
+        shifted = w.line.offset_curve(c) if abs(c) > 0.01 else w.line
+        if shifted is not None and shifted.geom_type == "LineString" and not shifted.is_empty:
+            piece = substring(shifted, a, b)
+            if piece.geom_type == "LineString" and piece.length > 3.0:
+                out.ribbons.append((piece, min(LANE_WEAR_WIDTH, w.width / max(1, int(w.lanes or 1)) - 0.2), "skid", "road", 5.0, 1.0))
+
+
+def _bus_stops(out: Plan, roads: list, stops: list, driving_right: bool) -> None:
+    """Paradero: el bus se detiene junto a la solera; goteo y huellas negras en la pista de la orilla."""
+    if not roads or not stops:
+        return
+    tree = shapely.STRtree([w.line for w in roads])
+    for p in stops:
+        hits = [roads[int(i)] for i in tree.query(p.buffer(14.0), predicate="intersects")]
+        if not hits:
+            continue
+        w = min(hits, key=lambda r: r.line.distance(p))
+        length = w.line.length
+        if w.line.distance(p) > w.width / 2 + 10.0 or length < 15.0:
+            continue
+        s = w.line.project(p)
+        at = _frame(w, length)
+        cx, cy, tx, ty = at(s, 0.0)
+        sign = 1.0 if (p.x - cx) * -ty + (p.y - cy) * tx > 0 else -1.0  # lado del paradero
+        if w.oneway:
+            direction = 1
+        else:
+            direction = 1 if (sign < 0) == driving_right else -1  # el lado por el que se conduce en ese sentido
+        lanes = max(1, int(w.lanes or 1))
+        lane = sign * (w.width / 2 - w.width / lanes / 2)
+        seed = int(w.feature.osm_id) * 13 + int(s)
+        # El bus para con la puerta delantera junto al poste: el motor queda atrás.
+        for k in range(3):
+            d = s - direction * (2.0 + 4.0 * k + 1.5 * layers._hash01(seed, k))
+            if 1.0 < d < length - 1.0:
+                x, y, tx2, ty2 = at(d, lane + (layers._hash01(seed, 10 + k) - 0.5) * 0.5)
+                out.quads.append((x, y, tx2, ty2, 1.6, 1.1, "drip", "road", 1.0))
+        a, b = sorted((s + direction * 3.0, s - direction * 22.0))
+        a, b = max(0.0, a), min(length, b)
+        shifted = w.line.offset_curve(lane) if abs(lane) > 0.01 else w.line
+        if b - a > 4.0 and shifted is not None and shifted.geom_type == "LineString" and not shifted.is_empty:
+            piece = substring(shifted, a, min(b, shifted.length))
+            if piece.geom_type == "LineString" and piece.length > 3.0:
+                out.ribbons.append((piece, min(LANE_WEAR_WIDTH, w.width / lanes - 0.2), "skid", "road", 5.0, 1.0))
+
+
+def _lots(out: Plan, lots: list, carriage) -> Polygon:
+    """Estacionamientos pavimentados: goteo en una parte de los puestos, en filas a lo largo del lado mayor.
+    Devuelve el piso donde puede ir (los polígonos, sin la calzada)."""
+    floors = []
+    parts = [(g, tags, osm_id) for poly, tags, osm_id in lots if poly is not None for g in getattr(poly, "geoms", [poly])]
+    for poly, tags, osm_id in parts:
+        if poly.is_empty or poly.geom_type != "Polygon" or poly.area < 60.0:
+            continue
+        if str(tags.get("surface", "")).strip() in UNPAVED | BLOCKS or tags.get("parking") in ("underground", "multi-storey", "rooftop"):
+            continue
+        floors.append(poly)
+        env = poly.minimum_rotated_rectangle
+        xy = np.asarray(env.exterior.coords)[:4]
+        e1, e2 = xy[1] - xy[0], xy[2] - xy[1]
+        (major, minor) = (e1, e2) if np.hypot(*e1) >= np.hypot(*e2) else (e2, e1)
+        long_, deep = float(np.hypot(*major)), float(np.hypot(*minor))
+        if long_ < 5.0 or deep < 5.0:
+            continue
+        ux, vx = major / long_, minor / deep
+        corner = xy[0]  # el rectángulo es xy[0] + a·e1 + b·e2
+        seed = int(osm_id)
+        rows = np.arange(2.5, deep - 2.4, 5.5 if deep < 16 else 8.0)  # puestos de 5 m a cada lado de un pasillo
+        inner = poly.buffer(-1.0)
+        n = 0
+        for r, depth in enumerate(rows):
+            for j, along in enumerate(np.arange(1.25, long_ - 1.2, 2.5)):
+                if n >= 120 or layers._hash01(seed, 1000 * r + j) > 0.45:
+                    continue
+                x, y = corner + ux * along + vx * depth
+                if not inner.contains(shapely.Point(x, y)):
+                    continue
+                size = 0.7 + 0.5 * layers._hash01(seed, 500000 + 1000 * r + j)
+                out.quads.append((float(x), float(y), float(vx[0]), float(vx[1]), 1.3 * size, 0.9 * size, "drip", "lot", 0.9 + 0.1 * layers._hash01(seed, 7 + j)))
+                n += 1
+    if not floors:
+        return Polygon()
+    floor = shapely.union_all(floors)
+    if carriage is not None and not carriage.is_empty:
+        floor = floor.difference(carriage.buffer(0.5))
+    return floor
 
 
 def _parts(geom) -> list[LineString]:
@@ -560,8 +855,10 @@ def _parts(geom) -> list[LineString]:
     return [g for g in getattr(geom, "geoms", []) if g.geom_type == "LineString"]
 
 
-def _paint_wear(paint: list, worn: list) -> list:
-    """Cuadros de pintura gastada sobre los trazos: más y más grandes en las vías gastadas, casi nada en autopistas."""
+def _paint_wear(paint: list, worn: list, wheels: list | None = None) -> list:
+    """Cuadros de pintura gastada sobre los trazos: más y más grandes en las vías gastadas, casi nada en autopistas,
+    y sobre todo donde pasan las ruedas (``wheels``, las líneas de rodado de cada pista): ahí se borran los pasos
+    de cebra y las líneas de detención."""
     polys = [p for p in paint if p is not None and not p.is_empty and p.geom_type == "Polygon"]
     if not polys:
         return []
@@ -569,13 +866,11 @@ def _paint_wear(paint: list, worn: list) -> list:
     centres = shapely.centroid(np.array(polys, dtype=object))
     nearest = tree.nearest(centres)
     boxes = shapely.oriented_envelope(np.array(polys, dtype=object))
-    out = []
+    pieces = []  # (x, y, tx, ty, largo del trozo, ancho, desgaste de la vía, clave, índice, trozos)
     for k, (poly, near, env) in enumerate(zip(polys, nearest, boxes)):
-        wear = worn[int(near)][1]
+        line, wear = worn[int(near)]
         cx, cy = centres[k].x, centres[k].y
         key = int(round(cx * 10)) * 73856093 ^ int(round(cy * 10)) * 19349663
-        if layers._hash01(key, 1) > 0.15 + 0.85 * wear:
-            continue
         if env is None or env.geom_type != "Polygon":
             continue
         xy = np.asarray(env.exterior.coords)[:4]
@@ -587,28 +882,50 @@ def _paint_wear(paint: list, worn: list) -> list:
         if long_ < 0.05:
             continue
         tx, ty = major / long_
-        # Los trazos largos (líneas continuas, pasos de cebra) se gastan por trozos.
-        pieces = max(1, int(long_ // 4.0))
-        for j in range(pieces):
-            if pieces > 1 and layers._hash01(key, 10 + j) > 0.3 + 0.6 * wear:
-                continue
-            share = min(1.0, 0.35 + 0.65 * wear * layers._hash01(key, 20 + j) + 0.2)
-            seg = long_ / pieces
-            shift = (j + 0.5) * seg - long_ / 2 + (layers._hash01(key, 30 + j) - 0.5) * seg * (1 - share)
-            out.append((cx + tx * shift, cy + ty * shift, float(tx), float(ty), seg * share + 0.1, wide + 0.12, "paint_wear", "road", 1.0))
+        # Rumbo de la vía: los trazos de lado a lado (líneas de detención) cruzan las rodadas y se gastan en trozos
+        # cortos, justo donde pisan las ruedas; los largos (líneas continuas) por trozos de 4 m.
+        s = line.project(centres[k])
+        p, q = line.interpolate(max(0.0, s - 0.5)), line.interpolate(min(line.length, s + 0.5))
+        rx, ry = q.x - p.x, q.y - p.y
+        across = abs(tx * rx + ty * ry) < 0.5 * (math.hypot(rx, ry) or 1.0)
+        count = max(1, int(long_ // (1.0 if across else 4.0)))
+        seg = long_ / count
+        for j in range(count):
+            shift = (j + 0.5) * seg - long_ / 2
+            pieces.append((cx + tx * shift, cy + ty * shift, float(tx), float(ty), seg, wide, wear, key, j, count))
+    if not pieces:
+        return []
+    weight = np.zeros(len(pieces))
+    if wheels:
+        points = shapely.points([(pc[0], pc[1]) for pc in pieces])
+        wheel_tree = shapely.STRtree(wheels)
+        closest = wheel_tree.nearest(points)
+        gaps = shapely.distance(points, np.array(wheels, dtype=object)[closest])
+        weight = np.exp(-((gaps / 0.55) ** 2))  # 1 sobre la línea de rodado, 0 a un metro
+    out = []
+    for (x, y, tx, ty, seg, wide, wear, key, j, count), on_wheel in zip(pieces, weight):
+        if layers._hash01(key, 40 + j) > (0.15 + 0.85 * wear) * (0.4 + 1.0 * on_wheel):
+            continue
+        share = min(1.0, 0.25 + 0.5 * wear * layers._hash01(key, 20 + j) + 0.45 * on_wheel)
+        shift = (layers._hash01(key, 30 + j) - 0.5) * seg * (1 - share)
+        out.append((x + tx * shift, y + ty * shift, tx, ty, seg * share + 0.1, wide + 0.12, "paint_wear", "road", 1.0))
     return out
 
 
-def _filter(out: Plan, area, carriage, sidewalks, per_hectare: int) -> None:
+def _filter(out: Plan, area, carriage, sidewalks, per_hectare: int, lots=None) -> None:
     """Deja solo lo que cae en su piso y dentro del mapa, con un tope por cada cuadro de 100 m (lo importante primero)."""
     if not out.quads:
         return
     xy = np.array([[q[0], q[1]] for q in out.quads])
-    on_road = np.array([q[7] == "road" for q in out.quads])
+    floor = np.array([q[7] for q in out.quads])
     ok = shapely.contains_xy(area, xy[:, 0], xy[:, 1])
     road = carriage.buffer(-0.2) if carriage is not None and not carriage.is_empty else Polygon()
     walk = sidewalks.buffer(-0.3) if sidewalks is not None and not sidewalks.is_empty else Polygon()
-    ok &= np.where(on_road, shapely.contains_xy(road, xy[:, 0], xy[:, 1]), shapely.contains_xy(walk, xy[:, 0], xy[:, 1]))
+    lot = lots.buffer(-0.5) if lots is not None and not lots.is_empty else Polygon()
+    if not walk.is_empty and not lot.is_empty:
+        lot = lot.difference(walk)
+    inside = {name: shapely.contains_xy(g, xy[:, 0], xy[:, 1]) if (floor == name).any() and not g.is_empty else np.zeros(len(xy), bool) for name, g in (("road", road), ("walk", walk), ("lot", lot))}
+    ok &= np.select([floor == "road", floor == "walk", floor == "lot"], [inside["road"], inside["walk"], inside["lot"]], False)
     keep = []
     bins: dict[tuple[int, int], int] = {}
     order = sorted((i for i in range(len(out.quads)) if ok[i]), key=lambda i: -PRIORITY.get(out.quads[i][6], 0))
@@ -626,11 +943,11 @@ def _filter(out: Plan, area, carriage, sidewalks, per_hectare: int) -> None:
 
 
 # ---------------------------------------------------------------- malla
-def build(mesh, out: Plan, hf, road_z: float, walk_z: float, size: int = 1024, step: float = 3.0) -> int:
+def build(mesh, out: Plan, hf, road_z: float, walk_z: float, size: int = 1024, step: float = 3.0, lot_z: float = 0.03) -> int:
     """Apoya cada cuadro y cada cinta en el terreno, subdividida cada ``step`` metros para que siga sus lomas.
     Se agregan por capa, de abajo hacia arriba, porque con transparencia manda el orden de dibujo. Devuelve los triángulos."""
     before = mesh.triangle_count
-    floor = {"road": road_z, "walk": walk_z}
+    floor = {"road": road_z, "walk": walk_z, "lot": lot_z}  # lot: estacionamiento, sobre el suelo
     for name in ORDER:
         u0, v0, u1, v1 = cell_uv(name, size)
         for x, y, tx, ty, long_, wide, kind, base, tone in (q for q in out.quads if q[6] == name):
