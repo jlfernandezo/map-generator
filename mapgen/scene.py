@@ -36,7 +36,7 @@ from . import pavement
 from . import water as water_levels
 from . import rails as railways
 from . import earthworks, overhead, power, railgear, trackside
-from . import grime
+from . import grime, weathering
 from . import occlusion
 from . import signs as road_signs
 from . import signage as road_signage
@@ -766,6 +766,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
 
     # ---- grafitis y manchas de uso (ver ``mapgen.grime``): se juntan aquí y se escriben al final
     grime_site = grime.Site(features, hf, rules, urban) if rules["grime"]["enabled"] else None
+    ages = None  # edad de los edificios para su desgaste (ver ``mapgen.weathering``)
 
     # ---- edificios: el color desde fotos y luego las mallas
     if not opts.buildings:
@@ -1136,6 +1137,10 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
         wall_tones = wallcolour.assign([(k, rec["feat"].osm_id, rec["feat"].tags, rec["poly"], rec["height"]) for k, rec in enumerate(records)
                                         if not rec.get("skip")], veg.code, roof_seen if catalog else None) \
             if rules["buildings"].get("colours_by_region", True) else {}  # fmt: skip
+        # Edad de cada edificio (OSM, o su tipo y la de los vecinos) para el desgaste de la fachada (mapgen.weathering).
+        ages = weathering.Ages([(rec["feat"].osm_id, rec["feat"].tags, rec["poly"]) for rec in records if not rec.get("skip")]) \
+            if rules["grime"].get("weathering", True) else None  # fmt: skip
+        weather = weathering.weather(veg.code)
         # Azoteas: estanques, equipos y antenas como copias de modelos compartidos (ver mapgen.rooftops), sin
         # pisar los paneles solares ni los mástiles que OSM ya pone sobre los techos.
         roof_gear = rooftops.RoofGear() if opts.roof_details and opts.facade_details else None
@@ -1201,6 +1206,14 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                         and photos.looks_like_brick(colour):  # fmt: skip
                     style = rec["style"] = "brick"
                     stats["brick_from_photos"] = stats.get("brick_from_photos", 0) + 1
+            wear = None
+            if ages is not None:  # desgaste por edad y clima; el color visto en fotos ya viene gastado
+                glassy = bool(photo and photo["glass"]) or style == "office"
+                age = ages.estimate(feat.osm_id, feat.tags, poly, style, height, glassy)
+                wear = weathering.wear(age, style, weather, special=bool(lm or rec.get("iconic")), glass=glassy)
+                rec["year"] = age.year
+                if rec["colour_source"] not in ("fotos de calle", "foto de referencia"):
+                    colour = weathering.fade(colour, wear)
             home = chunk_at(poly.centroid.x, poly.centroid.y)
             if rec.get("iconic") == "stadium":
                 pieces = iconic.stadium(poly, ref, top, (lm.tags if lm is not None and lm.tags else feat.tags), rec.get("pitch_edge"))
@@ -1314,7 +1327,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                     poly, ref, eave, feat.osm_id, style, feat.tags, special=bool(lm or icon), glass=bool(photo and photo["glass"]) or style == "office",
                     blind=blind, shop=number in with_shop and shop_low is not None and style != "residential", variant=variant,
                     level_height=level_height, bay_width=bay_width, wall_base=wall_base, neighbours=near,
-                    windows=opts.facade_details and not lm and style == "residential")  # fmt: skip
+                    windows=opts.facade_details and not lm and style == "residential", wear=wear)  # fmt: skip
             pieces = None
             if icon and icon != "arch" and (icon != "skyscraper" or rec.get("crown", True)):
                 # Lo que distingue al edificio: torres, cúpulas, minaretes, aleros, remate, accesos (ver mapgen.iconic).
@@ -3000,6 +3013,8 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
         grime_index = material("Grime", **grime.material_spec())
         nodes.extend(split_node(Node("Grime", [(grime_site.mesh, grime_index)]), 128.0))
         stats["grime"] = dict(grime_site.counts)
+    if ages is not None and sum(ages.counts.values()):
+        stats["building_ages"] = dict(ages.counts)  # de dónde salió la edad: osm, vecinos o tipo
     # ---- oclusión ambiental horneada: muros más oscuros abajo y en los rincones, manchas de contacto en el suelo
     if occlusion.settings(rules)["enabled"]:
         say(0.94, "Horneando la oclusión ambiental")
