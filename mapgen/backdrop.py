@@ -53,17 +53,21 @@ def terrain_colours(z: np.ndarray, base: float, lat: float, slope: np.ndarray) -
 
 
 def far_terrain(heights: np.ndarray, x0: float, y0: float, step: float, datum: float, lat: float, hole=None,
-                centre=(0.0, 0.0)) -> MeshBuilder:  # fmt: skip
+                centre=(0.0, 0.0), uv_rect=None, inside=None, covered=None, sink: float = 0.0) -> MeshBuilder:  # fmt: skip
     """Malla del relieve lejano a partir de una grilla ``heights[j, i]`` en ``(x0 + i*step, y0 + j*step)``.
 
-    Los triángulos cuyo centro cae en ``hole`` (la franja con su margen) no van: ahí está el terreno fino."""
+    Los triángulos cuyo centro cae en ``hole`` (la franja con su margen) no van: ahí está el terreno fino. Con
+    ``inside``, solo los que tienen el centro dentro; con ``covered``, no van los que tienen los tres vértices
+    dentro (los del borde quedan, ``sink`` metros más abajo, para que no quede rendija con la malla más fina).
+    Con ``uv_rect`` (x0, y0, x1, y1) lleva coordenadas de textura para una imagen de ese rectángulo (arriba el
+    norte) y color blanco; sin él, color por altura."""
     m = MeshBuilder()
     ny, nx = heights.shape
     if nx < 2 or ny < 2:
         return m
     gx, gy = np.meshgrid(x0 + np.arange(nx) * step, y0 + np.arange(ny) * step)
     dist = np.hypot(gx - centre[0], gy - centre[1])
-    z = heights - datum - curvature_drop(dist)
+    z = heights - datum - curvature_drop(dist) - sink
     gzy, gzx = np.gradient(heights, step)
     slope = np.hypot(gzx, gzy).ravel()
     pos = np.column_stack([gx.ravel(), gy.ravel(), z.ravel()])
@@ -72,10 +76,22 @@ def far_terrain(heights: np.ndarray, x0: float, y0: float, step: float, datum: f
     k = np.arange(nx * ny).reshape(ny, nx)
     a, b, c, d = k[:-1, :-1].ravel(), k[:-1, 1:].ravel(), k[1:, 1:].ravel(), k[1:, :-1].ravel()
     tri = np.concatenate([np.column_stack([a, b, c]), np.column_stack([a, c, d])])
+    mid = pos[tri, :2].mean(axis=1)
     if hole is not None and not hole.is_empty:
-        mid = pos[tri, :2].mean(axis=1)
-        tri = tri[~shapely.contains_xy(hole, mid[:, 0], mid[:, 1])]
+        keep = ~shapely.contains_xy(hole, mid[:, 0], mid[:, 1])
+        tri, mid = tri[keep], mid[keep]
+    if inside is not None:
+        keep = shapely.contains_xy(inside, mid[:, 0], mid[:, 1])
+        tri, mid = tri[keep], mid[keep]
+    if covered is not None and len(tri):
+        flags = shapely.contains_xy(covered, pos[:, 0], pos[:, 1])
+        tri = tri[~flags[tri].all(axis=1)]
     if not len(tri):
+        return m
+    if uv_rect is not None:
+        ux0, uy0, ux1, uy1 = uv_rect
+        uv = np.column_stack([(pos[:, 0] - ux0) / (ux1 - ux0), (uy1 - pos[:, 1]) / (uy1 - uy0)])
+        m.add(pos, normal, tri.ravel(), uv, np.ones(3, dtype=np.float32))
         return m
     base = float(np.nanpercentile(heights, 10))
     m.add(pos, normal, tri.ravel(), None, terrain_colours(heights.ravel(), base, lat, slope))
@@ -153,31 +169,83 @@ def far_buildings(elements: list[dict], to_local, ground, hole=None, min_height:
     return m, count
 
 
+def _photo(imagery, rect, max_px: int = 4096) -> bytes | None:
+    """JPEG de la imagen satelital del rectángulo, al zoom que da ``max_px`` de lado (o None si no se pudo)."""
+    from io import BytesIO
+
+    from .geo import zoom_for_resolution
+
+    if imagery is None:
+        return None
+    side = max(rect[2] - rect[0], rect[3] - rect[1])
+    zoom = zoom_for_resolution(imagery.proj.lat0, side / max_px, imagery.max_zoom, min_zoom=8)
+    try:
+        img = imagery.crop(*rect, zoom, max_px)
+    except (FetchError, OSError, ValueError):
+        return None
+    out = BytesIO()
+    img.save(out, "JPEG", quality=85)
+    return out.getvalue()
+
+
 def build(fetcher: Fetcher, proj, strip, datum: float, reach_m: float = 60_000.0, city_m: float = 3_000.0,
-          step: float | None = None, hole_margin: float = 150.0) -> tuple[list[Node], dict]:  # fmt: skip
-    """Nodos de la lejanía alrededor de ``strip`` (la franja del corredor, en coordenadas locales)."""
+          step: float | None = None, hole_margin: float = 150.0, imagery=None, near_step: float = 60.0) -> tuple[list[Node], dict]:  # fmt: skip
+    """Nodos de la lejanía alrededor de ``strip`` (la franja del corredor, en coordenadas locales).
+
+    Con ``imagery`` (ver ``mapgen.imagery``) el relieve lleva la imagen satelital encima: de lejos la ciudad se
+    ve como ciudad (techos, calles, parques) y no como un llano de un color. Hasta ``city_m`` de la franja va una
+    malla más fina (``near_step``) con una imagen más detallada; más allá, la malla gruesa hasta ``reach_m``."""
     from .terrain import fetch_heightfield
 
     info: dict = {"reach_m": reach_m, "city_m": city_m, "notes": []}
     nodes: list[Node] = []
+    materials: list[Material] = []
     hole = strip.buffer(hole_margin)
+    near_area = strip.buffer(city_m) if city_m > 0 else None
     minx, miny, maxx, maxy = strip.bounds
     cx, cy = (minx + maxx) / 2, (miny + maxy) / 2
-    half = max(maxx - minx, maxy - miny) / 2 + reach_m
-    step = step or float(np.clip(half / 110.0, 120.0, 900.0))
-    n = int(math.ceil(2 * half / step)) + 1
     field = None
+
+    def add_node(name: str, mesh: MeshBuilder, image: bytes | None) -> None:
+        materials.append(Material(name, image=image, roughness=1.0) if image else Material(name, roughness=1.0))
+        nodes.append(Node(name, [(mesh, len(materials) - 1)]))
+
     if reach_m > 0:
+        half = max(maxx - minx, maxy - miny) / 2 + reach_m
+        step = step or float(np.clip(half / 110.0, 120.0, 900.0))
+        n = int(math.ceil(2 * half / step)) + 1
         try:
             field = fetch_heightfield(fetcher, proj, cx - half, cy - half, n, n, step, step, 0.0, None, None)
         except (FetchError, ValueError) as exc:
             info["notes"].append(f"Sin relieve lejano: {exc}")
-    if field is not None:
-        terrain = far_terrain(field.heights, cx - half, cy - half, step, datum, proj.lat0, hole, (cx, cy))
-        if not terrain.empty:
-            nodes.append(Node("FarTerrain", [(terrain, 0)]))
-            info["terrain_triangles"] = terrain.triangle_count
-        info["terrain_step_m"] = round(step, 1)
+        if field is not None:
+            rect = (cx - half, cy - half, cx - half + (n - 1) * step, cy - half + (n - 1) * step)
+            image = _photo(imagery, rect)
+            terrain = far_terrain(field.heights, rect[0], rect[1], step, datum, proj.lat0, hole, (cx, cy),
+                                  uv_rect=rect if image else None, covered=near_area, sink=3.0 if near_area is not None else 0.0)  # fmt: skip
+            if not terrain.empty:
+                add_node("FarTerrain", terrain, image)
+                info["terrain_triangles"] = terrain.triangle_count
+                info["terrain_photo"] = image is not None
+            info["terrain_step_m"] = round(step, 1)
+
+    if near_area is not None and imagery is not None:
+        # La ciudad alrededor de la franja: malla más fina con la imagen de cerca.
+        bx0, by0, bx1, by1 = near_area.bounds
+        nx, ny = int(math.ceil((bx1 - bx0) / near_step)) + 1, int(math.ceil((by1 - by0) / near_step)) + 1
+        try:
+            near = fetch_heightfield(fetcher, proj, bx0, by0, nx, ny, near_step, near_step, 0.0, None, None)
+        except (FetchError, ValueError) as exc:
+            near = None
+            info["notes"].append(f"Sin relieve cercano: {exc}")
+        if near is not None:
+            rect = (bx0, by0, bx0 + (nx - 1) * near_step, by0 + (ny - 1) * near_step)
+            image = _photo(imagery, rect)
+            if image is not None:
+                mesh = far_terrain(near.heights, bx0, by0, near_step, datum, proj.lat0, hole, (cx, cy), uv_rect=rect, inside=near_area)
+                if not mesh.empty:
+                    add_node("NearTerrain", mesh, image)
+                    info["near_triangles"] = mesh.triangle_count
 
     def ground(x: float, y: float) -> float:
         if field is None:
@@ -185,7 +253,7 @@ def build(fetcher: Fetcher, proj, strip, datum: float, reach_m: float = 60_000.0
         return float(field.sample(x, y)) - datum - float(curvature_drop(np.hypot(x - cx, y - cy)))
 
     if city_m > 0:
-        area = strip.buffer(city_m).bounds
+        area = near_area.bounds
         lat_s, lon_w = proj.to_geo(area[0], area[1])
         lat_n, lon_e = proj.to_geo(area[2], area[3])
         try:
@@ -194,17 +262,19 @@ def build(fetcher: Fetcher, proj, strip, datum: float, reach_m: float = 60_000.0
             query = tall_query(float(lat_s), float(lon_w), float(lat_n), float(lon_e))
             data = json.loads(fetcher.post_form(OVERPASS_URLS, {"data": query}, cache_key="overpass:" + query, rounds=3, check=_complete))
             elements = [e for e in data.get("elements", []) if e.get("type") == "way"]
-            towers, count = far_buildings(elements, proj.to_local, ground, hole, within=strip.buffer(city_m))
+            towers, count = far_buildings(elements, proj.to_local, ground, hole, within=near_area)
             if not towers.empty:
-                nodes.append(Node("FarBuildings", [(towers, 1)]))
+                materials.append(Material("FarBuildings", roughness=0.7))
+                nodes.append(Node("FarBuildings", [(towers, len(materials) - 1)]))
             info["buildings"] = count
         except (FetchError, ValueError) as exc:
             info["notes"].append(f"Sin edificios lejanos: {exc}")
+    if imagery is not None and any(m.image for m in materials):
+        info["attribution"] = [imagery.attribution or "Imagen satelital"]
+    info["materials"] = materials
     return nodes, info
 
 
-MATERIALS = [Material("FarTerrain", roughness=1.0), Material("FarBuildings", roughness=0.7)]
-
-
 def write(path: str, nodes: list[Node], info: dict) -> None:
-    write_glb(path, nodes, MATERIALS, {"mapgen": {"backdrop": info}})
+    materials = info.pop("materials", None) or [Material("FarTerrain", roughness=1.0)]
+    write_glb(path, nodes, materials, {"mapgen": {"backdrop": info}})

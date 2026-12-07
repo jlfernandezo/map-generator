@@ -619,7 +619,7 @@ def _backdrop(opts, layout: Plan, proj, datum: float, folder: Path, state: Path,
     from .fetch import Fetcher
 
     out = folder / backdrop.FILE
-    key = json.dumps({"v": 1, "reach": reach_km, "city": city_km, "origin": layout.origin, "datum": round(datum, 2),
+    key = json.dumps({"v": 2, "reach": reach_km, "city": city_km, "origin": layout.origin, "datum": round(datum, 2),
                       "strip": hashlib.sha1(layout.strip.wkb).hexdigest()})  # fmt: skip
     saved = state / "lejania.json"
     if out.is_file() and saved.is_file():
@@ -627,8 +627,13 @@ def _backdrop(opts, layout: Plan, proj, datum: float, folder: Path, state: Path,
         if old.get("key") == key:
             return old["row"]
     say(0.99, "Lejanía: relieve y edificios altos alrededor de la franja")
-    nodes, info = backdrop.build(Fetcher(opts.cache_dir or None, offline=opts.offline), proj, layout.strip, datum,
-                                 reach_km * 1000.0, city_km * 1000.0)  # fmt: skip
+    fetcher = Fetcher(opts.cache_dir or None, offline=opts.offline)
+    imagery = None
+    if getattr(opts, "imagery_url", None):
+        from .imagery import Imagery
+
+        imagery = Imagery(fetcher, proj, opts.imagery_url, opts.imagery_max_zoom, opts.imagery_attribution)
+    nodes, info = backdrop.build(fetcher, proj, layout.strip, datum, reach_km * 1000.0, city_km * 1000.0, imagery=imagery)
     notes += [f"lejanía: {n}" for n in info.pop("notes", []) if n not in notes]
     if not nodes:
         return None

@@ -1064,7 +1064,12 @@ La carpeta `output/linea5/` queda con:
   horizonte), coloreado por altura y pendiente, con nieve sobre la línea de nieve de esa latitud y la
   caída por la curvatura de la Tierra (unos 250 m a 60 km); y los edificios de 40 m o más hasta
   `--edificios-lejanos` km de la franja, como prismas sin detalle, para reconocer el perfil de la ciudad.
-  Tiene un hueco donde está la franja. El índice lo trae en `backdrop`. Se rehace solo si cambia la franja.
+  Tiene un hueco donde está la franja. Con imagen satelital (la de siempre, `--imagery-url`), el relieve
+  la lleva encima: unos 35 m por píxel en lo lejano y unos 5 m en los `--edificios-lejanos` km alrededor
+  de la línea, con una malla más fina ahí; de lejos la ciudad se ve como ciudad (techos, calles, parques)
+  y no como un llano de un color, y la cordillera con la nieve que tenga la imagen. El índice lo trae en
+  `backdrop`, con la atribución de la imagen. Se rehace solo si cambia la franja. En Godot, sube la
+  `visibility` de `mapgen_environment.gd` (6 km por omisión) a 40–80 km para que se vea la cordillera.
 - `corredor.json`: el índice.
 
 **Coordenadas.** Cada `.glb` está en metros alrededor del centro de su propio tramo, no del origen

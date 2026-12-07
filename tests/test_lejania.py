@@ -52,3 +52,14 @@ def test_satellite_shade_breaks_flat_ground():
     assert np.all(abs(out[0] - 1.0) < 0.03) and np.all(out[1] < 0.8)  # lo oscuro de la imagen se nota
     assert np.all(out[2] == 1.0)  # bajo el edificio, sin cambio
     assert shade(np.array([1.0]), np.array([1.0]), "grass") is None  # sin referencia para ese suelo
+
+
+def test_far_terrain_with_photo_has_uv_and_overlaps_border():
+    h = np.zeros((11, 11))
+    near = box(-200, -200, 200, 200)
+    m = backdrop.far_terrain(h, -500, -500, 100.0, 0.0, -33.4, uv_rect=(-500, -500, 500, 500), covered=near, sink=3.0)
+    pos, _, uv, col, idx = m.arrays()
+    assert uv.min() >= 0.0 and uv.max() <= 1.0 and np.allclose(col, 1.0)
+    tri = pos[idx.reshape(-1, 3)]
+    inner = np.all((np.abs(tri[:, :, 0]) < 200) & (np.abs(tri[:, :, 1]) < 200), axis=1)
+    assert not inner.any() and pos[:, 2].max() < -2.9  # bajo la malla fina, sin triángulos enteros adentro
