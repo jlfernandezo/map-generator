@@ -27,6 +27,10 @@ from .terrain import HeightField
 # Un canal es agua quieta: entre esclusas está a nivel.
 FLOWING = {"river", "stream", "rapids", "drain", "ditch", "tidal_channel", "stream_pool"}
 STREAM_WIDTHS = {"river": 14.0, "canal": 6.0}
+# Ancho máximo creíble de un cauce dibujado como línea (los anchos de verdad van como área): más que esto es un
+# error de unidades en OSM (``width=3000`` en milímetros) y se usa el ancho típico.
+STREAM_MAX_WIDTHS = {"river": 1500.0, "canal": 120.0}
+STREAM_MAX_WIDTH = 30.0  # arroyos, acequias, desagües
 SEA_TOLERANCE = 3.0  # si la costa se lee a menos de esto de 0, el mar va a 0
 # Pendiente máxima creíble según el ancho del cauce: un río ancho casi no tiene pendiente, y un escalón
 # chico en su perfil es ruido de la elevación (un puente, un muelle). (ancho mínimo en metros, pendiente)
@@ -92,7 +96,11 @@ def limit_slope(levels: np.ndarray, spacing: float, width: float) -> np.ndarray:
 def stream_width(tags: dict) -> float:
     from .osm import parse_length
 
-    return parse_length(tags.get("width")) or STREAM_WIDTHS.get(tags.get("waterway", ""), 2.5)
+    kind = tags.get("waterway", "")
+    width = parse_length(tags.get("width"))
+    if width is None or width <= 0 or width > STREAM_MAX_WIDTHS.get(kind, STREAM_MAX_WIDTH):
+        return STREAM_WIDTHS.get(kind, 2.5)
+    return width
 
 
 def is_flowing(tags: dict) -> bool | None:

@@ -155,3 +155,7 @@ def test_edificio_sobre_una_via_a_nivel_queda_en_alto():
     for tags in ({"building": "train_station"}, {"building": "yes", "public_transport": "station"}):
         (whole, h, low), = layers.split_over_tracks(hall, 4.0, 0.0, tags, strip)
         assert whole.equals(hall) and low == layers.TRACK_CLEARANCE and h >= layers.TRACK_CLEARANCE + layers.LEVEL_HEIGHT
+    # la estación de un viaducto pierde la franja de la vía; cualquier otro edificio bajo el viaducto se queda
+    rows = layers.split_over_tracks(hall, 14.0, 0.0, {"building": "train_station"}, None, strip)
+    assert len(rows) == 1 and not rows[0][0].intersects(strip.buffer(-0.01)) and rows[0][2] == 0.0
+    assert layers.split_over_tracks(hall, 4.0, 0.0, {"building": "retail"}, None, strip)[0][0].equals(hall)

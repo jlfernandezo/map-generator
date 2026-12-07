@@ -339,3 +339,12 @@ def test_ship_kinds_and_their_meshes():
         assert np.abs(pos[:, 1]).max() <= beam / 2 + 2.5, kind
         assert pos[:, 2].min() < 0.0 < pos[:, 2].max(), kind  # cala bajo el agua y sobresale
         assert boxes.empty == (kind != "container"), kind
+
+
+def test_ancho_imposible_de_un_cauce_se_ignora():
+    from mapgen.water import STREAM_WIDTHS, stream_width
+
+    assert stream_width({"waterway": "canal", "width": "3000"}) == STREAM_WIDTHS["canal"]  # milímetros por error
+    assert stream_width({"waterway": "stream", "width": "500"}) == 2.5
+    assert stream_width({"waterway": "canal", "width": "12"}) == 12.0
+    assert stream_width({"waterway": "river", "width": "300"}) == 300.0

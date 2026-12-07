@@ -269,6 +269,9 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
     ground_tracks = [f.geom for f in features if f.kind == "rail" and f.tags.get("tunnel") not in ("yes", "building_passage")
                      and f.tags.get("bridge") in (None, "no")]  # fmt: skip
     track_strip = unary_union([g.buffer(layers.TRACK_STRIP, cap_style="flat") for g in ground_tracks]) if ground_tracks else None
+    raised_tracks = [f.geom for f in features if f.kind == "rail" and f.tags.get("tunnel") in (None, "no")
+                     and (f.tags.get("bridge") not in (None, "no") or railways._number(f.tags.get("layer")) > 0)]  # fmt: skip
+    raised_strip = unary_union([g.buffer(layers.TRACK_STRIP, cap_style="flat") for g in raised_tracks]) if raised_tracks else None
     for feat in kept_features:
         # En un corredor cada edificio va entero en un solo tramo; los de los vecinos solo sirven de contexto.
         for whole in layers.polygons_of(feat.geom):
@@ -281,7 +284,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                 # Una parte chica (``building:part``) es un pilar o una columna que sostiene otra parte: se queda.
                 part = "building:part" in feat.tags
                 # Sobre una vía a nivel el edificio queda en alto (el tren pasa por debajo) o no se pone.
-                for sub, h, low in layers.split_over_tracks(shape, height, min_height, feat.tags, track_strip):
+                for sub, h, low in layers.split_over_tracks(shape, height, min_height, feat.tags, track_strip, raised_strip):
                     for poly in layers.polygons_of(sub):
                         poly = poly if part and poly.area < 4.0 else poly.simplify(0.15)
                         if poly.is_empty or poly.area < (0.04 if part else 4.0) or poly.geom_type != "Polygon":

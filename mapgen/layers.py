@@ -382,14 +382,20 @@ def is_station(tags: dict) -> bool:
             or tags.get("railway") in ("station", "halt"))  # fmt: skip
 
 
-def split_over_tracks(shape, height: float, min_height: float, tags: dict, strip) -> list[tuple]:
+def split_over_tracks(shape, height: float, min_height: float, tags: dict, strip, raised=None) -> list[tuple]:
     """Separa la parte de un edificio que pisa una vía a nivel: [(forma, altura, altura mínima), ...].
 
     Un tren no atraviesa muros. Si el edificio cubre la vía (una estación, un terminal o un puente
     habitado sobre la trinchera), esa parte queda en alto, a ``TRACK_CLEARANCE`` sobre el suelo; si el
     edificio es muy bajo para eso, la parte sobre la vía no se pone. El edificio de una estación que pisa
-    la vía queda entero en alto: su planta suele cubrir también los andenes entre las vías. Las partes (``building:part``),
+    la vía queda entero en alto: su planta suele cubrir también los andenes entre las vías. Y a la de un
+    viaducto (``raised``) se le quita la franja de la vía, que va más alta que lo que OSM dice del edificio. Las partes (``building:part``),
     los techos sueltos y lo que ya está en alto se dejan como vienen."""
+    if raised is not None and is_station(tags) and "building:part" not in tags and shape.intersects(raised):
+        # Estación de un viaducto: su andén y su techo los pone la vía; la caja no envuelve al tren.
+        shape = shape.difference(raised)
+        if shape.is_empty:
+            return []
     keep = [(shape, height, min_height)]
     if strip is None or shape.is_empty or "building:part" in tags or min_height >= TRACK_CLEARANCE:
         return keep

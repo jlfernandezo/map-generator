@@ -387,7 +387,9 @@ terminal o una estación construida encima) no levanta muros sobre ella: la fran
 eje queda libre y, si el edificio es alto, esa parte queda en alto a 6 m del suelo, como un puente por
 donde pasa el tren por debajo. El edificio de una estación (`building=train_station`,
 `public_transport=station`) que pisa la vía queda entero en alto, como la mezzanina que cruza la trinchera:
-su planta suele cubrir también los andenes entre las vías. Las vías en viaducto o en túnel no cambian nada.
+su planta suele cubrir también los andenes entre las vías. A la estación de un viaducto se le quita la
+franja de la vía (el andén y su techo los pone la vía): la caja que da OSM no envuelve al tren. Los demás
+edificios bajo un viaducto y las vías en túnel no cambian nada.
 
 **En pendiente.** El piso de la planta baja va casi a la altura del lado de arriba de la cuesta (a lo más
 30 cm bajo tierra), para que ninguna ventana quede enterrada; del lado de abajo queda el cimiento a la
@@ -927,6 +929,9 @@ agua recibe su nivel y el terreno se corrige bajo él (`mapgen/water.py`):
 - **Ríos y esteros** siguen un perfil que solo baja a lo largo del cauce, sin los escalones del ruido.
   En ríos anchos se limita la pendiente (un río de 60 m de ancho no baja 2 m en una cuadra), pero un
   salto de más de 3 m se respeta.
+- **Anchos imposibles:** un cauce dibujado como línea con un `width` mayor que lo creíble (120 m un canal,
+  1500 m un río, 30 m un arroyo o una acequia) es un error de unidades en OSM, como `width=3000` en
+  milímetros, y se usa el ancho típico; antes inundaba el mapa entero.
 - **Las orillas calzan:** toda celda del terreno que toca agua queda al nivel del agua, así no hay huecos
   ni agua que trepe una ladera. El fondo sigue hundido bajo el agua abierta.
 - **Costa baja** (`mapgen/coast.py`): junto al mar la elevación suele leer la explanada de un puerto, un
