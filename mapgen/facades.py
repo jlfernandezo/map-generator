@@ -241,8 +241,10 @@ def ground_floor(kind: str = "residential", width: int = 1024, height: int = 256
     """Planta baja: cuatro módulos en una fila.
 
     ``house``: puerta, ventanas con reja y portón de cochera. ``residential`` (edificio): lo mismo sin portón.
-    ``office``: acceso vidriado.
+    ``office``: acceso vidriado. ``house_shutters``: casa con rejas y cortinas metálicas (ver ``house_shutters``).
     """
+    if kind == "house_shutters":
+        return house_shutters(width, height)
     cell = width // FACADE_BAYS
     if kind == "office":
         sheet = Sheet(width, height, 61, wall=(196.0, 196.0, 194.0), rough=0.6)
@@ -472,3 +474,290 @@ def from_plain(image: bytes, strength: float = 3.0, rough: float = 0.88) -> Faca
     occlusion = np.clip(1.0 - 1.2 * np.clip(soft - relief, 0.0, 1.0), 0.5, 1.0)
     orm = np.stack([occlusion * 255.0, np.where(glass, 0.15, rough) * 255.0, np.where(glass, 0.3, 0.0) * 255.0], axis=-1)
     return FacadeImages(image, normal_from_height(relief * 255.0, strength, quality=82), _half(orm))
+
+
+# ------------------------------------------------------------------ más tipos de fachada
+#
+# Variantes que se suman a las de siempre, en las mismas láminas de 4 x 4 módulos (así el reparto de ventanas, la
+# luz de noche y el color por vértice funcionan igual). Cuál toca a cada edificio lo decide ``mapgen.facade_types``.
+
+ALU = (88.0, 90.0, 94.0)  # perfil de aluminio anodizado
+IRON = (34.0, 34.0, 36.0)  # fierro pintado de negro
+
+
+def _frame(sheet: Sheet, left, top, right, bottom, frame, trim, mullion: bool = True):
+    """Marco de la ventana por los cuatro lados y, si se pide, un montante al medio."""
+    for a, b, c, d in ((left, top, right, top + frame), (left, bottom - frame, right, bottom), (left, top, left + frame, bottom), (right - frame, top, right, bottom)):
+        sheet.rect(a, b, c, d, color=trim, relief=0.3, rough=0.5, metal=0.4 if trim is ALU else 0.0)
+    if mullion:
+        mid = (left + right) / 2
+        sheet.rect(mid - frame / 2, top, mid + frame / 2, bottom, color=trim, relief=0.3, rough=0.5, metal=0.4 if trim is ALU else 0.0)
+
+
+def _bars(sheet: Sheet, left, top, right, bottom, frame, count: int = 6, rails=(0.25, 0.75), points: bool = False):
+    """Reja de fierro delante del vidrio: barrotes verticales, travesaños y, si se pide, puntas arriba."""
+    for a in np.linspace(left, right, count + 1):
+        sheet.rect(a - frame * 0.35, top, a + frame * 0.35, bottom, color=IRON, relief=0.46, rough=0.5, metal=0.8)
+        if points:
+            sheet.rect(a - frame * 0.8, top - frame * 1.6, a + frame * 0.8, top, color=IRON, relief=0.5, rough=0.5, metal=0.8)
+    for rail in rails:
+        b = top + (bottom - top) * rail
+        sheet.rect(left, b - frame * 0.35, right, b + frame * 0.35, color=IRON, relief=0.46, rough=0.5, metal=0.8)
+
+
+def _slats(sheet: Sheet, left, top, right, bottom, tone: float, pitch: float, metal: float = 0.4, relief: float = 0.36):
+    """Persiana o cortina enrollable bajada de ``top`` a ``bottom``: tablillas horizontales con su junta."""
+    if bottom <= top:
+        return
+    sheet.rect(left, top, right, bottom, color=(tone, tone, tone + 2), relief=relief, rough=0.45, metal=metal)
+    for y in np.arange(top + pitch * 0.7, bottom, pitch):
+        sheet.rect(left, y, right, y + max(1.0, pitch * 0.22), color=(tone - 40, tone - 40, tone - 38), relief=relief - 0.04, rough=0.45, metal=metal)
+
+
+def _floor_lines(sheet: Sheet, size: int, color, relief: float, share: float = 1 / 30):
+    cell = size // FACADE_FLOORS
+    for floor in range(FACADE_FLOORS):
+        sheet.rect(0, floor * cell, size, floor * cell + max(2.0, cell * share), color=color, relief=relief)
+
+
+@functools.lru_cache(maxsize=None)
+def social_block(size: int = 1024) -> FacadeImages:
+    """Bloque de vivienda social: muro liso sin molduras, ventanas chicas iguales en todos los pisos, una ventanita
+    de baño y la caja de escala con su franja de ventanas, y la losa a la vista en cada piso."""
+    sheet = Sheet(size, size, 131, rough=0.92)
+    for x, y, cell in _cells(size):
+        rng = sheet.rng
+        frame = max(2.0, cell / 60)
+        bay = x // cell
+        if bay == 1:  # baño o cocina: ventanita alta
+            left, right, top, bottom = x + cell * 0.4, x + cell * 0.6, y + cell * 0.22, y + cell * 0.38
+        elif bay == 3:  # caja de escala: franja angosta, a medio piso
+            left, right, top, bottom = x + cell * 0.42, x + cell * 0.58, y + cell * 0.08, y + cell * 0.62
+        else:
+            left, right, top, bottom = x + cell * 0.3, x + cell * 0.7, y + cell * 0.24, y + cell * 0.64
+        sheet.glass(left, top, right, bottom, float(rng.integers(36, 66)), depth=0.2)
+        if bay != 3:
+            _curtain(sheet, left, top, right, bottom, frame)
+        _frame(sheet, left, top, right, bottom, frame, ALU, mullion=bay != 1)
+        if bay == 3:
+            for k in range(1, 4):  # bloques de vidrio o celosía de la escala
+                b = top + (bottom - top) * k / 4
+                sheet.rect(left, b - frame / 2, right, b + frame / 2, color=ALU, relief=0.3, rough=0.5, metal=0.4)
+        else:
+            sheet.rect(left - frame * 2, bottom, right + frame * 2, bottom + frame * 2.2, color=(196.0, 194.0, 190.0), relief=0.72)  # alféizar de hormigón
+        if bay in (0, 2) and rng.random() < 0.3:
+            _bars(sheet, left, top, right, bottom, frame, 5, (0.5,))  # protecciones que puso cada vecino
+    _floor_lines(sheet, size, (200.0, 198.0, 194.0), 0.6, 1 / 14)  # canto de la losa
+    return sheet.finish(grain=4.0, stains=10.0)
+
+
+@functools.lru_cache(maxsize=None)
+def shuttered(size: int = 1024) -> FacadeImages:
+    """Vivienda con persianas enrollables: cajón sobre cada ventana y la persiana a distinta altura (algunas cerradas)."""
+    sheet = Sheet(size, size, 137)
+    for x, y, cell in _cells(size):
+        rng = sheet.rng
+        frame = max(2.0, cell / 48)
+        left, right, top, bottom = x + cell * 0.24, x + cell * 0.76, y + cell * 0.26, y + cell * 0.76
+        sheet.rect(left - frame * 3, top - frame * 9, right + frame * 3, bottom + frame, color=FRAME, relief=0.6)  # vano con moldura
+        sheet.glass(left, top, right, bottom, float(rng.integers(34, 66)))
+        _curtain(sheet, left, top, right, bottom, frame)
+        _frame(sheet, left, top, right, bottom, frame, (226.0, 226.0, 224.0))
+        tone = float(rng.integers(170, 222))
+        drop = top + (bottom - top) * float(rng.choice([0.0, 0.15, 0.35, 0.6, 0.85, 1.0, 1.0]))
+        _slats(sheet, left + frame, top, right - frame, drop, tone, max(3.0, cell / 52), metal=0.25)
+        sheet.rect(left - frame * 2, top - frame * 8, right + frame * 2, top, color=(tone - 8, tone - 8, tone - 6), relief=0.7, rough=0.45, metal=0.25)  # cajón
+        sheet.rect(left - frame * 4, bottom + frame, right + frame * 4, bottom + frame * 3, color=(204.0, 200.0, 192.0), relief=0.85)  # alféizar
+    _floor_lines(sheet, size, (212.0, 208.0, 200.0), 0.64)
+    return sheet.finish()
+
+
+@functools.lru_cache(maxsize=None)
+def loggia(size: int = 1024) -> FacadeImages:
+    """Logias: cada módulo es un balcón metido en el edificio, con antepecho macizo al frente y la puerta-ventana al
+    fondo, en sombra."""
+    sheet = Sheet(size, size, 139)
+    for x, y, cell in _cells(size):
+        rng = sheet.rng
+        frame = max(2.0, cell / 48)
+        left, right, top, bottom = x + cell * 0.1, x + cell * 0.9, y + cell * 0.1, y + cell * 0.97
+        sheet.rect(left, top, right, bottom, color=(184.0, 180.0, 172.0), relief=0.1, rough=0.9)  # muro del fondo, hundido
+        sheet.plain[int(top) : int(bottom), int(left) : int(right)] = True
+        door_l, door_r = left + (right - left) * 0.18, left + (right - left) * 0.68
+        sheet.glass(door_l, top + cell * 0.08, door_r, bottom, float(rng.integers(30, 56)), depth=0.02)
+        _curtain(sheet, door_l, top + cell * 0.08, door_r, bottom, frame)
+        _frame(sheet, door_l, top + cell * 0.08, door_r, bottom, frame, ALU)
+        # Antepecho macizo con su remate, y a veces una maceta o ropa colgada asomando.
+        rail = y + cell * 0.62
+        sheet.rect(left - frame, rail, right + frame, bottom, color=WALL, relief=0.5, rough=0.88)
+        sheet.plain[int(rail) : int(bottom), int(left) : int(right)] = True
+        sheet.rect(left - frame * 2, rail - frame * 1.5, right + frame * 2, rail + frame, color=(210.0, 206.0, 198.0), relief=0.66)
+        if rng.random() < 0.35:
+            px = left + (right - left) * rng.uniform(0.05, 0.75)
+            green = float(rng.integers(60, 100))
+            sheet.rect(px, rail - cell * 0.12, px + cell * 0.14, rail - frame * 1.5, color=(green * 0.6, green, green * 0.45), relief=0.6, rough=0.95)
+    _floor_lines(sheet, size, (214.0, 210.0, 202.0), 0.7)
+    return sheet.finish(shadow=0.6)
+
+
+@functools.lru_cache(maxsize=None)
+def cladding(size: int = 1024) -> FacadeImages:
+    """Revestimiento de placas (paneles compuestos o fibrocemento) con juntas hundidas y ventanas largas de aluminio."""
+    sheet = Sheet(size, size, 149, wall=(220.0, 220.0, 216.0), rough=0.45)
+    cell = size // FACADE_BAYS
+    pw, ph = cell / 2, cell / 3  # placas de 1,5 m por 1,2 m
+    for row in range(int(size / ph) + 1):
+        for col in range(int(size / pw) + 1):
+            tone = float(sheet.rng.choice([0.0, 0.0, -10.0, 8.0]))
+            sheet.rect(col * pw + 1.5, row * ph + 1.5, (col + 1) * pw - 1.5, (row + 1) * ph - 1.5, color=(220.0 + tone, 220.0 + tone, 216.0 + tone),
+                       relief=0.56, rough=0.4, metal=0.25)  # fmt: skip
+    sheet.plain[:] = True
+    for x, y, cell in _cells(size):
+        rng = sheet.rng
+        frame = max(2.0, cell / 64)
+        left, right, top, bottom = x + cell * 0.06, x + cell * 0.94, y + ph * 1.0, y + ph * 2.0
+        sheet.glass(left, top, right, bottom, float(rng.integers(50, 86)), depth=0.24, tint=(0.0, 16.0, 30.0))
+        _curtain(sheet, left, top, right, bottom, frame)
+        _frame(sheet, left, top, right, bottom, frame, ALU)
+        sheet.rect(left - frame, bottom, right + frame, bottom + frame * 1.5, color=(120.0, 122.0, 126.0), relief=0.7, rough=0.35, metal=0.7)  # botaguas
+    return sheet.finish(grain=2.0, stains=4.0, normal_strength=4.0)
+
+
+def _bricks(sheet: Sheet, x0: float, y0: float, x1: float, y1: float, course: float, length: float, relief: float = 0.56, base=(236.0, 214.0, 200.0)):
+    """Aparejo de soga en el rectángulo dado: cada ladrillo con su tono, la junta hundida queda del color del muro."""
+    row = 0
+    for y in np.arange(y0, y1, course):
+        shift = (row % 2) * length / 2
+        for x in np.arange(x0 - shift, x1, length):
+            tone = float(sheet.rng.uniform(0.84, 1.1))
+            sheet.rect(max(x0, x + 1.5), y + 1.5, min(x1, x + length - 1.5), min(y1, y + course - 1.5), color=(base[0] * tone, base[1] * tone, base[2] * tone), relief=relief)
+        row += 1
+
+
+@functools.lru_cache(maxsize=None)
+def brick(variant: int = 0, size: int = 1024) -> FacadeImages:
+    """Ladrillo a la vista. 0: ventanas verticales con dintel de ladrillo parado y alféizar. 1: ventanas anchas de
+    marco oscuro y una hilada saliente en cada piso."""
+    sheet = Sheet(size, size, 151 + variant, wall=(206.0, 200.0, 194.0), rough=0.92)
+    cell = size // FACADE_BAYS
+    course = cell / 16  # unos 20 cm por hilada: se lee de lejos sin vibrar
+    _bricks(sheet, 0, 0, size, size, course, cell / 4.5)
+    sheet.plain[:] = True
+    for x, y, cell in _cells(size):
+        rng = sheet.rng
+        frame = max(2.0, cell / 50)
+        if variant == 0:
+            left, right, top, bottom = x + cell * 0.28, x + cell * 0.72, y + course * 4, y + course * 12
+        else:
+            left, right, top, bottom = x + cell * 0.1, x + cell * 0.9, y + course * 5, y + course * 11
+        sheet.rect(left - frame, top - frame, right + frame, bottom + frame, color=(150.0, 140.0, 132.0), relief=0.4)  # mocheta
+        sheet.glass(left, top, right, bottom, float(rng.integers(34, 66)))
+        _curtain(sheet, left, top, right, bottom, frame)
+        _frame(sheet, left, top, right, bottom, frame, FRAME if variant == 0 else DARK_FRAME)
+        if variant == 0:
+            for a in np.arange(left - frame * 2, right + frame * 2, course * 0.55):  # dintel de ladrillos parados
+                tone = float(rng.uniform(0.82, 1.05))
+                sheet.rect(a + 1, top - course * 1.4, a + course * 0.55 - 1, top - frame, color=(230.0 * tone, 206.0 * tone, 192.0 * tone), relief=0.64)
+            sheet.rect(left - frame * 3, bottom + frame, right + frame * 3, bottom + course * 0.9, color=(214.0, 200.0, 190.0), relief=0.82)  # alféizar de canto
+        else:
+            sheet.rect(left - frame, bottom + frame, right + frame, bottom + course * 0.7, color=(120.0, 120.0, 122.0), relief=0.75, rough=0.4, metal=0.5)  # botaguas
+    if variant == 1:
+        floor_cell = size // FACADE_FLOORS
+        for floor in range(FACADE_FLOORS):  # hilada saliente que marca la losa
+            _bricks(sheet, 0, floor * floor_cell, size, floor * floor_cell + course, course, cell / 4.5, relief=0.7)
+    return sheet.finish(grain=4.0, stains=8.0, normal_strength=4.5)
+
+
+@functools.lru_cache(maxsize=None)
+def concrete(variant: int = 0, size: int = 1024) -> FacadeImages:
+    """Hormigón a la vista. 0: moldaje de tablas (vetas horizontales), ventanas hundidas en vanos profundos.
+    1: moldaje de placas con sus juntas y perforaciones de amarre, ventanas en franja entre antepechos."""
+    sheet = Sheet(size, size, 157 + variant, wall=(178.0, 177.0, 172.0), rough=0.9)
+    cell = size // FACADE_BAYS
+    if variant == 0:
+        board = cell / 22  # tablas de unos 15 cm
+        for y in np.arange(0, size, board):
+            sheet.color[int(y) : int(y + board)] += float(sheet.rng.uniform(-7, 7))
+            sheet.rect(0, y, size, y + max(1.0, board * 0.12), color=(150.0, 149.0, 145.0), relief=0.46)
+        sheet.plain[:] = True
+        for x, y, cell in _cells(size):
+            rng = sheet.rng
+            frame = max(2.0, cell / 60)
+            left, right, top, bottom = x + cell * 0.22, x + cell * 0.78, y + cell * 0.2, y + cell * 0.7
+            sheet.rect(left - frame * 3, top - frame * 3, right + frame * 3, bottom + frame * 3, color=(120.0, 120.0, 118.0), relief=0.22)  # vano profundo
+            sheet.glass(left, top, right, bottom, float(rng.integers(34, 62)), depth=0.04)
+            _curtain(sheet, left, top, right, bottom, frame)
+            _frame(sheet, left, top, right, bottom, frame, DARK_FRAME)
+    else:
+        pw, ph = cell / 2, cell / 2  # placas de moldaje de 1,2 x 1,2 m aprox.
+        for row in range(int(size / ph)):
+            for col in range(int(size / pw)):
+                sheet.color[int(row * ph) : int((row + 1) * ph), int(col * pw) : int((col + 1) * pw)] += float(sheet.rng.uniform(-8, 8))
+                for fx in (0.2, 0.8):
+                    for fy in (0.2, 0.8):
+                        cx, cy = col * pw + pw * fx, row * ph + ph * fy
+                        sheet.rect(cx - 2.5, cy - 2.5, cx + 2.5, cy + 2.5, color=(120.0, 119.0, 116.0), relief=0.4)  # perforación de amarre
+        for k in range(int(size / pw) + 1):
+            sheet.rect(k * pw - 1, 0, k * pw + 1, size, color=(150.0, 149.0, 145.0), relief=0.46)
+        for k in range(int(size / ph) + 1):
+            sheet.rect(0, k * ph - 1, size, k * ph + 1, color=(150.0, 149.0, 145.0), relief=0.46)
+        sheet.plain[:] = True
+        for x, y, cell in _cells(size):
+            rng = sheet.rng
+            frame = max(2.0, cell / 60)
+            top, bottom = y + cell * 0.32, y + cell * 0.74
+            sheet.glass(x, top, x + cell, bottom, float(rng.integers(34, 64)), depth=0.18, tint=(0.0, 12.0, 26.0))
+            _curtain(sheet, x + cell * 0.04, top, x + cell * 0.96, bottom, frame)
+            for a in (x, x + cell / 2):
+                sheet.rect(a - frame / 2, top, a + frame / 2, bottom, color=DARK_FRAME, relief=0.3, rough=0.5)
+            sheet.rect(x, bottom, x + cell, bottom + frame * 2, color=(140.0, 139.0, 136.0), relief=0.7)  # canto del antepecho
+    return sheet.finish(grain=5.0, stains=14.0, normal_strength=4.0)
+
+
+@functools.lru_cache(maxsize=None)
+def house_shutters(width: int = 1024, height: int = 256) -> FacadeImages:
+    """Planta baja de casa con cortinas metálicas: puerta tras una reja, ventana con persiana a medio bajar y reja,
+    portón de cortina metálica enrollable y una ventana de reja con puntas."""
+    cell = width // FACADE_BAYS
+    sheet = Sheet(width, height, 163)
+    frame = max(2.0, cell / 44)
+    for bay in range(FACADE_BAYS):
+        x = bay * cell
+        if bay == 0:
+            left, right, top, bottom = x + cell * 0.32, x + cell * 0.68, height * 0.2, height * 0.95
+            sheet.rect(left - frame * 3, top - frame * 4, right + frame * 3, bottom, color=FRAME, relief=0.66)
+            sheet.rect(left, top, right, bottom, color=(110.0, 82.0, 60.0), relief=0.28, rough=0.55)  # puerta de madera
+            _bars(sheet, left, top, right, bottom, frame, 6, (0.2, 0.5, 0.8))  # puerta de reja delante
+            sheet.rect(left - frame * 5, bottom, right + frame * 5, height, color=(176.0, 172.0, 166.0), relief=0.9)
+        elif bay == 2:
+            # Portón de cortina metálica enrollable, con su cajón arriba.
+            left, right, top, bottom = x + cell * 0.08, x + cell * 0.92, height * 0.3, height * 0.97
+            sheet.rect(left - frame * 2, top - frame * 6, right + frame * 2, bottom, color=FRAME, relief=0.6)
+            _slats(sheet, left, top, right, bottom, 168.0, max(3.0, height / 40), metal=0.7, relief=0.4)
+            sheet.rect(left - frame, top - frame * 5, right + frame, top, color=(150.0, 152.0, 154.0), relief=0.75, rough=0.4, metal=0.7)
+        else:
+            left, right, top, bottom = x + cell * 0.24, x + cell * 0.76, height * 0.24, height * 0.68
+            sheet.rect(left - frame * 3, top - frame * 3, right + frame * 3, bottom + frame, color=FRAME, relief=0.62)
+            sheet.glass(left, top, right, bottom, 46.0 + 6.0 * bay)
+            _curtain(sheet, left, top, right, bottom, frame)
+            if bay == 1:
+                _slats(sheet, left, top, right, top + (bottom - top) * 0.55, 196.0, max(3.0, height / 52), metal=0.5)
+                _bars(sheet, left, top, right, bottom, frame, 6)
+            else:
+                _bars(sheet, left, top, right, bottom, frame, 7, (0.15, 0.85), points=True)
+            sheet.rect(left - frame * 4, bottom + frame, right + frame * 4, bottom + frame * 3, color=(204.0, 200.0, 192.0), relief=0.85)
+    sheet.rect(0, 0, width, height * 0.05, color=(212.0, 208.0, 200.0), relief=0.74)
+    a, b = int(height * 0.86), height
+    wall = sheet.plain[a:b]
+    sheet.color[a:b][wall] *= 0.78
+    sheet.relief[a:b][wall] = 0.58
+    return sheet.finish()
+
+
+# Índices de las variantes nuevas dentro de ``VARIANTS`` (las de antes conservan el suyo).
+SOCIAL_VARIANT, SHUTTER_VARIANT, LOGGIA_VARIANT = 3, 4, 5
+CLADDING_VARIANT = 3
+VARIANTS["residential"] += [social_block, shuttered, loggia]
+VARIANTS["office"] += [cladding]
+VARIANTS["brick"] = [lambda: brick(0), lambda: brick(1)]
+VARIANTS["concrete"] = [lambda: concrete(0), lambda: concrete(1)]
