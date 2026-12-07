@@ -87,7 +87,6 @@ DEFAULT_RULES: dict = {
         "bus_share": {"trunk": 0.05, "primary": 0.06, "secondary": 0.04, "tertiary": 0.02},
         "truck_share": {"motorway": 0.15, "trunk": 0.12, "primary": 0.07, "secondary": 0.04, "tertiary": 0.02, "unclassified": 0.02},
     },
-    "parked_cars": {"max": 500, "occupancy": 0.6},
     # Peatones (solo con --pedestrians, ver ``mapgen.pedestrians``): tope total y por tesela de ``tile`` metros (o del
     # lado de las partes del mapa), un puesto cada ``spacing`` metros por lado de calle, y cuánto atraen el comercio a
     # menos de ``shop_reach`` m, las estaciones y los paraderos. ``streets`` cambia la probabilidad base por tipo de calle.
