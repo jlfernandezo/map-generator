@@ -1277,12 +1277,20 @@ def build_structures(details: list[Feature], features: list[Feature], hf, area, 
         elif f.kind == "solar" and f.geom.geom_type == "Polygon" and left > 0:
             poly = f.geom.intersection(area)
             hits = [roofs[i] for i in roof_tree.query(poly)] if roof_tree is not None else []
-            hits = [r for r in hits if r["poly"].intersection(poly).area > 0.5 * poly.area]
-            if hits:
-                roof = max(hits, key=lambda r: r["poly"].intersection(poly).area)
-                if roof.get("rise", 0) > 0:
+            # Un techo, o los escalones de un mismo edificio en una cuesta, que cubren la mayor parte del arreglo.
+            hits = [(r, r["poly"].intersection(poly).area) for r in hits]
+            hits = [(r, a) for r, a in hits if a > 0.1 * poly.area]
+            if sum(a for _, a in hits) > 0.5 * poly.area:
+                flat = [r for r, _ in hits if r.get("rise", 0) <= 0]
+                if not flat:
                     continue  # techo inclinado: los paneles irían pegados a sus aguas (no se dibujan)
-                part = _panel_rows(poly.intersection(roof["poly"].buffer(-0.8)), roof["top"] + 0.35, None, facing, math.radians(12), 2.2, left)
+                part = MeshBuilder()
+                for roof in flat:
+                    rows = _panel_rows(poly.intersection(roof["poly"].buffer(-0.8)), roof["top"] + 0.35, None, facing, math.radians(12), 2.2,
+                                       left - part.triangle_count // 4)  # fmt: skip
+                    if not rows.empty:
+                        pos, nrm, uv, col, idx = rows.arrays()
+                        part.add(pos, nrm, idx, uv, col)
                 counts["solar_roofs"] += 1
             elif f.tags.get("location", "") not in ("roof", "rooftop") and poly.area > 30:
                 part = _panel_rows(poly.buffer(-1.0), 0.0, ground, facing, math.radians(25), 4.5, left)

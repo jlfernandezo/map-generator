@@ -1079,18 +1079,109 @@ def _plain_band(mesh: MeshBuilder, p0, p1, low: float, high: float, colour, leng
 
 
 FLOOR_BURY = 0.3  # cuánto puede quedar bajo tierra el piso de la planta baja en el lado de arriba de la cuesta
-FLOOR_LIFT_MAX = 3.0  # cuánto puede subir sobre el punto más bajo: más que eso, el edificio se mete en el cerro
+FLOOR_LIFT_MAX = 12.0  # cuánto puede subir sobre el punto más bajo (unos cuatro pisos de base) antes de meterse en el cerro
+FLOOR_LIFT_FLAT = 3.0  # lo que sube donde no hay cerro de verdad: el relieve bajo el edificio es un salto falso de los datos
+HILL_SCALE = 25.0  # m: el relieve suavizado a esta escala conserva los cerros y borra los saltos del tamaño de un edificio
+PLINTH_MAX = 1.4  # hasta este alto la base bajo el piso es un zócalo liso; más alta, lleva pisos con ventanas
 
 
-def floor_level(ring_z: np.ndarray) -> float:
+def floor_level(ring_z: np.ndarray, hill: float | None = None) -> float:
     """Altura del piso de la planta baja de un edificio sobre un terreno con alturas ``ring_z`` en su contorno.
 
-    En pendiente, el piso va casi a la altura del lado de arriba: si no, las ventanas de ese lado quedan bajo
-    tierra. Del lado de abajo queda cimiento a la vista (y la planta baja escalonada de ``add_shopfront``), como
-    en una casa en cuesta. En una cuesta muy fuerte no sube más de ``FLOOR_LIFT_MAX`` sobre el punto más bajo."""
+    Como un edificio de verdad en una cuesta, el piso es plano y va casi a la altura del lado de arriba: si no, las
+    ventanas de ese lado quedan bajo tierra. Del lado de abajo, una base lo nivela con el terreno (ver
+    ``add_base``: zócalo si es baja, pisos con ventanas si es alta), y la planta baja escalonada de
+    ``add_shopfront`` sigue a la vereda. No sube más de ``FLOOR_LIFT_MAX`` sobre el punto más bajo; los edificios
+    largos en cuestas fuertes ya llegan cortados en escalones (``step_on_slope``).
+
+    ``hill`` es el desnivel del cerro bajo el contorno, medido en el relieve suavizado (``HILL_SCALE``). Si es mucho
+    menor que el de ``ring_z``, la diferencia es un salto falso de los datos de elevación (en las ciudades, a veces
+    traen la altura de los edificios): ahí el piso no sube sobre una base alta, como en terreno plano."""
     low, high = float(np.min(ring_z)), float(np.max(ring_z))
     mid = (low + high) / 2
-    return max(mid, min(high - FLOOR_BURY, low + FLOOR_LIFT_MAX))
+    lift = FLOOR_LIFT_MAX if hill is None else min(FLOOR_LIFT_MAX, max(FLOOR_LIFT_FLAT, float(hill) + 1.0))
+    return max(mid, min(high - FLOOR_BURY, low + lift))
+
+
+STEP_TRIGGER = 3.3  # desde este desnivel bajo el contorno, un edificio largo se escalona en vez de una base de varios pisos
+STEP_DROP = 2.5  # desnivel que se deja a cada escalón de un edificio cortado en una cuesta
+STEP_MIN_WIDTH = 5.0  # ancho mínimo de cada escalón, medido a lo largo de la pendiente
+
+
+def step_on_slope(poly: Polygon, sample) -> list[Polygon]:
+    """Un edificio largo en una cuesta fuerte, en escalones.
+
+    ``floor_level`` deja el piso a la altura del lado de arriba y una base lo nivela abajo. Si el contorno baja más
+    de ``STEP_TRIGGER``, esa base sería de varios pisos a lo largo de todo el lado de abajo: una fila de casas o
+    un bloque largo en una cuesta así se escalona: se corta en franjas perpendiculares a la pendiente (el plano que
+    mejor sigue al terreno en el contorno), de unos ``STEP_DROP`` m de desnivel y al menos ``STEP_MIN_WIDTH`` m de
+    ancho, y cada franja apoya su propio piso. ``sample(x, y)`` da la altura del cerro: el relieve suavizado a escala
+    de barrio (``HILL_SCALE``), para que un salto falso de los datos no corte un edificio en terreno plano. Si no
+    hace falta, o el edificio es muy angosto para escalonarse, vuelve entero."""
+    ring = np.asarray(poly.exterior.coords)[:-1]
+    if len(ring) < 3:
+        return [poly]
+    # El contorno, con puntos cada ~2 m: en un lado largo los vértices solos no ven el cerro entre ellos.
+    edge = poly.exterior
+    n = max(int(edge.length / 2.0), len(ring))
+    pts = np.array([edge.interpolate(i * edge.length / n).coords[0] for i in range(n)])
+    z = np.asarray(sample(pts[:, 0], pts[:, 1]), dtype=np.float64)
+    if float(z.max() - z.min()) <= STEP_TRIGGER:
+        return [poly]
+    a = np.c_[pts[:, 0] - pts[:, 0].mean(), pts[:, 1] - pts[:, 1].mean(), np.ones(len(pts))]
+    gx, gy, _ = np.linalg.lstsq(a, z, rcond=None)[0]
+    slope = math.hypot(gx, gy)
+    if slope < 1e-3:
+        return [poly]
+    ux, uy = gx / slope, gy / slope
+    s = pts[:, 0] * ux + pts[:, 1] * uy
+    s0, s1 = float(s.min()), float(s.max())
+    extent = s1 - s0
+    count = min(math.ceil(slope * extent / STEP_DROP), int(extent // STEP_MIN_WIDTH))
+    if count < 2:
+        return [poly]
+    reach = 4.0 * (poly.length + 10.0)  # franjas que cruzan el edificio entero de lado a lado
+    cx, cy = -uy, ux
+    pieces: list[Polygon] = []
+    for k in range(count):
+        a0, a1 = s0 + extent * k / count - (1.0 if k == 0 else 0.0), s0 + extent * (k + 1) / count + (1.0 if k == count - 1 else 0.0)
+        band = Polygon([(ux * a0 + cx * reach, uy * a0 + cy * reach), (ux * a0 - cx * reach, uy * a0 - cy * reach),
+                        (ux * a1 - cx * reach, uy * a1 - cy * reach), (ux * a1 + cx * reach, uy * a1 + cy * reach)])  # fmt: skip
+        pieces += [g for g in polygons_of(poly.intersection(band)) if g.area >= 1.0]
+    return pieces or [poly]
+
+
+def add_base(
+    mesh: MeshBuilder,
+    poly: Polygon,
+    base: float,
+    ref: float,
+    colour,
+    osm_id: int,
+    style: str,
+    bay_width: float = 3.4,
+    level_height: float = LEVEL_HEIGHT,
+    blind=None,
+    blind_mesh: MeshBuilder | None = None,
+) -> str:
+    """La base que nivela un edificio en una cuesta, entre el terreno más bajo (``base``) y su piso (``ref``).
+
+    Baja (hasta ``PLINTH_MAX``), es un zócalo liso un poco más oscuro que el muro. Más alta, como en una casa o un
+    edificio en un cerro, son pisos de verdad hacia abajo: la misma fachada con ventanas, alineada con los pisos de
+    arriba, y bajo ella un zócalo. Del lado de arriba de la cuesta todo eso queda bajo tierra. Devuelve qué puso
+    (``"plinth"``, ``"storeys"`` o ``""``)."""
+    rise = ref - base
+    if rise <= 0.05:
+        return ""
+    if rise <= PLINTH_MAX:
+        add_parapet(mesh, poly, base, rise, colour * 0.8)
+        return "plinth"
+    storeys = max(1, round((rise - 0.6) / level_height))
+    low = max(base, ref - storeys * level_height)
+    add_walls(mesh, poly, low, ref, low, colour, osm_id, style, bay_width, level_height, blind, blind_mesh)
+    if low > base + 0.05:
+        add_parapet(mesh, poly, base, low - base, colour * 0.8)
+    return "storeys"
 
 
 STEP_STRETCH = 1.35  # hasta cuánto se alarga la planta baja para alcanzar la vereda antes de escalonarse

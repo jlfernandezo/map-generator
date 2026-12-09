@@ -737,7 +737,7 @@ def bake(nodes: list, records: list, tree_points: list, spans: list, hf, streets
     tops = []
     for rec in built:
         ring = np.asarray(rec["poly"].exterior.coords) if rec["poly"].geom_type == "Polygon" else np.asarray(rec["poly"].envelope.exterior.coords)
-        tops.append(floor_level(hf.sample(ring[:, 0], ring[:, 1])) + float(rec["height"]))
+        tops.append(floor_level(hf.sample(ring[:, 0], ring[:, 1]), rec.get("hill")) + float(rec["height"]))
     stats: dict = {}
     terrain = lambda x, y: hf.sample(np.asarray(x, np.float64), np.asarray(y, np.float64))
     if built:

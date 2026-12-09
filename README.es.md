@@ -498,8 +498,15 @@ edificios bajo un viaducto y las vías en túnel no cambian nada.
 
 **En pendiente.** El piso de la planta baja va casi a la altura del lado de arriba de la cuesta (a lo más
 30 cm bajo tierra), para que ninguna ventana quede enterrada; del lado de abajo queda el cimiento a la
-vista, como en una casa en cuesta. En un cerro muy empinado no sube más de 3 m sobre el punto más bajo:
-ahí el edificio se mete en el cerro. La planta baja (vitrinas o puerta) sigue la vereda módulo a módulo: si la calle baja
+vista, como en una casa en cuesta. Como en un edificio de verdad, el piso es plano y una base lo nivela
+del lado de abajo: hasta 1,4 m es un zócalo liso; más alta, son pisos hacia abajo con ventanas (la entrada
+queda por la calle de arriba y hacia abajo hay más pisos), hasta unos 12 m. Un bloque largo o una fila de
+casas en una cuesta de más de 3,3 m de desnivel, en vez de una base de varios pisos a todo lo largo, se
+escalona: se corta en franjas a lo ancho de la pendiente, de unos 2,5 m de desnivel y al menos 5 m de ancho,
+y cada una apoya su propio piso, como las casas de una calle en subida. Los edificios emblemáticos, los
+íconos y las partes elevadas no se cortan; la regla `"step_on_slopes": false` (en `buildings`) lo apaga.
+La pendiente se mide en el relieve suavizado a escala de barrio (25 m): un salto del tamaño de un edificio
+en los datos de elevación no levanta ni escalona nada; ahí la base no pasa de 3 m. La planta baja (vitrinas o puerta) sigue la vereda módulo a módulo: si la calle baja
 poco se alarga hasta ella, y si baja mucho la vitrina se escalona entera y encima queda muro liso, como
 en una calle en cuesta. Los letreros y toldos bajan con su vitrina.
 
@@ -512,7 +519,7 @@ palmeras llevan hojas de folíolos y las coníferas, pisos de ramas con agujas. 
 que se alivianan solos (ver [Archivos livianos](#archivos-livianos)), de la copa se quitan ramilletes
 enteros y los que quedan crecen, en vez de deformarla.
 
-![Techos con desgaste, palmeras que no pierden la copa de lejos, alero con caballete y hastial liso](docs/techos.jpg)
+![Techos con desgaste y palmeras que no pierden la copa de lejos (arriba); en un cerro, la planta baja a nivel de la vereda y casas niveladas sobre su base (abajo)](docs/techos.jpg)
 
 **Techos.** Ningún techo es de un solo color: llevan manchas y desgaste que cambian a lo largo del techo
 (con la misma lógica, sin costuras, que el suelo), una franja más sucia junto al pretil en los planos y la

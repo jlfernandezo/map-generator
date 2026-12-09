@@ -155,6 +155,15 @@ tendido en el trópico. Con `false` la tabla se usa tal cual en todo el mundo:
 { "buildings": { "roofs_by_climate": false } }
 ```
 
+Con `"step_on_slopes": true` (por omisión) un edificio en una cuesta más fuerte de lo que su planta baja
+aguanta (más de unos 3,3 m de desnivel bajo su contorno) se corta en franjas a lo ancho de la pendiente, de
+unos 2,5 m de desnivel y al menos 5 m de ancho, cada una con su propio piso: un bloque largo o una fila de
+casas en un cerro queda escalonado, sin ventanas bajo tierra. Con `false` queda entero:
+
+```json
+{ "buildings": { "step_on_slopes": false } }
+```
+
 Con `"colours_by_region": true` (por omisión) el muro sin `building:colour` ni foto toma el tono de su material
 de OSM o un color de la paleta del clima, distinto del de su vecino contiguo y parejo dentro de un conjunto de
 bloques iguales (ver `mapgen/wallcolour.py`). Con `false` vuelve la paleta neutra de blancos y beiges.

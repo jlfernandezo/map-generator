@@ -51,7 +51,7 @@ from .imagery import PROVIDERS, Imagery
 from .osm import Feature, LEFT_HAND_TRAFFIC, country_of, fetch_moorings, fetch_stadiums, fetch_osm, fetch_power, fetch_rail_items, fetch_street_items, ground_class, parse_osm, sea_polygons
 from .rules import apply_tags, load_rules
 from .streets import classify_way, signal_phases, _add_curb, _add_flat, build_streets
-from .terrain import HeightField, fetch_heightfield, flat_heightfield, sample_points
+from .terrain import HeightField, _gaussian_blur, fetch_heightfield, flat_heightfield, sample_points
 
 MAX_RADIUS = 5000.0
 WATER_BED = 1.5  # metros que se hunde el fondo bajo el agua abierta
@@ -510,6 +510,25 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
         if quays is not None:
             hf = quays.field
             levels.hf = hf
+    # Edificios en una cuesta fuerte: en escalones, cada uno con su piso (ver layers.step_on_slope). Con el relieve
+    # ya definitivo; los emblemáticos, los íconos y las partes elevadas quedan enteros.
+    # El cerro bajo cada edificio se mide en el relieve suavizado: los saltos del tamaño de un edificio que traen
+    # los datos de elevación en algunas ciudades no lo escalonan ni lo suben sobre una base alta.
+    hills = HeightField(hf.x0, hf.y0, hf.dx, hf.dy, _gaussian_blur(hf.heights, layers.HILL_SCALE / max(hf.dx, hf.dy)))
+    if opts.buildings and not opts.flat and rules["buildings"].get("step_on_slopes", True):
+        stepped = []
+        for rec in records:
+            plain = not rec.get("skip") and rec["min_height"] <= 0 and rec["feat"].kind == "building" \
+                and "building:part" not in rec["feat"].tags and not rec.get("landmark") and not rec.get("iconic") \
+                and not rec.get("total_height")  # fmt: skip
+            steps = layers.step_on_slope(rec["poly"], hills.sample) if plain else [rec["poly"]]
+            rec["poly"] = steps[0]
+            stepped += [{**rec, "poly": extra} for extra in steps[1:]]
+        records += stepped
+    for rec in records:
+        ring = np.asarray(rec["poly"].exterior.coords)
+        rise = hills.sample(ring[:, 0], ring[:, 1])
+        rec["hill"] = 0.0 if opts.flat else float(rise.max() - rise.min())
     # Bocas de túnel: la zanja que baja hasta donde la vía entra bajo tierra. El terreno y los suelos se recortan ahí.
     portal_plan = None
     if opts.roads and rules["portals"]["enabled"]:
@@ -1325,7 +1344,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             lm = rec.get("landmark")
             ring = np.asarray(poly.exterior.coords)
             ring_z = hf.sample(ring[:, 0], ring[:, 1])
-            ref = float(ring_z.max()) if open_roof else layers.floor_level(ring_z)
+            ref = float(ring_z.max()) if open_roof else layers.floor_level(ring_z, rec.get("hill"))
             top = ref + height if open_roof else max(ref + height, float(ring_z.max()) + 2.0)
             base = ref + min_height if min_height > 0 else float(ring_z.min()) - 0.5
             style = layers.facade_style(feat.tags, height)
@@ -1466,8 +1485,10 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                                          colour if kind != "office" else 0.6 + 0.4 * colour, feat.osm_id, bay_width, ground=hf.sample,
                                          filler=(builder(home, blind_material(style)), colour) if opts.facade_details else None,
                                          skip=lambda a, b: not rear(a, b))  # fmt: skip
-                if base < wall_base - layers.SHOPFRONT_HEIGHT:
-                    layers.add_parapet(walls, poly, base, wall_base - layers.SHOPFRONT_HEIGHT - base, colour * 0.8)  # cimiento en pendiente
+                if base < wall_base - layers.SHOPFRONT_HEIGHT:  # en pendiente: la base que lo nivela
+                    kind = layers.add_base(walls, poly, base, wall_base - layers.SHOPFRONT_HEIGHT, colour, feat.osm_id, style, bay_width, level_height,
+                                           blind, builder(home, blind_material(style)) if blind else None)  # fmt: skip
+                    details["slope_bases_" + kind] = details.get("slope_bases_" + kind, 0) + 1
                 details["shopfronts"] += 1
             elif opts.facade_details and not lm and style in ("residential", "office") and min_height <= 0 and eave - ref >= 0.8 * level_height:
                 # Planta baja propia: puerta, ventanas con reja y portón en vivienda; acceso vidriado en oficinas.
@@ -1483,8 +1504,10 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                 layers.add_shopfront(band, poly, ref, wall_base, colour if style == "residential" else 0.6 + 0.4 * colour, feat.osm_id, bay_width, blind=blind,
                                      blind_mesh=builder(home, blind_material(style)) if blind else None, blind_colour=colour,
                                      ground=hf.sample, filler=(builder(home, blind_material(style)), colour) if opts.facade_details else None)  # fmt: skip
-                if base < ref:
-                    layers.add_parapet(walls, poly, base, ref - base, colour * 0.8)  # cimiento en pendiente
+                if base < ref:  # en pendiente: la base que lo nivela
+                    kind = layers.add_base(walls, poly, base, ref, colour, feat.osm_id, style, bay_width, level_height,
+                                           blind, builder(home, blind_material(style)) if blind else None)  # fmt: skip
+                    details["slope_bases_" + kind] = details.get("slope_bases_" + kind, 0) + 1
                 details["ground_floors"] += 1
             if ground_on and ground_rules["garages"] and min_height <= 0 and not lm and ground_ctx["garages"] < int(ground_rules["max_garages"]) \
                     and (rec.get("ground_kind") in groundfloor.HOUSE_KINDS or feat.tags.get("building") in groundfloor.GARAGE_BUILDINGS) \

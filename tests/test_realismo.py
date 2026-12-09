@@ -825,9 +825,11 @@ def test_floor_level_keeps_uphill_windows_above_ground():
 
     assert layers.floor_level(np.array([10.0, 10.0, 10.0])) == pytest.approx(10.0)  # plano
     assert layers.floor_level(np.array([10.0, 11.0, 12.0])) == pytest.approx(11.7)  # casa en cuesta: casi arriba
-    # Cuesta muy fuerte: no queda colgando más de 3 m sobre el punto más bajo (se mete en el cerro).
-    assert layers.floor_level(np.array([10.0, 20.0])) == pytest.approx(15.0)
-    assert layers.floor_level(np.array([10.0, 14.0])) == pytest.approx(13.0)
+    # Cuesta fuerte: el piso sigue a nivel del lado de arriba y una base lo nivela abajo.
+    assert layers.floor_level(np.array([10.0, 14.0])) == pytest.approx(13.7)
+    assert layers.floor_level(np.array([10.0, 20.0])) == pytest.approx(19.7)
+    # Un acantilado (30 m bajo la planta): ni base de diez pisos ni enterrado entero; queda a media altura.
+    assert layers.floor_level(np.array([10.0, 40.0])) == pytest.approx(25.0)
 
 
 def test_flat_roof_finishes_follow_tags_use_and_climate():

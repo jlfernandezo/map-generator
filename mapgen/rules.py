@@ -334,6 +334,9 @@ DEFAULT_RULES: dict = {
         # Según el clima del lugar, el techo normal de las casas cambia (plano en desierto cálido, a dos aguas
         # donde nieva, a cuatro aguas en el trópico). Con false se usa la tabla de abajo tal cual en todo el mundo.
         "roofs_by_climate": True,
+        # En una cuesta más fuerte de lo que aguanta la planta baja, el edificio se corta en escalones con su propio
+        # piso cada uno (ver layers.step_on_slope). Con false queda entero y su lado de arriba, bajo tierra.
+        "step_on_slopes": True,
         # Color del muro cuando ni OSM ni las fotos lo dicen: material de OSM, paleta del clima, tono de los techos
         # del barrio, vecinos de distinto color y conjuntos parejos (mapgen.wallcolour). Con false, paleta neutra.
         "colours_by_region": True,

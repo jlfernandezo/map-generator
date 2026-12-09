@@ -504,8 +504,15 @@ buildings under a viaduct and tracks in tunnels don't change anything.
 
 **On slopes.** The ground floor sits almost at the height of the uphill side of the slope (at most
 30 cm below ground), so no window gets buried; on the downhill side the foundation is left
-exposed, like a house on a hillside. On a very steep hill it rises no more than 3 m above the lowest point:
-there the building digs into the hill. The ground floor (shop windows or door) follows the sidewalk module by module: if the street drops
+exposed, like a house on a hillside. As in a real building, the floor is level and a base evens it out on
+the downhill side: up to 1.4 m it is a plain plinth; taller, it becomes storeys going down, with windows (the
+entrance is on the upper street and there are more floors below), up to about 12 m. A long block or a row of
+houses on a slope with more than 3.3 m of drop is stepped instead of standing on a multi-storey base along
+its whole length: it is cut into strips across the slope, each with about 2.5 m of drop and at least 5 m
+wide, and each strip sits on its own floor, like the houses along an uphill street. Landmark buildings,
+icons and raised parts are not cut; the rule `"step_on_slopes": false` (under `buildings`) turns it off.
+The slope is measured on the terrain smoothed at neighborhood scale (25 m): a building-sized jump in the
+elevation data neither lifts nor steps anything, and there the base stays under 3 m. The ground floor (shop windows or door) follows the sidewalk module by module: if the street drops
 a little it extends down to it, and if it drops a lot the whole shop window steps down and plain wall is left above, as
 on a sloping street. Signs and awnings move down with their shop window.
 
@@ -518,7 +525,7 @@ Palms have leaflet fronds and conifers have tiers of branches with needles. When
 that they get lightened automatically (see [Lightweight files](#lightweight-files)), whole clusters are removed
 from the crown and the remaining ones grow, instead of deforming it.
 
-![Weathered roofs, palms that keep their crowns at a distance, eaves with ridge cap and plain gable](docs/techos.jpg)
+![Weathered roofs and palms that keep their crowns at a distance (top); on a hill, the ground floor at sidewalk level and houses leveled on their base (bottom)](docs/techos.jpg)
 
 **Roofs.** No roof is a single color: they have stains and wear that change along the roof
 (with the same seamless logic as the ground), a dirtier strip next to the parapet on flat roofs and a

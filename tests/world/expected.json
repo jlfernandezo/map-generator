@@ -3,7 +3,7 @@
   "context": "rural",
   "country": "CH",
   "driving_side": "right",
-  "file_mb": 17.96,
+  "file_mb": 28.06,
   "notes": [],
   "relief_m": 353.7,
   "stats": {
@@ -14,7 +14,7 @@
    "furniture": 0,
    "roads": 10,
    "trees": 278,
-   "triangles": 213479
+   "triangles": 382316
   },
   "surfaces": {
    "grass": 0.993,
@@ -25,18 +25,20 @@
   "context": "urban",
   "country": "NL",
   "driving_side": "right",
-  "file_mb": 58.9,
-  "notes": [],
+  "file_mb": 63.74,
+  "notes": [
+   "Revisión automática: 0 errores y 19 avisos (19 veredas tapadas por edificios); quality.findings dice dónde y edit_url abre el editor de OSM"
+  ],
   "relief_m": 5.0,
   "stats": {
    "barriers": 22,
    "bridges": 9,
    "buildings": 783,
    "buildings_from_ml": 1,
-   "furniture": 290,
+   "furniture": 423,
    "roads": 211,
-   "trees": 379,
-   "triangles": 799172
+   "trees": 384,
+   "triangles": 866145
   },
   "surfaces": {
    "dirt": 0.007,
@@ -49,32 +51,34 @@
   "context": "urban",
   "country": "EG",
   "driving_side": "right",
-  "file_mb": 28.46,
-  "notes": [],
+  "file_mb": 35.7,
+  "notes": [
+   "Revisión automática: 6 errores y 42 avisos (30 calles tapadas por edificios, 18 veredas tapadas por edificios); quality.findings dice dónde y edit_url abre el editor de OSM"
+  ],
   "relief_m": 47.2,
   "stats": {
    "barriers": 0,
    "bridges": 0,
-   "buildings": 146,
+   "buildings": 228,
    "buildings_from_ml": 25,
-   "furniture": 124,
+   "furniture": 117,
    "roads": 115,
    "trees": 189,
-   "triangles": 301967
+   "triangles": 412797
   },
   "surfaces": {
    "dirt": 0.017,
    "grass": 0.411,
-   "paved": 0.572
+   "paved": 0.573
   }
  },
  "chiloe-rural": {
   "context": "rural",
   "country": "CL",
   "driving_side": "right",
-  "file_mb": 58.88,
+  "file_mb": 66.26,
   "notes": [
-   "Muchas copias de árboles o mobiliario: sus modelos se simplificaron (2266918 -> 785642 triángulos) para que el archivo no pese de más. Con --instancing se conservan completos."
+   "Muchas copias de árboles o mobiliario: sus modelos se simplificaron (2289638 -> 795456 triángulos) para que el archivo no pese de más. Con --instancing se conservan completos."
   ],
   "relief_m": 22.0,
   "stats": {
@@ -85,7 +89,7 @@
    "furniture": 0,
    "roads": 3,
    "trees": 2842,
-   "triangles": 971298
+   "triangles": 1136636
   },
   "surfaces": {
    "dirt": 0.051,
@@ -99,7 +103,7 @@
   "context": "rural",
   "country": "AE",
   "driving_side": "right",
-  "file_mb": 5.35,
+  "file_mb": 17.54,
   "notes": [],
   "relief_m": 41.7,
   "stats": {
@@ -110,7 +114,7 @@
    "furniture": 0,
    "roads": 1,
    "trees": 0,
-   "triangles": 55986
+   "triangles": 294501
   },
   "surfaces": {
    "dirt": 0.442,
@@ -122,20 +126,21 @@
   "context": "urban",
   "country": "KE",
   "driving_side": "left",
-  "file_mb": 55.45,
+  "file_mb": 71.27,
   "notes": [
-   "Muchas copias de árboles o mobiliario: sus modelos se simplificaron (555874 -> 500566 triángulos) para que el archivo no pese de más. Con --instancing se conservan completos."
+   "Muchas copias de árboles o mobiliario: sus modelos se simplificaron (615918 -> 527586 triángulos) para que el archivo no pese de más. Con --instancing se conservan completos.",
+   "Revisión automática: 6 errores y 30 avisos (17 calles tapadas por edificios, 16 veredas tapadas por edificios, 3 etiquetas imposibles en OSM); quality.findings dice dónde y edit_url abre el editor de OSM"
   ],
   "relief_m": 82.0,
   "stats": {
    "barriers": 3,
    "bridges": 0,
-   "buildings": 667,
+   "buildings": 693,
    "buildings_from_ml": 17,
-   "furniture": 65,
+   "furniture": 75,
    "roads": 28,
    "trees": 598,
-   "triangles": 840847
+   "triangles": 1131591
   },
   "surfaces": {
    "dirt": 0.295,
@@ -147,18 +152,20 @@
   "context": "urban",
   "country": "NG",
   "driving_side": "right",
-  "file_mb": 32.13,
-  "notes": [],
+  "file_mb": 37.75,
+  "notes": [
+   "Revisión automática: 13 errores y 126 avisos (83 veredas tapadas por edificios, 56 calles tapadas por edificios); quality.findings dice dónde y edit_url abre el editor de OSM"
+  ],
   "relief_m": 4.5,
   "stats": {
    "barriers": 0,
    "bridges": 0,
    "buildings": 600,
    "buildings_from_ml": 141,
-   "furniture": 115,
+   "furniture": 127,
    "roads": 47,
    "trees": 12,
-   "triangles": 390556
+   "triangles": 469167
   },
   "surfaces": {
    "dirt": 0.042,
@@ -170,18 +177,20 @@
   "context": "urban",
   "country": "GB",
   "driving_side": "left",
-  "file_mb": 39.16,
-  "notes": [],
+  "file_mb": 41.97,
+  "notes": [
+   "Revisión automática: 0 errores y 6 avisos (3 etiquetas imposibles en OSM, 2 veredas tapadas por edificios, 1 objeto flotando); quality.findings dice dónde y edit_url abre el editor de OSM"
+  ],
   "relief_m": 7.0,
   "stats": {
    "barriers": 81,
    "bridges": 13,
    "buildings": 506,
    "buildings_from_ml": 0,
-   "furniture": 117,
+   "furniture": 161,
    "roads": 278,
    "trees": 295,
-   "triangles": 470653
+   "triangles": 492472
   },
   "surfaces": {
    "dirt": 0.009,
@@ -193,18 +202,20 @@
   "context": "urban",
   "country": "US",
   "driving_side": "right",
-  "file_mb": 39.65,
-  "notes": [],
+  "file_mb": 43.82,
+  "notes": [
+   "Revisión automática: 0 errores y 1 avisos (1 calle tapada por un edificio); quality.findings dice dónde y edit_url abre el editor de OSM"
+  ],
   "relief_m": 14.5,
   "stats": {
    "barriers": 0,
    "bridges": 40,
-   "buildings": 59,
+   "buildings": 61,
    "buildings_from_ml": 0,
-   "furniture": 123,
+   "furniture": 128,
    "roads": 188,
    "trees": 285,
-   "triangles": 482401
+   "triangles": 556085
   },
   "surfaces": {
    "dirt": 0.073,
@@ -218,18 +229,20 @@
   "context": "urban",
   "country": "IN",
   "driving_side": "left",
-  "file_mb": 26.96,
-  "notes": [],
+  "file_mb": 30.48,
+  "notes": [
+   "Revisión automática: 5 errores y 44 avisos (31 veredas tapadas por edificios, 18 calles tapadas por edificios); quality.findings dice dónde y edit_url abre el editor de OSM"
+  ],
   "relief_m": 6.3,
   "stats": {
    "barriers": 1,
    "bridges": 0,
    "buildings": 131,
    "buildings_from_ml": 0,
-   "furniture": 125,
+   "furniture": 133,
    "roads": 92,
    "trees": 91,
-   "triangles": 275847
+   "triangles": 305369
   },
   "surfaces": {
    "dirt": 0.002,
@@ -241,9 +254,10 @@
   "context": "urban",
   "country": "US",
   "driving_side": "right",
-  "file_mb": 59.47,
+  "file_mb": 64.4,
   "notes": [
-   "Muchas copias de árboles o mobiliario: sus modelos se simplificaron (657605 -> 512117 triángulos) para que el archivo no pese de más. Con --instancing se conservan completos."
+   "Muchas copias de árboles o mobiliario: sus modelos se simplificaron (676442 -> 510846 triángulos) para que el archivo no pese de más. Con --instancing se conservan completos.",
+   "Revisión automática: 8 errores y 1 avisos (8 calles tapadas por edificios, 1 etiqueta imposible en OSM); quality.findings dice dónde y edit_url abre el editor de OSM"
   ],
   "relief_m": 4.7,
   "stats": {
@@ -251,10 +265,10 @@
    "bridges": 0,
    "buildings": 503,
    "buildings_from_ml": 3,
-   "furniture": 146,
+   "furniture": 220,
    "roads": 174,
    "trees": 927,
-   "triangles": 815644
+   "triangles": 887889
   },
   "surfaces": {
    "dirt": 0.003,
@@ -267,44 +281,49 @@
   "context": "urban",
   "country": "FR",
   "driving_side": "right",
-  "file_mb": 62.02,
-  "notes": [],
+  "file_mb": 68.9,
+  "notes": [
+   "Muchas copias de árboles o mobiliario: sus modelos se simplificaron (534667 -> 496255 triángulos) para que el archivo no pese de más. Con --instancing se conservan completos.",
+   "Revisión automática: 1 errores y 18 avisos (15 calles tapadas por edificios, 3 objetos flotando, 1 etiqueta imposible en OSM); quality.findings dice dónde y edit_url abre el editor de OSM"
+  ],
   "relief_m": 24.7,
   "stats": {
    "barriers": 58,
    "bridges": 7,
-   "buildings": 468,
+   "buildings": 568,
    "buildings_from_ml": 1,
-   "furniture": 619,
+   "furniture": 701,
    "roads": 261,
-   "trees": 591,
-   "triangles": 892040
+   "trees": 596,
+   "triangles": 1025831
   },
   "surfaces": {
-   "concrete": 0.002,
-   "dirt": 0.024,
-   "grass": 0.395,
-   "gravel": 0.142,
-   "paved": 0.433,
-   "scrub": 0.006
+   "concrete": 0.001,
+   "dirt": 0.025,
+   "grass": 0.393,
+   "gravel": 0.135,
+   "paved": 0.44,
+   "scrub": 0.005
   }
  },
  "reykjavik-centre": {
   "context": "urban",
   "country": "IS",
   "driving_side": "right",
-  "file_mb": 43.06,
-  "notes": [],
+  "file_mb": 47.2,
+  "notes": [
+   "Revisión automática: 0 errores y 8 avisos (6 veredas tapadas por edificios, 2 calles tapadas por edificios); quality.findings dice dónde y edit_url abre el editor de OSM"
+  ],
   "relief_m": 15.1,
   "stats": {
    "barriers": 7,
    "bridges": 2,
-   "buildings": 323,
+   "buildings": 328,
    "buildings_from_ml": 1,
-   "furniture": 534,
+   "furniture": 586,
    "roads": 193,
    "trees": 146,
-   "triangles": 471231
+   "triangles": 539082
   },
   "surfaces": {
    "dirt": 0.042,
@@ -318,18 +337,20 @@
   "context": "urban",
   "country": "CL",
   "driving_side": "right",
-  "file_mb": 28.77,
-  "notes": [],
+  "file_mb": 32.39,
+  "notes": [
+   "Revisión automática: 0 errores y 4 avisos (4 veredas tapadas por edificios); quality.findings dice dónde y edit_url abre el editor de OSM"
+  ],
   "relief_m": 5.0,
   "stats": {
    "barriers": 20,
    "bridges": 0,
    "buildings": 149,
    "buildings_from_ml": 1,
-   "furniture": 140,
+   "furniture": 199,
    "roads": 108,
    "trees": 249,
-   "triangles": 348106
+   "triangles": 381573
   },
   "surfaces": {
    "dirt": 0.03,
@@ -341,18 +362,20 @@
   "context": "urban",
   "country": "AU",
   "driving_side": "left",
-  "file_mb": 29.31,
-  "notes": [],
+  "file_mb": 31.06,
+  "notes": [
+   "Revisión automática: 0 errores y 1 avisos (1 agua que tapa demasiado); quality.findings dice dónde y edit_url abre el editor de OSM"
+  ],
   "relief_m": 89.9,
   "stats": {
    "barriers": 27,
    "bridges": 2,
-   "buildings": 122,
+   "buildings": 126,
    "buildings_from_ml": 0,
-   "furniture": 133,
+   "furniture": 183,
    "roads": 122,
    "trees": 370,
-   "triangles": 285810
+   "triangles": 299166
   },
   "surfaces": {
    "forest": 0.018,
@@ -366,18 +389,20 @@
   "context": "urban",
   "country": "JP",
   "driving_side": "left",
-  "file_mb": 34.73,
-  "notes": [],
-  "relief_m": 17.4,
+  "file_mb": 39.59,
+  "notes": [
+   "Revisión automática: 10 errores y 11 avisos (9 edificios sobre una vía, 8 calles tapadas por edificios, 3 veredas tapadas por edificios, 1 etiqueta imposible en OSM); quality.findings dice dónde y edit_url abre el editor de OSM"
+  ],
+  "relief_m": 17.6,
   "stats": {
    "barriers": 3,
    "bridges": 5,
-   "buildings": 101,
+   "buildings": 111,
    "buildings_from_ml": 3,
-   "furniture": 105,
+   "furniture": 124,
    "roads": 532,
    "trees": 135,
-   "triangles": 370020
+   "triangles": 429777
   },
   "surfaces": {
    "dirt": 0.012,
@@ -389,9 +414,9 @@
   "context": "rural",
   "country": "IT",
   "driving_side": "right",
-  "file_mb": 48.41,
+  "file_mb": 53.09,
   "notes": [
-   "Muchas copias de árboles o mobiliario: sus modelos se simplificaron (1468685 -> 560857 triángulos) para que el archivo no pese de más. Con --instancing se conservan completos."
+   "Muchas copias de árboles o mobiliario: sus modelos se simplificaron (1476865 -> 564399 triángulos) para que el archivo no pese de más. Con --instancing se conservan completos."
   ],
   "relief_m": 87.2,
   "stats": {
@@ -402,7 +427,7 @@
    "furniture": 0,
    "roads": 12,
    "trees": 2623,
-   "triangles": 718739
+   "triangles": 817083
   },
   "surfaces": {
    "dirt": 0.021,
@@ -416,18 +441,20 @@
   "context": "urban",
   "country": "CL",
   "driving_side": "right",
-  "file_mb": 45.48,
-  "notes": [],
+  "file_mb": 52.68,
+  "notes": [
+   "Revisión automática: 27 errores y 175 avisos (118 veredas tapadas por edificios, 81 calles tapadas por edificios, 2 edificios sobre una vía, 1 etiqueta imposible en OSM); quality.findings dice dónde y edit_url abre el editor de OSM"
+  ],
   "relief_m": 80.3,
   "stats": {
    "barriers": 5,
    "bridges": 2,
-   "buildings": 382,
+   "buildings": 622,
    "buildings_from_ml": 73,
-   "furniture": 181,
+   "furniture": 225,
    "roads": 174,
    "trees": 111,
-   "triangles": 511269
+   "triangles": 643798
   },
   "surfaces": {
    "concrete": 0.011,
