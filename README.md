@@ -1,79 +1,172 @@
 # mapgen
 
-Pones unas coordenadas y un radio, y obtienes un modelo 3D de ese lugar listo para Godot:
-terreno con relieve, edificios, calles, agua y árboles, en un solo archivo `.glb`. Funciona en cualquier
-lugar del mundo: los datos son abiertos y de cobertura global.
+*English · [Español](README.es.md)*
 
-![Barrio de Santiago generado con mapgen](docs/preview.jpg)
+Pick a point on the map and a radius, and mapgen builds a 3D model of that place, ready for Godot:
+terrain with real elevation, buildings, streets, water and trees, in a single `.glb` file. It works
+anywhere in the world: all the data it uses is open and has global coverage.
 
-## Qué genera
+![Plaza de Armas in Santiago, Chile, generated with mapgen and rendered in Godot 4.5](docs/preview.jpg)
 
-| Capa | De dónde sale | Cómo queda |
+*Plaza de Armas, Santiago: 600 × 600 m generated with one command, as it looks in Godot 4.5.*
+
+## Getting started
+
+mapgen is a program that runs on your own computer. It downloads the data for the place you choose
+(OpenStreetMap, elevation, satellite imagery) and writes the model to a folder of yours. No accounts,
+no uploads.
+
+**1. Install it.** Pick one of these:
+
+- **No Python needed:** download `mapgen-windows-x64.zip` or `mapgen-linux-x64.tar.gz` from the
+  [releases page](https://github.com/jlfernandezo/map-generator/releases), unpack it and use the
+  `mapgen` program inside (`mapgen.exe` on Windows).
+- **With Python 3.10 or later:** run `pip install .` in this project's folder (details under
+  [Installation](#installation)).
+
+**2. Generate a place.** Again, two ways:
+
+- **With a map, in your browser.** Open a terminal and run:
+
+  ```bash
+  mapgen serve
+  ```
+
+  Your browser opens with a world map. Zoom in to the place and click it (or type its latitude and
+  longitude in the side panel), set the radius and press **Generar modelo** (*Generate model*). You will
+  see the progress and, when it finishes, the 3D model in the **Vista 3D** (*3D view*) tab, with a button
+  to download the `.glb`. The files are also saved in an `output/` folder next to where you ran the
+  command.
+
+  The page is served by mapgen from your own computer: the address the terminal shows
+  (`http://localhost:8765`) only works on that computer and nothing is published on the internet. If
+  your browser does not open by itself, paste that address into it. Keep the terminal open while you use
+  the map, and close it (or press Ctrl+C) when you are done.
+
+- **With a command**, if you already know the coordinates (latitude and longitude, as you would copy them
+  from any map):
+
+  ```bash
+  mapgen generate -33.4372 -70.6506 --radius 300 -o output/santiago.glb
+  ```
+
+  Progress is printed in the terminal and the model ends up in `output/santiago.glb`.
+
+**3. Open it in Godot 4.** Copy the `.glb` and the `.glb.import` next to it into your project and drag the
+`.glb` into a scene. The point you picked sits at the origin and 1 unit is 1 meter. See
+[In Godot 4](#in-godot-4); if you would rather generate maps without leaving the editor, there is a
+[Godot plugin](#godot-plugin).
+
+If something does not work, `mapgen doctor` checks the installation and the connection to each data source.
+
+The program's interface and messages are in Spanish; this README explains every option in English.
+
+## What it generates
+
+| Layer | Source | Result |
 |---|---|---|
-| Terreno | Elevación abierta (Mapzen Terrain Tiles) | Malla con relieve, cortada en baldosas |
-| Suelo | OpenStreetMap + imagen satelital como referencia | Texturas de catálogo (pasto, tierra, arena, roca, pavimento…) según el material de cada punto; sin árboles, autos ni sombras impresos |
-| Imagen satelital | Esri World Imagery | No va en el modelo: solo se lee para saber qué suelo hay y de qué color son los techos |
-| Edificios | OpenStreetMap + fotos de calle | Plantas extruidas a su altura; techo de catálogo (tejas, zinc, pizarra, tejuela, losa, paja, vidrio o plano) con el color que se ve desde arriba; fachadas con ventanas y, donde hay fotos, su color real |
-| Edificios emblemáticos | OpenStreetMap + Wikidata + Wikimedia Commons | Iglesias, hospitales, universidades, centros comerciales, terminales y otros con fachada propia de su tipo, altura y color tomados de su ficha y su foto de referencia, y techos con forma |
-| Aeropuertos y puertos | OpenStreetMap e imagen satelital | Pistas y calles de rodaje con demarcación; muelles elevados sobre el agua; barcos, contenedores y grúas pórtico |
-| Calles | OpenStreetMap + [reglas](docs/reglas.md) | Calzada, veredas con solera y rebajes, pistas demarcadas, flechas de viraje, líneas de detención, pasos peatonales al estilo del país, ciclovías, pistas de bus, estacionamientos y bandejones |
-| Ferrocarril | OpenStreetMap + reglas | Balasto, durmientes y dos rieles por vía a su trocha; tranvía a ras de la calzada; andenes con franja de seguridad; puentes y viaductos |
-| Mobiliario | OpenStreetMap + reglas | Faroles, semáforos, bancas, paraderos, bolardos y señales (PARE, ceda el paso, velocidad máxima) |
-| Agua y mar | OpenStreetMap | Mallas planas; el mar se aplana a nivel 0 |
-| Edificios que faltan | Microsoft Global ML Building Footprints | Donde OSM no tiene un edificio, se usa su planta detectada en imágenes aéreas |
-| Puentes y túneles | OpenStreetMap + relieve | Tablero elevado con rampas, barandas y pilares; pasos sobre nivel de varios pisos; bocas de túnel con rampa o escalera |
-| Rejas, muros y setos | OpenStreetMap (`barrier=*`) | Siguen el terreno, con el alto etiquetado; dejan libre el paso de las calles |
-| Árboles | OpenStreetMap + imagen satelital como referencia | Hoja ancha, coníferas y palmeras según la especie etiquetada; relleno de bosques y parques |
+| Terrain | Open elevation data (Mapzen Terrain Tiles) | Mesh with relief, split into tiles |
+| Ground | OpenStreetMap + satellite imagery as a reference | Catalog textures (grass, dirt, sand, rock, paving…) chosen by the surface at each point; no trees, cars or shadows baked in |
+| Satellite imagery | Esri World Imagery | Not part of the model: only read to find out what the ground is and what color the roofs are |
+| Buildings | OpenStreetMap + street-level photos | Footprints extruded to their height; catalog roof (tiles, corrugated metal, slate, shingles, concrete slab, thatch, glass or flat) in the color seen from above; facades with windows and, where photos exist, their real color |
+| Landmark buildings | OpenStreetMap + Wikidata + Wikimedia Commons | Churches, hospitals, universities, shopping malls, terminals and others get a facade of their own type, height and color taken from their record and reference photo, and shaped roofs |
+| Airports and ports | OpenStreetMap and satellite imagery | Runways and taxiways with markings; piers raised above the water; ships, containers and gantry cranes |
+| Streets | OpenStreetMap + [rules](docs/reglas.md) | Roadway, sidewalks with curbs and curb ramps, marked lanes, turn arrows, stop lines, pedestrian crossings in the country's style, cycle lanes, bus lanes, parking and medians |
+| Railways | OpenStreetMap + rules | Ballast, sleepers and two rails per track at the right gauge; trams flush with the road; platforms with a safety strip; bridges and viaducts |
+| Street furniture | OpenStreetMap + rules | Street lamps, traffic lights, benches, bus stops, bollards and signs (STOP, give way, speed limit) |
+| Water and sea | OpenStreetMap | Flat meshes; the sea is flattened to level 0 |
+| Missing buildings | Microsoft Global ML Building Footprints | Where OSM has no building, its footprint detected in aerial imagery is used |
+| Bridges and tunnels | OpenStreetMap + elevation | Raised decks with ramps, railings and piers; multi-level flyovers; tunnel portals with a ramp or stairs |
+| Fences, walls and hedges | OpenStreetMap (`barrier=*`) | Follow the terrain at their tagged height; leave street crossings open |
+| Trees | OpenStreetMap + satellite imagery as a reference | Broadleaf, conifers and palms according to the tagged species; forests and parks filled in |
 
-![Avenida con pistas, veredas, pasos de cebra y faroles](docs/calles.jpg)
+![Street level: traffic, parked cars, pedestrians, sidewalks with paving and shopfronts](docs/calles.jpg)
 
-Junto al `.glb` se escribe un `.json` con el origen geográfico, el eje de cada calle (con pistas, sentido
-y veredas, para `Path3D`, navegación o tráfico), la posición de cada árbol y de cada mueble urbano
-(por ejemplo, para poner una luz en cada farol), las fotos de calle usadas como referencia y la lista de
-edificios emblemáticos con su nombre, tipo, posición y enlaces a sus fotos. Trae además los
-[datos para el juego](#datos-para-el-juego-grafo-de-calles-lugares-y-direcciones): lugares con nombre,
-direcciones y nombres de calles, y, en un archivo `_grafo.json` aparte, el grafo de calles para que
-autos y peatones encuentren su ruta.
+Next to the `.glb` mapgen writes a `.json` with the geographic origin, the centerline of every street
+(with its lanes, direction and sidewalks, for `Path3D`, navigation or traffic), the position of every tree
+and every piece of street furniture (for example, to put a light on every lamp), the street-level photos
+used as references and the list of landmark buildings with their name, type, position and links to their
+photos. It also holds the [game data](#game-data-street-graph-places-and-addresses): named places,
+addresses and street names and, in a separate `_grafo.json` file, the street graph so cars and
+pedestrians can find their way.
 
-## Instalación
+## Installation
 
-Necesita Python 3.10 o superior. Desde la carpeta del proyecto:
+### With Python
 
-```bash
-pip install .
-```
-
-Eso instala el comando `mapgen` y sus bibliotecas (numpy, pillow, requests, shapely y mapbox-earcut).
-Conviene hacerlo dentro de un entorno virtual:
+Requires Python 3.10 or later. It is best to install it inside a virtual environment; from the project
+folder:
 
 ```bash
 python -m venv .venv
-source .venv/bin/activate      # en Windows: .venv\Scripts\activate
+```
+
+```bash
+source .venv/bin/activate      # on Windows: .venv\Scripts\activate
+```
+
+```bash
 pip install .
 ```
 
-Para repartirlo a otras personas se puede armar un solo archivo instalable (`.whl`), que trae todo lo
-que la herramienta necesita, incluida la interfaz web:
+That installs the `mapgen` command and its libraries (numpy, pillow, requests, shapely and mapbox-earcut).
+Every time you open a new terminal, activate the environment (the second command) before using `mapgen`.
+
+To hand it to other people you can build a single installable file (`.whl`) that holds everything the
+tool needs, web interface included:
 
 ```bash
 pip wheel --no-deps -w dist .
-pip install dist/mapgen-*.whl     # en el otro equipo
 ```
 
-La interfaz web no depende de ninguna CDN: Leaflet y three.js van dentro del paquete
-(`mapgen/web/vendor/`). La red solo hace falta para los datos del mapa.
+```bash
+pip install dist/mapgen-*.whl     # on the other computer
+```
 
-### Comprobar la instalación
+The web interface does not depend on any CDN: Leaflet and three.js ship inside the package
+(`mapgen/web/vendor/`). The network is only needed for the map data.
+
+### Windows and Linux executables (no Python install)
+
+Every release comes with two ready-to-use packages:
+
+- `mapgen-windows-x64.zip` with `mapgen.exe`
+- `mapgen-linux-x64.tar.gz` with `mapgen`
+
+It is a single file that already contains Python, the libraries and the web interface. You use it like
+the installed command, from a terminal opened in the folder where you unpacked it: `mapgen serve`,
+`mapgen generate …`, `mapgen doctor` (on Windows `.\mapgen.exe serve`, on Linux `./mapgen serve`).
+The package also includes the `addons/` folder with the Godot plugin and the same executable in
+`addons/mapgen/bin/`: copy it into your project and the Godot panel generates maps without Python on
+the computer.
+
+They are built by the [`.github/workflows/ejecutables.yml`](.github/workflows/ejecutables.yml) workflow
+on real Windows and Linux machines (it runs the tests, builds the executable and tests it). They are
+published when a `vX.Y.Z` tag is created; between releases they are kept as artifacts of each run in the
+*Actions* tab. To build your own, on the target system:
+
+```bash
+pip install . pyinstaller
+```
+
+```bash
+python packaging/build.py
+```
+
+### Checking the installation
 
 ```bash
 mapgen --version
+```
+
+```bash
 mapgen doctor
 ```
 
-`mapgen doctor` revisa la versión de Python, que estén las bibliotecas, que se pueda escribir en la
-carpeta de caché y que responda cada servidor de datos (los espejos de Overpass, la elevación, la
-imagen satelital, las fotos de calle y Wikidata). Muestra un renglón por revisión, con `OK` o `FALLA`
-y el motivo:
+`mapgen doctor` checks the Python version, that the libraries are present, that the cache folder is
+writable and that each data server responds (the Overpass mirrors, elevation, satellite imagery,
+street-level photos and Wikidata). It prints one line per check, with `OK` or `FALLA` (*fail*) and the
+reason:
 
 ```
   [OK   ] Python: 3.12.3
@@ -84,113 +177,109 @@ y el motivo:
   [OK   ] Elevación: s3.amazonaws.com: responde
 ```
 
-Termina con código distinto de cero solo si falla algo sin lo cual no se puede generar: Python, una
-biblioteca, la caché o todos los espejos de OpenStreetMap a la vez. Los demás servidores son
-opcionales (sin elevación el terreno sale plano, sin fotos las fachadas van sin color real) y se
-marcan `falla` en minúscula. Con `--no-network` no prueba la red y con `--cache-dir` revisa otra carpeta.
+It exits with a non-zero code only if something required for generating fails: Python, a library, the
+cache or all the OpenStreetMap mirrors at once. The other servers are optional (without elevation the
+terrain is flat, without photos the facades have no real color) and are marked `falla` in lowercase.
+`--no-network` skips the network checks and `--cache-dir` checks a different folder.
 
-### Ejecutables para Windows y Linux (sin instalar Python)
+## Usage
 
-Cada versión publicada trae dos paquetes listos para usar:
-
-- `mapgen-windows-x64.zip` con `mapgen.exe`
-- `mapgen-linux-x64.tar.gz` con `mapgen`
-
-Es un solo archivo que ya contiene Python, las bibliotecas y la interfaz web. Se usa igual que el comando
-instalado: `mapgen serve`, `mapgen generate …`, `mapgen doctor`. El paquete incluye además la carpeta
-`addons/` con el complemento de Godot y el mismo ejecutable en `addons/mapgen/bin/`: al copiarla a tu
-proyecto, el panel de Godot genera mapas sin que haya Python en el equipo.
-
-Los arma el flujo [`.github/workflows/ejecutables.yml`](.github/workflows/ejecutables.yml) en un Windows
-y un Linux reales (corre las pruebas, arma el ejecutable y lo prueba). Se publican al crear una etiqueta
-`vX.Y.Z`; entre versiones quedan como artefactos de cada ejecución en la pestaña *Actions*. Para armar el
-tuyo, en el sistema de destino:
-
-```bash
-pip install . pyinstaller
-```
-
-```bash
-python packaging/build.py
-```
-
-## Uso
-
-### Con mapa (interfaz web)
+### With a map (web interface)
 
 ```bash
 mapgen serve
 ```
 
-Abre `http://127.0.0.1:8765`, haz clic en el mapa, ajusta el radio y pulsa **Generar modelo**.
-Al terminar verás el modelo en 3D y podrás descargar el `.glb`. Los archivos quedan en `output/`.
+Starts the interface on your computer and opens your browser on it (see
+[Getting started](#getting-started)).
 
-### Por línea de comandos
+1. **Mapa** (*Map*): zoom in to the place and click it, or type its latitude and longitude; the square
+   shows the area that will be generated.
+2. Set the radius and the options (cars, pedestrians, night, ground…).
+3. **Generar modelo** (*Generate model*): the bar shows the progress. A new place takes a few minutes;
+   downloads stay in the cache, so repeating it is much faster.
+4. **Vista 3D** (*3D view*): look around the result and download the `.glb`. The files are also saved in
+   `output/`.
+
+`mapgen serve` options: `--port` changes the port (8765 by default), `--no-browser` does not open the
+browser, `--output-dir` picks the output folder and `--cache-dir` the download folder. The interface is
+only reachable from your own computer; `--host 0.0.0.0` opens it to the other computers on your network,
+with no password, so only use it on a network you trust.
+
+### From the command line
 
 ```bash
-mapgen generate -33.4372 -70.6506 --radius 300 -o output/santiago.glb
+mapgen generate LATITUDE LONGITUDE --radius METERS -o FOLDER/NAME.glb
 ```
 
-El mapa es un cuadrado de `2 × radio` de lado, centrado en el punto. Opciones más usadas:
+For example, 300 m around the Plaza de Armas in Santiago, with parked cars, traffic and pedestrians:
 
-| Opción | Para qué | Por omisión |
+```bash
+mapgen generate -33.4372 -70.6506 --radius 300 --parked-cars --traffic --pedestrians -o output/santiago.glb
+```
+
+Coordinates are decimal degrees, latitude first (as you copy them from any map: south of the equator
+and west of Greenwich they are negative). The map is a square `2 × radius` on each side, centered on the
+point. Most used options:
+
+| Option | What it does | Default |
 |---|---|---|
-| `--radius` | Radio en metros (20 a 5000) | 300 |
-| `--resolution` | Metros por píxel de la textura del suelo | 0.3 |
-| `--no-facade-details` | Fachadas planas, sin relieve, planta baja propia, cornisas ni balcones (archivos más livianos) | con detalle |
-| `--no-urban-details` | Sin letreros con el nombre de los locales ni toldos | con ellos |
-| `--parked-cars` | Autos estacionados donde OpenStreetMap dice que se estaciona (franjas en la calle y playas) | sin autos |
-| `--traffic` | Autos, buses, camiones y furgones circulando por las pistas de las calles | calles vacías |
-| `--pedestrians` | Peatones en veredas, cruces, paraderos, plazas y andenes, más donde hay comercio y estaciones | sin peatones |
-| `--no-power-lines` | Sin postes, torres ni cables de las líneas eléctricas | con ellos |
-| `--ground` | `tiled`: materiales que se repiten, nítidos de cerca. `catalog`: una imagen pintada por baldosa. `satellite`: la foto satelital pegada | `tiled` |
-| `--textures` | Carpeta con tus propias texturas (`grass.jpg`, `grass_normal.jpg`, `grass_orm.jpg`…) | — |
-| `--texture-size` | Lado en píxeles de cada textura de material | 1024 |
-| `--no-download-textures` | No bajar texturas: usar solo las tuyas y las que trae la herramienta | no |
-| `--terrain-step` | Tamaño de celda del terreno, en metros | 4 |
-| `--chunk-size` | Lado de cada baldosa de terreno, en metros | 512 |
-| `--flat` | Terreno plano | no |
-| `--flatten-window`, `--flatten-slope` | Qué subidas y bajadas se consideran falsas y se aplanan | 200 m y 5° |
-| `--no-buildings`, `--no-roads`, `--no-water`, `--no-trees`, `--no-furniture`, `--no-barriers` | Quitar una capa | — |
-| `--no-front-yards` | Sin antejardines, rejas de las casas ni muros medianeros | con antejardines |
-| `--no-rails` | Sin vías, andenes ni viaductos ferroviarios; su franja queda libre igual (para poner los propios, por ejemplo los de un simulador de trenes) | con ferrocarril |
-| `--no-level-water` | No emparejar el agua (lagos y mar planos, ríos que solo bajan) | se empareja |
-| `--climate` | Clima con que se elige la vegetación y el techo de las casas (`auto`, `temperate`, `arid_hot`…) | `auto` |
-| `--fecha` | Fecha (`AAAA-MM-DD`) para la estación del follaje: caducos sin hojas en invierno y amarillos en otoño, según el hemisferio | el mes de `--mes`; sin ninguno, todos con hojas |
-| `--mes`, `--sin-nubes`, `--sin-bruma` | Mes del año (1–12) para las nubes, la bruma y el sol; quitar las nubes o la bruma del cielo que el mapa le pasa a Godot y al visor | promedio del año, con ambas |
-| `--no-roof-details` | Sin pretiles, equipos de techo, vitrinas ni balizas | con detalles |
-| `--night-lights` | Luces de farol dentro del modelo, y faroles, ventanas, vitrinas y edificios emblemáticos que brillan | no |
-| `--light-temperature` | Color de los faroles, en Kelvin (2000 sodio … 5500 frío) | 3000 |
-| `--rules` | Archivo JSON con tus reglas de calles | reglas incluidas |
-| `--models` | Carpeta con tus propios modelos `.glb` | modelos incluidos |
-| `--no-photos` | No usar fotos de calle para el color de fachadas | — |
-| `--no-ml-buildings` | No completar los edificios que faltan en OSM con el catálogo de huellas | — |
-| `--no-landmarks` | No tratar distinto a los edificios emblemáticos ni consultar Wikidata | — |
-| `--save-references` | Guardar la foto de referencia de cada edificio emblemático en `<nombre>_referencias/` | — |
-| `--mapillary-token` | Sumar las fotos de Mapillary | solo Panoramax |
-| `--instancing` | Árboles y mobiliario como copias de un modelo (`EXT_mesh_gpu_instancing`); en Godot requiere el complemento. Achica mucho el archivo donde hay bosque | mallas fundidas |
-| `--copy-triangles` | Tope de triángulos para las copias fundidas de árboles y mobiliario; sobre él sus modelos se simplifican (0 = nunca) | 500000 |
-| `--no-compact` | Guardar las mallas sin compactar, todo en 32 bits | compactas |
-| `--tiles METROS` | Mapa en partes: una carpeta con un `.glb` por baldosa de ese lado, texturas compartidas y `tiles.json` | un solo `.glb` |
-| `--no-tiles-lod` | Con `--tiles`, no escribir la versión liviana de cada baldosa | se escribe |
-| `--no-collision` | No generar colisiones en Godot | — |
-| `--no-graph` | No escribir el grafo de calles (`<nombre>_grafo.json`) | — |
-| `--no-places` | No incluir lugares con nombre, direcciones ni nombres de calles en el `.json` | — |
-| `--offline` | No usar la red: solo lo que ya está en la caché | — |
-| `--imagery-url` | Otro proveedor de imagen, como plantilla `{z}/{x}/{y}` | Esri |
+| `--radius` | Radius in meters (20 to 5000) | 300 |
+| `--resolution` | Meters per pixel of the ground texture | 0.3 |
+| `--no-facade-details` | Flat facades: no relief, no distinct ground floor, cornices or balconies (lighter files) | with detail |
+| `--no-urban-details` | No shop name signs or awnings | with them |
+| `--parked-cars` | Parked cars where OpenStreetMap says parking is allowed (street strips and parking lots) | no cars |
+| `--traffic` | Cars, buses, trucks and vans driving along the street lanes | empty streets |
+| `--pedestrians` | Pedestrians on sidewalks, crossings, bus stops, plazas and platforms, more where there are shops and stations | no pedestrians |
+| `--no-power-lines` | No poles, pylons or cables for power lines | with them |
+| `--ground` | `tiled`: repeating materials, sharp up close. `catalog`: one painted image per tile. `satellite`: the satellite photo laid on top | `tiled` |
+| `--textures` | Folder with your own textures (`grass.jpg`, `grass_normal.jpg`, `grass_orm.jpg`…) | — |
+| `--texture-size` | Side length in pixels of each material texture | 1024 |
+| `--no-download-textures` | Don't download textures: use only yours and the ones bundled with the tool | no |
+| `--terrain-step` | Terrain cell size, in meters | 4 |
+| `--chunk-size` | Side length of each terrain tile, in meters | 512 |
+| `--flat` | Flat terrain | no |
+| `--flatten-window`, `--flatten-slope` | Which rises and dips are considered false and get flattened | 200 m and 5° |
+| `--no-buildings`, `--no-roads`, `--no-water`, `--no-trees`, `--no-furniture`, `--no-barriers` | Remove a layer | — |
+| `--no-front-yards` | No front yards, house fences or party walls | with front yards |
+| `--no-rails` | No tracks, platforms or railway viaducts; their strip is still left clear (to place your own, e.g. those of a train simulator) | with railways |
+| `--no-level-water` | Don't level the water (flat lakes and sea, rivers that only flow downhill) | leveled |
+| `--climate` | Climate used to choose vegetation and house roofs (`auto`, `temperate`, `arid_hot`…) | `auto` |
+| `--fecha` | Date (`AAAA-MM-DD`) for the foliage season: deciduous trees bare in winter and yellow in autumn, depending on the hemisphere | the month from `--mes`; with neither, all trees in leaf |
+| `--mes`, `--sin-nubes`, `--sin-bruma` | Month of the year (1–12) for clouds, haze and sun; remove the clouds or the haze from the sky the map passes to Godot and the viewer | yearly average, with both |
+| `--no-roof-details` | No parapets, rooftop equipment, shop windows or beacons | with details |
+| `--night-lights` | Street lamp lights inside the model, plus glowing street lamps, windows, shop windows and landmark buildings | no |
+| `--light-temperature` | Street lamp color, in Kelvin (2000 sodium … 5500 cold) | 3000 |
+| `--rules` | JSON file with your street rules | bundled rules |
+| `--models` | Folder with your own `.glb` models | bundled models |
+| `--no-photos` | Don't use street photos for facade color | — |
+| `--no-ml-buildings` | Don't fill in buildings missing from OSM with the footprint catalog | — |
+| `--no-landmarks` | Don't treat landmark buildings differently or query Wikidata | — |
+| `--save-references` | Save the reference photo of each landmark building in `<nombre>_referencias/` | — |
+| `--mapillary-token` | Add Mapillary photos | Panoramax only |
+| `--instancing` | Trees and furniture as copies of one model (`EXT_mesh_gpu_instancing`); in Godot this requires the plugin. Shrinks the file a lot where there is forest | merged meshes |
+| `--copy-triangles` | Triangle cap for the merged copies of trees and furniture; above it their models are simplified (0 = never) | 500000 |
+| `--no-compact` | Save meshes uncompacted, everything in 32 bits | compact |
+| `--tiles METROS` | Map in parts: a folder with one `.glb` per tile of that side length, shared textures and `tiles.json` | a single `.glb` |
+| `--no-tiles-lod` | With `--tiles`, don't write the lightweight version of each tile | written |
+| `--no-collision` | Don't generate collisions in Godot | — |
+| `--no-graph` | Don't write the street graph (`<nombre>_grafo.json`) | — |
+| `--no-places` | Don't include named places, addresses or street names in the `.json` | — |
+| `--offline` | Don't use the network: only what is already in the cache | — |
+| `--imagery-url` | Another imagery provider, as a `{z}/{x}/{y}` template | Esri |
 
-`mapgen generate --help` muestra todas. Las descargas se guardan en `.mapgen-cache/`, así que repetir
-un lugar es casi instantáneo.
+`mapgen generate --help` shows them all. Downloads are saved in `.mapgen-cache/`, so generating the same
+place again is almost instant.
 
-Para generar solo una franja a lo largo de una línea (el trazado de un metro o un tren) en vez de un
-cuadrado, ver [Modo corredor](#modo-corredor-solo-una-franja-a-lo-largo-de-una-línea). Para
-agrandar después un mapa por partes, ver [Agrandar un mapa](#agrandar-un-mapa-hacia-los-puntos-cardinales).
+To generate only a strip along a line (the route of a metro or train line) instead of a
+square, see [Corridor mode](#corridor-mode-just-a-strip-along-a-line). To
+enlarge a map in parts later, see [Enlarging a map](#extending-a-map-toward-the-cardinal-directions).
 
-## Reglas de calles
+## Street rules
 
-Cada vía de OpenStreetMap se convierte en calzada, veredas, demarcación y mobiliario según reglas por
-tipo de vía. Las etiquetas de OSM mandan cuando existen (`lanes`, `width`, `sidewalk`, `oneway`); las
-reglas son lo que se asume cuando faltan. Para cambiarlas:
+Each OpenStreetMap way becomes a roadway, sidewalks, markings and street furniture according to rules per
+road type. OSM tags take priority when present (`lanes`, `width`, `sidewalk`, `oneway`); the
+rules are what gets assumed when they are missing. To change them:
 
 ```bash
 mapgen rules > mis-reglas.json
@@ -200,982 +289,993 @@ mapgen rules > mis-reglas.json
 mapgen generate -33.4485 -70.5720 --rules mis-reglas.json
 ```
 
-El archivo solo necesita lo que quieras cambiar. El detalle de cada regla está en [docs/reglas.md](docs/reglas.md).
+The file only needs what you want to change. Each rule is described in detail in [docs/reglas.md](docs/reglas.md).
 
-### Detalles de la calzada
+### Roadway details
 
-![Midtown en Nueva York (eje amarillo, pasos de dos líneas, pista de bus) y Whitehall en Londres (se conduce por la izquierda, pista de bus roja, bandejón)](docs/detalles_calle.jpg)
+![Midtown in New York (yellow center line, two-line crossings, bus lane) and Whitehall in London (left-hand traffic, red bus lane, median)](docs/detalles_calle.jpg)
 
-Todo sale de las etiquetas de OpenStreetMap, con el estilo del país donde cae el punto. Lo que OSM no
-dice no se inventa: sin `turn:lanes` no hay flechas, sin `maxspeed` no hay señal de velocidad.
+Everything comes from OpenStreetMap tags, in the style of the country where the point falls. What OSM doesn't
+say is not invented: without `turn:lanes` there are no arrows, without `maxspeed` there is no speed sign.
 
-| Detalle | Etiquetas de OSM | Qué se dibuja |
+| Detail | OSM tags | What gets drawn |
 |---|---|---|
-| Flechas de viraje | `turn:lanes`, `turn:lanes:forward` / `:backward` | Una flecha por pista antes de la línea de detención; en tramos largos se repite 30 m antes |
-| Líneas de detención | nodos `highway=traffic_signals`, `stop`, `give_way` y pasos con `crossing=traffic_signals` | Línea continua (segmentada en el ceda el paso) en la mitad de quien llega, antes del paso peatonal |
-| Pasos peatonales | nodos `highway=crossing`, `crossing:markings` | Cebra, dos líneas, escalera o líneas segmentadas, según la etiqueta o el país; rebaje de solera a cada lado |
-| Ciclovías | `cycleway`, `cycleway:left` / `:right` / `:both` = `lane` o `track`; `highway=cycleway` | Franja de color (rojo, verde o azul según el país) con línea y símbolos de bicicleta; `track` va a la altura de la vereda |
-| Pistas de bus | `busway*=lane`, `lanes:bus`, `lanes:psv`, `bus:lanes`, `psv:lanes` | Línea continua gruesa, letras BUS y, en algunos países, pavimento de color |
-| Estacionamiento | `parking:left` / `:right` / `:both` = `lane` o `street_side` (y el esquema antiguo `parking:lane:*`) | Franja que ensancha la calzada, con cajones paralelos, en diagonal o perpendiculares |
-| Bandejón central | dos calzadas de un sentido que corren paralelas | Isla con solera entre ambas: con pasto si es ancha, de hormigón si es angosta |
-| Señales | nodos `highway=stop` y `give_way`; `traffic_sign=*` (y `:forward`/`:backward`); `maxspeed` y `oneway` en la vía; `highway=bus_stop` con `shelter=no` | Poste con placa al lado por el que se conduce, de frente a quien llega; PARE, ALTO o STOP según el país; sentido único y poste de paradero |
+| Turn arrows | `turn:lanes`, `turn:lanes:forward` / `:backward` | One arrow per lane before the stop line; on long stretches it is repeated 30 m earlier |
+| Stop lines | `highway=traffic_signals`, `stop`, `give_way` nodes and crossings with `crossing=traffic_signals` | Solid line (dashed for yield) across the approaching half, before the crosswalk |
+| Crosswalks | `highway=crossing` nodes, `crossing:markings` | Zebra, two lines, ladder or dashed lines, depending on the tag or the country; curb ramp on each side |
+| Bike lanes | `cycleway`, `cycleway:left` / `:right` / `:both` = `lane` or `track`; `highway=cycleway` | Colored strip (red, green or blue depending on the country) with a line and bicycle symbols; `track` sits at sidewalk height |
+| Bus lanes | `busway*=lane`, `lanes:bus`, `lanes:psv`, `bus:lanes`, `psv:lanes` | Thick solid line, BUS lettering and, in some countries, colored pavement |
+| Parking | `parking:left` / `:right` / `:both` = `lane` or `street_side` (and the old `parking:lane:*` scheme) | Strip that widens the roadway, with parallel, angled or perpendicular bays |
+| Central median | two one-way carriageways running in parallel | Curbed island between them: grassed if wide, concrete if narrow |
+| Signs | `highway=stop` and `give_way` nodes; `traffic_sign=*` (and `:forward`/`:backward`); `maxspeed` and `oneway` on the way; `highway=bus_stop` with `shelter=no` | Pole with a sign on the driving side, facing approaching traffic; PARE, ALTO or STOP depending on the country; one-way and bus stop pole |
 
-**Señalética vial** (`mapgen/signage.py`, regla `signs`). Primero lo que dice OSM: los nodos
-`traffic_sign=*` (consulta aparte y opcional) se leen por su valor legible (`stop`, `give_way`, `maxspeed`…)
-o por el código con prefijo de país de los catálogos más comunes (`DE:206`, `US:R1-1`, `ES:R-301[50]`…); sobre
-la calzada la placa va a la orilla de quien llega según `direction` (`forward`/`backward` o grados del rumbo del
-tránsito) y, fuera de ella, donde OSM la dibujó. Un `highway=stop`/`give_way` dibujado justo en el cruce va
-solo en la entrada de menor rango (salvo `stop=all`). Después, reglas plausibles: en un cruce sin semáforo ni
-señal de OSM a menos de 30 m, la calle local que llega a una `tertiary` o mayor lleva PARE con su línea de
-detención (`signs.implied`: `stop`, `give_way` o `none`); cada cuadra de una vía `oneway` empieza con una placa
-de sentido único de dos caras (flecha blanca en azul al estilo de Viena; `ONE WAY` en negro al estilo
-norteamericano); y el paradero sin refugio (`shelter=no`) lleva su poste con la placa del bus. El CEDA EL PASO
-norteamericano dice `YIELD`. Todas las caras comparten un atlas y los postes van como copias de una sola malla
-(nodo `SignPoles`). Los letreros con el nombre de la calle en las esquinas siguen saliendo de `extras.name_posts`.
+**Road signage** (`mapgen/signage.py`, `signs` rule). OSM data comes first: `traffic_sign=*` nodes
+(a separate, optional query) are read by their human-readable value (`stop`, `give_way`, `maxspeed`…)
+or by the country-prefixed code from the most common catalogs (`DE:206`, `US:R1-1`, `ES:R-301[50]`…); on
+the roadway the sign goes on the approaching side according to `direction` (`forward`/`backward` or degrees of
+traffic heading) and, off the roadway, where OSM drew it. A `highway=stop`/`give_way` drawn right at the
+intersection goes only on the lowest-ranked approach (unless `stop=all`). Then, plausible rules: at an intersection
+with no traffic light or OSM sign within 30 m, a local street meeting a `tertiary` or higher gets a STOP sign with
+its stop line (`signs.implied`: `stop`, `give_way` or `none`); each block of a `oneway` road starts with a
+double-sided one-way sign (white arrow on blue, Vienna-style; `ONE WAY` in black, North American
+style); and a bus stop without a shelter (`shelter=no`) gets its pole with the bus sign. The North American
+YIELD sign says `YIELD`. All sign faces share one atlas and the poles are copies of a single mesh
+(`SignPoles` node). Street name signs at corners still come from `extras.name_posts`.
 
-La ciclovía pintada y el estacionamiento se suman al ancho que dan las pistas. Si del lado que toca
-hay una fachada encima, ese lado queda como estaba. Los estilos por país están en `country_styles`
-y se pueden cambiar o ampliar ([docs/reglas.md](docs/reglas.md#estilos-por-país-country_styles)).
+Painted bike lanes and parking are added to the width given by the lanes. If there is a facade
+over the side in question, that side stays as it was. Per-country styles are in `country_styles`
+and can be changed or extended ([docs/reglas.md](docs/reglas.md#estilos-por-país-country_styles)).
 
-### Ferrocarril
+### Railways
 
-![Estación de Tokio: vías en viaducto con durmientes y rieles, andenes con franja amarilla](docs/ferrocarril.jpg)
+![Tokyo Station: tracks on a viaduct with sleepers and rails, platforms with a yellow edge strip](docs/ferrocarril.jpg)
 
-Cada vía (`railway=rail`, `light_rail`, `subway`, `narrow_gauge`, `tram`) lleva dos rieles a la trocha
-de su etiqueta `gauge` (1.435 mm si falta). El tren va sobre balasto con durmientes; en un paso a nivel
-el balasto baja y los rieles quedan a ras del pavimento. El tranvía va a ras: sobre la calzada
-solo se ven los rieles, y fuera de ella corre sobre una losa, o sobre pasto o balasto si OSM lo dice. Una línea con `tracks=2` se abre en dos vías.
+Each track (`railway=rail`, `light_rail`, `subway`, `narrow_gauge`, `tram`) gets two rails at the gauge
+from its `gauge` tag (1.435 mm if missing). Trains run on ballast with sleepers; at a level crossing
+the ballast drops and the rails sit flush with the pavement. Trams run flush: on the roadway
+only the rails are visible, and off it they run on a slab, or on grass or ballast if OSM says so. A line with `tracks=2` splits into two tracks.
 
-Una vía con `bridge=*` (o con `layer` sobre cero) que pasa sobre una calle, un sendero u otra vía sube
-5,5 m por nivel, igual que los puentes de calle, con tablero, barandas y pilares. Como un tren no sube
-rampas de 7 %, esa altura baja por las vías vecinas al 3 %: el terraplén. Donde hay lugar a los lados es de
-tierra, con taludes de pasto (1,5 de base por 1 de alto, nodo `Embankments`); junto a edificios, calles, agua
-u otro viaducto queda entre muros de contención.
-El tablero de un puente ferroviario sigue el terreno, pero no baja a las hondonadas más de lo que deja la
-pendiente de la vía (`rails.max_grade`); ese perfil se calcula sobre la vía completa de OSM con la elevación
-leída en sus propios puntos, no con el relieve del mapa. Así un viaducto de varios kilómetros, cortado en
-tramos de un corredor, tiene la misma altura a los dos lados de cada corte y sus muros y barandas siguen de
-corrido (antes cada tramo trazaba una recta entre los extremos de la vía según su propio borde de relieve, y el
-viaducto daba escalones de 2 a 5 m entre tramos). Entre dos vías paralelas de un viaducto se quita la baranda
-solo donde la vecina de verdad lleva tablero a la misma altura: donde ella baja a tierra, el muro sigue.
-Los andenes (`railway=platform`, `public_transport=platform`) se levantan 0,9 m sobre el riel más
-cercano (0,3 m junto a un tranvía) y llevan una franja amarilla en los bordes que dan a una vía.
+A track with `bridge=*` (or with `layer` above zero) that passes over a street, a path or another track rises
+5,5 m per level, just like street bridges, with deck, railings and piers. Since a train can't climb
+7 % ramps, that height comes down along the neighboring track at 3 %: the embankment. Where there is room on the sides it is
+earth, with grass slopes (1,5 horizontal to 1 vertical, `Embankments` node); next to buildings, streets, water
+or another viaduct it sits between retaining walls.
+The deck of a railway bridge follows the terrain, but doesn't dip into hollows more than the
+track gradient allows (`rails.max_grade`); that profile is computed over the whole OSM track with the elevation
+read at its own points, not from the map relief. That way a viaduct several kilometers long, cut into
+segments of a corridor, has the same height on both sides of each cut, and its walls and railings run
+continuously (previously each segment drew a straight line between the ends of the track based on its own relief edge, and the
+viaduct had 2 to 5 m steps between segments). Between two parallel tracks on a viaduct the railing is removed
+only where the neighbor really has a deck at the same height: where it comes down to the ground, the wall continues.
+Platforms (`railway=platform`, `public_transport=platform`) are raised 0,9 m above the nearest
+rail (0,3 m next to a tram) and have a yellow strip along the edges that face a track.
 
-Los durmientes son piezas con relieve mientras no pasen de 3.000 (`rails.max_sleeper_meshes`); en una
-estación grande pasan a ser una textura calada, que cuesta dos triángulos por tramo de vía. En la
-estación de Tokio (10,5 km de vía en 500 × 500 m) el ferrocarril completo suma unos 60.000 triángulos; con una pieza por durmiente serían 162.000.
+Sleepers are pieces with relief as long as there are no more than 3.000 (`rails.max_sleeper_meshes`); in a
+large station they become a cutout texture, costing two triangles per track segment. At
+Tokyo Station (10,5 km of track in 500 × 500 m) the whole railway adds up to about 60.000 triangles; with one piece per sleeper it would be 162.000.
 
-**Faja de la vía** (`mapgen/trackside.py`, regla `trackside`): el balasto cambia de tono por tramos y sus taludes son
-más terrosos; bajo cada riel hay una franja de óxido y al centro manchas de aceite (más en el ferrocarril diésel que
-en el metro). Donde la vía va en superficie (no en viaducto, terraplén con muros, túnel ni paso a nivel) crecen
-tierra y maleza en los bordes del balasto y entre vías vecinas, con matas sueltas: poca en un metro
-(`railway=subway`), más en un ferrocarril y mucha en vías de carga, desvíos y patios (`usage=freight`, `service=*`);
-`trackside.weeds` fija cuánta por tipo. A un costado de cada grupo de vías corre una canaleta de cables de hormigón
-con algún armario de señalización (`cabinet_every`), y en la ciudad un cierre perimetral entre la vía y lo que la
-rodea: malla de alambre, o muro de hormigón en un ferrocarril junto a una calle. No se cierra donde OSM ya trae un
-`barrier` a menos de 4 m, frente a calzadas, edificios o andenes, ni donde el terreno salta (trinchera o terraplén).
-Manchas, maleza y malla comparten una sola textura (`TracksideAtlas`); las matas son copias del pasto silvestre y los
-armarios copias de un solo modelo (nodos `Trackside`, `TrackWeeds`, `CableTroughs`, `TrackFencePosts`, `TrackWalls`,
-`SignalCabinets`). Con `"trackside": {"enabled": false}` todo vuelve a ser como antes.
+**Trackside strip** (`mapgen/trackside.py`, `trackside` rule): the ballast changes tone in stretches and its slopes are
+earthier; under each rail there is a rust strip and oil stains in the middle (more on diesel railways than
+on the metro). Where the track is at grade (not on a viaduct, walled embankment, tunnel or level crossing), dirt
+and weeds grow along the edges of the ballast and between neighboring tracks, with scattered clumps: little on a metro
+(`railway=subway`), more on a railway and a lot on freight tracks, sidings and yards (`usage=freight`, `service=*`);
+`trackside.weeds` sets how much per type. Along one side of each group of tracks runs a concrete cable trough
+with the occasional signal cabinet (`cabinet_every`), and in the city a perimeter fence between the track and what
+surrounds it: wire mesh, or a concrete wall on a railway next to a street. It isn't fenced where OSM already has a
+`barrier` within 4 m, in front of roadways, buildings or platforms, or where the terrain jumps (cutting or embankment).
+Stains, weeds and mesh share a single texture (`TracksideAtlas`); the clumps are copies of the wild grass and the
+cabinets copies of a single model (`Trackside`, `TrackWeeds`, `CableTroughs`, `TrackFencePosts`, `TrackWalls`,
+`SignalCabinets` nodes). With `"trackside": {"enabled": false}` everything goes back to how it was before.
 
-### Trincheras, catenarias, cruces, aeropuertos y muelles
+### Cuttings, catenaries, crossings, airports and quays
 
-![Terraplén; catenaria; paso a nivel con cruz y barrera; tranvía sobre pasto; semáforos con cabeza peatonal; estacionamiento por pasillos; entrada de metro en una fachada; umbral de pista con su número; muelles de ladrillo y de acero](docs/medidas.jpg)
+![Embankment; catenary; level crossing with crossbuck and barrier; tram on grass; traffic lights with pedestrian head; parking lot by aisles; metro entrance in a facade; runway threshold with its number; brick and steel quays](docs/medidas.jpg)
 
-Más cosas que OpenStreetMap ya anota y ahora se dibujan, con reglas que valen en cualquier país
-(detalle en [docs/reglas.md](docs/reglas.md#trincheras-y-terraplenes-earthworks)):
+More things that OpenStreetMap already records and are now drawn, with rules that apply in any country
+(details in [docs/reglas.md](docs/reglas.md#trincheras-y-terraplenes-earthworks)):
 
-- **Trincheras y terraplenes.** Una vía o calle con `cutting=*` baja dentro de una zanja con taludes de
-  tierra; con `embankment=*` sube sobre un terraplén. El terreno se modifica antes que todo lo demás, así
-  que calzada, balasto y árboles quedan donde deben. En los extremos la diferencia vuelve a cero con la
-  pendiente de la vía.
-- **Catenarias** sobre las vías electrificadas (`electrified`, `voltage`): postes con ménsula, hilo de
-  contacto en zigzag y, en el tren, sustentador con péndolas. Nodo `RailGear`.
-- **Tercer riel** (`electrified=rail`, y uno más al medio con `4th_rail`): riel conductor a un costado de la
-  vía, sobre aisladores y con su cubierta amarilla.
-- **Viaductos:** pasamanos de acero con postes sobre el parapeto de hormigón de cada puente ferroviario (no
-  en el lado donde sigue pegado otro tablero).
-- **Techos de andén:** un andén con `covered`, `shelter` o `roof` que no queda bajo un edificio (el hall de la
-  estación suele estar dibujado como `building=roof` o `train_station`) lleva un techo plano sobre postes por
-  su eje largo, a 3,6 m. Nodo `PlatformRoofs`.
-- **Agujas, topes, señales y pasos a nivel** desde los nodos de OSM: motor de agujas, tope con placa,
-  señal (o señal enana) en su lado, y paso a nivel con cruz de San Andrés, luces y barrera según
+- **Cuttings and embankments.** A track or street with `cutting=*` drops into a trench with earth
+  slopes; with `embankment=*` it rises on an embankment. The terrain is modified before everything else, so
+  roadway, ballast and trees end up where they should. At the ends the difference returns to zero at the
+  track's gradient.
+- **Catenaries** over electrified tracks (`electrified`, `voltage`): poles with cantilever arms, zigzag contact
+  wire and, on trains, a messenger wire with droppers. `RailGear` node.
+- **Third rail** (`electrified=rail`, and one more in the middle with `4th_rail`): conductor rail beside the
+  track, on insulators and with its yellow cover.
+- **Viaducts:** steel handrails with posts on the concrete parapet of each railway bridge (not
+  on the side where another deck is still attached).
+- **Platform canopies:** a platform with `covered`, `shelter` or `roof` that isn't under a building (the station
+  hall is usually drawn as `building=roof` or `train_station`) gets a flat roof on posts along
+  its long axis, at 3,6 m. `PlatformRoofs` node.
+- **Switches, buffer stops, signals and level crossings** from OSM nodes: point motor, buffer stop with plate,
+  signal (or dwarf signal) on its side, and level crossing with crossbuck, lights and barrier according to
   `crossing:*`.
-- **Tranvía en su propia faja:** sobre pasto (`surface=grass`) o balasto cuando OSM lo dice; si no, a ras.
-- **Pista de viraje central, anchos por pista y pistas reversibles** (`lanes:both_ways`, `width:lanes`).
-- **Más señales:** contramano, rotonda, prohibido estacionar y detenerse, paso de peatones y altura máxima
-  a la entrada de los túneles.
-- **Bocas de túnel** con marco de hormigón, luces en los muros y señal de altura máxima (`maxheight`).
-- **Entradas de metro dentro de un edificio:** una abertura oscura con marco y letrero azul en la fachada.
-- **Semáforos con cabeza peatonal y flecha de viraje** cuando el cruce lo pide.
-- **Estacionamientos por sus pasillos** (`service=parking_aisle`): autos en batería a ambos lados. Cada
-  auto choca como dos cajas (carrocería y cabina).
-- **Letreros a la medida del frente,** y un pictograma del rubro para los locales sin nombre.
-- **Aeropuertos con su pintura OACI:** pista con teclas de umbral, su número en cada cabecera (de `ref`,
-  o del rumbo si falta) y punto de visada, rodaje con línea
-  amarilla, puntos de espera (`holding_position`), puestos de estacionamiento (`parking_position`) y el
-  borde de la plataforma.
-- **Muelles según OSM:** un `man_made=quay` hace muelle aunque detrás haya pasto, y el muro es del
-  material anotado (ladrillo, piedra, hormigón, madera o acero).
+- **Trams on their own strip:** on grass (`surface=grass`) or ballast when OSM says so; otherwise, flush.
+- **Center turn lane, per-lane widths and reversible lanes** (`lanes:both_ways`, `width:lanes`).
+- **More signs:** no entry, roundabout, no parking and no stopping, pedestrian crossing, and maximum height
+  at tunnel entrances.
+- **Tunnel portals** with a concrete frame, lights on the walls and a maximum height sign (`maxheight`).
+- **Metro entrances inside a building:** a dark opening with a frame and a blue sign on the facade.
+- **Traffic lights with pedestrian heads and turn arrows** when the intersection calls for them.
+- **Parking lots by their aisles** (`service=parking_aisle`): cars parked side by side on both sides. Each
+  car collides as two boxes (body and cabin).
+- **Signs sized to the frontage,** and a pictogram of the business type for unnamed shops.
+- **Airports with ICAO markings:** runway with threshold bars, its number at each end (from `ref`,
+  or from the heading if missing) and aiming point, taxiway with a yellow
+  line, holding points (`holding_position`), parking stands (`parking_position`) and the
+  apron edge.
+- **Quays according to OSM:** a `man_made=quay` makes a quay even with grass behind it, and the wall is of the
+  recorded material (brick, stone, concrete, wood or steel).
 
-## Fachadas, árboles, techos y pavimento con más detalle
+## Facades, trees, roofs and pavement in more detail
 
-![La misma calle y la misma plaza, antes y ahora](docs/realismo.jpg)
+![The same street and the same plaza, before and now](docs/realismo.jpg)
 
-**Fachadas.** Cada textura de fachada se pinta junto con su relieve: la ventana es un hueco con marco,
-alféizar y dintel, con su sombra, su mapa de normales y su rugosidad (el vidrio brilla, el muro no).
-Además:
+**Facades.** Each facade texture is painted together with its relief: a window is a recess with a frame,
+sill and lintel, with its shadow, its normal map and its roughness (glass shines, the wall doesn't).
+In addition:
 
-- **Variantes.** Vivienda: ventanas verticales con molduras, puertas-ventana, o ventanas apaisadas con
-  equipos de aire. Oficinas: muro cortina (torres), franjas de vidrio, o retícula de hormigón. Una torre
-  de más de 40 m es de oficinas salvo que OSM diga que es de viviendas (`apartments`, `residential`,
-  `dormitory`): esa lleva ventanas y balcones, a menos que su material sea vidrio. Según
-  `building:material` (o `building:facade:material`), cualquier edificio puede ser de **hormigón a la
-  vista** (marcas de moldaje y ventanas en franja), de **paneles metálicos** (nervios y ventanas
-  apaisadas) o de **madera** (tablas verticales); en vivienda solo cuentan la madera y el ladrillo (un
-  bloque «de hormigón» va estucado). Un edificio emblemático sin material escrito cuya foto de referencia
-  muestra mucho vidrio azulado bajo el cielo se dibuja de muro cortina. Cada
-  edificio toma una según su identificador en OSM, así dos generaciones dan lo mismo.
-- **Más tipos de fachada** (`mapgen/facade_types.py`). Además de las anteriores, en las mismas láminas
-  de 4 × 4 módulos: **bloque de vivienda social** (muro liso, ventanas chicas repetidas, ventanita de baño,
-  caja de escala y losa a la vista), **persianas enrollables** con su cajón, **logias** (balcón metido con
-  antepecho macizo), **revestimiento de placas** con ventanas largas de aluminio (oficinas y comercio bajos y
-  recientes), **ladrillo a la vista** (dintel de ladrillo parado, o ventanas anchas con hilada saliente) y
-  **hormigón a la vista** (moldaje de tablas con vanos profundos, o de placas con perforaciones de amarre y
-  ventanas en franja). Se elige según `building`, la altura o `building:levels` y `start_date` (el bloque de
-  posguerra entre 1940 y 1995, el ladrillo más en lo antiguo, el hormigón en edificios públicos, educacionales
-  o de salud de 1950 a 1990), con semilla por `osm_id` donde los datos no alcanzan; `building:material`,
-  `building:colour` y el color de las fotos de calle mandan sobre todo eso. Las casas bajas llevan a veces una
-  planta baja con puerta de reja, persiana y portón de cortina metálica. Los balcones pueden ser **salientes**
-  (uno por puerta-ventana) o **corridos** (una losa por piso a lo largo de todo el muro, más en edificios de
-  cuatro pisos o más y modernos; también como galería en algunos bloques). Cada variante es un material más
-  solo si aparece en la escena, y las nuevas usan un único patrón de ventanas encendidas; el color de cada
-  edificio sigue siendo el tinte por vértice de siempre.
-- **Vidrios distintos uno de otro.** Cada ventana tiene su tono: arriba refleja el cielo y la silueta de
-  los edificios de enfrente (más claro), abajo deja ver una pieza oscura pintada en perspectiva (cielo raso,
-  paredes, a veces una lámpara y muebles en sombra), así hay fondo sin un sombreador propio. En las
-  viviendas, una parte lleva cortinas, visillos, persianas o enrollables a medio bajar, de telas de varios
-  colores, y los marcos cambian (el de la lámina y algunas ventanas renovadas de aluminio, madera o
-  pintadas). En oficinas los paños de muro cortina reflejan un mismo entorno continuo, parejo de paño a
-  paño. En el ORM el vidrio es liso y algo metálico (refleja) y el muro áspero. De noche la luz sale solo
-  por lo que deja pasar cada vidrio: brilla el cielo raso y la lámpara, los muebles tapan, una cortina se
-  ve suave y una persiana casi nada; cada ventana encendida tiene su intensidad y su tono, y en las casas
-  alguna queda en la penumbra azul de la tele.
-- **Planta baja propia.** En vivienda, puerta y ventanas (con o sin reja, ver abajo); en oficinas, un
-  acceso vidriado. Donde OSM dice que hay comercio siguen yendo las vitrinas.
-- **Molduras de verdad.** Cornisa bajo el techo plano de los edificios de estilo clásico y una faja
-  sobre la planta baja.
-- **Balcones** con losa y baranda en los edificios de puertas-ventana, salvo contra el edificio vecino.
+- **Variants.** Residential: vertical windows with moldings, French windows, or wide windows with
+  air conditioning units. Offices: curtain wall (towers), glass bands, or a concrete grid. A tower
+  over 40 m is offices unless OSM says it is residential (`apartments`, `residential`,
+  `dormitory`): that one gets windows and balconies, unless its material is glass. Depending on
+  `building:material` (or `building:facade:material`), any building can be **exposed concrete**
+  (formwork marks and ribbon windows), **metal panels** (ribs and wide
+  windows) or **wood** (vertical boards); for residential only wood and brick count (a
+  "concrete" block gets stucco). A landmark building with no recorded material whose reference photo
+  shows a lot of bluish glass under the sky is drawn as a curtain wall. Each
+  building picks one based on its OSM identifier, so two generations give the same result.
+- **More facade types** (`mapgen/facade_types.py`). Besides the ones above, on the same sheets
+  of 4 × 4 modules: **social housing block** (plain wall, small repeated windows, small bathroom window,
+  stairwell and exposed slab), **roller shutters** with their box, **loggias** (recessed balcony with a
+  solid parapet), **panel cladding** with long aluminum windows (low, recent offices and
+  shops), **exposed brick** (soldier-course brick lintel, or wide windows with a projecting course) and
+  **exposed concrete** (board formwork with deep openings, or panel formwork with tie holes and
+  ribbon windows). The choice depends on `building`, the height or `building:levels`, and `start_date` (the
+  postwar block between 1940 and 1995, brick more in older buildings, concrete in public, educational
+  or healthcare buildings from 1950 to 1990), seeded by `osm_id` where the data falls short; `building:material`,
+  `building:color` and the color from street photos override all of that. Low houses sometimes get a
+  ground floor with a barred door, a shutter and a metal roll-up garage door. Balconies can be **projecting**
+  (one per French window) or **continuous** (one slab per floor along the whole wall, more common in buildings of
+  four floors or more and modern ones; also as a gallery in some blocks). Each variant is one more material
+  only if it appears in the scene, and the new ones use a single lit-window pattern; each
+  building's color is still the usual per-vertex tint.
+- **Glass panes that differ from one another.** Each window has its own tone: the top reflects the sky and the silhouette of
+  the buildings across the street (lighter), the bottom shows a dark room painted in perspective (ceiling,
+  walls, sometimes a lamp and furniture in shadow), so there is depth without a custom shader. In
+  residential buildings, some have curtains, sheers, blinds or roller shutters half lowered, in fabrics of various
+  colors, and the frames vary (the one from the sheet and some renovated windows in aluminum, wood or
+  painted). In offices the curtain wall panes reflect one continuous environment, consistent from pane to
+  pane. In the ORM the glass is smooth and somewhat metallic (it reflects) and the wall rough. At night light only comes out
+  through what each pane lets through: the ceiling and the lamp glow, furniture blocks it, a curtain looks
+  soft and a blind almost nothing; each lit window has its own intensity and tone, and in houses
+  some stay in the blue glow of the TV.
+- **Distinct ground floor.** In residential buildings, a door and windows (with or without bars, see below); in offices, a
+  glazed entrance. Where OSM says there are shops, the shop windows are still there.
+- **Real moldings.** A cornice under the flat roof of classical-style buildings and a band
+  above the ground floor.
+- **Balconies** with slab and railing on buildings with French windows, except against the neighboring building.
 
-**Locales y medianeros.** Las vitrinas tienen su propia lámina: un tablero liso para el letrero (el
-nombre real lo pone el letrero de la tienda, ver [Detalle urbano](#detalle-urbano-letreros-toldos-autos-y-cables)),
-dintel con sombra, vidrio con mercadería y puerta, zócalo de piedra o cerámica, una cortina metálica a
-medio bajar y un local de marcos de madera. De noche el vidrio se enciende. Las vitrinas van solo en los
-muros que dan a una calle, una senda o una plaza: el fondo del local, hacia un patio o el sitio de atrás,
-lleva puerta de servicio y ventanas con reja, y ahí tampoco va letrero. Los muros pegados a un
-edificio vecino no llevan ventanas: lo que asoma sobre el vecino más bajo es un muro ciego de estuco
-con parches o de ladrillo, con la textura repetida cada 4 m en vez de estirada. No cuentan como vecinos
-los techos sueltos (portales, cobertizos), los cuerpos en altura ni los contornos que se montan, porque
-eso suele ser un dato mal dibujado.
+**Shops and party walls.** Shop windows have their own sheet: a plain board for the sign (the
+real name is shown by the shop sign, see [Urban detail](#urban-detail-signs-awnings-cars-and-cables)),
+a lintel with shadow, glass with merchandise and a door, a stone or tile base, a metal shutter
+half lowered, and a shopfront with wooden frames. At night the glass lights up. Shop windows go only on
+walls facing a street, a path or a plaza: the back of the shop, facing a courtyard or the lot behind,
+gets a service door and barred windows, and no sign goes there either. Walls attached to a
+neighboring building have no windows: whatever rises above a lower neighbor is a blank wall of patched
+stucco or brick, with the texture repeated every 4 m instead of stretched. Loose roofs (porches, sheds),
+upper building parts and overlapping outlines don't count as neighbors, because
+that is usually badly drawn data.
 
-**Primer piso creíble** (`mapgen/groundfloor.py`, reglas `ground_floor`). Llevan vitrinas los edificios
-con un local en OSM (`shop`, comida, banco, o un punto de esos adentro) y también los que tienen una oficina
-o un servicio que atiende a la calle (corredora de propiedades, notaría, correo, casa de cambio, dentista;
-cualquier `office` con `level=0`); un punto con `level` de 1 o más está arriba y no cuenta. Un edificio de
-uso mixto (`building:use=mixed`, `residential;retail`…) que da de frente a una avenida o calle importante
-(`trunk` a `tertiary`), y algunos edificios de departamentos de tres pisos o más dentro de un suelo
-`landuse=commercial`/`retail` frente a una de ellas, también tienen locales abajo (las fracciones,
-deterministas por `osm_id`, son `mixed_use_share` y `commercial_zone_share`). Qué muro da a qué se decide
-mirando de frente desde cada muro: a la avenida, a otra calle o plaza, o atrás (patio interior, fondo del
-sitio, medianera); lo que da a un patio nunca lleva vitrina, letrero ni toldo. Una parte de los zócalos
-(`closed_shutters`, 25 %) usa la lámina hermana con dos cortinas metálicas bajadas hasta el suelo, que de
-noche no se encienden; los locales sin letrero llevan a veces toldos de colores sobre una o dos vitrinas
-de los muros a la calle (`awnings`). En vivienda, las rejas de ventanas y puerta van según el país
-(`country_styles.<país>.window_bars`, la fracción de casas con rejas: alta en buena parte de América Latina
-y Sudáfrica, baja en el norte de Europa, Norteamérica y Japón; un país sin dato usa 0,35). El portón de
-garaje ya no viene pintado en la lámina: va como una pieza aparte (una sola lámina compartida de cuatro
-portones: seccional, cortina enrollable, madera y plancha) donde un acceso `service=driveway` llega a la
-casa, centrado en un módulo de la planta baja; en un `building=garages` hay uno por box, y donde el barrio
-no tiene accesos dibujados, una fracción de las casas (`garage_share`) tiene uno en su muro más largo a la
-calle. Todo usa láminas compartidas: no hay texturas por edificio.
+**Believable ground floor** (`mapgen/groundfloor.py`, `ground_floor` rules). Shop windows go on buildings
+with a shop in OSM (`shop`, food, bank, or one of those as a point inside) and also those with an office
+or a service open to the street (real estate agent, notary, post office, currency exchange, dentist;
+any `office` with `level=0`); a point with `level` of 1 or more is upstairs and doesn't count. A
+mixed-use building (`building:use=mixed`, `residential;retail`…) facing an avenue or major street
+(`trunk` to `tertiary`), and some apartment buildings of three floors or more on
+`landuse=commercial`/`retail` land facing one of them, also have shops downstairs (the fractions,
+deterministic by `osm_id`, are `mixed_use_share` and `commercial_zone_share`). Which wall faces what is decided
+by looking straight out from each wall: at the avenue, at another street or plaza, or to the back (inner courtyard, back of the
+lot, party wall); whatever faces a courtyard never gets a shop window, sign or awning. Some of the shopfronts
+(`closed_shutters`, 25 %) use the sister sheet with two metal shutters lowered to the ground, which
+don't light up at night; shops without a sign sometimes get colored awnings over one or two shop windows
+on the street-facing walls (`awnings`). In residential buildings, window and door bars depend on the country
+(`country_styles.<país>.window_bars`, the fraction of houses with bars: high in much of Latin America
+and South Africa, low in northern Europe, North America and Japan; a country with no data uses 0,35). The
+garage door is no longer painted on the sheet: it is a separate piece (a single shared sheet of four
+doors: sectional, roll-up, wood and sheet metal) where a `service=driveway` reaches the
+house, centered on a ground-floor module; on a `building=garages` there is one per bay, and where the neighborhood
+has no driveways drawn, a fraction of the houses (`garage_share`) have one on their longest street-facing
+wall. Everything uses shared sheets: there are no per-building textures.
 
-**Techos sueltos.** Un `building=roof` o `building=carport` (un andén techado, una cochera, una bencinera)
-no tiene muros: si OSM no da su `min_height`, se dibuja como una losa de 40 cm sobre lo más alto del suelo
-que cubre, no como una caja hasta el piso. Si cubre una vía y OSM tampoco da su altura, la losa queda a
-6 m como mínimo, para que pase el tren.
+**Loose roofs.** A `building=roof` or `building=carport` (a covered platform, a carport, a gas station)
+has no walls: if OSM doesn't give its `min_height`, it is drawn as a 40 cm slab above the highest ground
+it covers, not as a box down to the floor. If it covers a track and OSM doesn't give its height either, the slab sits at
+at least 6 m, so the train can pass.
 
-**Edificios sobre la vía.** Un edificio cualquiera cuya planta pisa una vía a nivel o en trinchera (un
-terminal o una estación construida encima) no levanta muros sobre ella: la franja de 3 m a cada lado del
-eje queda libre y, si el edificio es alto, esa parte queda en alto a 6 m del suelo, como un puente por
-donde pasa el tren por debajo. El edificio de una estación (`building=train_station`,
-`public_transport=station`) que pisa la vía queda entero en alto, como la mezzanina que cruza la trinchera:
-su planta suele cubrir también los andenes entre las vías. A la estación de un viaducto se le quita la
-franja de la vía (el andén y su techo los pone la vía): la caja que da OSM no envuelve al tren. Los demás
-edificios bajo un viaducto y las vías en túnel no cambian nada.
+**Buildings over the track.** Any building whose footprint covers an at-grade or cutting track (a
+terminal or a station built on top) doesn't raise walls over it: the strip 3 m on each side of the
+centerline is left clear and, if the building is tall, that part is raised 6 m off the ground, like a bridge
+with the train passing underneath. A station building (`building=train_station`,
+`public_transport=station`) that covers the track is raised entirely, like the mezzanine spanning the cutting:
+its footprint usually also covers the platforms between the tracks. A viaduct station has the
+track strip removed (the platform and its roof come from the track): the box OSM gives doesn't wrap around the train. Other
+buildings under a viaduct and tracks in tunnels don't change anything.
 
-**En pendiente.** El piso de la planta baja va casi a la altura del lado de arriba de la cuesta (a lo más
-30 cm bajo tierra), para que ninguna ventana quede enterrada; del lado de abajo queda el cimiento a la
-vista, como en una casa en cuesta. En un cerro muy empinado no sube más de 3 m sobre el punto más bajo:
-ahí el edificio se mete en el cerro. La planta baja (vitrinas o puerta) sigue la vereda módulo a módulo: si la calle baja
-poco se alarga hasta ella, y si baja mucho la vitrina se escalona entera y encima queda muro liso, como
-en una calle en cuesta. Los letreros y toldos bajan con su vitrina.
+**On slopes.** The ground floor sits almost at the height of the uphill side of the slope (at most
+30 cm below ground), so no window gets buried; on the downhill side the foundation is left
+exposed, like a house on a hillside. On a very steep hill it rises no more than 3 m above the lowest point:
+there the building digs into the hill. The ground floor (shop windows or door) follows the sidewalk module by module: if the street drops
+a little it extends down to it, and if it drops a lot the whole shop window steps down and plain wall is left above, as
+on a sloping street. Signs and awnings move down with their shop window.
 
-Molduras y balcones van en nodos `Details_…`, sin colisión y fuera de la versión liviana de los mapas
-por partes. `--no-facade-details` deja las fachadas planas de antes.
+Moldings and balconies go in `Details_…` nodes, without collision and left out of the lightweight version of
+maps in parts. `--no-facade-details` gives the old flat facades.
 
-**Árboles.** Tronco con raíces, ramas que se dividen y copas hechas de ramilletes de hojas caladas
-(una sola textura con transparencia para todas las especies), con relleno oscuro al centro. Las
-palmeras llevan hojas de folíolos y las coníferas, pisos de ramas con agujas. Cuando hay tantos árboles
-que se alivianan solos (ver [Archivos livianos](#archivos-livianos)), de la copa se quitan ramilletes
-enteros y los que quedan crecen, en vez de deformarla.
+**Trees.** Trunk with roots, branches that split, and crowns made of clusters of cutout leaves
+(a single texture with transparency for all species), with dark fill in the center.
+Palms have leaflet fronds and conifers have tiers of branches with needles. When there are so many trees
+that they get lightened automatically (see [Lightweight files](#lightweight-files)), whole clusters are removed
+from the crown and the remaining ones grow, instead of deforming it.
 
-![Techos con desgaste, palmeras que no pierden la copa de lejos, alero con caballete y hastial liso](docs/techos.jpg)
+![Weathered roofs, palms that keep their crowns at a distance, eaves with ridge cap and plain gable](docs/techos.jpg)
 
-**Techos.** Ningún techo es de un solo color: llevan manchas y desgaste que cambian a lo largo del techo
-(con la misma lógica, sin costuras, que el suelo), una franja más sucia junto al pretil en los planos y la
-parte baja más oscura junto al alero en los inclinados. Los inclinados llevan caballete sobre la
-cumbrera y las limatesas y, si el edificio no está pegado a otro, alero: el techo sobresale 30–45 cm
-con su plafón y una tabla en el borde. El hastial bajo un techo a dos aguas es muro liso del mismo color
-que la fachada. Los techos planos tienen acabado según `roof:material` de OSM (grava, membrana,
-baldosas o techo verde); si no lo dice, según uso, tamaño y clima: membrana en naves, comercio y
-oficinas grandes (blanca en clima cálido o mediterráneo), a veces terraza de baldosas en la vivienda
-baja, y grava en el resto. El color sigue saliendo de lo que se ve desde arriba. Sobre los techos planos va lo que suele haber: salida de la escalera, estanque de agua en
-los edificios de vivienda, equipos de aire, ductos, y tragaluces en fila en galpones y grandes
-tiendas. Las casas con techo inclinado llevan chimenea, salvo en climas cálidos. Todo depende del
-uso, la altura y el identificador del edificio, y `--no-roof-details` lo quita.
+**Roofs.** No roof is a single color: they have stains and wear that change along the roof
+(with the same seamless logic as the ground), a dirtier strip next to the parapet on flat roofs and a
+darker lower part next to the eaves on pitched ones. Pitched roofs have a cap over the
+ridge and hips and, if the building isn't attached to another, eaves: the roof overhangs 30–45 cm
+with its soffit and a fascia board. The gable under a gabled roof is plain wall of the same color
+as the facade. Flat roofs have a finish according to OSM's `roof:material` (gravel, membrane,
+tiles or green roof); if not stated, according to use, size and climate: membrane on industrial buildings, large shops and
+offices (white in hot or Mediterranean climates), sometimes a tiled terrace on low
+residential buildings, and gravel elsewhere. The color still comes from what is seen from above. Flat roofs get what is usually there: stair exit, water tank on
+residential buildings, air conditioning units, ducts, and rows of skylights on warehouses and large
+stores. Houses with pitched roofs get a chimney, except in hot climates. Everything depends on the building's
+use, height and identifier, and `--no-roof-details` removes it.
 
-**Azoteas.** Los techos planos de edificios de 3 o más pisos, y los de comercio, oficinas y naves, llevan
-lo que se ve desde arriba en cualquier ciudad: estanques de agua sobre su atril en la vivienda (frecuentes
-en climas cálidos y secos, donde el agua llega con poca presión, y escasos donde hiela), baterías de
-equipos de aire acondicionado y extractores de hongo en oficinas y comercio, extractores en las naves,
-ductos, antenas de televisión y parabólicas, y desde 4 pisos la sala de máquinas del ascensor pegada a la
-caseta de la escalera. Son modelos chicos compartidos (nodos `RoofGear_*`, copias de un mismo modelo, se
-dejan de dibujar a 450 m) con un tope de 500 por tesela. No se ponen sobre un techo verde
-(`roof:material=grass`, `roof:garden`), con paneles solares (en la etiqueta o un área solar de OSM sobre él),
-con helipuerto o con estacionamiento en la azotea, ni junto a un mástil que OSM ya dibuja sobre el techo.
-Además, según uso, tamaño y altura: el pretil tiene grosor y albardilla (0,45–0,95 m en vivienda y oficinas
-desde 6,5 m; uno más alto en el comercio de un piso, que esconde el techo desde la calle; a veces un
-antepecho bajo en las naves); desde 6 pisos siempre hay caseta de escalera con sala de ascensor; los galpones
-desde 250 m² llevan lucarnas en fila; y algunos techos llevan paneles solares en hileras que miran al
-ecuador (más en naves y en climas soleados, menos lejos del ecuador). El estanque depende del país donde
-guardar agua en la azotea es lo normal (Brasil, México, India, Medio Oriente, Andes, etc.; ahí también sobre
-la casa baja, más chico) y si no, del clima; donde el agua caliente solar es lo común (Israel, Chipre,
-Grecia, Turquía, China…) la vivienda lleva colectores con su termo. Todo es determinista por `osm_id`, y
-`buildings.rooftops` en las reglas fija `tanks`, `solar` (probabilidad de 0 a 1 o `"auto"`) y
+**Rooftops.** Flat roofs on buildings of 3 or more floors, and those of shops, offices and industrial buildings, get
+what is seen from above in any city: water tanks on their stands on residential buildings (common
+in hot, dry climates, where water arrives at low pressure, and rare where it freezes), banks of
+air conditioning units and mushroom vents on offices and shops, extractors on industrial buildings,
+ducts, TV antennas and satellite dishes, and from 4 floors up the elevator machine room attached to the
+stair housing. They are small shared models (`RoofGear_*` nodes, copies of one model, no longer
+drawn beyond 450 m) with a cap of 500 per tile. They aren't placed on a green roof
+(`roof:material=grass`, `roof:garden`), with solar panels (in the tag or an OSM solar area on it),
+with a helipad or rooftop parking, or next to a mast that OSM already draws on the roof.
+Also, depending on use, size and height: the parapet has thickness and coping (0,45–0,95 m on residential and office buildings
+from 6,5 m; a taller one on single-story shops, which hides the roof from the street; sometimes a
+low parapet on industrial buildings); from 6 floors up there is always a stair housing with an elevator room; warehouses
+from 250 m² get rows of roof lights; and some roofs get solar panels in rows facing the
+equator (more on industrial buildings and in sunny climates, fewer far from the equator). The tank depends on the country where
+storing water on the roof is the norm (Brazil, Mexico, India, Middle East, Andes, etc.; there also on
+low houses, smaller) and otherwise on the climate; where solar water heating is common (Israel, Cyprus,
+Greece, Turkey, China…) residential buildings get collectors with their tank. Everything is deterministic by `osm_id`, and
+`buildings.rooftops` in the rules sets `tanks`, `solar` (probability from 0 to 1 or `"auto"`) and
 `max_per_tile`.
 
-**Pavimento.** A lo largo de las calles pavimentadas se reparten tapas de cámara, rejillas junto a la
-solera, parches de asfalto y grietas selladas (nodo `Decals`, una textura con transparencia). Se
-apagan con la regla `"decals": {"enabled": false}`.
-**Pavimento.** La calzada y la vereda no son parejas: sobre ellas va una malla fina, despegada uno a tres
-centímetros, con un solo material semitransparente (`PavementWear`, nodo `Decals`) cuya textura es una lámina
-de 20 dibujos (`mapgen/pavement.py`). Lleva parches de asfalto nuevo y zanjas reparadas (de lado a lado o a lo
-largo), grietas finas y piel de cocodrilo en las rodadas, baches, rodadas por pista (mancha de aceite al centro
-y dos huellas oscuras en la línea de rodado, cortadas en los cruces), manchas de aceite, tapas de alcantarilla redondas y
-cámaras rectangulares, sumideros junto a la solera cerca de cada esquina, y en la vereda baldosas rotas,
-manchas y tapas de servicios. La pintura se gasta a trozos, con opacidad dispareja. Cuánto de todo eso sale de
-`smoothness` de OSM si viene (`bad` o peor: más grietas, cocodrilo y baches) y si no de la clase de la vía
-(autopistas casi nuevas, calles de barrio y de servicio gastadas) con un azar fijo por `osm_id`; las pistas
-salen de `lanes`, y con `surface=concrete` la calzada son losas por pista con juntas transversales cada
-`slab_length` metros. Hay un tope de cuadros sueltos por cada cuadro de 100 m (`max_per_hectare`). Se apaga
-con la regla `"decals": {"enabled": false}`; `wheel_tracks` y `paint_wear` apagan las rodadas y la pintura
-gastada.
+**Pavement.** The roadway and sidewalk aren't uniform: over them goes a fine mesh, lifted one to three
+centimeters, with a single semi-transparent material (`PavementWear`, `Decals` node) whose texture is a sheet
+of 20 drawings (`mapgen/pavement.py`). It has patches of new asphalt and repaired trenches (across or
+lengthwise), fine cracks and alligator cracking in the wheel paths, potholes, per-lane wheel tracks (an oil stain in the middle
+and two dark tracks along the wheel line, interrupted at intersections), oil stains, round sewer covers and
+rectangular manholes, storm drains next to the curb near each corner, and on the sidewalk broken tiles,
+stains and utility covers. Paint wears off in patches, with uneven opacity. How much of all that comes from
+OSM's `smoothness` if present (`bad` or worse: more cracks, alligator cracking and potholes) and otherwise from the road class
+(highways almost new, neighborhood and service streets worn) with a fixed randomness per `osm_id`; the lanes
+come from `lanes`, and with `surface=concrete` the roadway is slabs per lane with transverse joints every
+`slab_length` meters. There is a cap on loose quads per 100 m square (`max_per_hectare`). It is turned off
+with the rule `"decals": {"enabled": false}`; `wheel_tracks` and `paint_wear` turn off the wheel tracks and the worn
+paint.
 
-**Asfalto con historia.** El asfalto, además, guarda lo que le ha pasado. Cortes de servicio rectangulares desde
-la solera hacia el centro, uno cada pocas casas, muchos en calles de barrio viejas y casi ninguno en las grandes
-avenidas, que se repavimentan enteras; grietas selladas con alquitrán (líneas negras finas que serpentean) en las
-juntas entre pistas, junto a la solera y de lado a lado, más en las calles gastadas; tapas del colector por el eje
-cada 60 a 100 m; goteo de aceite y huellas negras de frenado donde los autos esperan: antes de cada línea de
-detención (semáforo, PARE, CEDA EL PASO; más autos en fila en las vías principales), en la pista de la orilla
-junto a cada paradero (`highway=bus_stop`) y en los puestos de los estacionamientos pavimentados
-(`amenity=parking`, sin `surface` de tierra o ripio). La pintura se gasta sobre todo donde pisan las ruedas: los
-pasos de cebra en la línea de rodado de cada pista y las líneas de detención en trozos cortos bajo las ruedas.
-Con adoquines o piedra (`surface=sett`, `paving_stones`…) no hay cortes, sellos ni parches de asfalto. Todo va
-en la misma lámina y la misma malla (unos 6 mil triángulos más en Santiago centro, radio 250 m); se apaga con
+**Asphalt with history.** Asphalt also keeps a record of what has happened to it. Rectangular utility cuts from
+the curb toward the center, one every few houses, many on old neighborhood streets and almost none on the large
+avenues, which are repaved whole; cracks sealed with tar (fine black lines that snake along) at the
+joints between lanes, next to the curb and across, more on worn streets; sewer covers along the centerline
+every 60 to 100 m; oil drips and black braking marks where cars wait: before each stop
+line (traffic light, STOP, YIELD; more cars queued on main roads), in the curb lane
+next to each bus stop (`highway=bus_stop`) and in the bays of paved parking lots
+(`amenity=parking`, without a dirt or gravel `surface`). Paint wears mostly where the wheels pass: the
+zebra crossings along each lane's wheel line and the stop lines in short pieces under the wheels.
+With cobbles or stone (`surface=sett`, `paving_stones`…) there are no asphalt cuts, seals or patches. Everything goes
+on the same sheet and the same mesh (about 6 thousand more triangles in central Santiago, radius 250 m); it is turned off with
 `"decals": {"history": false}`.
 
-Lo que cuesta, medido con los mismos datos: Santiago centro (radio 250 m) pasa de 14,1 a 20,6 MB y de
-186 a 273 mil triángulos; Ámsterdam (radio 300 m) de 20,8 a 33,8 MB. De ese aumento, unos 4 MB son
-texturas, que en un mapa por partes se guardan una sola vez.
+What it costs, measured with the same data: central Santiago (radius 250 m) goes from 14,1 to 20,6 MB and from
+186 to 273 thousand triangles; Amsterdam (radius 300 m) from 20,8 to 33,8 MB. Of that increase, about 4 MB are
+textures, which in a map in parts are saved only once.
 
-**Oclusión ambiental horneada.** Para que los edificios no parezcan apoyados sobre una maqueta, el modelo
-trae oscurecido lo que recibe menos cielo, calculado solo con las plantas y alturas (sin trazar rayos, igual
-en cada corrida). En los muros, multiplicando el color por vértice (el color de la fachada se conserva): la
-base se oscurece hasta 1,5 m sobre el suelo, o sobre el techo de un volumen vecino más bajo (torre sobre
-zócalo); los rincones interiores, patios y pasajes angostos pierden luz según cuánto cielo tapan los
-volúmenes de enfrente; y bajo el alero de los techos inclinados queda una franja en penumbra. Para eso los
-muros se parten en franjas y, solo donde la oclusión cambia a lo largo del muro, en columnas. En el suelo,
-nodos `ContactShadows_*` con una textura negra semitransparente que se desvanece: un halo de 0,8 a 2,4 m
-(según la altura) alrededor de cada edificio, una mancha difusa bajo cada árbol y una sombra bajo los
-puentes y viaductos altos; siguen la vereda y la calzada, no proyectan sombra y se dejan de dibujar a más
-de 600 m. La intensidad de cada parte va en la regla `ambient_occlusion` (`walls`, `corners`, `eaves`,
-`ground`, `trees`, `bridges`, `wall_height`, `halo_width`) y `"ambient_occlusion": {"enabled": false}` la
-apaga. Como ya viene en el modelo, también se ve con *Mobile* y *Compatibility*; con `mapgen_environment.gd`
-la SSAO de Godot queda más corta y suave, para el detalle fino, y no oscurece doble. En Santiago centro
-(radio 250 m) suma unos 2,6 MB (de 25,1 a 27,7) y 70 mil triángulos.
+**Baked ambient occlusion.** So that buildings don't look like they're sitting on a scale model, the model
+comes with whatever receives less sky darkened, computed only from footprints and heights (no ray tracing, the same
+on every run). On walls, by multiplying the per-vertex color (the facade color is preserved): the
+base darkens up to 1,5 m above the ground, or above the roof of a lower neighboring volume (tower on a
+podium); inside corners, courtyards and narrow passages lose light depending on how much sky the
+volumes opposite block; and under the eaves of pitched roofs there is a strip in shade. For this the
+walls are split into bands and, only where the occlusion changes along the wall, into columns. On the ground,
+`ContactShadows_*` nodes with a fading semi-transparent black texture: a halo of 0,8 to 2,4 m
+(depending on height) around each building, a soft blotch under each tree and a shadow under
+tall bridges and viaducts; they follow the sidewalk and roadway, cast no shadows and stop being drawn beyond
+600 m. The intensity of each part goes in the `ambient_occlusion` rule (`walls`, `corners`, `eaves`,
+`ground`, `trees`, `bridges`, `wall_height`, `halo_width`) and `"ambient_occlusion": {"enabled": false}` turns it
+off. Since it is already in the model, it also shows with *Mobile* and *Compatibility*; with `mapgen_environment.gd`
+Godot's SSAO becomes shorter and softer, for fine detail, and doesn't darken twice. In central Santiago
+(radius 250 m) it adds about 2,6 MB (from 25,1 to 27,7) and 70 thousand triangles.
 
-**Sombras de contacto.** Además del halo, lo que toca el suelo queda asentado: bajo cada auto (estacionado
-o en tránsito), paradero, banca, quiosco, farol, poste de señal, semáforo, poste eléctrico, basurero,
-bicicletero y persona va una sombra suave (nodos `ContactShadows_Objects_*`). Es un solo cuadrado por tipo
-de objeto, del tamaño de lo que el objeto apoya en el suelo (las ruedas y la carrocería baja de un auto, el
-fuste de un farol sin su brazo, los pilares de un paradero sin su techo) más un margen, instanciado con las
-mismas copias que el objeto: mismo giro, escala y pendiente, y apenas sobre la calzada o la vereda. Todas
-usan un material con una textura de dos celdas (caída redonda para postes y personas, rectángulo de núcleo
-parejo para autos y bancas) y se dejan de dibujar a la misma distancia que su objeto. El halo de los
-edificios es más oscuro en la junta misma con la vereda (`seam`) sin cambiar más afuera ni sumar
-vértices; cada rincón interior de una manzana o de un patio lleva una mancha en abanico (`inner_corners`,
-más grande dentro de los patios); y la mancha bajo cada árbol toma el ancho de su copa. Las intensidades van
-en `ambient_occlusion` (`objects`, `seam`, `inner_corners`; 0 apaga cada parte). En Santiago centro (radio
-250 m, con autos, tránsito y peatones) suma 0,5 MB (de 41,5 a 42,0).
+**Contact shadows.** Besides the halo, whatever touches the ground looks grounded: under each car (parked
+or in traffic), bus stop, bench, kiosk, street lamp, sign pole, traffic light, power pole, trash can,
+bike rack and person there is a soft shadow (`ContactShadows_Objects_*` nodes). It is a single quad per type
+of object, the size of what the object rests on the ground (the wheels and low body of a car, the
+shaft of a street lamp without its arm, the pillars of a bus stop without its roof) plus a margin, instanced with the
+same copies as the object: same rotation, scale and slope, and just above the roadway or sidewalk. All
+use one material with a two-cell texture (round falloff for poles and people, rectangle with a uniform
+core for cars and benches) and stop being drawn at the same distance as their object. The building
+halo is darker right at the seam with the sidewalk (`seam`) without changing further out or adding
+vertices; each inside corner of a block or courtyard gets a fan-shaped blotch (`inner_corners`,
+larger inside courtyards); and the blotch under each tree takes the width of its crown. The intensities go
+in `ambient_occlusion` (`objects`, `seam`, `inner_corners`; 0 turns each part off). In central Santiago (radius
+250 m, with cars, traffic and pedestrians) it adds 0,5 MB (from 41,5 to 42,0).
 
-### Suelo, pasto y plazas
+### Ground, grass and plazas
 
-![Plaza, calle y prado con la variación del suelo, las matas de pasto y el adoquinado de plaza](docs/calidad.jpg)
+![Plaza, street and meadow with ground variation, grass clumps and plaza paving](docs/calidad.jpg)
 
-- **El suelo no se repite.** Sobre la textura, que se repite cada pocos metros, va un color por vértice
-  que cambia a escala de decenas de metros: manchas más claras y más oscuras y, en el pasto, zonas más
-  secas. Sale de la posición en el mundo, así que no tiene costuras entre partes del mapa y es igual en
-  cada generación.
-- **Las manchas reales del suelo.** Una explanada, un estacionamiento o el patio de un campus ya no
-  salen de un solo tono: donde la imagen satelital ve el suelo, cada punto se aclara, oscurece y corre
-  un poco de tono según el color de la imagen ahí (suavizado a unos 2,5 m) comparado con el típico de
-  ese suelo en el lugar: pavimento gastado o nuevo, tierra suelta, pasto ralo, la sombra de los
-  árboles. Con topes (entre 0,6 y 1,3 de luz y ±14 % de tono), y sin tocar lo que la imagen no ve
-  (bajo edificios y calles). `"terrain": {"satellite_shade": false}` lo apaga.
-- **El tinte del satélite tiene tope.** El color visto desde arriba acerca el tono del suelo natural,
-  pero no lo oscurece más de un cuarto ni tuerce un canal más que los otros (antes el pasto quedaba gris).
-- **Matas de pasto.** En el campo (`natural=grassland`, `landuse=meadow`, pasto visto en la imagen
-  fuera de la ciudad) se reparten matas de pasto silvestre. En un césped de ciudad solo van donde no
-  entra la cortadora: en el borde y al pie de cada árbol. Nunca sobre calles, veredas, senderos, agua ni
-  edificios. Regla `grass`: `{"enabled": true, "spacing": 1.2, "max": 12000}`. En Chiloé rural (radio
-  250 m) son 12 000 matas, unos 75 mil triángulos y 3 MB más.
-- **Plazas enteras.** Un área peatonal de OSM (`highway=pedestrian` o `footway` cerrada con
-  `area=yes`) se pavimenta completa, no solo la franja de su contorno. Los prados, jardineras y piletas
-  dibujados adentro conservan su suelo. El pavimento lleva una guarda más oscura a lo largo del borde
-  y, en las plazas de más de 500 m², una cuadrícula de juntas cada 7 m alineada con la plaza.
-- **Suelo sin manchas planas** (`mapgen/soil.py`). Entre suelos naturales el paso es gradual: junto al
-  borde aparecen manchones sueltos del vecino (más tupidos al borde, más ralos a 2,4 m) y el contorno
-  ondula con un ruido del mundo, igual a ambos lados y entre baldosas; el pavimento de OSM conserva su
-  borde neto y el que solo vio la imagen ondula un poco. El pasto sin riego se llena de manchones secos
-  según el clima (`mapgen.climate`) y el mes de `atmosphere` (Santiago: seco en enero, verde en julio);
-  donde la imagen ve el pasto, su color manda, y el césped de parques, jardines y canchas se seca mucho
-  menos. La tierra cambia de rojiza a grisácea y lleva manchones y matas de pasto. Los sitios eriazos
-  (`landuse=brownfield`, la tierra pelada que la imagen muestra en la ciudad, el área ferroviaria lejos
-  de los rieles) llevan maleza y basura liviana en vez de arena lisa. Los `highway=path` sin pavimento
-  (o con `surface` de tierra) son huellas de tierra, y donde dos caminos peatonales doblan sobre el pasto
-  o uno termina cerca de otro aparece el atajo que marca la gente. Todo usa los materiales `Ground_*`
-  que ya existían, color por vértice y máscaras de ruido; matas y basura son copias de un solo modelo.
-  Regla `soil`: `edges`, `dry_grass`, `sparse_grass`, `vacant`, `trails`, `shortcuts` y topes
-  (`max_tufts`, `max_litter`, `max_shortcuts`). En el modo `catalog` el borde entre suelos pintados
-  también es irregular.
+- **The ground doesn't repeat.** On top of the texture, which repeats every few meters, there is a per-vertex color
+  that changes on a scale of tens of meters: lighter and darker patches and, on grass, drier
+  areas. It comes from the world position, so it has no seams between parts of the map and is the same in
+  every generation.
+- **The ground's real patches.** An open plaza, a parking lot or a campus courtyard no longer
+  come out in a single tone: where the satellite image sees the ground, each point is lightened, darkened and shifted
+  slightly in hue according to the image color there (smoothed to about 2,5 m) compared with the typical one for
+  that ground in that place: worn or new pavement, loose dirt, sparse grass, the shade of the
+  trees. With limits (between 0,6 and 1,3 for brightness and ±14 % for hue), and without touching what the image doesn't see
+  (under buildings and streets). `"terrain": {"satellite_shade": false}` turns it off.
+- **The satellite tint has a limit.** The color seen from above brings the natural ground tone closer,
+  but doesn't darken it by more than a quarter or skew one channel more than the others (previously grass came out gray).
+- **Grass clumps.** In the countryside (`natural=grassland`, `landuse=meadow`, grass seen in the image
+  outside the city) wild grass clumps are scattered. On a city lawn they go only where the mower
+  can't reach: along the edge and at the foot of each tree. Never on streets, sidewalks, paths, water or
+  buildings. `grass` rule: `{"enabled": true, "spacing": 1.2, "max": 12000}`. In rural Chiloé (radius
+  250 m) that is 12 000 clumps, about 75 thousand triangles and 3 MB more.
+- **Whole plazas.** An OSM pedestrian area (`highway=pedestrian` or closed `footway` with
+  `area=yes`) is paved entirely, not just the strip along its outline. Lawns, planters and fountains
+  drawn inside keep their ground. The paving has a darker border along the edge
+  and, in plazas over 500 m², a grid of joints every 7 m aligned with the plaza.
+- **Ground without flat patches** (`mapgen/soil.py`). Between natural grounds the transition is gradual: near the
+  edge, loose patches of the neighbor appear (denser at the edge, sparser at 2,4 m) and the outline
+  undulates with world noise, the same on both sides and across tiles; OSM pavement keeps its
+  sharp edge and pavement only seen in the image undulates a little. Unwatered grass fills with dry patches
+  according to the climate (`mapgen.climate`) and the `atmosphere` month (Santiago: dry in January, green in July);
+  where the image sees the grass, its color takes priority, and the lawns of parks, gardens and sports fields dry out much
+  less. Dirt shifts from reddish to grayish and gets patches and grass clumps. Vacant lots
+  (`landuse=brownfield`, the bare dirt the image shows in the city, railway land away
+  from the rails) get weeds and light litter instead of smooth sand. Unpaved `highway=path`s
+  (or with a dirt `surface`) are dirt tracks, and where two footpaths turn over grass
+  or one ends near another, the shortcut people wear in appears. Everything uses the existing `Ground_*`
+  materials, per-vertex color and noise masks; clumps and litter are copies of a single model.
+  `soil` rule: `edges`, `dry_grass`, `sparse_grass`, `vacant`, `trails`, `shortcuts` and caps
+  (`max_tufts`, `max_litter`, `max_shortcuts`). In `catalog` mode the edge between painted grounds
+  is also irregular.
 
-## Detalle urbano: letreros, toldos, autos y cables
+## Urban detail: signs, awnings, cars and cables
 
-![Letrero con el nombre del local y toldo; autos en una playa de estacionamiento; poste con sus cables](docs/detalle_urbano.jpg)
+![Shop sign with the store's name and an awning; cars in a parking lot; a pole with its cables](docs/detalle_urbano.jpg)
 
-Todo sale de lo que OpenStreetMap ya sabe del lugar, con reglas que valen en cualquier parte:
+Everything comes from what OpenStreetMap already knows about the place, using rules that work anywhere:
 
-- **Letreros.** Cada local con nombre (un punto de comercio dentro de un edificio, o el edificio mismo)
-  lleva un letrero con ese nombre sobre su vitrina, en el muro que da a la calle; varios locales de un
-  mismo frente se ordenan uno al lado del otro. Un edificio que tiene locales dentro recibe además su
-  zócalo de vitrinas. Con `--night-lights` los letreros brillan. El nombre se escribe con una letra del
-  sistema si la hay; si no, sin tildes. Los nombres en escrituras que necesitan componer las letras
-  (árabe, hebreo, devanagari, tailandés…) usan `name:en` o `int_name` si existen; si no, ese local queda
-  sin letrero antes que con uno mal escrito. Tope: regla `shop_signs.max` (160).
-- **Logos de marca.** Un local con `brand:wikidata` (lo traen casi todas las cadenas en OSM, gracias al
-  Name Suggestion Index) lleva en su letrero el logo de la marca en vez del nombre escrito: se busca en
-  Wikidata (propiedad P154) y se baja de Wikimedia Commons, que solo guarda archivos de licencia libre. El
-  letrero toma la proporción del logo, sobre un panel blanco, oscuro o del fondo propio del logo según
-  convenga. La licencia y el autor de cada logo quedan en `attribution` del `.json`; las marcas siguen
-  siendo de sus dueños. Sin logo, o con `"shop_signs": {"logos": false}`, vuelve el nombre escrito.
-  Cada letrero con logo queda en `stats.brand_signs` (marca, posición, ancho, alto y hacia dónde mira).
-- **Centros comerciales y tiendas ancla.** El centro comercial lleva su nombre o su logo en grande sobre
-  la marquesina, aunque OSM lo dibuje como recinto con los edificios aparte. Sus tiendas ancla (grandes
-  tiendas, supermercados, mejoramiento del hogar, mueblerías, cines) dan la cara en el muro más cercano a
-  ellas con un letrero grande en lo alto de la fachada, aunque estén dibujadas adentro; hasta 8 por centro.
-  Lo mismo una tienda ancla en un edificio propio de más de 1.500 m², aunque OSM la marque solo como un
-  punto o un área sin edificio encima. Un letrero grande solo va en un muro con al menos 15 m despejados
-  delante: si el muro más cercano a la calle da a otro edificio, el nombre se corre a otro muro que se vea.
-- **Tótems.** El centro comercial y cada tienda grande con edificio propio llevan, si hay antejardín o
-  estacionamiento entre el edificio y la calle (12 m o más), un tótem con su logo por los dos lados, sobre
-  dos postes, a unos 10 m de la calle principal más cercana (no de un pasillo del estacionamiento).
-  `"shop_signs": {"totems": false}` los apaga.
-- **De noche brilla el logo.** Sobre un panel oscuro solo se encienden las letras, como las letras
-  corpóreas iluminadas; un panel claro es una caja de luz y brilla apenas, para que el logo se siga leyendo.
-- **Fachadas corporativas.** Un edificio entero de una sola marca (una tienda ancla con edificio propio, un
-  local de cadena que ocupa todo el edificio) lleva bajo el alero una franja del color de su logo, como
-  las fachadas de las cadenas; el letrero va bajo la franja. Con dos marcas o más no hay franja.
-  `"shop_signs": {"brand_bands": false}` la apaga.
-- **Logos de instituciones.** Universidades, institutos, colegios, hospitales, edificios públicos, museos y
-  hoteles llevan el logo de su dueño en lo alto de su edificio principal: se toma de `operator:wikidata`
-  o `wikidata`, y si no hay, se busca en Wikidata el operador o el comienzo del nombre («Inacap Santiago
-  Sur» → «Inacap») entre los elementos con logo del mismo país; un nombre que calza con dos elementos
-  distintos se descarta. Hasta 30 por mapa; `"shop_signs": {"institutions": false}` los apaga.
-- **Toldos.** Sobre algunos locales, más seguido en cafés, restaurantes, panaderías y verdulerías; lisos
-  o a franjas. Se apagan con `"shop_signs": {"awnings": false}`.
-- **Autos estacionados** (`--parked-cars`, apagado por omisión). Van en las franjas de estacionamiento
-  que la calle tiene anotadas (`parking:left`, `parking:both`…) y en las playas (`amenity=parking`),
-  ordenados en filas. Son los modelos de `mapgen/vehicles.py` (sedán, hatchback, SUV, pickup, furgón y unos
-  pocos taxis; ver «Vehículos» más abajo), sin colisión; la regla
-  `parked_cars.occupancy` (0,6) dice qué fracción de los puestos se ocupa y `parked_cars.max` (500) el
-  tope. Sus posiciones quedan en `furniture.parked_cars` del `.json`, y con `--models` se reemplazan
-  por modelos propios (`car_sedan_1.glb`, `car_hatch_3.glb`, `car_van_2.glb`…).
-- **Autos junto a la solera** (con `--parked-cars`). Lo que OSM dice de cada lado manda, en el esquema nuevo
-  (`parking:left/right/both`) y en el antiguo (`parking:lane:*`): `no`, `no_parking`, `no_stopping` o
-  `separate` dejan el lado vacío; `half_on_kerb` y `on_kerb` montan los autos en la solera o en la vereda; una
-  franja anotada que no cabe junto a una fachada se estaciona dentro de la calzada. Sin etiquetas se aplica una
-  regla: en paralelo, en el borde de la calzada, en calles `residential`, `living_street`, `unclassified` y
-  `tertiary` con vereda y ancho para que quede paso libre (una fila al lado por el que se conduce si no caben
-  dos); nunca en vías rápidas, primarias o secundarias, con más de 60 km/h, ni sobre una ciclovía o pista de
-  bus. Siempre quedan libres 5 m desde la esquina, la boca de un pasaje o entrada de vehículos
-  (`highway=service`, `amenity=parking_entrance`), los pasos peatonales y semáforos, los grifos y el lado del
-  paradero. La ocupación cambia de una cuadra a otra (algunos lados vacíos, huecos entre autos), siempre igual
-  para el mismo `osm_id`. Todo se ajusta en `parked_cars.curbside` (ver `mapgen/curbside.py`).
-- **Tránsito** (`--traffic`, apagado por omisión). Autos, furgones, buses y camiones en las pistas, sacados
-  del mismo grafo de calles del `_grafo.json`: cada vehículo va en una pista de su sentido, por el lado que
-  corresponde al país (izquierda en Reino Unido, Japón, India, Australia…; o lo que diga `driving_side` en la
-  vía), mirando hacia donde se circula y respetando `oneway`. La densidad sigue la jerarquía de la vía
-  (autopista, troncal y principal llenas; pasajes casi vacíos), los buses van donde pasan recorridos
-  `route=bus` de OSM (consulta aparte y opcional), en `busway` y en vías con pista de bus, y los camiones en
-  las vías grandes y nunca con `hgv=no`. Nada en túneles, pasos cubiertos, rotondas, pasillos de
-  estacionamiento ni sobre cruces y pasos peatonales; ante un semáforo en rojo (una de las dos fases de
-  cada cruce, fija por cruce) se forma una cola detenida antes de la línea de detención. Un vehículo que
-  asomaría fuera de la calzada dibujada se descarta, y si hay autos estacionados en la calzada la pista
-  de afuera se corre hacia el eje. Son copias de pocos modelos livianos (los de los autos estacionados,
-  más buses, camiones y motos, reemplazables con `--models`), con tope por tesela (`traffic.per_tile` por
-  cuadro de `traffic.tile` m, o del lado de `--tiles`) y general (`traffic.max`). En el `.json`,
-  `furniture.traffic` trae cada uno con su tramo del grafo (`edge`), sentido (`forward`), pista (`lane`,
-  0 la más cercana al eje), desplazamiento lateral (`offset`, m a la derecha de la marcha), metro desde el
-  nodo `from` (`s`), velocidad sugerida (`speed`, m/s) y si está detenido: con eso Godot puede seguir
-  moviéndolos por el grafo.
-  Ningún vehículo queda encima de otro (ver `mapgen/vehicle_boxes.py`): en una misma pista la separación
-  crece con el largo del mayor de los dos (un bus deja más espacio que un auto; en cola, poco más que el
-  espacio entre parachoques); nadie queda dentro de un cruce ni sobre la otra calle donde dos se unen en
-  ángulo cerrado (la zona del cruce se alarga según el ángulo); y al final una revisión con cajas orientadas
-  (largo, ancho y alto, girados según el rumbo) de todos los vehículos de la escena quita los que tocan a
-  otro (también de pistas o calles distintas, en curvas y uniones), a un auto estacionado, a un paradero o
-  a la losa de un tablero de puente o viaducto que baja hasta ellos; uno sobre un puente no choca con el que
-  pasa abajo. En una parte de un mapa en partes o de un corredor solo quedan los que caben enteros, para
-  que no se monten con los de la parte vecina. `stats.traffic_removed` cuenta los quitados por causa
-  (`vehicles`, `obstacles`, `decks`, `junction`, `carriage`, `border`), y `stats.parked_cars_removed` los
-  autos estacionados que se pisaban entre sí (dos playas dibujadas una sobre otra, una franja junto a una
-  playa) o con un paradero.
-- **Vehículos** (`mapgen/vehicles.py`, para el tránsito y los estacionados). Modelos procedurales con las
-  proporciones de cada segmento: sedán (4,6 m), hatchback (4,05 m), SUV (4,65 m, más alto y despegado),
-  pickup con su caja abierta, taxi, furgón de reparto, camión liviano de caja con cabina sobre el motor y
-  rueda doble, bus urbano de 12 m y moto con conductor. Llevan ruedas con llanta dentro de pasarruedas (la
-  carrocería se corta sobre cada eje y detrás queda un fondo oscuro), parabrisas y ventanas oscuras en un
-  material propio brillante (`CarGlass`), faros, focos traseros, parachoques, espejos y pilares; el bus, su
-  franja de ventanas con parantes, letrero de recorrido y dos puertas del lado de la vereda (a la izquierda
-  donde se conduce por la izquierda). Son unos 290 triángulos por auto (180 con `vehicles.detail: "low"`),
-  copias de un modelo por tipo y color, y se dejan de dibujar a 600 m (`Traffic`) o 450 m (`ParkedCars`). La
-  mezcla es una regla general: proporción base por tipo (`vehicles.mix`), multiplicada por tipo de vía
-  (`vehicles.street`: más taxis en avenidas, menos en pasajes) y por zona de OSM (`vehicles.zones`: en
-  `landuse=commercial`, `retail` e `industrial` hay más furgones, camiones y pickups), con la proporción
-  propia del país donde se conoce (`vehicles.country`: más pickups en Estados Unidos, más motos en el
-  sudeste asiático). Los colores siguen el parque real (un tercio blanco, luego negro, gris y plata, pocos
-  azules y rojos, casi nada de colores vivos; los furgones casi todos blancos). El taxi toma el estilo del
-  país (`vehicles.taxi`: amarillo, negro con techo amarillo, negro, marfil…) y el bus el `colour` de su
-  recorrido en OSM (`bus_e2001a`) o, si no hay, la librea del país (`vehicles.bus`) o una general. Los
-  modelos se llaman `car_sedan_1`, `car_suv_3`, `car_pickup_2`, `car_van_1`, `car_taxi_yellow`, `moto_2`,
-  `truck_4`, `bus_1` o `bus_<color>` (`_izq` con puertas a la izquierda) y se reemplazan con `--models`
-  por modelos propios (`car_sedan_1.glb`, `car_hatch_3.glb`, `car_van_2.glb`…). Donde OSM no anota
-  estacionamiento no aparece ninguno: no se inventan.
-- **Peatones** (`--pedestrians`, apagado por omisión; ver `mapgen/pedestrians.py`). Figuras humanas de
-  pocos triángulos (unos 230): de pie, caminando, con bolso y niño, cada una en seis tenidas con colores
-  por vértice, copiadas con su alto propio (1,55 a 1,85 m los adultos). Caminan a lo largo de las veredas
-  y sendas peatonales; esperan mirando a la calle en los paraderos y a cada lado de los pasos peatonales;
-  se reparten por las plazas (`highway=pedestrian` con `area=yes`, `place=square`) y por los andenes al
-  aire libre, a la altura de su piso. Hay más gente cerca de locales (`shop`, `amenity`), estaciones y
-  paraderos, poca en calles residenciales y ninguna en autopistas, vías férreas, ciclovías, techos ni
-  dentro de edificios; nadie queda sobre un árbol, banca, poste, paradero o auto. Todo es determinista
-  (la suerte sale del `osm_id` y de la posición). La regla `pedestrians` fija el tope total (`max`, 400),
-  el tope por tesela (`per_tile`, 40, en teselas de `tile` = 100 m o del lado de `--tiles`), la
-  probabilidad base por tipo de calle (`streets`) y cuánto atraen el comercio, las estaciones y los
-  paraderos; `"pedestrians": {"enabled": false}` los apaga aunque se pida `--pedestrians`. Van en los
-  nodos `Pedestrians_<silueta>_<tenida>` (material `People`, sin colisión, visibles hasta 160 m) y sus
-  posiciones en `furniture.pedestrians` del `.json` (posición, giro, silueta y lugar); con `--models` se
-  reemplazan por modelos propios (`person_walking_1.glb`, `person_child_2.glb`…). Sin
-  `--instancing` suman unos 10 kB por persona al `.glb`. No tienen que ver con las estatuas de bronce de
-  los monumentos, que siguen siendo `MonumentBronze`.
-- **Tendido eléctrico.** Torres, postes y cables de las líneas `power=line` y `power=minor_line`, con el
-  aspecto que les da su tensión y su país (ver [Tendido eléctrico](#tendido-eléctrico)).
-  Solo hay apoyo donde OSM tiene dibujado un poste o una torre; los postes sueltos sin línea se unen con
-  sus vecinos si están a una distancia corriente y el cable no cruza un edificio. Los datos vienen en una
-  consulta aparte y opcional: si no responde, el mapa se hace igual, sin cables. En las ciudades el
-  tendido rara vez está en OSM: ahí los postes de barrio se deducen (ver *Cableado aéreo de barrio*).
+- **Signs.** Each named shop (a shop point inside a building, or the building itself) gets a sign with
+  that name above its shop window, on the wall facing the street; several shops on the same frontage are
+  placed side by side. A building with shops inside also gets its ground-floor band of shop windows. With
+  `--night-lights` the signs glow. The name is written with a system font if one is available; otherwise,
+  without accents. Names in scripts that need letter shaping (Arabic, Hebrew, Devanagari, Thai…) use
+  `name:en` or `int_name` if they exist; otherwise that shop is left without a sign rather than with a
+  badly written one. Limit: rule `shop_signs.max` (160).
+- **Brand logos.** A shop with `brand:wikidata` (almost every chain in OSM has it, thanks to the Name
+  Suggestion Index) shows the brand's logo on its sign instead of the written name: it is looked up in
+  Wikidata (property P154) and downloaded from Wikimedia Commons, which only stores freely licensed files.
+  The sign takes the logo's proportions, on a white, dark or logo-background panel, whichever fits best.
+  The license and author of each logo are recorded in `attribution` in the `.json`; the trademarks still
+  belong to their owners. With no logo, or with `"shop_signs": {"logos": false}`, the written name returns.
+  Each logo sign is listed in `stats.brand_signs` (brand, position, width, height and facing direction).
+- **Shopping malls and anchor stores.** The mall shows its name or logo in large letters above the
+  entrance canopy, even if OSM draws it as a site with separate buildings. Its anchor stores (department
+  stores, supermarkets, home improvement stores, furniture stores, cinemas) show up on the wall closest to
+  them with a large sign high on the facade, even if they are drawn inside; up to 8 per mall.
+  The same goes for an anchor store in its own building of more than 1,500 m², even if OSM marks it only as
+  a point or an area with no building on top. A large sign only goes on a wall with at least 15 m of clear
+  space in front: if the wall closest to the street faces another building, the name moves to another
+  visible wall.
+- **Pylon signs.** The mall and each large store with its own building get, if there is a front yard or
+  parking lot between the building and the street (12 m or more), a pylon sign with its logo on both sides,
+  on two posts, about 10 m from the nearest main street (not from a parking-lot aisle).
+  `"shop_signs": {"totems": false}` turns them off.
+- **The logo glows at night.** On a dark panel only the letters light up, like illuminated channel
+  letters; a light panel is a lightbox and glows only slightly, so the logo stays readable.
+- **Corporate facades.** A whole building with a single brand (an anchor store with its own building, a
+  chain store that occupies the entire building) gets a band in its logo's color under the eaves, like
+  chain-store facades; the sign goes under the band. With two or more brands there is no band.
+  `"shop_signs": {"brand_bands": false}` turns it off.
+- **Institution logos.** Universities, institutes, schools, hospitals, public buildings, museums and
+  hotels show their owner's logo high on their main building: it is taken from `operator:wikidata`
+  or `wikidata`, and if there is none, Wikidata is searched for the operator or the start of the name
+  («Inacap Santiago Sur» → «Inacap») among items with a logo in the same country; a name that matches two
+  different items is discarded. Up to 30 per map; `"shop_signs": {"institutions": false}` turns them off.
+- **Awnings.** Over some shops, more often over cafés, restaurants, bakeries and greengrocers; plain
+  or striped. Turned off with `"shop_signs": {"awnings": false}`.
+- **Parked cars** (`--parked-cars`, off by default). They go in the parking strips the street has tagged
+  (`parking:left`, `parking:both`…) and in parking lots (`amenity=parking`), arranged in rows. They use the
+  models in `mapgen/vehicles.py` (sedan, hatchback, SUV, pickup, van and a few taxis; see "Vehicles"
+  below), without collision; the rule
+  `parked_cars.occupancy` (0,6) sets what fraction of the spaces is occupied and `parked_cars.max` (500) the
+  limit. Their positions are stored in `furniture.parked_cars` in the `.json`, and with `--models` they are
+  replaced by your own models (`car_sedan_1.glb`, `car_hatch_3.glb`, `car_van_2.glb`…).
+- **Cars along the curb** (with `--parked-cars`). What OSM says about each side takes priority, in both the
+  new scheme (`parking:left/right/both`) and the old one (`parking:lane:*`): `no`, `no_parking`, `no_stopping`
+  or `separate` leave the side empty; `half_on_curb` and `on_curb` put the cars up on the curb or the
+  sidewalk; a tagged strip that doesn't fit next to a facade is parked inside the roadway. Without tags a rule
+  applies: parallel parking, at the edge of the roadway, on `residential`, `living_street`, `unclassified` and
+  `tertiary` streets with a sidewalk and enough width to leave a clear through lane (one row on the driving
+  side if two don't fit); never on expressways, primary or secondary roads, roads over 60 km/h, or on a bike
+  lane or bus lane. There is always 5 m left clear from the corner, from the mouth of an alley or driveway
+  (`highway=service`, `amenity=parking_entrance`), from crosswalks and traffic lights, from fire hydrants and
+  on the bus stop side. Occupancy changes from one block to the next (some sides empty, gaps between cars),
+  always the same for the same `osm_id`. Everything is tuned in `parked_cars.curbside` (see
+  `mapgen/curbside.py`).
+- **Traffic** (`--traffic`, off by default). Cars, vans, buses and trucks in the lanes, taken from the same
+  street graph as `_grafo.json`: each vehicle drives in a lane for its direction, on the side that matches
+  the country (left in the United Kingdom, Japan, India, Australia…; or whatever `driving_side` says on the
+  road), facing the direction of travel and respecting `oneway`. Density follows the road hierarchy
+  (motorway, trunk and primary full; alleys almost empty), buses run where OSM `route=bus` routes pass
+  (separate, optional query), on `busway` and on roads with a bus lane, and trucks on large roads and
+  never with `hgv=no`. Nothing in tunnels, covered passages, roundabouts, parking-lot aisles, or on
+  intersections and crosswalks; at a red light (one of the two phases of each intersection, fixed per
+  intersection) a stopped queue forms before the stop line. A vehicle that would stick out of the drawn
+  roadway is discarded, and if there are cars parked on the roadway the outer lane shifts toward the
+  centerline. They are copies of a few lightweight models (the same as the parked cars, plus buses,
+  trucks and motorcycles, replaceable with `--models`), with a per-tile limit (`traffic.per_tile` per
+  `traffic.tile` m square, or the `--tiles` size) and an overall limit (`traffic.max`). In the `.json`,
+  `furniture.traffic` lists each one with its graph segment (`edge`), direction (`forward`), lane (`lane`,
+  0 is the one closest to the centerline), lateral offset (`offset`, m to the right of the direction of
+  travel), distance in meters from the `from` node (`s`), suggested speed (`speed`, m/s) and whether it is
+  stopped: with that, Godot can keep moving them along the graph.
+  No vehicle overlaps another (see `mapgen/vehicle_boxes.py`): within the same lane the gap grows with the
+  length of the longer of the two (a bus leaves more room than a car; in a queue, little more than the
+  bumper-to-bumper gap); no one ends up inside an intersection or on the other street where two meet at a
+  sharp angle (the intersection zone is lengthened according to the angle); and finally a check with
+  oriented boxes (length, width and height, rotated to the heading) of every vehicle in the scene removes
+  those that touch another one (including from different lanes or streets, in curves and junctions), a
+  parked car, a bus stop, or the slab of a bridge or viaduct deck that comes down to them; a vehicle on a
+  bridge does not collide with one passing underneath. In one part of a map split into parts, or of a
+  corridor, only those that fit entirely are kept, so they don't overlap with those of the neighboring
+  part. `stats.traffic_removed` counts the removed ones by cause (`vehicles`, `obstacles`, `decks`,
+  `junction`, `carriage`, `border`), and `stats.parked_cars_removed` the parked cars that overlapped each
+  other (two parking lots drawn on top of each other, a parking strip next to a parking lot) or a bus stop.
+- **Vehicles** (`mapgen/vehicles.py`, for traffic and parked cars). Procedural models with the
+  proportions of each segment: sedan (4,6 m), hatchback (4,05 m), SUV (4,65 m, taller and with more ground
+  clearance), pickup with an open bed, taxi, delivery van, light box truck with cab-over engine and dual
+  rear wheels, 12 m city bus and motorcycle with rider. They have wheels with rims inside wheel arches (the
+  body is cut out above each axle with a dark backing behind it), windshields and dark windows in their own
+  glossy material (`CarGlass`), headlights, taillights, bumpers, mirrors and pillars; the bus has its band
+  of windows with mullions, a route sign and two doors on the sidewalk side (on the left where traffic
+  drives on the left). They are about 290 triangles per car (180 with `vehicles.detail: "low"`), copies of
+  one model per type and color, and stop being drawn at 600 m (`Traffic`) or 450 m (`ParkedCars`). The
+  mix is a general rule: a base share per type (`vehicles.mix`), multiplied by road type
+  (`vehicles.street`: more taxis on avenues, fewer in alleys) and by OSM zone (`vehicles.zones`: in
+  `landuse=commercial`, `retail` and `industrial` there are more vans, trucks and pickups), with the
+  country's own share where it is known (`vehicles.country`: more pickups in the United States, more
+  motorcycles in Southeast Asia). Colors follow the real vehicle fleet (one third white, then black, gray
+  and silver, a few blue and red, almost no bright colors; vans almost all white). The taxi takes the
+  country's style (`vehicles.taxi`: yellow, black with a yellow roof, black, ivory…) and the bus the
+  `color` of its OSM route (`bus_e2001a`) or, if there is none, the country's livery (`vehicles.bus`) or
+  a generic one. The models are named `car_sedan_1`, `car_suv_3`, `car_pickup_2`, `car_van_1`,
+  `car_taxi_yellow`, `moto_2`, `truck_4`, `bus_1` or `bus_<color>` (`_izq` with doors on the left) and are
+  replaced with `--models` by your own models (`car_sedan_1.glb`, `car_hatch_3.glb`, `car_van_2.glb`…).
+  Where OSM doesn't tag parking, none appear: they are not invented.
+- **Pedestrians** (`--pedestrians`, off by default; see `mapgen/pedestrians.py`). Low-poly human figures
+  (about 230 triangles): standing, walking, with a bag and child, each in six outfits with vertex colors,
+  copied with their own height (1,55 to 1,85 m for adults). They walk along sidewalks and footpaths; they
+  wait facing the street at bus stops and on each side of crosswalks; they are spread across squares
+  (`highway=pedestrian` with `area=yes`, `place=square`) and open-air platforms, at the height of their
+  floor. There are more people near shops (`shop`, `amenity`), stations and bus stops, few on residential
+  streets and none on motorways, railways, bike lanes, roofs or inside buildings; no one stands on a tree,
+  bench, pole, bus stop or car. Everything is deterministic (the randomness comes from the `osm_id` and the
+  position). The `pedestrians` rule sets the overall limit (`max`, 400), the per-tile limit (`per_tile`,
+  40, in tiles of `tile` = 100 m or the `--tiles` size), the base probability per street type (`streets`)
+  and how much shops, stations and bus stops attract people; `"pedestrians": {"enabled": false}` turns
+  them off even if `--pedestrians` is passed. They go in the `Pedestrians_<silueta>_<tenida>` nodes
+  (material `People`, no collision, visible up to 160 m) and their positions in `furniture.pedestrians`
+  in the `.json` (position, rotation, silhouette and place); with `--models` they are replaced by your own
+  models (`person_walking_1.glb`, `person_child_2.glb`…). Without `--instancing` they add about 10 kB per
+  person to the `.glb`. They are unrelated to the bronze statues on monuments, which are still
+  `MonumentBronze`.
+- **Power lines.** Towers, poles and cables of `power=line` and `power=minor_line` lines, with the look
+  given by their voltage and country (see [Power lines](#power-lines)).
+  There is only a support where OSM has drawn a pole or tower; loose poles without a line are joined to
+  their neighbors if they are at a typical spacing and the cable doesn't cross a building. The data comes
+  from a separate, optional query: if it doesn't respond, the map is built anyway, without cables. In
+  cities the power grid is rarely in OSM: there, neighborhood poles are inferred (see *Neighborhood
+  overhead wiring*).
 
-- **Luminarias según la calle** (`mapgen/luminaires.py`). Cada farol tiene un estilo, un modelo compartido
-  por todas sus copias (nodos `Lamps_<Estilo>`): postes de 12 m y brazo largo en autopistas, de 10 m en
-  avenidas, de doble brazo en el bandejón central de las vías dobles, bajos y de brazo corto en las calles de
-  barrio, farolas ornamentales con linterna en centros históricos (cinco o más edificios con `heritage`/`historic` o calles
-  de adoquín cerca), plazas y calles peatonales, y faroles peatonales con la luz en la punta por los senderos
-  de los parques (y los que tienen `lit=yes`). Un nodo `highway=street_lamp` manda con sus etiquetas:
-  `support`/`lamp_mount` (muro, poste de distribución, fundición, pedestal), `light:count` (doble brazo),
-  `height` (se escala la copia), `lamp_type` y `light:method` (sodio, LED…, que dan el color de su luz). Los que
-  pone la regla se separan en proporción al alto (el `lamps` de cada vía vale para `lamps.height`) y se ponen a
-  un lado si la calzada no es más ancha que el alto, en tresbolillo hasta 1,5 veces el alto y enfrentados más
-  allá. Un farol de barrio que queda donde va un poste del cableado aéreo se monta en él: solo el brazo
-  (`LampBrackets_Bracket`), sin poste propio. El `.json` cuenta `lamp_styles` y `lamps_mounted`, y
-  `lights.styles` dice el estilo de cada luz.
+- **Street lights by street type** (`mapgen/luminaires.py`). Each street lamp has a style, a model shared
+  by all its copies (`Lamps_<Estilo>` nodes): 12 m poles with a long arm on motorways, 10 m on avenues,
+  double-arm poles on the central median of dual carriageways, short poles with a short arm on
+  neighborhood streets, ornamental lamp posts with a lantern in historic centers (five or more buildings
+  with `heritage`/`historic` or cobblestone streets nearby), squares and pedestrian streets, and
+  pedestrian lamps with the light at the top along park paths (and those with `lit=yes`). A
+  `highway=street_lamp` node takes priority with its tags: `support`/`lamp_mount` (wall, utility pole,
+  cast iron, pedestal), `light:count` (double arm), `height` (the copy is scaled), `lamp_type` and
+  `light:method` (sodium, LED…, which set the color of its light). Those placed by the rule are spaced in
+  proportion to their height (the `lamps` value of each road applies to `lamps.height`) and placed on one
+  side if the roadway is no wider than the height, staggered up to 1,5 times the height and facing each
+  other beyond that. A neighborhood street lamp that falls where an overhead-wiring pole goes is mounted on
+  it: only the arm (`LampBrackets_Bracket`), without its own pole. The `.json` counts `lamp_styles` and
+  `lamps_mounted`, and `lights.styles` gives the style of each light.
 
-- **Mobiliario menor.** Basureros (`amenity=waste_basket`), estacionamientos de bicicletas
-  (`amenity=bicycle_parking`, con algunas bicicletas según su `capacity`), buzones (`amenity=post_box`,
-  del color del correo del país; rojo si no se conoce) y bebederos (`amenity=drinking_water`), donde OSM
-  los tiene. Como en casi ninguna ciudad están todos los basureros dibujados, se agrega uno junto a cada
-  paradero y a uno de cada dos bancos que no tengan uno a menos de 15 m (`"street_items":
-  {"generated_bins": false}` lo apaga). Consulta aparte y opcional; topes `street_items.max` (600) y
-  `max_bikes` (200). Nodos `WasteBins`, `BikeParking_*`, `PostBoxes` y `DrinkingFountains`.
-  Nada cae sobre un tronco, dentro de un muro ni sobre la calzada: lo que OSM deja en medio de la calle pasa
-  a la vereda más cercana, y un bicicletero se corre a lo largo de la vereda hasta caber, o lleva menos
-  bicicletas (siempre al menos una), y solo va donde el suelo bajo él es casi plano (15 cm de desnivel). En
-  una vereda más angosta que su fondo (1,8 m) no se pone.
+- **Small street furniture.** Trash cans (`amenity=waste_basket`), bicycle parking
+  (`amenity=bicycle_parking`, with some bicycles according to its `capacity`), mailboxes (`amenity=post_box`,
+  in the color of the country's postal service; red if unknown) and drinking fountains
+  (`amenity=drinking_water`), where OSM has them. Since almost no city has all its trash cans mapped, one is
+  added next to each bus stop and to one out of every two benches that doesn't have one within 15 m
+  (`"street_items": {"generated_bins": false}` turns this off). Separate, optional query; limits
+  `street_items.max` (600) and `max_bikes` (200). Nodes `WasteBins`, `BikeParking_*`, `PostBoxes` and
+  `DrinkingFountains`.
+  Nothing lands on a tree trunk, inside a wall or on the roadway: whatever OSM leaves in the middle of the
+  street moves to the nearest sidewalk, and a bike rack slides along the sidewalk until it fits, or holds
+  fewer bicycles (always at least one), and only goes where the ground under it is nearly flat (15 cm of
+  height difference). It is not placed on a sidewalk narrower than its depth (1,8 m).
 
-Todo el mobiliario se apoya en el suelo sin atravesarlo, también al borde de la vereda o en pendiente,
-y vale también para los modelos propios de `--models`. Lo que en la realidad sigue la pendiente, los autos
-y los bicicleteros, se inclina con ella: se ajusta un plano al suelo bajo su planta y se sube lo justo para
-que ninguna rueda quede bajo tierra (con un tope de 35 % de inclinación). Lo que se planta a plomo
-(faroles, postes, semáforos, bancos, basureros, buzones) queda vertical, apoyado en lo más alto del suelo
-bajo lo que lo toca.
+All street furniture rests on the ground without sinking into it, also at the edge of the sidewalk or on a
+slope, and this also applies to your own models from `--models`. Things that follow the slope in real life,
+cars and bike racks, tilt with it: a plane is fitted to the ground under their footprint and they are
+raised just enough that no wheel ends up underground (with a limit of 35 % tilt). Things that are planted
+plumb (street lamps, poles, traffic lights, benches, trash cans, mailboxes) stay vertical, resting on the
+highest point of the ground under what touches it.
 
-![Autos estacionados en una calle empinada de San Francisco, inclinados con ella](docs/pendiente.jpg)
+![Cars parked on a steep street in San Francisco, tilted with it](docs/pendiente.jpg)
 
-  ![Bicicleteros de Ámsterdam junto a los árboles del canal](docs/mobiliario.jpg)
+  ![Bike racks in Amsterdam next to the canal trees](docs/mobiliario.jpg)
 
-Los letreros y toldos van en los nodos `Details_*` (sin colisión, fuera de la vista lejana de los mapas
-por partes), con los materiales `ShopSigns` y `Awnings`; los autos en `ParkedCars_<modelo>_<color>`; los peatones en `Pedestrians_<silueta>_<tenida>`.
+Signs and awnings go in the `Details_*` nodes (no collision, left out of the far view of maps split into
+parts), with the materials `ShopSigns` and `Awnings`; cars in `ParkedCars_<modelo>_<color>`; pedestrians in `Pedestrians_<silueta>_<tenida>`.
 
-### Plazas, canchas y detalles de la calle
+### Squares, sports courts and street details
 
-![Tumbas en filas en un cementerio, cancha de tenis, lomo de toro y poste con el nombre de las calles](docs/detalles.jpg)
+![Rows of graves in a cemetery, a tennis court, a speed bump and a street name sign post](docs/detalles.jpg)
 
-Más cosas que OSM ya anota, con la misma regla en todo el mundo (regla `details`, apagada junto con
-`--no-urban-details`):
+More things that OSM already tags, with the same rule all over the world (rule `details`, turned off along
+with `--no-urban-details`):
 
-- **Playas de estacionamiento** (`amenity=parking`): las líneas de cada puesto, justo donde se estacionan los
-  autos de `--parked-cars`.
-- **Canchas** (`leisure=pitch`): las líneas según `sport` (fútbol, básquetbol, tenis o pádel), con arcos, aros
-  o red, y la carpeta del color de su `surface` (arcilla, cemento, sintética…); una de pasto queda de pasto.
-- **Plazas de juegos** (`leisure=playground`): columpio, resbalín y balancín, uno por cada 70 m² (hasta cuatro).
-- **Cementerios** (`landuse=cemetery`): lápidas y cruces en filas con pasillos, sin entrar a las capillas;
-  tope `details.max_headstones` (3000).
-- **Fuentes** (`amenity=fountain`): pileta de piedra con agua y un surtidor, del tamaño del área si OSM la dibuja.
-- **Monumentos** (`historic=memorial`/`monument`, `tourism=artwork`): estatua sobre pedestal, obelisco,
-  columna, escultura o estela según `memorial` y `artwork_type`. Las placas (`memorial=plaque`) y lo que está
-  dentro de un edificio no se dibujan.
-- **Lomos de toro** (`traffic_calming`): de lado a lado de la calzada, a franjas amarillas y negras.
-- **Pasos a nivel** (`railway=level_crossing`): una cruz de San Andrés a cada lado, antes de los rieles.
-- **Grifos** (`emergency=fire_hydrant`, del color de su `colour`), en la vereda aunque OSM los deje en la calle.
-- **Accesos al metro** (`railway=subway_entrance`): un poste con un cubo azul, con el logo de la red (`network:wikidata` u
-  `operator:wikidata` de la estación o del acceso, logo P154 de Wikidata) en las cuatro caras del cubo y el nombre
-  de la estación más cercana (a 400 m o menos) en una placa bajo él; si el acceso está dentro de un edificio, el
-  nombre va sobre el vano. Los andenes al aire libre llevan una placa con el nombre cada 45 m, legible desde el
-  andén y desde el tren, con el logo al lado (regla `station_signs`). Sin estación con nombre cerca no se inventa
-  ningún nombre.
-- **Nombres de calle**: en cada cruce de dos calles con nombre, un poste en una esquina con dos placas, cada
-  una a lo largo de su calle. Azules por omisión, verdes en Estados Unidos, Canadá y Australia, blancas en
-  el Reino Unido (`street_names` en `country_styles`). Los nombres se escriben sin tildes; uno en otra
-  escritura usa `name:en` o `int_name`, y si no hay, esa esquina queda sin poste.
-- **PARE de Japón**: triángulo rojo con la punta hacia abajo (`stop_shape` en `country_styles`).
-- **Números de casa** (`addr:housenumber` del edificio o de un punto en él): una placa azul con el número
-  a 2,3 m del suelo, en la puerta si OSM la marca en el contorno, o si no en el muro que mira a la calle
-  más cercana (`house_numbers` en `country_styles`: azul, blanca o negra; regla `details.house_numbers`).
-  Nodo `HouseNumbers`; hasta 1500.
-- **Torres y chimeneas** (`man_made`): mástiles y antenas de celosía (a franjas rojas y blancas desde 45 m),
-  chimeneas de ladrillo, estanques de agua elevados, torres de hormigón y astas con su bandera, del alto
-  de `height` o uno típico. Un mástil o un asta sobre un techo plano va arriba del edificio.
-- **Paneles solares** (`generator:source=solar`): en filas inclinadas hacia el sol (al sur en el hemisferio
-  norte, al norte en el sur), sobre los techos planos y en los campos solares. En un techo inclinado no se
-  dibujan.
-- **Escaleras al aire libre** (`highway=steps`): peldaños de unos 16 cm que suben con el terreno, con colisión.
+- **Parking lots** (`amenity=parking`): the lines of each space, exactly where the `--parked-cars` cars
+  park.
+- **Sports courts** (`leisure=pitch`): the lines according to `sport` (soccer, basketball, tennis or padel),
+  with goals, hoops or a net, and the playing surface in the color of its `surface` (clay, concrete,
+  synthetic…); a grass one stays grass.
+- **Playgrounds** (`leisure=playground`): swing, slide and seesaw, one per 70 m² (up to four).
+- **Cemeteries** (`landuse=cemetery`): headstones and crosses in rows with aisles, without going into the
+  chapels; limit `details.max_headstones` (3000).
+- **Fountains** (`amenity=fountain`): stone basin with water and a jet, the size of the area if OSM draws it.
+- **Monuments** (`historic=memorial`/`monument`, `tourism=artwork`): statue on a pedestal, obelisk,
+  column, sculpture or stele according to `memorial` and `artwork_type`. Plaques (`memorial=plaque`) and
+  anything inside a building are not drawn.
+- **Speed bumps** (`traffic_calming`): across the whole roadway, with yellow and black stripes.
+- **Level crossings** (`railway=level_crossing`): a crossbuck on each side, before the tracks.
+- **Fire hydrants** (`emergency=fire_hydrant`, in the color of their `color`), on the sidewalk even if OSM
+  leaves them in the street.
+- **Subway entrances** (`railway=subway_entrance`): a post with a blue cube, with the network's logo
+  (`network:wikidata` or `operator:wikidata` of the station or the entrance, Wikidata logo P154) on the four
+  faces of the cube and the name of the nearest station (400 m or less away) on a plate below it; if the
+  entrance is inside a building, the name goes above the opening. Open-air platforms get a name plate every
+  45 m, readable from the platform and from the train, with the logo next to it (rule `station_signs`).
+  With no named station nearby, no name is invented.
+- **Street names**: at each intersection of two named streets, a post on one corner with two plates, each
+  one along its street. Blue by default, green in the United States, Canada and Australia, white in the
+  United Kingdom (`street_names` in `country_styles`). Names are written without accents; one in another
+  script uses `name:en` or `int_name`, and if there is none, that corner gets no post.
+- **Japanese STOP signs**: red triangle pointing down (`stop_shape` in `country_styles`).
+- **House numbers** (`addr:housenumber` of the building or of a point in it): a blue plate with the number
+  2,3 m above the ground, at the door if OSM marks it on the outline, or otherwise on the wall facing the
+  nearest street (`house_numbers` in `country_styles`: blue, white or black; rule `details.house_numbers`).
+  Node `HouseNumbers`; up to 1500.
+- **Towers and chimneys** (`man_made`): lattice masts and antennas (with red and white stripes from 45 m),
+  brick chimneys, elevated water tanks, concrete towers and flagpoles with their flag, at the height given
+  by `height` or a typical one. A mast or flagpole on a flat roof goes on top of the building.
+- **Solar panels** (`generator:source=solar`): in rows tilted toward the sun (south in the northern
+  hemisphere, north in the southern), on flat roofs and in solar farms. They are not drawn on a pitched
+  roof.
+- **Outdoor stairs** (`highway=steps`): steps about 16 cm high that rise with the terrain, with collision.
 
-Lo que viene de la consulta aparte (lomos, pasos a nivel, grifos, fuentes, monumentos, accesos al metro,
-torres y paneles solares) es
-opcional: si no responde, el mapa se hace igual. Todo va en los nodos `CityDetails-col`, `StreetDetails-col`,
-`Structures-col` (con colisión), `SolarPanels`, `GroundLines`, `Courts-col`, `FountainWater` y `StreetNames`; los árboles, el pasto y el
-mobiliario no se ponen encima.
+What comes from the separate query (speed bumps, level crossings, hydrants, fountains, monuments, subway
+entrances, towers and solar panels) is
+optional: if it doesn't respond, the map is built anyway. Everything goes in the nodes `CityDetails-col`,
+`StreetDetails-col`, `Structures-col` (with collision), `SolarPanels`, `GroundLines`, `Courts-col`,
+`FountainWater` and `StreetNames`; trees, grass and street furniture are not placed on top of them.
 
-### Grafitis y manchas de uso
+### Graffiti and wear stains
 
-Las superficies expuestas llevan desgaste (`mapgen/grime.py`), como calcomanías: cuadriláteros a 3 cm del muro,
-todos con un mismo material semitransparente (`Grime`) y un atlas de pocas variantes dibujado por código.
-**Grafitis**: firmas, letras infladas y piezas abstractas (trazos al azar, sin texto legible, marcas ni
-nombres) a la altura de una persona en galpones, muros ciegos, muros de cierre, muros de viaductos y rampas
-de puentes y pilares; en un medianero, sobre el techo del vecino bajo. Hay más junto a las vías férreas,
-bajo y cerca de los puentes y en zonas industriales (`landuse=industrial|railway`), poco en vivienda y nada
-en edificios emblemáticos o icónicos, templos, patrimonio, oficinas y vidrio ni frente a vitrinas.
-**Manchas**: chorreo y hollín bajo la cornisa y en lo alto de los medianeros, escurrimiento bajo los
-alféizares (donde están de verdad las ventanas de la fachada), tierra salpicada al pie de los muros y hollín
-en pilares y frentes de puentes. Todo sale de la semilla del osm_id (o de la posición, en las estructuras), así
-que el mismo mapa da siempre lo mismo. Va en los nodos `Grime_t*` (baldosas de 128 m que Godot deja de
-dibujar a 260 m y que no dan sombra). Regla `grime`: `enabled`, `graffiti` y `stains` (multiplican la
-densidad) y `max_decals` (tope, 8000).
+Exposed surfaces get wear (`mapgen/grime.py`), as decals: quads 3 cm from the wall, all with the same
+semi-transparent material (`Grime`) and an atlas of a few variants drawn procedurally.
+**Graffiti**: tags, bubble letters and abstract pieces (random strokes, with no readable text, brands or
+names) at person height on warehouses, blank walls, boundary walls, viaduct walls, bridge ramps and
+piers; on a party wall, above the low neighbor's roof. There is more next to railways, under and near
+bridges and in industrial zones (`landuse=industrial|railway`), little in residential areas and none on
+landmark or iconic buildings, temples, heritage buildings, offices and glass, or in front of shop windows.
+**Stains**: streaks and soot under the cornice and at the top of party walls, runoff under the window
+sills (where the facade's windows actually are), splashed dirt at the base of walls and soot on bridge
+piers and fronts. Everything comes from the osm_id seed (or from the position, for structures), so the
+same map always gives the same result. It goes in the `Grime_t*` nodes (128 m tiles that Godot stops
+drawing at 260 m and that cast no shadows). Rule `grime`: `enabled`, `graffiti` and `stains` (they
+multiply the density) and `max_decals` (limit, 8000).
 
-**Desgaste según la edad** (`mapgen/weathering.py`). Cada edificio tiene una edad: la de OSM (`start_date`,
-`building:start_date`, `construction_date`) o, si falta, una plausible según el tipo, el estilo de fachada y la
-altura (torre de vidrio reciente, galpón de ladrillo o templo antiguos) mezclada con la mediana de los vecinos
-con fecha a menos de 200 m; la variación sale del osm_id. El desgaste crece rápido los primeros decenios y luego
-se estanca, y es casi nulo en lo nuevo y en el vidrio. Con él suben la suciedad salpicada en la parte baja (más
-alta en lo viejo), el chorreo bajo cornisas y medianeros, el escurrimiento bajo los alféizares, las manchas de
-humedad al pie y el desteñido del color de vértice del muro (salvo el color visto en fotos, que ya viene gastado).
-El clima (`mapgen/climate.py`) decide el tipo: donde llueve, más regueros y humedad con verdín; donde es seco,
-polvo terroso y más sol que destiñe. No agrega texturas: usa el atlas y el material `Grime`, teñidos por color de
-vértice. `stats.building_ages` cuenta de dónde salió cada edad (`osm`, `vecinos`, `tipo`); se apaga con
-`grime.weathering: false`.
+**Wear by age** (`mapgen/weathering.py`). Each building has an age: the one from OSM (`start_date`,
+`building:start_date`, `construction_date`) or, if missing, a plausible one based on the type, facade style
+and height (recent glass tower, old brick warehouse or temple) blended with the median of neighbors that
+have a date within 200 m; the variation comes from the osm_id. Wear grows quickly in the first decades and
+then levels off, and is almost zero on new buildings and on glass. With it, the following increase: the
+splashed dirt on the lower part (higher on old buildings), the streaks under cornices and party walls, the
+runoff under window sills, the damp stains at the base and the fading of the wall's vertex color (except
+for color seen in photos, which already comes weathered).
+The climate (`mapgen/climate.py`) decides the kind: where it rains, more streaks and damp with green
+algae; where it is dry, earthy dust and more sun-fading. It adds no textures: it uses the atlas and the
+`Grime` material, tinted by vertex color. `stats.building_ages` counts where each age came from (`osm`,
+`vecinos`, `tipo`); turned off with `grime.weathering: false`.
 
-## Color de fachadas desde fotos
+## Facade color from photos
 
-La herramienta busca fotos a nivel de calle alrededor del punto, calcula qué edificio aparece en cada
-parte de cada foto y toma de ahí el color del muro, descartando cielo, vegetación, ventanas y sombras.
-Donde no hay fotos ni `building:colour`, el color sale de `mapgen/wallcolour.py`: el tono del material a la
-vista si OSM lo dice (`building:material` o `building:facade:material` = `adobe`, `stone`, `sandstone`,
-`limestone`, `granite`, `marble`…); si no, una paleta regional según el clima (pasteles en el trópico, blancos y
-ocres en el Mediterráneo y el desierto, rojos y amarillos de tierra en el norte frío, grises y cremas en clima
-templado), inclinada hacia lo cálido o lo neutro según el tono de los techos del barrio en la imagen satelital.
-Dos edificios contiguos nunca toman el mismo color de la paleta, mientras que los bloques de un mismo conjunto
-(mismo tipo, planta, alto y década de `start_date`, a menos de 22 m) comparten color con muy poca variación; lo
-antiguo sale algo más oscuro y lo nuevo algo más claro. Todo es determinista por `osm_id`. El vidrio, el
-ladrillo, el hormigón, el metal, la madera y los edificios emblemáticos con foto conservan su color. Con la regla
-`buildings.colours_by_region: false` se vuelve a la paleta neutra de antes. Si el color visto es el de un
-ladrillo a la vista (rojo, anaranjado o café de saturación y luz medias) y OSM no dice el material, la
-fachada se dibuja de ladrillo (`stats.brick_from_photos`).
+The tool looks for street-level photos around the point, works out which building appears in each part
+of each photo and takes the wall color from there, discarding sky, vegetation, windows and shadows.
+Where there are no photos and no `building:color`, the color comes from `mapgen/wallcolour.py`: the tone
+of the exposed material if OSM states it (`building:material` or `building:facade:material` = `adobe`,
+`stone`, `sandstone`, `limestone`, `granite`, `marble`…); otherwise, a regional palette based on the
+climate (pastels in the tropics, whites and ochres in the Mediterranean and the desert, earthy reds and
+yellows in the cold north, grays and creams in temperate climates), shifted toward warm or neutral
+according to the tone of the neighborhood's roofs in the satellite image.
+Two adjacent buildings never get the same palette color, while blocks of the same complex (same type,
+footprint, height and `start_date` decade, within 22 m) share a color with very little variation; older
+buildings come out somewhat darker and newer ones somewhat lighter. Everything is deterministic per
+`osm_id`. Glass, brick, concrete, metal, wood and landmark buildings with a photo keep their color. With
+the rule `buildings.colors_by_region: false` you get the old neutral palette back. If the color seen is
+that of exposed brick (red, orange or brown with medium saturation and lightness) and OSM doesn't state
+the material, the facade is drawn as brick (`stats.brick_from_photos`).
 
-Lo que ni OSM ni las fotos dicen se puede fijar a mano, objeto por objeto, con la regla `tags` en el
-archivo de `--rules`. Por ejemplo, el campus de Inacap en Camino Agrícola:
+Anything that neither OSM nor the photos say can be set by hand, object by object, with the `tags` rule in
+the `--rules` file. For example, the Inacap campus on Camino Agrícola:
 
 ```json
 {"tags": {"way/39611831": {"building:material": "brick"}}}
 ```
 
-Sirve para cualquier etiqueta (`height`, `roof:shape`, `building:colour`…); un valor vacío la borra. Si
-el objeto es un recinto y no un edificio (un campus, un hospital, un centro comercial), sus etiquetas
-`building:*` y `roof:*` pasan a cada edificio de adentro que no diga otra cosa en OSM. Lo
-mejor a la larga es agregarlo en OpenStreetMap, donde le sirve a todos.
+It works for any tag (`height`, `roof:shape`, `building:color`…); an empty value deletes it. If the
+object is a site and not a building (a campus, a hospital, a shopping mall), its `building:*` and `roof:*`
+tags are passed on to each building inside that doesn't say otherwise in OSM. The
+best long-term fix is to add it to OpenStreetMap, where it helps everyone.
 
-- **Panoramax** se usa siempre; es abierto y no pide clave. Su cobertura es muy dispareja: buena en Francia y parte de Europa, escasa en casi todo el resto.
-- **Mapillary** tiene mucha más cobertura. Crea un token gratuito en
-  [mapillary.com/dashboard/developers](https://www.mapillary.com/dashboard/developers) y pásalo con
-  `--mapillary-token`, en la variable `MAPILLARY_TOKEN` o en el campo «Fotos de Mapillary» de la interfaz.
-  La herramienta no trae ningún token: cada persona usa el suyo. No se escribe en el `.glb` ni en el
-  `.json`; la interfaz lo guarda en el navegador solo si marcas «Recordarlo».
+- **Panoramax** is always used; it is open and needs no key. Its coverage is very uneven: good in France and parts of Europe, sparse almost everywhere else.
+- **Mapillary** has much more coverage. Create a free token at
+  [mapillary.com/dashboard/developers](https://www.mapillary.com/dashboard/developers) and pass it with
+  `--mapillary-token`, in the `MAPILLARY_TOKEN` variable or in the «Fotos de Mapillary» field of the interface.
+  The tool doesn't ship with any token: each person uses their own. It is not written to the `.glb` or the
+  `.json`; the interface stores it in the browser only if you check «Recordarlo».
 
-De las fotos (de cualquiera de las dos fuentes) sale, además del color, lo que se ve en una columna
-vertical de cada fachada:
+From the photos (from either source) the tool gets, in addition to the color, what is visible in a
+vertical column of each facade:
 
-- **Pisos:** el ritmo de ventanas y antepechos sobre la planta baja da la altura de piso (entre 2,6 y
-  4,5 m). Si OSM no trae `building:levels`, la fachada se dibuja con esa altura (`levels_from_photos`).
-- **Ventanas:** la fracción de la fachada que es hueco o vidrio elige el tipo de ventana de una vivienda:
-  mucha, ventanas apaisadas; poca, verticales chicas (`windows_from_photos`).
-- **Letreros:** el color saturado que domina entre 2,6 y 4,6 m, el letrero de la planta baja, pinta el
-  letrero de los locales sin logo de ese edificio, con letras blancas o negras según se lean mejor.
+- **Floors:** the rhythm of windows and spandrels above the ground floor gives the floor height (between
+  2,6 and 4,5 m). If OSM has no `building:levels`, the facade is drawn with that height (`levels_from_photos`).
+- **Windows:** the fraction of the facade that is opening or glass chooses the window type for a home:
+  a lot, wide horizontal windows; little, small vertical ones (`windows_from_photos`).
+- **Signs:** the dominant saturated color between 2,6 and 4,6 m, the ground-floor sign, colors the
+  sign of that building's shops that have no logo, with white or black letters, whichever reads better.
 
-## Suelo y techos de catálogo
+## Catalog ground and roofs
 
-La foto satelital trae pegado todo lo que había ese día: copas de árboles, autos, sombras, edificios
-inclinados. Por eso **no se usa como textura**. Se usa como referencia, y el suelo se pinta con
-texturas propias:
+The satellite photo has everything that was there that day baked in: tree canopies, cars, shadows,
+leaning buildings. That is why **it is not used as a texture**. It is used as a reference, and the ground
+is painted with its own textures:
 
-1. Si OpenStreetMap dice qué hay (un parque, una playa, una plaza, un cultivo, un estacionamiento), eso manda.
-2. Si no, se mira la imagen alrededor de cada punto, ignorando edificios, calles, agua y sombras:
-   verde es pasto, tonos cálidos son tierra o arena, gris es pavimento en ciudad y roca fuera de ella.
-3. Donde la imagen no deja ver el suelo, se usa el más cercano; y si no hay ninguno, pavimento en ciudad
-   o el suelo más común del área en el campo.
+1. If OpenStreetMap says what is there (a park, a beach, a square, a crop field, a parking lot), that takes priority.
+2. If not, the image is examined around each point, ignoring buildings, streets, water and shadows:
+   green is grass, warm tones are dirt or sand, gray is pavement in the city and rock outside it.
+3. Where the image doesn't show the ground, the nearest one is used; and if there is none, pavement in the
+   city or the most common ground in the area in the countryside.
 
-Cada suelo natural toma además el **tono del lugar** (pasto amarillento en zonas secas, tierra rojiza
-donde lo es), sacado del color medio de la imagen, no de sus píxeles. Con los techos pasa lo mismo: el
-tipo (tejas, metal, pizarra, plano) sale de `roof:material` o del color visto desde arriba, y la textura
-es de catálogo.
+Each natural ground type also takes on the **local tone** (yellowish grass in dry areas, reddish dirt
+where it is reddish), taken from the average color of the image, not from its pixels. The same goes for
+roofs: the type (tiles, metal, slate, flat) comes from `roof:material` or from the color seen from above,
+and the texture comes from the catalog.
 
-### Materiales con relieve
+### Materials with relief
 
-Por omisión (`--ground tiled`) el suelo no es una imagen estirada sobre el terreno: cada tipo de suelo es
-un **material que se repite** cada 2 m aproximadamente, con color, relieve (mapa de normales) y
-rugosidad. Así se ve nítido aunque la cámara esté a la altura de una persona, y el archivo no crece con
-el tamaño del mapa. El suelo más común de cada baldosa cubre todo el terreno y los demás van encima
-como parches (`Ground_x_y`). Techos, calzadas, veredas y hormigón usan materiales del mismo tipo.
+By default (`--ground tiled`) the ground is not an image stretched over the terrain: each ground type is
+a **repeating material** every 2 m or so, with color, relief (normal map) and roughness. That way it looks
+sharp even with the camera at human height, and the file doesn't grow with the size of the map. The most
+common ground in each tile covers the whole terrain and the others go on top as patches (`Ground_x_y`).
+Roofs, roadways, sidewalks and concrete use materials of the same kind.
 
-Las texturas son de [Poly Haven](https://polyhaven.com) y [ambientCG](https://ambientcg.com), ambas con
-licencia CC0 (se pueden redistribuir sin condiciones). Se bajan la primera vez y quedan en la caché.
-Sin conexión, o con `--no-download-textures`, se usan las texturas generadas por la propia herramienta.
+The textures come from [Poly Haven](https://polyhaven.com) and [ambientCG](https://ambientcg.com), both
+under the CC0 license (they can be redistributed without conditions). They are downloaded the first time
+and kept in the cache. Offline, or with `--no-download-textures`, the textures generated by the tool
+itself are used.
 
-Para usar las tuyas, pasa una carpeta con `--textures`. Cada material busca `nombre.jpg` (o `.png`),
-y opcionalmente `nombre_normal.jpg` y `nombre_orm.jpg` (oclusión en rojo, rugosidad en verde, metal en
-azul). Los nombres son: `grass`, `forest`, `scrub`, `farmland`, `dirt`, `sand`, `rock`, `gravel`,
+To use your own, pass a folder with `--textures`. Each material looks for `nombre.jpg` (or `.png`),
+and optionally `nombre_normal.jpg` and `nombre_orm.jpg` (occlusion in red, roughness in green, metal in
+blue). The names are: `grass`, `forest`, `scrub`, `farmland`, `dirt`, `sand`, `rock`, `gravel`,
 `paved`, `concrete`, `snow`, `asphalt`, `sidewalk`, `roof_tiles`, `roof_slate`, `roof_metal`,
-`roof_flat`, `container_steel` (contenedores) y `ship_paint` (barcos y grúas). Un archivo `sizes.json` (`{"grass": 3.0}`) indica cuántos metros cubre cada una.
+`roof_flat`, `container_steel` (shipping containers) and `ship_paint` (ships and cranes). A `sizes.json` file (`{"grass": 3.0}`) states how many meters each one covers.
 
-`--ground catalog` vuelve a la versión anterior: una imagen pintada por baldosa, con transiciones más
-suaves entre suelos pero borrosa de cerca.
+`--ground catalog` goes back to the previous version: one painted image per tile, with smoother
+transitions between ground types but blurry up close.
 
-El `.json` informa qué proporción del suelo a la vista quedó con cada material (`ground.surfaces`). Como
-la imagen ya no va dentro del modelo, el archivo no redistribuye fotos satelitales. Si prefieres el
-resultado anterior, `--ground satellite` (o la casilla «Foto satelital» en la interfaz) lo recupera.
+The `.json` reports what share of the visible ground ended up with each material (`ground.surfaces`).
+Since the image no longer goes inside the model, the file doesn't redistribute satellite photos. If you
+prefer the previous result, `--ground satellite` (or the «Foto satelital» checkbox in the interface)
+brings it back.
 
-## En cualquier país
+## In any country
 
-![Westminster en Londres y la isla de la Cité en París](docs/mundo.jpg)
+![Westminster in London and the Île de la Cité in Paris](docs/mundo.jpg)
 
-- **Lado de conducción.** Se deduce del país del punto elegido (Reino Unido, Japón, India, Australia y
-  otros circulan por la izquierda), y decide dónde van semáforos y paraderos. Se puede fijar con la regla `driving_side`.
-- **Nombres en cualquier idioma y alfabeto.** Los edificios emblemáticos se emparejan con Wikidata
-  comparando todos sus nombres (`name`, `name:en`, `name:ja`…), con o sin acentos.
-- **Medidas.** Se entienden alturas y anchos en metros o en pies.
-- **Calidad según el lugar.** El resultado depende de cuánto detalle tenga OpenStreetMap ahí: en una ciudad
-  europea o japonesa hay alturas, techos y árboles; en una zona poco mapeada habrá calles y pocos edificios,
-  y el suelo saldrá casi entero de la lectura de la imagen.
+- **Driving side.** It is inferred from the country of the chosen point (the United Kingdom, Japan, India,
+  Australia and others drive on the left), and it decides where traffic lights and bus stops go. It can be
+  set with the `driving_side` rule.
+- **Names in any language and script.** Landmark buildings are matched with Wikidata by comparing all
+  their names (`name`, `name:en`, `name:ja`…), with or without accents.
+- **Units.** Heights and widths are understood in meters or in feet.
+- **Quality depends on the place.** The result depends on how much detail OpenStreetMap has there: in a
+  European or Japanese city there are heights, roofs and trees; in a poorly mapped area there will be
+  streets and few buildings, and the ground will come almost entirely from reading the image.
 
-## Donde OpenStreetMap tiene pocos datos
+## Where OpenStreetMap has little data
 
-En muchas zonas rurales OSM solo trae los caminos. Para que el modelo no salga vacío, lo que falta se completa así:
+In many rural areas OSM only has the roads. So that the model doesn't come out empty, what is missing is filled in like this:
 
-- **Edificios:** se consultan las plantas del catálogo abierto *Global ML Building Footprints* (más de mil
-  millones de edificios de todo el mundo, detectados automáticamente en imágenes aéreas). Solo se agregan
-  las que no coinciden con un edificio de OSM. Las pequeñas se tratan como casas, con techo a cuatro aguas.
-- **Árboles:** las copas se reconocen en la imagen (verde oscuro y rugoso, frente al pasto, que es liso)
-  y se planta un árbol cada 7 m dentro de ellas (9 m en ciudad). La especie por omisión depende de la
-  latitud: palmeras solo en zonas cálidas y más coníferas lejos del ecuador.
-- **Caminos:** fuera de la ciudad, un camino menor sin etiqueta `surface` se mira en la imagen; si se ve
-  claro o terroso queda de ripio, sin demarcación.
-- **Entorno rural:** sin veredas ni faroles salvo que OSM los indique (`sidewalk`, `lit=yes`), y el suelo
-  sin datos no se asume pavimento. El entorno se deduce de cuánto hay construido; se puede fijar con la regla `context`.
+- **Buildings:** footprints are queried from the open *Global ML Building Footprints* catalog (more than a
+  billion buildings worldwide, detected automatically in aerial imagery). Only those that don't overlap an
+  OSM building are added. Small ones are treated as houses, with a hip roof.
+- **Trees:** canopies are recognized in the image (dark, rough green, versus grass, which is smooth)
+  and a tree is planted every 7 m inside them (9 m in the city). The default species depends on the
+  latitude: palm trees only in warm areas and more conifers far from the equator.
+- **Roads:** outside the city, a minor road without a `surface` tag is checked in the image; if it looks
+  light or earthy it becomes gravel, without road markings.
+- **Rural surroundings:** no sidewalks or street lamps unless OSM indicates them (`sidewalk`, `lit=yes`),
+  and ground without data is not assumed to be pavement. The setting is inferred from how much is built
+  up; it can be set with the `context` rule.
 
-![Zona rural de Chiloé: imagen de referencia y modelo generado](docs/rural.jpg)
+![Rural area of Chiloé: reference image and generated model](docs/rural.jpg)
 
-A la izquierda, la imagen que se usó como referencia; a la derecha, el modelo. En OSM esta zona solo tenía
-los tres caminos: las 22 casas salieron del catálogo de huellas y los 2.843 árboles, de la lectura de la imagen.
+On the left, the image used as a reference; on the right, the model. In OSM this area only had the
+three roads: the 22 houses came from the footprint catalog and the 2.843 trees from reading the image.
 
-## Edificios emblemáticos
+## Landmark buildings
 
-Los edificios que la gente reconoce se tratan aparte. La herramienta los detecta por sus etiquetas de
-OpenStreetMap (y por el recinto que los contiene: todo lo que está dentro de un hospital, un campus,
-un aeropuerto o un puerto hereda el tipo) y les da:
+Buildings that people recognize are handled separately. The tool detects them by their OpenStreetMap
+tags (and by the site that contains them: everything inside a hospital, a campus, an airport or a port
+inherits the type) and gives them:
 
-| Tipo | Fachada |
+| Type | Facade |
 |---|---|
-| Templos, edificios cívicos, museos y patrimonio | Piedra con ventanas en arco y cornisas |
-| Hospitales y educación | Institucional, con franjas de ventanas |
-| Centros comerciales y supermercados | Muros ciegos con vitrinas en la planta baja |
-| Terminales, estaciones y hoteles | Vidrio y paneles |
-| Puertos y hangares | Industrial |
+| Temples, civic buildings, museums and heritage buildings | Stone with arched windows and cornices |
+| Hospitals and education | Institutional, with bands of windows |
+| Shopping malls and supermarkets | Blank walls with shop windows on the ground floor |
+| Terminals, stations and hotels | Glass and panels |
+| Ports and hangars | Industrial |
 
-Además busca cada edificio en **Wikidata**, por su etiqueta `wikidata` o, si no la tiene, por nombre y
-cercanía (hasta 250 m). De la ficha salen la altura y los pisos cuando OSM no los trae, el material
-(ladrillo, piedra, vidrio…), el estilo arquitectónico y una **foto de referencia** de Wikimedia Commons.
-De esa foto se toma el color de la fachada, siempre que sea una foto exterior de día. El orden de
-confianza para el color es: etiqueta de OSM, foto de referencia, fotos de calle, paleta.
-La altura de Wikidata se lee normalizada (en metros aunque se haya cargado en pies).
+It also looks up each building in **Wikidata**, by its `wikidata` tag or, if it doesn't have one, by
+name and proximity (up to 250 m). From the entry it gets the height and number of floors when OSM
+doesn't have them, the material (brick, stone, glass…), the architectural style and a **reference
+photo** from Wikimedia Commons. The facade color is taken from that photo, as long as it is an exterior
+daytime photo. The order of trust for color is: OSM tag, reference photo, street photos, palette.
+The Wikidata height is read normalized (in meters even if it was entered in feet).
 
-**Qué le falta a cada uno.** En el `.json`, cada edificio de `landmarks` trae `missing` (lo que no se
-supo: altura, material, color, forma del techo, enlace a Wikidata, con la etiqueta de OSM que lo diría),
-`data_score` (de 0 a 1) y `edit_url`, que abre el editor de OpenStreetMap justo ahí. Agregar esos datos
-en OSM mejora el mapa de todos, y la próxima generación ya los usa. Las `notes` avisan cuántos están
-incompletos.
+**What each one is missing.** In the `.json`, each building in `landmarks` has `missing` (what wasn't
+known: height, material, color, roof shape, Wikidata link, with the OSM tag that would provide it),
+`data_score` (from 0 to 1) and `edit_url`, which opens the OpenStreetMap editor right there. Adding that
+data to OSM improves the map for everyone, and the next generation already uses it. The `notes` say how
+many are incomplete.
 
-![Centro histórico: fachadas de piedra en los edificios patrimoniales y vidrio en las torres](docs/emblematicos.jpg)
+![Historic center: stone facades on heritage buildings and glass on the towers](docs/emblematicos.jpg)
 
-Los **techos** dejan de ser siempre planos: se respeta `roof:shape` de OSM (dos aguas, cuatro aguas,
-pirámide, cúpula, bóveda, un agua, mansarda, holandés...), con `roof:height`, `roof:levels` y `roof:angle`, y, donde falta, una
-regla por tipo (`buildings.default_roofs`): iglesias a dos aguas, casas a cuatro aguas. Plantas muy
-grandes, muy altas o muy irregulares quedan planas. Los techos de aguas rectas se construyen como planos
-exactos sobre el rectángulo que envuelve la planta (dos triángulos por agua en una casa rectangular);
-si la planta es demasiado irregular para eso, se vuelve al método general o al techo plano.
+**Roofs** are no longer always flat: OSM's `roof:shape` is respected (gabled, hipped, pyramidal, dome,
+barrel vault, skillion, mansard, half-hipped...), with `roof:height`, `roof:levels` and `roof:angle`,
+and, where missing, a rule per type (`buildings.default_roofs`): churches gabled, houses hipped. Very
+large, very tall or very irregular footprints stay flat. Roofs with straight slopes are built as exact
+planes over the rectangle that encloses the footprint (two triangles per slope on a rectangular house);
+if the footprint is too irregular for that, it falls back to the general method or to a flat roof.
 
-Además:
+Also:
 
-- **Casas sin tipo.** Un edificio `building=yes` chico y bajo se trata como casa (techo inclinado) fuera
-  de la ciudad; dentro de ella, solo si desde arriba se ve un techo de tejas.
-- **El techo normal depende del clima** (ver [Vegetación según el clima](#vegetación-según-el-clima)):
-  plano en el desierto cálido, a dos aguas y más empinado donde nieva, a cuatro aguas y más tendido en el
-  trópico. Se desactiva con la regla `buildings.roofs_by_climate: false`.
-- **Techos variados** (`mapgen/roofs.py`). También se arman la mansarda (`mansard`), el holandés
-  (`half-hipped`), el de granero (`gambrel`) y el de cumbrera corrida (`saltbox`), como mínimo de varios
-  planos exactos; `roof:orientation=across` y `roof:direction` giran la cumbrera (y en un techo de un agua
-  dejan el lado bajo hacia donde mira). `roof:material` elige teja, calamina/zinc (`metal`, `tin`, `zinc`,
-  fibrocemento), pizarra, tejuela asfáltica (`asphalt_shingle`, o `asphalt` en un techo inclinado), losa de
-  hormigón, membrana, paja, vidrio o techo verde, y `roof:colour` el color. Si OSM no dice nada, cada casa
-  (con semilla por `osm_id`) varía la forma que da la regla (dos o cuatro aguas, holandés, pirámide si es
-  cuadrada, un agua si es un anexo chico, granero en climas fríos); las naves y galpones de hasta 2.500 m²
-  pueden ser de dos aguas bajas o de bóveda. El material sale del tono que se ve desde arriba (rojizo: teja;
-  gris claro parejo: zinc; oscuro: tejuela o pizarra; losa plana clara: hormigón), del tamaño (las naves
-  grandes y los galpones nunca llevan teja) y, sin imagen, del clima, con un color típico del material. La
-  pendiente sigue al material: baja en el zinc, más empinada en la pizarra, la tejuela y la paja. Las
-  texturas nuevas (tejuela, losa, paja, vidrio; la calamina con relieve) son un material por tipo, compartido
-  por todos los edificios. Los techos de iconos, hitos y techos sueltos no cambian de forma.
-- **Partes elevadas.** `min_height` y `building:min_level` levantan la parte y se cierra por abajo.
-- **Zócalo comercial.** Si el edificio trae `shop=*`, es `retail`, `commercial` o `supermarket`, o tiene un
-  restaurante, café, banco u hotel, su primer piso lleva vitrinas con letrero. También vale un punto de
-  comercio dibujado dentro del edificio, cuando la consulta de OSM los incluye.
-- **Detalles de techo.** Pretil en los techos planos, y cajas de equipos (y la sala de ascensores en los
-  altos) sobre los techos planos grandes: 10 triángulos por caja.
+- **Untyped houses.** A small, low `building=yes` building is treated as a house (pitched roof) outside
+  the city; inside it, only if a tiled roof is visible from above.
+- **The default roof depends on the climate** (see [Vegetation by climate](#vegetation-by-climate)):
+  flat in hot deserts, gabled and steeper where it snows, hipped and shallower in the tropics. Disabled
+  with the rule `buildings.roofs_by_climate: false`.
+- **Varied roofs** (`mapgen/roofs.py`). Mansard (`mansard`), half-hipped (`half-hipped`), gambrel
+  (`gambrel`) and saltbox (`saltbox`) roofs are also built, as a minimal set of exact planes;
+  `roof:orientation=across` and `roof:direction` rotate the ridge (and on a skillion roof they set which
+  way the low side faces). `roof:material` chooses tile, corrugated metal/zinc (`metal`, `tin`, `zinc`,
+  fiber cement), slate, asphalt shingle (`asphalt_shingle`, or `asphalt` on a pitched roof), concrete
+  slab, membrane, thatch, glass or green roof, and `roof:color` the color. If OSM says nothing, each
+  house (seeded by `osm_id`) varies the shape the rule gives (gabled or hipped, half-hipped, pyramidal if
+  square, skillion if it is a small annex, gambrel in cold climates); industrial buildings and warehouses
+  up to 2.500 m² can be low gabled or barrel vaulted. The material comes from the tone seen from above
+  (reddish: tile; even light gray: zinc; dark: shingle or slate; light flat slab: concrete), from the size
+  (large industrial buildings and warehouses never get tile) and, with no image, from the climate, with a
+  typical color for the material. The pitch follows the material: low for zinc, steeper for slate,
+  shingle and thatch. The new textures (shingle, slab, thatch, glass; corrugated metal with relief) are
+  one material per type, shared by all buildings. Roofs of icons, landmarks and standalone roofs don't
+  change shape.
+- **Raised parts.** `min_height` and `building:min_level` lift the part and it is closed off underneath.
+- **Commercial ground floor.** If the building has `shop=*`, is `retail`, `commercial` or `supermarket`,
+  or has a restaurant, café, bank or hotel, its first floor gets shop windows with signs. A shop point
+  drawn inside the building also counts, when the OSM query includes them.
+- **Roof details.** Parapet on flat roofs, and equipment boxes (and the elevator machine room on tall
+  buildings) on large flat roofs: 10 triangles per box.
 
-![Techos a dos y cuatro aguas, pretiles, equipos de techo y vitrinas](docs/techos.jpg)
+![Gabled and hipped roofs, parapets, rooftop equipment and shop windows](docs/techos.jpg)
 
-Todo lo de esta lista se quita con `--no-roof-details`. Los edificios emblemáticos no reciben pretil ni equipos.
+Everything in this list is removed with `--no-roof-details`. Landmark buildings get no parapet or equipment.
 
-### Iglesias, mezquitas, rascacielos, malls y monumentos
+### Churches, mosques, skyscrapers, malls and monuments
 
-Además del material y el color, cada edificio icónico recibe las piezas que lo hacen reconocible, por
-reglas que sirven en cualquier país (detalle en [docs/reglas.md](docs/reglas.md#edificios-icónicos-buildingsiconic)):
+Besides material and color, each iconic building gets the pieces that make it recognizable, through
+rules that work in any country (details in [docs/reglas.md](docs/reglas.md#edificios-icónicos-buildingsiconic)):
 
-- **Templos.** Campanarios con vanos y remate según el estilo (aguja gótica, cúpula barroca, bulbo
-  ortodoxo), cúpula sobre el crucero, portal y rosetón; mezquitas con cúpula sobre tambor y minaretes;
-  pagodas y aleros en Asia oriental; shikhara en los templos hindúes. Si OSM ya dibuja la torre, se usa esa
-  y recibe los vanos del campanario y su remate.
-  Una iglesia de planta redonda o muy irregular (circular, octogonal, en cruz muy abierta), que no tiene
-  nave que seguir, lleva el campanario en el contorno del lado de la calle, medio metido en el muro.
-  Las cúpulas y bulbos (`roof:shape=dome` u `onion`) sobre una planta redonda, típicamente una parte
-  de edificio dibujada en OSM, se dibujan como sólidos de revolución, lisos, y el bulbo ensanchado sobre
-  su base como uno de verdad, con pináculo.
-- **Rascacielos.** Retranqueos, vestíbulo de doble altura, aguja, antena o helipuerto, y una corona
-  iluminada de noche.
-- **Centros comerciales.** Marquesina y acceso vidriado hacia la calle, el nombre en grande, bolardos,
-  claraboyas o estacionamiento en el techo. Los mercados cubiertos llevan techo metálico con linterna vidriada.
-  Los estadios (`leisure=stadium`, `building=stadium`/`grandstand`) llevan graderías en pendiente hacia la cancha,
-  filas de asientos y torres de iluminación: 4 en las esquinas, 6 desde 15.000 espectadores y 8 desde 40.000
-  (`capacity`; sin ese dato, según el tamaño de las graderías). Con `covered=yes` las graderías llevan techo
-  sobre pilares; con `covered=partial`, solo las de los costados largos.
-- **Monumentos.** Estatuas con brazos y piernas, estatuas ecuestres, obeliscos y columnas sobre gradas,
-  con placa de bronce, cadenas y focos que los iluminan de noche. Las estatuas colosales van a su altura
-  sobre el edificio que les sirve de pedestal. Los arcos de triunfo tienen su vano.
-- **Torres de vidrio.** Si OSM dibuja la punta como un techo inclinado muy alto, se ve como fachada.
+- **Temples.** Bell towers with openings and a top according to the style (Gothic spire, Baroque dome,
+  Orthodox onion dome), a dome over the crossing, portal and rose window; mosques with a dome on a drum
+  and minarets; pagodas and eaves in East Asia; shikhara on Hindu temples. If OSM already draws the tower,
+  that one is used and it gets the bell tower openings and its top.
+  A church with a round or very irregular footprint (circular, octagonal, a very open cross), which has
+  no nave to follow, gets its bell tower on the outline on the street side, half set into the wall.
+  Domes and onion domes (`roof:shape=dome` or `onion`) on a round footprint, typically a building part
+  drawn in OSM, are drawn as smooth solids of revolution, and the onion dome bulges out over its base like
+  a real one, with a pinnacle.
+- **Skyscrapers.** Setbacks, double-height lobby, spire, antenna or helipad, and a crown lit up at night.
+- **Shopping malls.** Entrance canopy and glazed entrance facing the street, the name in large letters,
+  bollards, skylights or rooftop parking. Covered markets get a metal roof with a glazed lantern.
+  Stadiums (`leisure=stadium`, `building=stadium`/`grandstand`) get stands sloping toward the field,
+  rows of seats and floodlight towers: 4 at the corners, 6 from 15.000 spectators and 8 from 40.000
+  (`capacity`; without that data, based on the size of the stands). With `covered=yes` the stands get a
+  roof on columns; with `covered=partial`, only those on the long sides.
+- **Monuments.** Statues with arms and legs, equestrian statues, obelisks and columns on steps,
+  with a bronze plaque, chains and spotlights that light them up at night. Colossal statues stand at
+  their height on top of the building that serves as their pedestal. Triumphal arches have their opening.
+- **Glass towers.** If OSM draws the top as a very tall pitched roof, it looks like facade.
 
-![Mezquita en El Cairo, rascacielos con retranqueos en Nueva York, catedral en Mumbai y monumentos](docs/iconicos.jpg)
+![Mosque in Cairo, skyscrapers with setbacks in New York, cathedral in Mumbai and monuments](docs/iconicos.jpg)
 
-`stats.iconic_buildings` en el `.json` lista cada uno con su tipo, estilo y piezas.
+`stats.iconic_buildings` in the `.json` lists each one with its type, style and pieces.
 
-El `.json` lista cada edificio emblemático con su enlace a la foto y a la categoría de Commons con más
-fotos, pensado para quien quiera reemplazarlo después por un modelo hecho a mano. Con `--save-references`
-las fotos quedan además en una carpeta junto al modelo; cada una tiene su propia licencia y autor.
+The `.json` lists each landmark building with its link to the photo and to the Commons category with the
+most photos, intended for anyone who wants to replace it later with a handmade model. With
+`--save-references` the photos are also saved in a folder next to the model; each one has its own
+license and author.
 
-## Agua a nivel
+## Level water
 
-![Río a nivel entre sus muelles, y vegetación mediterránea con cipreses](docs/agua_clima.jpg)
+![River at a level between its quays, and Mediterranean vegetation with cypresses](docs/agua_clima.jpg)
 
-La elevación abierta trae ruido sobre el agua y en las orillas. Antes de construir nada, cada cuerpo de
-agua recibe su nivel y el terreno se corrige bajo él (`mapgen/water.py`):
+Open elevation data brings noise over the water and along the shores. Before anything is built, each body of
+water gets its level and the terrain underneath is corrected (`mapgen/water.py`):
 
-- **Mar, lagos, embalses, estanques y canales** quedan planos, a un solo nivel por cuerpo: la parte baja
-  de lo que se lee en la orilla (o el interior, si la elevación ya lo trae plano). El mar va a 0, salvo
-  que la costa se lea lejos de 0 (un mar interior). Aguas comunicadas por un cauce, o separadas solo por
-  un puente, comparten nivel si sus lecturas difieren menos de 2,5 m.
-- **Ríos y esteros** siguen un perfil que solo baja a lo largo del cauce, sin los escalones del ruido.
-  En ríos anchos se limita la pendiente (un río de 60 m de ancho no baja 2 m en una cuadra), pero un
-  salto de más de 3 m se respeta.
-- **Anchos imposibles:** un cauce dibujado como línea con un `width` mayor que lo creíble (120 m un canal,
-  1500 m un río, 30 m un arroyo o una acequia) es un error de unidades en OSM, como `width=3000` en
-  milímetros, y se usa el ancho típico; antes inundaba el mapa entero.
-- **Las orillas calzan:** toda celda del terreno que toca agua queda al nivel del agua, así no hay huecos
-  ni agua que trepe una ladera. El fondo sigue hundido bajo el agua abierta.
-- **Costa baja** (`mapgen/coast.py`): junto al mar la elevación suele leer la explanada de un puerto, un
-  malecón o una playa más de diez metros sobre su altura real, y al poner el mar a 0 quedaba un acantilado
-  que no existe. Donde la orilla es construida (calles, vías, edificios o un puerto a menos de 30 m, un
-  muelle, un rompeolas, la arena, o una orilla recta de 60 m o más con la ciudad a menos de 150 m), el
-  terreno baja hasta unos 2 m sobre el agua y vuelve suavemente a la elevación original a 200 m tierra
-  adentro. La costa natural y los acantilados (más de 25 m sobre el mar) quedan como estaban. Regla
-  `terrain.coast`; el resumen trae `coast_lowered_m` y `coast_max_drop`.
+- **Sea, lakes, reservoirs, ponds and canals** are flat, at a single level per body: the low end
+  of what is read along the shore (or in the interior, if the elevation already has it flat). The sea goes at 0, unless
+  the coast reads far from 0 (an inland sea). Waters connected by a channel, or separated only by
+  a bridge, share a level if their readings differ by less than 2.5 m.
+- **Rivers and streams** follow a profile that only goes down along the channel, without the steps from the noise.
+  On wide rivers the slope is limited (a river 60 m wide does not drop 2 m in one block), but a
+  drop of more than 3 m is kept.
+- **Impossible widths:** a waterway drawn as a line with a `width` larger than is believable (120 m for a canal,
+  1500 m for a river, 30 m for a stream or a ditch) is a units error in OSM, such as `width=3000` in
+  millimetres, and the typical width is used instead; previously it flooded the whole map.
+- **Shores fit:** every terrain cell that touches water sits at the water level, so there are no gaps
+  and no water climbing up a slope. The bed stays sunk below open water.
+- **Low coast** (`mapgen/coast.py`): next to the sea, the elevation often reads a port's apron, a
+  seawall or a beach more than ten meters above its real height, and setting the sea to 0 left a cliff
+  that does not exist. Where the shore is built up (streets, railways, buildings or a port within 30 m, a
+  quay, a breakwater, sand, or a straight shore of 60 m or more with the city within 150 m), the
+  terrain is lowered to about 2 m above the water and blends smoothly back to the original elevation 200 m
+  inland. Natural coast and cliffs (more than 25 m above the sea) stay as they were. Rule
+  `terrain.coast`; the summary includes `coast_lowered_m` and `coast_max_drop`.
 
-El resumen trae `"water"` con el nivel de cada cuerpo. `--no-level-water` vuelve al agua apoyada tal cual
-sobre la elevación.
+The summary includes `"water"` with the level of each body. `--no-level-water` goes back to water laid as-is
+on top of the elevation.
 
-### Muelles, superficie del agua y botes
+### Quays, water surface and boats
 
-![Muro de muelle en el Támesis y botes amarrados en Port Vell, Barcelona](docs/muelles.jpg)
+![Quay wall on the Thames and boats moored in Port Vell, Barcelona](docs/muelles.jpg)
 
-**Muelles verticales.** En la ciudad, donde el agua (de al menos 4 m de ancho) toca suelo duro (calles,
-edificios, plazas, `man_made=quay` o `embankment`), la orilla deja de ser un talud: el suelo llega plano
-hasta el canto y ahí cae un muro de piedra hasta bajo el agua (`mapgen/quays.py`). La altura del canto es
-la del suelo a 9 m tierra adentro, entre 0,8 y 3 m sobre el agua. Parques, playas, humedales, pasto y
-bosque a la orilla conservan su talud natural, salvo que un `man_made=quay` corra a menos de 4 m, y donde el muro termina baja hasta el agua en 6 m (salvo en el
-borde del mapa, donde el muelle sigue más allá). El muro es del material que anota OSM en el muelle o en el muro
-que corre junto a él (`material` o `wall:material`: ladrillo, piedra, hormigón, madera o acero); sin dato,
-de sillares, o de ladrillo si casi un tercio de los edificios lo es, con una franja oscura y verdosa donde se moja, y un remate de hormigón. Ningún suelo ni
-pavimento se extiende sobre el agua ni hace rampa desde lo alto del muelle hacia el fondo. Los muros y muros de
-contención de OSM que corren a menos de 3 m de un muelle ya dibujado no se repiten, y ningún cierre se levanta
-dentro del agua; las barandas sí se dejan. Nodos `QuayWalls*`; el resumen trae `quays_m`, `quay_runs` y `quay_materials`.
-`"quays": {"enabled": false}` lo apaga.
+**Vertical quays.** In the city, where water (at least 4 m wide) touches hard ground (streets,
+buildings, squares, `man_made=quay` or `embankment`), the shore stops being a slope: the ground comes flat
+up to the edge and there a stone wall drops to below the water (`mapgen/quays.py`). The height of the edge is
+that of the ground 9 m inland, between 0.8 and 3 m above the water. Parks, beaches, wetlands, grass and
+woods along the shore keep their natural slope, unless a `man_made=quay` runs within 4 m, and where the wall ends it slopes down to the water over 6 m (except at the
+edge of the map, where the quay continues beyond). The wall is made of the material OSM records on the quay or on the wall
+running next to it (`material` or `wall:material`: brick, stone, concrete, wood or steel); with no data,
+of ashlar blocks, or of brick if nearly a third of the buildings are, with a dark greenish band where it gets wet, and a concrete coping. No ground or
+paving extends over the water or ramps down from the top of the quay to the bed. OSM walls and retaining
+walls that run within 3 m of an already drawn quay are not repeated, and no barrier is raised
+inside the water; railings are kept. Nodes `QuayWalls*`; the summary includes `quays_m`, `quay_runs` and `quay_materials`.
+`"quays": {"enabled": false}` turns it off.
 
-**Superficie del agua.** El material `Water` lleva un mapa de normales de olas cruzadas que se repite cada
-8 m, oscuro y poco rugoso, así refleja el cielo y brilla con el sol.
+**Water surface.** The `Water` material carries a normal map of crossed waves that repeats every
+8 m, dark and with low roughness, so it reflects the sky and glints in the sun.
 
-**Botes amarrados, solo donde OSM lo dice.** Una consulta aparte y opcional trae las marinas
-(`leisure=marina`), los bordes de amarre (líneas con `mooring=*`) y los amarres sueltos (puntos con
-`mooring=*` o boyas `seamark:type=mooring`). En una marina los botes van de punta contra cada pantalán
-(`man_made=pier`) que cae dentro, a ambos lados; si no tiene pantalanes mapeados, de costado a lo largo de su
-orilla. En un borde de amarre van de costado, uno tras otro, del lado del agua, y si el agua es más angosta
-que 14 m (un canal), son barcazas largas. Cada bote cabe entero en el agua, no se monta en un muelle ni en
-otro bote y flota a su nivel. Hay velero, lancha y barcaza, en cuatro colores de casco. Nodos
-`Boats_<forma>_<color>` (material `BoatHull`), lista `boats` en el JSON de mobiliario y `"boats"` en el
-resumen; tope `boats.max` (400). Donde OSM no marca amarres no aparece ningún bote.
+**Moored boats, only where OSM says so.** A separate, optional query fetches marinas
+(`leisure=marina`), mooring edges (lines with `mooring=*`) and single moorings (points with
+`mooring=*` or `seamark:type=mooring` buoys). In a marina the boats go bow-on against each pontoon
+(`man_made=pier`) that falls inside it, on both sides; if it has no mapped pontoons, side-on along its
+shore. On a mooring edge they go side-on, one after another, on the water side, and if the water is narrower
+than 14 m (a canal), they are long barges. Every boat fits entirely in the water, does not overlap a quay or
+another boat, and floats at its level. There are sailboats, motorboats and barges, in four hull colors. Nodes
+`Boats_<forma>_<color>` (material `BoatHull`), a `boats` list in the street furniture JSON and `"boats"` in the
+summary; cap `boats.max` (400). Where OSM marks no moorings, no boat appears.
 
-### Puerto: barcos, contenedores y grúas
+### Harbor: ships, containers and cranes
 
-![Puerto de Valparaíso: la foto satelital (arriba a la izquierda) y lo generado: grúas pórtico y pilas de contenedores en el terminal, buques de la Armada abarloados junto al molo y un granelero](docs/puerto.jpg)
+![Port of Valparaíso: the satellite photo (top left) and the generated result: gantry cranes and container stacks at the terminal, Navy ships moored alongside each other by the breakwater, and a bulk carrier](docs/puerto.jpg)
 
-Los barcos y los contenedores no están en OpenStreetMap (se mueven), pero se ven en la foto satelital, así
-que se leen de ahí (`mapgen/harbour.py`, reglas en `docs/reglas.md`):
+Ships and containers are not in OpenStreetMap (they move), but they can be seen in the satellite photo, so
+they are read from there (`mapgen/harbor.py`, rules in `docs/reglas.md`):
 
-- **Barcos:** sobre el mar o una dársena, cada mancha alargada que no es agua (de 10 a 400 m, mucho más
-  larga que ancha) es un barco de ese largo, ancho y rumbo. Los abarloados se separan, y la pluma de una grúa
-  sobre el agua no cuenta como barco. Por su forma y su color se dibuja de uno de cinco tipos:
-  - **portacontenedores** (cubierta de colores vivos): filas de contenedores en cubierta, caja por caja;
-  - **granelero** (de 90 m o más): tapas de escotilla del color visto desde arriba y, en la mitad de ellos,
-    grúas de cubierta;
-  - **buque gris** (largo, fino y gris de punta a punta, como uno de guerra o de patrulla): superestructura
-    al medio con hangar, mástil, cañón a proa y cubierta de vuelo a popa;
-  - **carga general** (de 30 a 90 m): escotillas bajas y un palo de carga;
-  - **bote** (menos de 30 m): caseta y mástil.
+- **Ships:** on the sea or a dock basin, each elongated blob that is not water (10 to 400 m, much
+  longer than it is wide) is a ship of that length, width and heading. Ships moored side by side are separated, and the boom of a crane
+  over the water does not count as a ship. Based on its shape and color it is drawn as one of five types:
+  - **container ship** (deck in bright colors): rows of containers on deck, box by box;
+  - **bulk carrier** (90 m or more): hatch covers in the color seen from above and, on half of them,
+    deck cranes;
+  - **grey ship** (long, slim and grey from end to end, like a warship or patrol vessel): superstructure
+    amidships with hangar, mast, a gun at the bow and a flight deck at the stern;
+  - **general cargo** (30 to 90 m): low hatches and a cargo boom;
+  - **boat** (under 30 m): cabin and mast.
 
-  Todos llevan casco con arrufo (la proa más alta), borda, la franja roja de la obra viva en la línea de
-  flotación y, los mercantes, la casa a popa en pisos con su franja de ventanas, puente con alerones,
-  mástil de radar, chimenea y botes salvavidas naranjos.
-- **Contenedores:** en un terminal de contenedores (o un puerto), pilas de 1 a 4 cajas de 40 pies, solo en
-  bloques, nunca sobre calles, vías, edificios ni bajo el pórtico de las grúas. La caja de arriba tiene el
-  color que se ve en la foto; las de abajo, colores de flota (rojo, azul, verde, naranjo, beige, gris...).
-  Cada caja tiene costados corrugados, rieles, cantoneras y, en un extremo, las puertas con sus cuatro barras
-  de cierre.
-- **Grúas pórtico:** una cada 100 m a lo largo del borde de cada terminal de contenedores que da al agua:
-  pórtico de cuatro patas sobre carros de ruedas, pluma doble sobre el agua con su contrapluma, torre en A
-  con tirantes, carro con cabina y sala de máquinas; todas de un mismo color por puerto (azul, rojo, blanco
-  o naranjo).
+  All of them have a hull with sheer (the bow higher), bulwark, the red band of the underwater hull at the
+  waterline and, on merchant ships, the deckhouse at the stern in storeys with its band of windows, a bridge with wings,
+  radar mast, funnel and orange lifeboats.
+- **Containers:** in a container terminal (or a port), stacks of 1 to 4 forty-foot boxes, only in
+  blocks, never on streets, railways or buildings, or under the crane gantries. The top box has the
+  color seen in the photo; the ones below, fleet colors (red, blue, green, orange, beige, grey...).
+  Each box has corrugated sides, rails, corner castings and, at one end, the doors with their four locking
+  bars.
+- **Gantry cranes:** one every 100 m along the waterfront edge of each container terminal:
+  a four-legged gantry on wheeled bogies, a double boom over the water with its backreach, an A-frame tower
+  with stays, a trolley with cab and machinery house; all in the same color per port (blue, red, white
+  or orange).
 
-**Texturas.** Los contenedores usan el acero corrugado
-[CorrugatedSteel005](https://ambientcg.com/view?id=CorrugatedSteel005) y los barcos y grúas el metal pintado
-[PaintedMetal012](https://ambientcg.com/view?id=PaintedMetal012), ambos de ambientCG con licencia CC0.
-Con el corrugado se arma un atlas de contenedor (costado, techo, puertas y frente) casi blanco, que cada
-caja tiñe con su color; la pintura se usa con el desgaste suavizado, como la de un barco en servicio. Se
-bajan la primera vez y quedan en la caché; sin red se generan por código. Con `--textures` se reemplazan
-con `container_steel.jpg` y `ship_paint.jpg` (más `_normal` y `_orm`).
+**Textures.** Containers use the corrugated steel
+[CorrugatedSteel005](https://ambientcg.com/view?id=CorrugatedSteel005) and ships and cranes the painted metal
+[PaintedMetal012](https://ambientcg.com/view?id=PaintedMetal012), both from ambientCG under the CC0 license.
+The corrugated steel is used to build a near-white container atlas (side, roof, doors and front), which each
+box tints with its color; the paint is used with the wear smoothed out, like that of a ship in service. They are
+downloaded the first time and stay in the cache; with no network they are generated in code. With `--textures` they are replaced
+by `container_steel.jpg` and `ship_paint.jpg` (plus `_normal` and `_orm`).
 
-Todo va en el nodo `Harbour`, con dos materiales: `ShipPaint` (barcos y grúas) y `Container`. El resumen
-trae `ships`, `ship_kinds`, `container_ships`, `container_stacks` y `port_cranes`. Se apaga con `"harbour": {"enabled": false}`.
+Everything goes in the `Harbor` node, with two materials: `ShipPaint` (ships and cranes) and `Container`. The summary
+includes `ships`, `ship_kinds`, `container_ships`, `container_stacks` and `port_cranes`. It is turned off with `"harbor": {"enabled": false}`.
 
-## Vegetación según el clima
+## Vegetation by climate
 
-Qué árboles hay, de qué tamaño y cuán juntos depende del lugar. Sin descargar nada, `mapgen/climate.py`
-clasifica el punto en una de once clases (tropical húmedo, sabana, desierto cálido, estepa, mediterráneo,
-subtropical, templado, frío de coníferas, cerca del límite de los árboles, alta montaña, polar) con:
+Which trees there are, how big and how close together depends on the place. Without downloading anything, `mapgen/climate.py`
+classifies the point into one of eleven classes (tropical wet, savanna, hot desert, steppe, Mediterranean,
+subtropical, temperate, cold coniferous, near the tree line, high mountain, polar) using:
 
-1. la latitud y la altura (temperatura media estimada y altura hasta donde crecen árboles);
-2. una tabla de las grandes regiones secas, mediterráneas y de sabana del mundo;
-3. lo que se ve en el lugar: fuera de la ciudad, si casi todo el suelo natural es tierra, arena o roca,
-   la clase se seca un paso; si es verde en una región seca (un oasis, un valle regado), se humedece un paso;
-4. las etiquetas de OSM: `species`, `genus`, `taxon` y `leaf_type` de cada árbol o bosque **siempre
-   mandan** para ese árbol, y si hay ocho o más etiquetados, la mezcla de los demás se acerca a ellos.
+1. latitude and altitude (estimated mean temperature and the altitude up to which trees grow);
+2. a table of the world's large dry, Mediterranean and savanna regions;
+3. what is seen on site: outside the city, if almost all the natural ground is soil, sand or rock,
+   the class shifts one step drier; if it is green in a dry region (an oasis, an irrigated valley), it shifts one step wetter;
+4. OSM tags: `species`, `genus`, `taxon` and `leaf_type` on each tree or wood **always
+   take precedence** for that tree, and if eight or more are tagged, the mix for the rest moves toward them.
 
-Cada clase define dos mezclas: lo que crece solo (bosques, árboles vistos en la imagen fuera de la ciudad)
-y lo plantado (calles, parques, árboles sueltos). Además de hoja ancha, conífera y palmera hay tres
-formas nuevas de pocos triángulos: **ciprés o álamo** (angosto y alto), **acacia** (copa ancha y plana, de
-clima seco) y **matorral**, que también llena las áreas `natural=scrub`, `natural=heath` y
-`natural=shrubbery`. El matorral lleva ramilletes de hojas caladas sobre un relleno oscuro, como las copas.
+Each class defines two mixes: what grows wild (woods, trees seen in the imagery outside the city)
+and what is planted (streets, parks, single trees). Besides broadleaf, conifer and palm there are three
+new low-poly shapes: **cypress or poplar** (narrow and tall), **acacia** (wide, flat crown, for
+dry climates) and **shrub**, which also fills `natural=scrub`, `natural=heath` and
+`natural=shrubbery` areas. Shrubs carry clusters of cut-out leaves over a dark fill, like the crowns.
 
-![Cantero de flores y arbustos en el borde de un jardín, en Londres](docs/jardines.jpg)
+![Flower and shrub bed along the edge of a garden, in London](docs/jardines.jpg)
 
-**Jardines y canteros.** En el borde interior de cada parque y jardín (`leisure=park`, `leisure=garden`)
-van grupos de arbustos, con tramos vacíos que cambian a lo largo del borde (más tupidos en los jardines);
-nunca sobre senderos, calles ni edificios. Los canteros (`landuse=flowerbed`) son tierra con flores de
-varios colores.
+**Gardens and flower beds.** Along the inner edge of each park and garden (`leisure=park`, `leisure=garden`)
+go groups of shrubs, with empty stretches that vary along the edge (denser in gardens);
+never on paths, streets or buildings. Flower beds (`landuse=flowerbed`) are soil with flowers of
+several colors.
 
-El resumen explica la decisión:
+The summary explains the decision:
 
 ```json
 "vegetation": {
@@ -1187,332 +1287,329 @@ El resumen explica la decisión:
 }
 ```
 
-Si la clasificación no convence, `--climate` la fija a mano (`temperate`, `arid_hot`, `tropical_wet`…).
+If the classification is not convincing, `--climate` sets it by hand (`temperate`, `arid_hot`, `tropical_wet`…).
 
-## Árboles, mobiliario y modelos propios
+## Trees, street furniture and custom models
 
-![Palmeras, árboles de hoja ancha y coníferas](docs/arboles.jpg)
+![Palms, broadleaf trees and conifers](docs/arboles.jpg)
 
-**Variedad: forma, tono, tamaño y hileras** (`mapgen/trees.py`). Los de hoja ancha tienen tres formas de copa:
-redonda, ovalada (más alta que ancha) y extendida (ancha y achatada); con el ciprés (columnar), la palmera, la
-conífera y la acacia son seis portes. La forma y el tono del follaje (oscuro, medio, claro u oliva) salen del
-género en `genus`/`species` (un plátano se abre y es claro, un tilo es ovalado, un olivo es oliva) o, si no está,
-de `leaf_cycle` y de la zona climática, con semilla por `osm_id`. El tono cambia solo el color por vértice:
-cada combinación es otra malla con los mismos materiales, compartida por todas sus copias (nodos
-`Trees_broadleaf_spreading_light_1`…). El tamaño sigue `height`; si falta, `circumference` (perímetro del
-tronco) da la edad y la altura, y `diameter_crown` el ancho de la copa; sin datos, una edad por semilla dentro
-del rango del clima, con copas más angostas en los jóvenes. Cada `natural=tree_row` y cada cuadra con arbolado
-de calle lleva una sola especie, forma, tono y casi la misma edad, y las hileras van a distancia regular según
-el porte (4 m los cipreses, 6 m las palmeras, 8 a 10 m los de hoja ancha), centradas en su tramo.
+**Variety: shape, tone, size and rows** (`mapgen/trees.py`). Broadleaf trees have three crown shapes:
+round, oval (taller than wide) and spreading (wide and flattened); together with the cypress (columnar), the palm, the
+conifer and the acacia, that makes six growth forms. The shape and the foliage tone (dark, medium, light or olive) come from the
+genus in `genus`/`species` (a plane tree spreads and is light, a linden is oval, an olive tree is olive) or, if missing,
+from `leaf_cycle` and the climate zone, seeded by `osm_id`. The tone changes only the vertex color:
+each combination is another mesh with the same materials, shared by all its copies (nodes
+`Trees_broadleaf_spreading_light_1`…). Size follows `height`; if missing, `circumference` (trunk
+girth) gives the age and height, and `diameter_crown` the crown width; with no data, a seeded age within
+the climate's range, with narrower crowns on young trees. Each `natural=tree_row` and each block with street
+trees gets a single species, shape, tone and nearly the same age, and rows are spaced evenly according to
+growth form (4 m for cypresses, 6 m for palms, 8 to 10 m for broadleaf), centered on their stretch.
 
-**Especies, edad y estación.** Sin `species` ni `genus`, la especie sale de una tabla por clima con lo que de
-verdad se planta en veredas y en parques (plátanos, tilos y arces en clima templado; melias, almeces, encinas y
-algunas palmeras en el mediterráneo; jacarandás, lagerstroemias y alcanforeros en el subtropical; palmeras
-datileras y algarrobos en el desierto; abedules y piceas en el frío). Las palmeras solo están en las tablas de
-climas cálidos. Una calle lleva la misma especie en toda la cuadra; los árboles sueltos de OSM sin especie que
-bordean una misma calle (tres o más) se tratan como su hilera; en un parque cada árbol tiene su especie y su
-edad. Algunas hileras de calle (y los árboles con `start_date` reciente, `height` menor de 4 m o en una calle
-con `start_date` reciente) son árboles recién plantados, de 2,6 a 4 m, con tutor de madera (nodo `TreeStakes`).
-Los de hoja caduca (`leaf_cycle`, la especie o el género, o la proporción del clima) cambian con la estación
-del hemisferio: brote verde claro en primavera, amarillo, rojo o pardo en otoño según el género (material
-`LeafCardsAutumn`) y sin hojas en invierno. Las coníferas, palmeras y cipreses no cambian, ni nada en el
-trópico. La fecha es `--fecha AAAA-MM-DD` (o `--date`); sin ella, el mes de `--mes`; sin ninguno, todos con hojas (así un mapa no sale distinto según el día en que se genera). El
-resumen la anota en `"vegetation": {"season": {"date", "hemisphere", "name", "foliage"}}`. Arreglo de paso:
-«Carpinus» ya no se toma por un pino ni «Robinia pseudoacacia» por una acacia.
+**Species, age and season.** Without `species` or `genus`, the species comes from a per-climate table of what is
+actually planted on sidewalks and in parks (plane trees, lindens and maples in temperate climates; chinaberries, hackberries, holm oaks and
+some palms in Mediterranean ones; jacarandas, crape myrtles and camphor trees in subtropical ones; date
+palms and carob trees in the desert; birches and spruces in the cold). Palms are only in the tables for
+warm climates. A street gets the same species along the whole block; single OSM trees without a species that
+line the same street (three or more) are treated as its row; in a park each tree has its own species and
+age. Some street rows (and trees with a recent `start_date`, `height` under 4 m, or on a street
+with a recent `start_date`) are newly planted trees, 2.6 to 4 m tall, with a wooden stake (node `TreeStakes`).
+Deciduous trees (`leaf_cycle`, the species or genus, or the climate's proportion) change with the season
+of the hemisphere: light green buds in spring, yellow, red or brown in autumn depending on the genus (material
+`LeafCardsAutumn`) and leafless in winter. Conifers, palms and cypresses do not change, nor does anything in the
+tropics. The date is `--fecha AAAA-MM-DD` (or `--date`); without it, the month from `--mes`; with neither, all trees have leaves (so a map does not come out different depending on the day it is generated). The
+summary records it in `"vegetation": {"season": {"date", "hemisphere", "name", "foliage"}}`. Fixed along the way:
+«Carpinus» is no longer mistaken for a pine, nor «Robinia pseudoacacia» for an acacia.
 
-**Copas que no se borran de lejos.** Cada lámina de hojas tiene su cara de atrás con vértices propios, 4 mm
-detrás de la de adelante. Antes compartían vértices: la simplificación automática de Godot (LOD), que se genera
-al importar si el `.glb.import` no está, veía una malla cerrada y sin volumen y la quitaba entera "sin error",
-incluso de cerca: quedaban palmeras en palos y copas reducidas al relleno poliédrico con las ramas al aire.
-Ahora se ven igual con o sin el `.import`. Las ramas de los árboles de hoja ancha terminan dentro de la copa y
-el relleno es una esfera más fina. Los tubos (troncos, ramas, postes, faroles) se arman en el orden de vértices
-de glTF, con la cara hacia afuera.
+**Crowns that do not vanish at a distance.** Each leaf card has its back face with its own vertices, 4 mm
+behind the front one. Previously they shared vertices: Godot's automatic simplification (LOD), which is generated
+on import if the `.glb.import` is not there, saw a closed mesh with no volume and removed it entirely "without error",
+even up close: palms were left as bare poles and crowns reduced to the polyhedral fill with the branches sticking out.
+Now they look the same with or without the `.import`. The branches of broadleaf trees end inside the crown and
+the fill is a smoother sphere. Tubes (trunks, branches, poles, street lamps) are built in glTF vertex
+order, facing outward.
 
-**Troncos y alcorques.** El grosor del tronco sigue la altura y la especie: un árbol de calle de 9 m tiene un
-tronco de unos 35 cm, una conífera de 12 m unos 40 cm, una palmera de 11 m unos 45 cm, y la base apenas se
-abre. Al pie de cada árbol plantado en suelo duro a menos de 12 m de una calle (no en pasto, parque, bosque ni
-tierra) va un alcorque: un cuadro de tierra de 1,2 m con borde de piedra, o en tres de cada diez una rejilla de
-fierro, alineado con la calle. Se achica para no tocar la calzada ni un edificio, se omite si no cabe (menos de
-70 cm) o si el suelo bajo él tiene un escalón, y sigue la pendiente. Nodos `TreePits` y `TreePitGrates`
-(material `TreePits`); `"street_trees": {"pit": 0}` los apaga.
+**Trunks and tree pits.** Trunk thickness follows height and species: a 9 m street tree has a
+trunk of about 35 cm, a 12 m conifer about 40 cm, an 11 m palm about 45 cm, and the base barely
+flares. At the foot of each tree planted in hard ground within 12 m of a street (not in grass, park, woods or
+soil) goes a tree pit: a 1.2 m square of soil with a stone edge, or in three out of ten an iron
+grate, aligned with the street. It shrinks so it does not touch the roadway or a building, is omitted if it does not fit (under
+70 cm) or if the ground beneath it has a step, and follows the slope. Nodes `TreePits` and `TreePitGrates`
+(material `TreePits`); `"street_trees": {"pit": 0}` turns them off.
 
-![Árboles de calle en París con su alcorque de tierra o rejilla](docs/alcorques.jpg)
+![Street trees in Paris with their soil or grate tree pit](docs/alcorques.jpg)
 
-Los modelos incluidos se generan por código, así que no tienen licencias de terceros. Si prefieres los
-tuyos, deja archivos `.glb` en una carpeta y pásala con `--models`:
+The included models are generated in code, so they carry no third-party licenses. If you prefer your
+own, put `.glb` files in a folder and pass it with `--models`:
 
-| Archivo | Reemplaza | Orientación esperada |
+| File | Replaces | Expected orientation |
 |---|---|---|
-| `tree_broadleaf.glb`, `tree_broadleaf_2.glb`, `tree_broadleaf_3.glb` | Árboles de hoja ancha | — |
-| `tree_conifer.glb`, `tree_conifer_2.glb` | Coníferas | — |
-| `tree_palm.glb`, `tree_palm_2.glb` | Palmeras | — |
-| `tree_cypress.glb`, `tree_cypress_2.glb` | Cipreses y álamos | — |
-| `tree_acacia.glb`, `tree_acacia_2.glb` | Acacias y otros árboles de clima seco | — |
-| `shrub.glb`, `shrub_2.glb`, `shrub_3.glb` | Matorrales | — |
-| `lamp.glb` | Faroles de poste con brazo (calle, avenida, autopista); `lamp_<estilo>.glb` reemplaza un estilo | Brazo hacia +X |
-| `traffic_light.glb` | Semáforos | Luces hacia −X |
-| `bench.glb` | Bancas | Respaldo hacia −Z |
-| `bus_shelter.glb` | Paraderos | Abierto hacia +Z |
-| `bollard.glb` | Bolardos | — |
-| `tree_pit.glb`, `tree_pit_grate.glb` | Alcorques (1 m de lado, se escalan) | Lados paralelos a X e Y |
+| `tree_broadleaf.glb`, `tree_broadleaf_2.glb`, `tree_broadleaf_3.glb` | Broadleaf trees | — |
+| `tree_conifer.glb`, `tree_conifer_2.glb` | Conifers | — |
+| `tree_palm.glb`, `tree_palm_2.glb` | Palms | — |
+| `tree_cypress.glb`, `tree_cypress_2.glb` | Cypresses and poplars | — |
+| `tree_acacia.glb`, `tree_acacia_2.glb` | Acacias and other dry-climate trees | — |
+| `shrub.glb`, `shrub_2.glb`, `shrub_3.glb` | Shrubs | — |
+| `lamp.glb` | Pole street lamps with an arm (street, avenue, motorway); `lamp_<estilo>.glb` replaces one style | Arm toward +X |
+| `traffic_light.glb` | Traffic lights | Lights toward −X |
+| `bench.glb` | Benches | Backrest toward −Z |
+| `bus_shelter.glb` | Bus stops | Open toward +Z |
+| `bollard.glb` | Bollards | — |
+| `tree_pit.glb`, `tree_pit_grate.glb` | Tree pits (1 m per side, scaled) | Sides parallel to X and Y |
 
-Los modelos van con Y hacia arriba, en metros y con la base en el origen. Los árboles se escalan a la
-altura de cada ejemplar. Se lee la geometría con su color o textura base; no animaciones.
+Models are Y-up, in meters, with the base at the origin. Trees are scaled to the
+height of each individual tree. Geometry is read with its base color or texture; no animations.
 
-## Sin conexión y con mala red
+## Offline and on a poor connection
 
-Todo lo que se baja queda en la caché (`.mapgen-cache`, o la carpeta de `--cache-dir`), así que
-regenerar un lugar no vuelve a usar la red.
+Everything that is downloaded stays in the cache (`.mapgen-cache`, or the folder given by `--cache-dir`), so
+regenerating a place does not use the network again.
 
-- **`--offline`** no toca la red: usa solo la caché y, si falta algo esencial, lo dice de inmediato.
-- **Servidores saturados:** cada descarga se reintenta con esperas crecientes y respetando lo que pida
-  el servidor. OpenStreetMap se consulta en cuatro espejos; si el área entera no sale, se pide por
-  cuartos y se une.
-- **Descargas cortadas:** una imagen incompleta se descarta y se vuelve a pedir, y un archivo dañado
-  en la caché se repara solo.
-- **Lo accesorio no bota la generación.** Sin elevación el terreno sale plano; sin imagen satelital el
-  suelo sale de OpenStreetMap; sin fotos o sin el catálogo de huellas el modelo sale igual. Cada caso
-  queda anotado en `notes` del `.json`. Solo OpenStreetMap es indispensable.
-- El `.json` trae en `network` cuánto salió de la caché, cuánto se descargó, los reintentos y las fallas.
+- **`--offline`** does not touch the network: it uses only the cache and, if something essential is missing, says so right away.
+- **Overloaded servers:** each download is retried with increasing waits and honouring what the server
+  asks for. OpenStreetMap is queried on four mirrors; if the whole area does not come through, it is requested in
+  quarters and merged.
+- **Interrupted downloads:** an incomplete image is discarded and requested again, and a damaged file
+  in the cache repairs itself.
+- **Optional data does not break generation.** Without elevation, the terrain comes out flat; without satellite imagery, the
+  ground comes from OpenStreetMap; without photos or without the footprint catalog, the model comes out anyway. Each case
+  is noted in `notes` in the `.json`. Only OpenStreetMap is essential.
+- The `.json` includes in `network` how much came from the cache, how much was downloaded, the retries and the failures.
 
-## Archivos livianos
+## Lightweight files
 
-El `.glb` guarda cada dato en el formato más chico que no cambia lo que se ve:
+The `.glb` stores each piece of data in the smallest format that does not change what you see:
 
-- los vértices repetidos se unen;
-- el color por vértice va en un byte por canal, las UV en 16 bits cuando caben entre 0 y 1, y los
-  índices en 16 bits en las mallas de menos de 65.536 vértices;
-- las copias de árboles y mobiliario (fundidas o con `--instancing`) se reparten en grupos de 150 m
-  como máximo (bajo un nodo con el nombre de siempre, `Trees_broadleaf_1/Trees_broadleaf_1_00`…): el
-  motor deja de dibujar los grupos que quedan fuera de la vista;
-- lo chico lleva en sus `extras` una distancia de dibujo (`mapgen_range`) y si proyecta sombra
-  (`mapgen_shadow`): pasto 80 m, alcorques 120 m, bolardos 150 m, basureros y bicicleteros 180 m,
-  peatones 160 m, bancas 220 m, autos estacionados 450 m, botes 700 m; pasto, alcorques y bolardos sin sombra. Con el
-  complemento de Godot pasan a `visibility_range_end` y `cast_shadow` al importar;
-- donde hay bosque, los modelos que más se repiten se simplifican hasta que todas las copias sumen
-  cerca de `--copy-triangles` triángulos (500.000). Cada modelo conserva al menos un cuarto de sus
-  triángulos y no se tocan bordes ni costuras. `--copy-triangles 0` lo desactiva.
+- duplicate vertices are merged;
+- vertex color goes in one byte per channel, UVs in 16 bits when they fit between 0 and 1, and
+  indices in 16 bits in meshes with fewer than 65,536 vertices;
+- copies of trees and street furniture (merged or with `--instancing`) are split into groups of at most 150 m
+  (under a node with the usual name, `Trees_broadleaf_1/Trees_broadleaf_1_00`…): the
+  engine stops drawing the groups that fall outside the view;
+- small things carry in their `extras` a draw distance (`mapgen_range`) and whether they cast a shadow
+  (`mapgen_shadow`): grass 80 m, tree pits 120 m, bollards 150 m, trash bins and bike racks 180 m,
+  pedestrians 160 m, benches 220 m, parked cars 450 m, boats 700 m; grass, tree pits and bollards without shadow. With the
+  Godot plugin these become `visibility_range_end` and `cast_shadow` on import;
+- where there is forest, the most repeated models are simplified until all copies add up to
+  about `--copy-triangles` triangles (500,000). Each model keeps at least a quarter of its
+  triangles, and edges and seams are not touched. `--copy-triangles 0` disables it.
 
-Solo se usan formatos del núcleo de glTF 2.0. Posiciones y normales siguen en 32 bits: reducirlas
-exige la extensión `KHR_mesh_quantization`, y Godot 4.5 se niega a abrir los archivos que la piden.
+Only core glTF 2.0 formats are used. Positions and normals stay at 32 bits: reducing them
+requires the `KHR_mesh_quantization` extension, and Godot 4.5 refuses to open files that require it.
 
-Medido con `--no-photos` (antes → ahora):
+Measured with `--no-photos` (before → now):
 
-| Lugar | Radio | Antes | Ahora |
+| Place | Radius | Before | Now |
 |---|---|---|---|
-| Toscana, campo con bosque | 300 m | 80,6 MB | 35,5 MB |
-| Chiloé rural | 300 m | 62,7 MB | 30,6 MB |
-| Sídney, costa | 300 m | 19,4 MB | 15,7 MB |
-| Santiago centro | 200 m | 14,5 MB | 12,0 MB |
+| Tuscany, countryside with forest | 300 m | 80,6 MB | 35,5 MB |
+| Rural Chiloé | 300 m | 62,7 MB | 30,6 MB |
+| Sydney, coast | 300 m | 19,4 MB | 15,7 MB |
+| Santiago downtown | 200 m | 14,5 MB | 12,0 MB |
 
-En ciudad, más de la mitad de lo que queda son las texturas (7 a 10 MB: unas 35 a 45 imágenes de
-1024 px). `--texture-size 512` las deja en cerca de un cuarto. Para bosques, lo más liviano sigue
-siendo `--instancing` con el complemento de Godot.
+In a city, more than half of what remains is textures (7 to 10 MB: some 35 to 45 images of
+1024 px). `--texture-size 512` brings them down to about a quarter. For forests, the lightest option is still
+`--instancing` with the Godot plugin.
 
-### Rendimiento en Godot
+### Performance in Godot
 
-Medido en París (Pont Neuf, 300 m de radio, Forward+), con el complemento activado:
+Measured in Paris (Pont Neuf, 300 m radius, Forward+), with the plugin enabled:
 
-| Vista | Antes: llamadas de dibujo / triángulos / dibujos de sombra | Ahora |
+| View | Before: draw calls / triangles / shadow draws | Now |
 |---|---|---|
-| A pie de calle | 153 / 613.000 / 617 | 279 / 302.000 / 972 |
-| Desde lo alto | 200 / 407.000 / — | 389 / 306.000 / 478 |
+| Street level | 153 / 613.000 / 617 | 279 / 302.000 / 972 |
+| From above | 200 / 407.000 / — | 389 / 306.000 / 478 |
 
-A pie de calle se dibuja la mitad de triángulos: los grupos lejanos de árboles y mobiliario quedan
-fuera de la vista o de su distancia de dibujo. Hay más llamadas de dibujo (son grupos más chicos),
-pero cada una es liviana. Sin el complemento el mapa se ve igual; solo no se recortan las distancias.
+At street level half as many triangles are drawn: distant groups of trees and street furniture fall
+outside the view or beyond their draw distance. There are more draw calls (the groups are smaller),
+but each one is light. Without the plugin the map looks the same; the distances just are not culled.
 
-**Oclusores.** Cada edificio de 5 m o más y 40 m² o más aporta una caja simple, metida 40 cm dentro de sus
-muros y del piso al alero, al nodo `BuildingOccluders-occonly`. Godot la importa como `OccluderInstance3D`
-(también el cargador por baldosas), y con *Proyecto → Configuración → Renderizado → Occlusion Culling →
-Use Occlusion Culling* activado deja de dibujar lo que queda detrás de una manzana: a pie de calle, casi
-todo el resto de la ciudad. Se apaga con la regla `occluders.enabled`.
+**Occluders.** Each building 5 m or taller and 40 m² or larger contributes a simple box, inset 40 cm inside its
+walls and running from the ground to the eaves, to the `BuildingOccluders-occonly` node. Godot imports it as an `OccluderInstance3D`
+(so does the tile loader), and with *Project → Project Settings → Rendering → Occlusion Culling →
+Use Occlusion Culling* enabled it stops drawing what is behind a block: at street level, almost
+all the rest of the city. It is turned off with the `occluders.enabled` rule.
 
-## Mapas grandes por partes
+## Large maps in tiles
 
-Un mapa de varios kilómetros en un solo `.glb` obliga al motor a cargarlo y dibujarlo entero. Con
-`--tiles` se escribe en partes:
+A map several kilometres across in a single `.glb` forces the engine to load and draw all of it. With
+`--tiles` it is written in parts:
 
 ```bash
 mapgen generate --radius 2000 --tiles 250 -o output/ciudad.glb -- -33.4376 -70.6512
 ```
 
-En vez de `output/ciudad.glb` queda la carpeta `output/ciudad/`:
+Instead of `output/ciudad.glb` you get the folder `output/ciudad/`:
 
-- `tile_X_Y.glb`: una baldosa completa, con sus colisiones (`-col`), árboles, mobiliario y luces. Los
-  nodos se llaman igual que en el mapa de un solo archivo.
-- `tile_X_Y_lod.glb`: la misma baldosa para ver de lejos: suelo, agua, calles, veredas, puentes y
-  edificios, sin colisiones, árboles ni mobiliario (cerca de la mitad de los triángulos en ciudad).
-  El suelo es idéntico al de la versión completa, así que no se abren grietas entre una y otra.
-- `textures/`: las texturas, una sola copia para todas las baldosas.
-- `tiles.json`: el índice. Cada baldosa trae sus índices `x`, `y`, sus archivos, su caja (`min`, `max`,
-  en ejes de Godot), triángulos y peso.
+- `tile_X_Y.glb`: a full tile, with its collisions (`-col`), trees, street furniture and lights. The
+  nodes are named the same as in the single-file map.
+- `tile_X_Y_lod.glb`: the same tile for viewing from afar: ground, water, streets, sidewalks, bridges and
+  buildings, without collisions, trees or street furniture (about half the triangles in a city).
+  The ground is identical to the full version's, so no cracks open between one and the other.
+- `textures/`: the textures, a single copy for all tiles.
+- `tiles.json`: the index. Each tile lists its `x`, `y` indices, its files, its box (`min`, `max`,
+  in Godot axes), triangles and size.
 
-Las baldosas siguen una grilla fija anclada en el punto elegido: la baldosa (x, y) cubre de x·lado a
-(x+1)·lado hacia el este y de y·lado a (y+1)·lado hacia el norte, con índices que pueden ser negativos
-(`tile_m1_0.glb` es la (−1, 0)). Conviene que el radio sea múltiplo del lado, para que las baldosas
-del borde queden completas. Todas vienen en su lugar: se cargan sin moverlas. El `.json` de metadatos
-(`output/ciudad.json`) se escribe igual que siempre.
+Tiles follow a fixed grid anchored at the chosen point: tile (x, y) covers from x·side to
+(x+1)·side to the east and from y·side to (y+1)·side to the north, with indices that can be negative
+(`tile_m1_0.glb` is (−1, 0)). It is best for the radius to be a multiple of the side, so the tiles
+on the edge are complete. All of them come in place: they load without being moved. The metadata `.json`
+(`output/ciudad.json`) is written as always.
 
-Medido en Santiago centro con radio 1000 m y baldosas de 250 m: 64 baldosas, 76 MB las completas,
-38 MB las livianas y 9 MB de texturas compartidas.
+Measured in Santiago downtown with a 1000 m radius and 250 m tiles: 64 tiles, 76 MB for the full ones,
+38 MB for the light ones and 9 MB of shared textures.
 
-### En Godot
+### In Godot
 
-Copia la carpeta dentro del proyecto (Godot importa cada baldosa y reutiliza las texturas), agrega un
-`Node3D` con el script `addons/mapgen/mapgen_streamer.gd`, indica el `tiles.json` en `manifest` y el
-jugador o la cámara en `target`:
+Copy the folder into the project (Godot imports each tile and reuses the textures), add a
+`Node3D` with the script `addons/mapgen/mapgen_streamer.gd`, set `tiles.json` in `manifest` and the
+player or camera in `target`:
 
-| Propiedad | Para qué | Por omisión |
+| Property | Purpose | Default |
 |---|---|---|
-| `near_distance` | Hasta esta distancia las baldosas se cargan completas | 300 m |
-| `far_distance` | Hasta esta distancia se muestra la versión liviana (0 = no usarla) | 1500 m |
-| `margin` | Margen antes de bajar de nivel o descargar, para que no entren y salgan en el borde | 50 m |
-| `max_loading` | Cuántas baldosas se cargan a la vez | 2 |
-| `verbose` | Escribir en la consola cada carga y descarga | no |
+| `near_distance` | Up to this distance tiles are loaded in full | 300 m |
+| `far_distance` | Up to this distance the light version is shown (0 = do not use it) | 1500 m |
+| `margin` | Margin before dropping a level or unloading, so tiles do not pop in and out at the boundary | 50 m |
+| `max_loading` | How many tiles load at once | 2 |
+| `verbose` | Print each load and unload to the console | no |
 
-Las baldosas se cargan en segundo plano y la versión anterior sigue a la vista hasta que la nueva está
-lista. Las señales `tile_loaded(id, level, node)` y `tile_unloaded(id, level)` avisan cada cambio (por
-ejemplo, para conectar los semáforos o las luces de una baldosa recién llegada). El script también lee
-una carpeta de fuera del proyecto (`user://` o una ruta del disco): ahí abre los `.glb` directamente,
-crea él mismo las colisiones y comparte las texturas entre baldosas. Al exportar el juego, agrega
-`*.json` a los filtros de archivos que no son recursos para que `tiles.json` vaya incluido.
+Tiles load in the background and the previous version stays visible until the new one is
+ready. The signals `tile_loaded(id, level, node)` and `tile_unloaded(id, level)` report each change (for
+example, to hook up the traffic lights or lights of a tile that just arrived). The script can also read
+a folder outside the project (`user://` or a path on disk): there it opens the `.glb` files directly,
+creates the collisions itself and shares the textures between tiles. When exporting the game, add
+`*.json` to the filters for non-resource files so that `tiles.json` is included.
 
-Las colisiones solo existen en las baldosas completas: lo que deba chocar con el suelo tiene que estar
-a menos de `near_distance` del nodo `target`.
+Collisions only exist in the full tiles: anything that must collide with the ground has to be
+within `near_distance` of the `target` node.
 
-### Agrandar un mapa hacia los puntos cardinales
+### Extending a map toward the cardinal directions
 
-Un mapa generado con `--tiles` se puede agrandar después, sin volver a generar lo que ya está:
+A map generated with `--tiles` can be extended later, without regenerating what is already there:
 
 ```bash
 mapgen generate --radius 500 --tiles 250 -o output/ciudad.glb -- -33.4376 -70.6512
 mapgen extend output/ciudad --norte 500 --este 250
 ```
 
-| Opción | Para qué |
+| Option | Purpose |
 |---|---|
-| `--norte`, `--sur`, `--este`, `--oeste` METROS | Cuánto se suma hacia cada lado. Se lleva al múltiplo siguiente del lado de las partes |
-| `--cache-dir`, `--offline` | Como en `generate` |
-| `--mapillary-token` | Solo si el mapa original lo usó (tampoco aquí queda escrito en ningún archivo) |
+| `--norte`, `--sur`, `--este`, `--oeste` METROS | How much is added toward each side (north, south, east, west). Rounded up to the next multiple of the tile side |
+| `--cache-dir`, `--offline` | As in `generate` |
+| `--mapillary-token` | Only if the original map used it (here too, it is not written to any file) |
 
-Cada franja nueva abarca todo el ancho que el mapa tiene en ese momento, así que el mapa sigue siendo
-un rectángulo. Lo demás (reglas, país, clima, resolución, opciones) se toma del mapa original: queda
-guardado en `output/ciudad/_estado/`, que no hace falta copiar al juego. Se puede ampliar las veces
-que se quiera, y si una ampliación se interrumpe, repetir el comando la termina.
+Each new strip spans the full width the map has at that moment, so the map stays
+a rectangle. Everything else (rules, country, climate, resolution, options) is taken from the original map: it is
+stored in `output/ciudad/_estado/`, which does not need to be copied into the game. A map can be extended as many times
+as you like, and if an extension is interrupted, running the command again finishes it.
 
-Qué cambia en la carpeta:
+What changes in the folder:
 
-- Se agregan `tile_X_Y.glb` y `tile_X_Y_lod.glb` en la misma grilla, y sus filas al final de
-  `tiles.json`. Las partes que ya estaban no se tocan: ni los archivos ni sus filas.
-- Por cada zona nueva queda `ampliacion_NNN.json` (metadatos) y `ampliacion_NNN_grafo.json` (grafo de
-  calles). Sus coordenadas son locales a la zona; para llevarlas a las del mapa se suma el `offset`
-  que trae la clave `corridor` del mismo archivo, igual que en el modo corredor.
+- `tile_X_Y.glb` and `tile_X_Y_lod.glb` are added on the same grid, and their rows at the end of
+  `tiles.json`. Tiles that were already there are not touched: neither the files nor their rows.
+- For each new area there is an `ampliacion_NNN.json` (metadata) and an `ampliacion_NNN_grafo.json` (street
+  graph). Their coordinates are local to the area; to convert them to map coordinates, add the `offset`
+  found under the `corridor` key in the same file, just as in corridor mode.
 
-Cómo calza lo nuevo con lo viejo:
+How the new part fits the old:
 
-- **Terreno**: lo nuevo toma en el borde exactamente las alturas que ya tenía el mapa y se va
-  acercando de a poco, en unos 100 m, al relieve recién descargado. No queda escalón ni grieta.
-- **Calles, veredas y suelo** se cortan justo en el borde y siguen al otro lado con el mismo ancho y a
-  la misma altura.
-- **Edificios**: uno que el mapa original dejó cortado en su borde se completa del otro lado con la
-  parte que faltaba, con la misma altura; los que caen enteros en lo nuevo salen enteros.
-- **Árboles, postes y señales** se ponen solo en la zona nueva, sin repetir los que ya estaban.
+- **Terrain**: at the edge, the new part takes exactly the heights the map already had and gradually
+  blends, over about 100 m, into the freshly downloaded relief. No step or crack is left.
+- **Streets, sidewalks and ground** are cut exactly at the edge and continue on the other side with the same width and at
+  the same height.
+- **Buildings**: one that the original map left cut at its edge is completed on the other side with the
+  missing part, at the same height; those that fall entirely in the new area come out whole.
+- **Trees, poles and signs** are placed only in the new area, without repeating those already there.
 
-Medido en Santiago centro: un mapa de 500 × 500 m con partes de 250 m, ampliado 250 m al norte y
-250 m al este (5 partes nuevas, 294 edificios, 12 MB), tarda 17 s con los datos ya descargados. En
-las uniones el terreno calza exacto y calles y veredas difieren a lo más 3 cm de altura.
+Measured in Santiago downtown: a 500 × 500 m map with 250 m tiles, extended 250 m north and
+250 m east (5 new tiles, 294 buildings, 12 MB), takes 17 s with the data already downloaded. At
+the seams the terrain matches exactly and streets and sidewalks differ by at most 3 cm in height.
 
-![Mapa ampliado al norte y al este, y una calle que cruza la unión](docs/ampliar.jpg)
+![Map extended to the north and east, and a street that crosses the seam](docs/ampliar.jpg)
 
-Límites: solo sirve para mapas por partes (`--tiles`) generados desde la versión 1.0, que son los que
-guardan `_estado/`; un mapa de un solo `.glb` hay que generarlo de nuevo. El nivel del agua se calcula
-por zona, así que un río que cruza la unión puede cambiar unos centímetros de nivel ahí. Y un cruce de
-calles que quedaba a pocos metros fuera del mapa original no existía para él: sus marcas de pavimento
-empiezan del lado nuevo.
+Limitations: it only works for tiled maps (`--tiles`) generated since version 1.0, which are the ones that
+store `_estado/`; a single-`.glb` map has to be generated again. The water level is calculated
+per area, so a river that crosses the seam may change level by a few centimetres there. And a street
+intersection that was a few meters outside the original map did not exist for it: its pavement markings
+start on the new side.
+## Corridor mode: just a strip along a line
 
-## Modo corredor: solo una franja a lo largo de una línea
-
-Para un simulador de metro o de tren no hace falta la ciudad entera, sino lo que se ve desde la vía.
-`mapgen corridor` genera el mapa solo en una franja alrededor de una línea (el trazado), en tramos:
+A metro or train simulator doesn't need the whole city, only what you can see from the track.
+`mapgen corridor` generates the map only in a strip around a line (the route), in sections:
 
 ```bash
 mapgen corridor --path docs/ejemplos/linea5.geojson --corridor-width 200 --chunk-along 400 --no-rails -o output/linea5
 ```
 
-El trazado es un GeoJSON con un `LineString` o `MultiLineString` (coordenadas lon, lat, como manda el
-formato; puede venir dentro de un `Feature` o `FeatureCollection`), o una lista de puntos `lat,lon` en
-un `.json` (`[[lat, lon], …]`) o un `.csv` (una fila `lat,lon` por punto). Admite todas las opciones de
-`generate` (suelo, clima, luces, reglas…) y además:
+The route is a GeoJSON with a `LineString` or `MultiLineString` (lon, lat coordinates, as the format
+requires; it can be inside a `Feature` or `FeatureCollection`), or a list of `lat,lon` points in
+a `.json` (`[[lat, lon], …]`) or a `.csv` (one `lat,lon` row per point). It accepts all the options of
+`generate` (ground, climate, lights, rules…) plus:
 
-| Opción | Para qué | Por omisión |
+| Option | What it's for | Default |
 |---|---|---|
-| `--path ARCHIVO` | El trazado | obligatorio |
-| `--corridor-width METROS` | Ancho de la franja **a cada lado** de la línea | 200 |
-| `--chunk-along METROS` | Largo de cada tramo a lo largo de la línea | 400 |
-| `--origin LAT,LON` | Origen geográfico común de todos los tramos. Usa el mismo en todas tus líneas para que calcen entre sí | el primer punto de la línea |
-| `--skip DESDE-HASTA[,…]` | Tramos que no se generan, como distancias en metros a lo largo de la línea (`1200-1850,4000-4600`): los túneles | nada |
-| `--skip-area ARCHIVO` | GeoJSON con polígonos que tampoco se generan | nada |
-| `--anchos DESDE-HASTA:ANCHO[,…]` | Otro ancho por lado en esos tramos (`1200-1850:350`); más angosto también vale. El cambio es gradual | nada |
-| `--ancho-viaducto METROS` | Ancho por lado donde la línea corre junto a una vía en puente o con `layer` sobre cero en OSM (tramos de 60 m o más): desde arriba se ve más lejos. Los tramos quedan en `corredor.json` (`elevated_m`) | 0 (igual que el resto) |
-| `--restart` | Rehacer todos los tramos aunque la carpeta ya tenga los de una corrida igual | no |
-| `--no-rails` | Sin vías, andenes ni viaductos (su franja queda libre, para poner los propios) | con vías |
-| `--lejania KM` | Relieve real alrededor de la franja hasta esta distancia, para el horizonte (0 lo apaga) | 60 |
-| `--edificios-lejanos KM` | Edificios de 40 m o más hasta esta distancia de la franja, sin detalle (0 los apaga) | 3 |
-| `--no-tiles-lod` | No escribir la versión liviana de cada tramo | con ella |
+| `--path FILE` | The route | required |
+| `--corridor-width METERS` | Width of the strip **on each side** of the line | 200 |
+| `--chunk-along METERS` | Length of each section along the line | 400 |
+| `--origin LAT,LON` | Shared geographic origin for all sections. Use the same one for all your lines so they fit together | the first point of the line |
+| `--skip FROM-TO[,…]` | Sections that are not generated, as distances in meters along the line (`1200-1850,4000-4600`): the tunnels | none |
+| `--skip-area FILE` | GeoJSON with polygons that are not generated either | none |
+| `--anchos FROM-TO:WIDTH[,…]` | A different width per side in those sections (`1200-1850:350`); narrower works too. The change is gradual | none |
+| `--ancho-viaducto METERS` | Width per side where the line runs next to a track on a bridge or with `layer` above zero in OSM (stretches of 60 m or more): from up high you can see farther. The sections are listed in `corredor.json` (`elevated_m`) | 0 (same as the rest) |
+| `--restart` | Redo all sections even if the folder already has the ones from an identical run | no |
+| `--no-rails` | No tracks, platforms or viaducts (their strip is left empty, so you can place your own) | with tracks |
+| `--lejania KM` | Real terrain around the strip up to this distance, for the horizon (0 turns it off) | 60 |
+| `--edificios-lejanos KM` | Buildings of 40 m or more up to this distance from the strip, without detail (0 turns them off) | 3 |
+| `--no-tiles-lod` | Don't write the lightweight version of each section | with it |
 
-Con un `MultiLineString` cada línea se parte por separado y las distancias siguen sumando de una línea
-a la siguiente. Dibuja un solo eje por vía: dos líneas paralelas a pocos metros (una por sentido) se
-reparten la franja en astillas.
+With a `MultiLineString` each line is split separately and the distances keep adding up from one line
+to the next. Draw a single centerline per track: two parallel lines a few meters apart (one per direction)
+split the strip into slivers.
 
-### Qué se escribe
+### What gets written
 
-La carpeta `output/linea5/` queda con:
+The `output/linea5/` folder ends up with:
 
-- `parte_000.glb`, `parte_001.glb`…: un tramo cada uno, con los mismos nodos de siempre (`-col` para las
-  colisiones, árboles, mobiliario, luces).
-- `parte_000_lod.glb`…: la versión liviana de cada tramo para ver de lejos (suelo, agua, calles y
-  edificios), como en `--tiles`.
-- `parte_000.json` y `parte_000_grafo.json`: los metadatos de cada tramo (calles, grafo, árboles,
-  mobiliario, lugares, hitos), igual que los de un mapa suelto y en las mismas coordenadas que su `.glb`.
-- `textures/`: las texturas, una sola copia para todos los tramos.
-- `lejania.glb`: lo que se ve más allá de la franja, en las coordenadas del origen común (`offset` 0):
-  el relieve real hasta `--lejania` km en una malla gruesa (los cerros y la cordillera que cierran el
-  horizonte), coloreado por altura y pendiente, con nieve sobre la línea de nieve de esa latitud y la
-  caída por la curvatura de la Tierra (unos 250 m a 60 km); y los edificios de 40 m o más hasta
-  `--edificios-lejanos` km de la franja, como prismas sin detalle, para reconocer el perfil de la ciudad
-  (material iluminado con la niebla de siempre, gris apagado que cambia con la orientación de cada pared,
-  techo del color de la foto y bruma con la distancia, igual que el relieve urbano).
-  Tiene un hueco donde está la franja. Con imagen satelital (la de siempre, `--imagery-url`), el relieve
-  la lleva encima: unos 35 m por píxel en lo lejano y unos 5 m en los `--edificios-lejanos` km alrededor
-  de la línea, con una malla más fina ahí; de lejos la ciudad se ve como ciudad (techos, calles, parques)
-  y no como un llano de un color, y la cordillera con la nieve que tenga la imagen. El índice lo trae en
-  `backdrop`, con la atribución de la imagen. Se rehace solo si cambia la franja. En Godot,
-  `mapgen_environment.gd` toma la bruma de los tramos (ver *Cielo y bruma*): la cordillera queda tintada
-  por ella y se funde con el horizonte; sin esos datos, sube su `visibility` a 40–80 km.
-  `backdrop`, con la atribución de la imagen. Se rehace solo si cambia la franja. En Godot, sube la
-  `visibility` de `mapgen_environment.gd` (6 km por omisión) a 40–80 km para que se vea la cordillera.
-  **Relieve urbano.** Para que la ciudad lejana no sea una franja plana, alrededor de la franja (sin entrar en
-  ella ni en su margen) va una grilla de celdas de 100 m hasta `--edificios-lejanos` km y de 200 m unos 4 km
-  más allá, una malla por anillo (`SkylineNear`, `SkylineFar`), sin textura. La altura de cada celda es un
-  percentil de los edificios de OSM que caen en ella (consulta liviana: solo centro y etiquetas de los que
-  tienen `height` o 3 pisos o más; cerca se corta en 40 m porque las torres ya van como prismas); donde OSM
-  no da alturas, la da el `landuse` urbano (residencial unos 7 m, comercial unos 13 m…) y, sin datos de
-  OSM, la imagen satelital (poca vegetación y mucho contraste) da una altura baja. Cada celda lleva de uno a
-  tres bloques en sus cuartos (dos lejos), retirados del borde para dejar calles, con alturas escalonadas
-  alrededor de la de la celda y alguno que sobresale; todo sale de una semilla por celda, siempre igual. Un
-  bloque se apoya en lo más bajo de sus esquinas y no va si el suelo bajo él tiene pendiente (un cerro). Los
-  techos llevan el color de la foto y las paredes un gris que cambia con la orientación, todo perdiéndose en
-  la bruma con la distancia; en el anillo lejano lo de uno o dos pisos no va (queda tapado). Sin red ni
-  caché, cae con elegancia: solo lo que diga la imagen, o nada. El índice trae en `backdrop.skyline` cuántas
-  celdas salieron de cada fuente.
-- `corredor.json`: el índice.
+- `parte_000.glb`, `parte_001.glb`…: one section each, with the usual nodes (`-col` for
+  collisions, trees, street furniture, lights).
+- `parte_000_lod.glb`…: the lightweight version of each section for viewing from afar (ground, water, streets and
+  buildings), as with `--tiles`.
+- `parte_000.json` and `parte_000_grafo.json`: the metadata for each section (streets, graph, trees,
+  street furniture, places, landmarks), the same as for a standalone map and in the same coordinates as its `.glb`.
+- `textures/`: the textures, a single copy for all sections.
+- `lejania.glb`: what is seen beyond the strip, in the coordinates of the shared origin (`offset` 0):
+  the real terrain up to `--lejania` km in a coarse mesh (the hills and the mountain range that close off the
+  horizon), colored by height and slope, with snow above the snow line for that latitude and the
+  drop from the Earth's curvature (about 250 m at 60 km); and buildings of 40 m or more up to
+  `--edificios-lejanos` km from the strip, as prisms without detail, so the city skyline is recognizable
+  (lit material with the usual fog, a muted gray that changes with the orientation of each wall,
+  roof in the color of the photo and haze with distance, the same as the urban relief).
+  It has a hole where the strip is. With satellite imagery (the usual one, `--imagery-url`), the terrain
+  is draped with it: about 35 m per pixel in the far distance and about 5 m in the `--edificios-lejanos` km around
+  the line, with a finer mesh there; from afar the city looks like a city (roofs, streets, parks)
+  and not like a single-colored plain, and the mountain range shows whatever snow the image has. The index lists it under
+  `backdrop`, with the image attribution. It is only rebuilt if the strip changes. In Godot,
+  `mapgen_environment.gd` takes the haze from the sections (see *Sky and haze*): the mountain range is tinted
+  by it and blends into the horizon; without that data, raise its `visibility` to 40–80 km.
+  **Urban relief.** So that the distant city isn't a flat band, around the strip (without entering
+  it or its margin) there is a grid of 100 m cells up to `--edificios-lejanos` km and of 200 m cells about 4 km
+  beyond that, one mesh per ring (`SkylineNear`, `SkylineFar`), without texture. The height of each cell is a
+  percentile of the OSM buildings that fall in it (lightweight query: only the center and tags of those that
+  have `height` or 3 or more floors; nearby it is capped at 40 m because the towers are already there as prisms); where OSM
+  gives no heights, the urban `landuse` provides one (residential about 7 m, commercial about 13 m…) and, with no
+  OSM data, the satellite image (little vegetation and high contrast) gives a low height. Each cell has one to
+  three blocks in its quarters (two far away), set back from the edge to leave streets, with stepped heights
+  around the cell's height and an occasional one that sticks out; it all comes from a per-cell seed, always the same. A
+  block rests on the lowest of its corners and is left out if the ground under it is sloped (a hill). The
+  roofs take the color of the photo and the walls a gray that changes with orientation, all fading into
+  the haze with distance; in the far ring, anything of one or two floors is left out (it would be hidden). Without network or
+  cache, it degrades gracefully: only what the image says, or nothing. The index reports in `backdrop.skyline` how many
+  cells came from each source.
+- `corredor.json`: the index.
 
-**Coordenadas.** Cada `.glb` está en metros alrededor del centro de su propio tramo, no del origen
-común: así los números se mantienen chicos aunque la línea mida 30 km y el motor no pierde precisión
-lejos del origen. El índice trae, por tramo, el desplazamiento exacto `offset` (en ejes de Godot: X este,
-Y arriba, −Z norte) respecto del origen común. **Poniendo cada parte en su `offset`, todas calzan.**
-Las alturas de todos los tramos se miden desde el mismo cero: el terreno en el origen común.
+**Coordinates.** Each `.glb` is in meters around the center of its own section, not the shared
+origin: that way the numbers stay small even if the line is 30 km long, and the engine doesn't lose precision
+far from the origin. The index gives, per section, the exact displacement `offset` (in Godot axes: X east,
+Y up, −Z north) relative to the shared origin. **Placing each piece at its `offset`, they all fit together.**
+The heights of all sections are measured from the same zero: the terrain at the shared origin.
 
 ```json
 {
@@ -1534,72 +1631,72 @@ Las alturas de todos los tramos se miden desde el mismo cero: el terreno en el o
 }
 ```
 
-`origin` es la latitud y longitud del centro del tramo (el punto 0,0,0 de su `.glb`); `min` y `max`, su
-caja ya en coordenadas del origen común; `from_m` y `to_m`, el trecho de línea que cubre.
+`origin` is the latitude and longitude of the section's center (the 0,0,0 point of its `.glb`); `min` and `max`, its
+bounding box already in shared-origin coordinates; `from_m` and `to_m`, the stretch of line it covers.
 
-### Cómo calzan los tramos
+### How the sections fit together
 
-- **Reparto sin traslapes.** A cada tramo le toca la parte de la franja que queda más cerca de su trecho
-  de eje: el límite entre dos tramos es un corte perpendicular a la línea justo donde cambia el tramo.
-- **Suelo, agua, calles y veredas se cortan exactos en ese límite** (el triángulo que lo cruza se parte),
-  y el relieve de cada tramo se cose al de los vecinos: no quedan huecos ni escalones. Todos los tramos
-  usan la misma grilla de terreno y las texturas que se repiten siguen el patrón del origen común, así
-  que el dibujo del pasto o de una vereda tampoco salta en el corte.
-- **Edificios, árboles y mobiliario van enteros a un solo tramo:** el que contiene su centro. Un edificio
-  que cruza el borde de la franja se incluye completo, no cortado. El terreno llega hasta el borde con su
-  caída natural, sin muro ni faldón.
-- **País, lado de conducción y clima** se deciden en el primer tramo y valen para toda la línea.
+- **Split without overlaps.** Each section gets the part of the strip that is closest to its stretch
+  of centerline: the boundary between two sections is a cut perpendicular to the line exactly where the section changes.
+- **Ground, water, streets and sidewalks are cut exactly at that boundary** (the triangle that crosses it is split),
+  and each section's terrain is stitched to its neighbors': no gaps or steps are left. All sections
+  use the same terrain grid and repeating textures follow the pattern of the shared origin, so
+  the pattern of the grass or a sidewalk doesn't jump at the cut either.
+- **Buildings, trees and street furniture go whole into a single section:** the one that contains their center. A building
+  that crosses the edge of the strip is included complete, not cut. The terrain reaches the edge with its
+  natural slope, without a wall or skirt.
+- **Country, driving side and climate** are decided in the first section and apply to the whole line.
 
-Cada tramo baja solo sus datos (reusando la caché), así que una línea de 10 a 30 km no necesita
-descargar ni tener en memoria todo a la vez. Si la corrida se interrumpe (la red, un corte de luz),
-basta repetir el mismo comando: los tramos ya escritos se conservan y sigue desde donde quedó.
+Each section downloads only its own data (reusing the cache), so a 10 to 30 km line doesn't need to
+download or hold everything in memory at once. If the run is interrupted (the network, a power outage),
+just repeat the same command: the sections already written are kept and it continues from where it left off.
 
-### En la interfaz web y en Godot
+### In the web interface and in Godot
 
-En `mapgen serve`, la sección **Corredor** carga el trazado, dibuja la franja con sus tramos sobre el
-mapa (cambian al mover el ancho, el largo o los tramos excluidos) y genera; la vista 3D muestra la línea
-armada.
+In `mapgen serve`, the **Corredor** section loads the route, draws the strip with its sections on the
+map (they update when you change the width, the length or the excluded sections) and generates; the 3D view shows the
+assembled line.
 
-En Godot, el panel del complemento también genera corredores (ver [Complemento para Godot](#complemento-para-godot)), y el mismo `addons/mapgen/mapgen_streamer.gd` de los mapas por partes lee `corredor.json`:
-indícalo en `manifest` y carga, descarga y pone cada tramo en su lugar según la distancia a `target`.
-Para armarlo a mano, instancia cada `parte_NNN.glb` y pon su `position` en el `offset` del índice.
+In Godot, the plugin panel also generates corridors (see [Godot plugin](#godot-plugin)), and the same `addons/mapgen/mapgen_streamer.gd` used for tiled maps reads `corredor.json`:
+set it in `manifest` and it loads, unloads and places each section in its spot based on the distance to `target`.
+To assemble it by hand, instance each `parte_NNN.glb` and set its `position` to the `offset` from the index.
 
-### Medido
+### Measured
 
-Línea 5 del Metro de Santiago, 2,5 km del viaducto de Av. Vicuña Mackenna desde la boca del túnel junto a
-Bellavista de La Florida hacia el norte, pasando por Mirador y Pedrero (`docs/ejemplos/linea5.geojson`,
-geometría de OpenStreetMap), con `--no-rails`, 200 m por lado y tramos de 400 m:
+Santiago Metro Line 5, 2.5 km of the Av. Vicuña Mackenna viaduct from the tunnel mouth next to
+Bellavista de La Florida heading north, past Mirador and Pedrero (`docs/ejemplos/linea5.geojson`,
+OpenStreetMap geometry), with `--no-rails`, 200 m per side and 400 m sections:
 
-- 7 tramos, 1,12 km² de franja, 1.184 edificios, 730.000 triángulos.
-- **47,8 MB en total:** 27,0 MB los tramos completos, 11,8 MB sus versiones livianas, 7,5 MB de texturas
-  compartidas y 1,5 MB de metadatos y grafos.
-- **Tiempo:** unos 7 a 10 s por tramo con los datos ya en la caché (cerca de un minuto la línea entera).
-  La primera vez manda la descarga de OpenStreetMap: en la prueba, con los servidores públicos saturados,
-  la corrida completa tomó 6 min 53 s (un solo tramo esperó 3,5 min a que respondieran).
-- **Calce en los 6 cortes** (vértices que coinciden en planta entre tramos vecinos): terreno 0,00 cm,
-  calzadas hasta 0,13 cm, parches de suelo hasta 0,3 cm y veredas hasta 4,7 cm en puntos sueltos de la
-  solera (la solera se arma por trechos y su borde superior puede diferir esos centímetros).
-- Importado y armado en Godot 4.5 con el `offset` de cada tramo: sin huecos ni escalones a la vista
-  desde la altura del viaducto (12 m sobre la calle) ni desde arriba.
+- 7 sections, 1.12 km² of strip, 1,184 buildings, 730,000 triangles.
+- **47.8 MB in total:** 27.0 MB the full sections, 11.8 MB their lightweight versions, 7.5 MB of shared
+  textures and 1.5 MB of metadata and graphs.
+- **Time:** about 7 to 10 s per section with the data already in the cache (about a minute for the whole line).
+  The first time, the OpenStreetMap download dominates: in the test, with the public servers overloaded,
+  the full run took 6 min 53 s (a single section waited 3.5 min for them to respond).
+- **Fit at the 6 cuts** (vertices that coincide in plan view between neighboring sections): terrain 0.00 cm,
+  roadways up to 0.13 cm, ground patches up to 0.3 cm and sidewalks up to 4.7 cm at isolated points of the
+  curb (the curb is built in stretches and its top edge can differ by those centimeters).
+- Imported and assembled in Godot 4.5 with each section's `offset`: no visible gaps or steps
+  from the height of the viaduct (12 m above the street) or from above.
 
-![Corredor de la Línea 5 en Godot](docs/corredor.jpg)
+![Line 5 corridor in Godot](docs/corredor.jpg)
 
-### Recorrido desde la ventana del tren
+### Ride from the train window
 
-Con el corredor ya generado, `mapgen recorrido <carpeta>` sigue una de las vías por los rieles de los
-tramos (de punta a punta, o de `--desde parte_010` a `--hasta parte_020`; si `--hasta` va antes, al revés)
-y escribe `recorrido.json`: una línea suavizada cada 2 m a la altura del riel. `--otra-via` toma la vía de
-enfrente. En Godot, un `Camera3D` con `addons/mapgen/mapgen_ride.gd` (archivo en `ride`, velocidad en
-`speed_kmh`) viaja por ella a 2,2 m sobre el riel, mirando 60 m más adelante, mientras
-`mapgen_streamer.gd` carga los tramos. Con `--vistas METROS` escribe además `recorrido.views`, una vista
-cada tantos metros, para renderizar un video cuadro a cuadro.
+With the corridor already generated, `mapgen recorrido <carpeta>` follows one of the tracks along the rails of the
+sections (end to end, or from `--desde parte_010` to `--hasta parte_020`; if `--hasta` comes first, in reverse)
+and writes `recorrido.json`: a smoothed line every 2 m at rail height. `--otra-via` takes the
+opposite track. In Godot, a `Camera3D` with `addons/mapgen/mapgen_ride.gd` (file in `ride`, speed in
+`speed_kmh`) travels along it 2.2 m above the rail, looking 60 m ahead, while
+`mapgen_streamer.gd` loads the sections. With `--vistas METERS` it also writes `recorrido.views`, one view
+every so many meters, for rendering a video frame by frame.
 
-### Las líneas en superficie del Metro de Santiago
+### The above-ground lines of the Santiago Metro
 
-`docs/ejemplos/` trae las líneas 2, 4, 4A y 5 completas (`metro_l2.geojson`, `metro_l4.geojson`,
-`metro_l4a.geojson`, `metro_l5.geojson`, geometría de OpenStreetMap). Cada archivo guarda en
-`properties.skip` los tramos subterráneos, medidos a lo largo de la línea y dejando 150 m de la boca del
-túnel a la vista. Con un mismo `--origin` las cuatro franjas calzan entre sí:
+`docs/ejemplos/` includes the complete lines 2, 4, 4A and 5 (`metro_l2.geojson`, `metro_l4.geojson`,
+`metro_l4a.geojson`, `metro_l5.geojson`, OpenStreetMap geometry). Each file stores in
+`properties.skip` the underground sections, measured along the line and leaving 150 m of the tunnel
+mouth in view. With the same `--origin` the four strips fit together:
 
 ```bash
 for l in l2 l4 l4a l5; do
@@ -1609,357 +1706,355 @@ for l in l2 l4 l4a l5; do
 done
 ```
 
-| Línea | Largo | En superficie | Tramos de 400 m |
+| Line | Length | Above ground | 400 m sections |
 |---|---|---|---|
-| 2 | 24,6 km | 4,9 km | 12 |
-| 4 | 23,9 km | 13,6 km | 34 |
-| 4A | 8,3 km | 8,2 km | 21 |
-| 5 | 29,1 km | 11,8 km | 33 |
+| 2 | 24.6 km | 4.9 km | 12 |
+| 4 | 23.9 km | 13.6 km | 34 |
+| 4A | 8.3 km | 8.2 km | 21 |
+| 5 | 29.1 km | 11.8 km | 33 |
 
-`santiago_etiquetas.json` agrega lo que OSM aún no dice de esos lugares (el ladrillo del campus de Inacap,
-ver [regla `tags`](#color-de-fachadas-desde-fotos)). Con 250 m por lado entran los edificios que se ven desde el tren: el campus San Joaquín de la USM y la
-sede de Inacap en Camino Agrícola (a unos 110–130 m de la L5), el Florida Center y Mall Plaza Vespucio
-(junto a Bellavista de La Florida). Lo que queda más lejos va en mapas sueltos con `mapgen generate`,
-por ejemplo el Estadio Monumental (`--radius 300 -- -33.5065 -70.6060`, a 540 m de la L5) y el Templo
-Votivo de Maipú (`--radius 350 -- -33.5108 -70.7655`, sobre la parte subterránea de la L5). La primera
-corrida la manda la descarga de OpenStreetMap: con los servidores públicos saturados cada tramo puede
-tardar varios minutos; si una corrida se corta, repetir el mismo comando sigue desde el último tramo listo.
+`santiago_etiquetas.json` adds what OSM doesn't yet say about those places (the brick of the Inacap campus,
+see [`tags` rule](#facade-color-from-photos)). With 250 m per side, the buildings visible from the train are included: the USM San Joaquín campus and the
+Inacap campus on Camino Agrícola (about 110–130 m from L5), the Florida Center and Mall Plaza Vespucio
+(next to Bellavista de La Florida). Whatever is farther away goes in standalone maps with `mapgen generate`,
+for example the Estadio Monumental (`--radius 300 -- -33.5065 -70.6060`, 540 m from L5) and the Templo
+Votivo de Maipú (`--radius 350 -- -33.5108 -70.7655`, above the underground part of L5). The first
+run is dominated by the OpenStreetMap download: with the public servers overloaded each section can
+take several minutes; if a run is cut off, repeating the same command continues from the last finished section.
 
-## Complemento para Godot
+## Godot plugin
 
-[`docs/godot/addons/mapgen`](docs/godot/addons/mapgen) es un complemento para Godot 4.5: copia la carpeta
-a `addons/mapgen` de tu proyecto y actívalo en *Proyecto → Configuración → Complementos*. Usa el
-ejecutable de `addons/mapgen/bin/` si está (así viene en los paquetes para Windows y Linux); si no,
-el Python del equipo con mapgen instalado.
+[`docs/godot/addons/mapgen`](docs/godot/addons/mapgen) is a plugin for Godot 4.5: copy the folder
+to `addons/mapgen` in your project and enable it in *Project → Project Settings → Plugins*. It uses the
+executable in `addons/mapgen/bin/` if present (that is how it ships in the Windows and Linux packages); otherwise,
+the system Python with mapgen installed.
 
-Agrega el panel **Mapgen** al editor:
+It adds the **Mapgen** panel to the editor:
 
-1. Escribe latitud, longitud y radio (o pega «latitud, longitud» copiado de un mapa).
-2. **Generar mapa** llama a mapgen, muestra el avance y deja el `.glb` en `res://maps`.
-3. **Añadir a la escena** pone el mapa en la escena abierta y, si corresponde, le cuelga los nodos
-   `MapgenNight` (día y noche) y `MapgenTraffic` (semáforos en marcha), ya conectados.
+1. Enter latitude, longitude and radius (or paste "latitude, longitude" copied from a map).
+2. **Generar mapa** calls mapgen, shows the progress and puts the `.glb` in `res://maps`.
+3. **Añadir a la escena** adds the map to the open scene and, where relevant, attaches the
+   `MapgenNight` (day and night) and `MapgenTraffic` (working traffic lights) nodes, already connected.
 
-En *Qué generar* también se puede elegir **un corredor a lo largo de una línea**: indica el trazado
-(GeoJSON o lista de puntos lat,lon) y el ancho a cada lado. El panel llama a `mapgen corridor`, deja los
-tramos en una carpeta dentro de `res://maps`, y *Añadir a la escena* pone un `mapgen_streamer.gd` con
-su `corredor.json` ya indicado (solo falta elegir el jugador o la cámara en `target`).
+Under *Qué generar* you can also choose **a corridor along a line**: give the route
+(GeoJSON or a list of lat,lon points) and the width on each side. The panel calls `mapgen corridor`, puts the
+sections in a folder inside `res://maps`, and *Añadir a la escena* adds a `mapgen_streamer.gd` with
+its `corredor.json` already set (you only need to pick the player or the camera in `target`).
 
-El panel ofrece el tipo de suelo, luces de noche y su color, copias como MultiMesh, fotos de calle y
-modo sin conexión. El campo *Programa* acepta la ruta del ejecutable de mapgen o el comando de Python. El token de Mapillary no se pide en el panel: se toma de la variable de entorno, como en la
-línea de comandos.
+The panel offers the ground type, night lights and their color, copies as MultiMesh, street photos and
+offline mode. The *Programa* field accepts the path to the mapgen executable or the Python command. The Mapillary token is not asked for in the panel: it is taken from the environment variable, as on the
+command line.
 
-El complemento trae además:
+The plugin also includes:
 
-- `gpu_instancing.gd`: hace que Godot lea los árboles y el mobiliario de `--instancing` como `MultiMeshInstance3D`.
-- `view_ranges.gd`: al importar, da a pasto, alcorques y mobiliario su distancia de dibujo y les quita
-  la sombra donde no aporta (ver [Rendimiento en Godot](#rendimiento-en-godot)).
-- `mapgen_night.gd` y `mapgen_traffic.gd`: los scripts de noche y de semáforos. Como hijos del mapa
-  no necesitan configuración; en otro lugar, asígnales el mapa en `map`.
-- `mapgen_environment.gd`: sol con sombras, cielo, niebla de distancia y oclusión, según la hora.
-  Ver [Ambiente recomendado](#ambiente-recomendado).
-- `mapgen_streamer.gd`: carga y descarga las baldosas de un mapa hecho con `--tiles` alrededor del jugador.
-- `mapgen_navigation.gd` (`MapgenNavigation`): una `NavigationRegion3D` que, como hija del mapa, hornea
-  en un hilo la malla de navegación con lo que choca (terreno, veredas, calles, puentes, edificios y las
-  cajas de los objetos) en `radius` metros alrededor de `center`, o del nodo `follow` (el jugador), y la
-  vuelve a hornear cuando este se aleja `rebake_distance`. Por omisión, para una persona; para autos,
-  radio 1,2 m y `only_paved` (solo calles y veredas). Los agentes la usan con `NavigationAgent3D`.
-- `generator.gd`: para llamar a mapgen desde tu propio código (`run(opciones)` devuelve el resumen).
-- `mapgen_data.gd`: lee el `.json` y el grafo de calles, y responde el nodo más cercano, la ruta más
-  corta y los lugares por categoría. Ver [Datos para el juego](#datos-para-el-juego-grafo-de-calles-lugares-y-direcciones).
+- `gpu_instancing.gd`: makes Godot read the trees and street furniture from `--instancing` as `MultiMeshInstance3D`.
+- `view_ranges.gd`: on import, gives grass, tree pits and street furniture their draw distance and turns off
+  shadows where they add nothing (see [Performance in Godot](#performance-in-godot)).
+- `mapgen_night.gd` and `mapgen_traffic.gd`: the night and traffic light scripts. As children of the map
+  they need no configuration; elsewhere, assign them the map in `map`.
+- `mapgen_environment.gd`: sun with shadows, sky, distance fog and occlusion, based on the time of day.
+  See [Recommended environment](#recommended-environment).
+- `mapgen_streamer.gd`: loads and unloads the tiles of a map made with `--tiles` around the player.
+- `mapgen_navigation.gd` (`MapgenNavigation`): a `NavigationRegion3D` that, as a child of the map, bakes
+  the navigation mesh in a thread from what has collision (terrain, sidewalks, streets, bridges, buildings and the
+  boxes of objects) within `radius` meters around `center`, or around the `follow` node (the player), and
+  rebakes it when that node moves `rebake_distance` away. By default it is set up for a person; for cars,
+  radius 1.2 m and `only_paved` (only streets and sidewalks). Agents use it with `NavigationAgent3D`.
+- `generator.gd`: for calling mapgen from your own code (`run(opciones)` returns the summary).
+- `mapgen_data.gd`: reads the `.json` and the street graph, and answers the nearest node, the shortest
+  route and places by category. See [Game data](#game-data-street-graph-places-and-addresses).
 
-## En Godot 4
+## In Godot 4
 
-1. Copia el `.glb` junto con su `.glb.import` (y el `.json` si lo vas a usar) dentro de tu proyecto. Godot lo importa solo.
-2. Arrastra el `.glb` a una escena.
+1. Copy the `.glb` together with its `.glb.import` (and the `.json` if you'll use it) into your project. Godot imports it automatically.
+2. Drag the `.glb` into a scene.
 
-Detalles de cómo viene el modelo:
+Details of how the model comes:
 
-- **Ejes y escala:** X es el este, Y es arriba, −Z es el norte. 1 unidad es 1 metro. El punto que elegiste
-  queda en el origen, con el suelo en Y = 0.
-- **Colisiones:** `Terrain_*`, `Buildings_*`, `Roads`, `Sidewalks` y las demás superficies que se pisan (`ColouredLanes`, `Medians`, `Ballast`, `TramBed`, `Platforms`, `Bridges`, `RailBridges`, `Barriers`, `TunnelPortals`) llevan el sufijo `-col`, con el que
-  Godot crea un `StaticBody3D` con colisión exacta al importar.
-  Lo que se repite choca como una caja simple, todo en un nodo `PropColliders-colonly`, que Godot convierte en
-  un cuerpo estático sin malla visible. Los árboles chocan con el tronco hasta 3 m (la copa no). Los faroles
-  y semáforos chocan con el poste. Bancas, basureros, buzones, bebederos, bicicleteros, bolardos, paraderos,
-  autos estacionados y botes chocan con la caja de su modelo. El pasto, los arbustos y las molduras no chocan.
-- **Nodos:** `Terrain_x_y`, `Ground_x_y` (parches de otros suelos) y `Buildings_x_y` (uno por baldosa), `Roads`, `Sidewalks`, `Markings`, `Paths`,
-  `ColouredLanes` (ciclovías y pistas de bus de color), `Medians`, `Bridges`, `Barriers`, `Water`, `Trees_<especie>_<variante>`, `Lamps`, `TrafficLights`, `Benches`, `BusShelters`, `Bollards` y `Signs`.
-  El ferrocarril va en `Ballast`, `Sleepers`, `RailSteel`, `TramBed`, `Platforms`, `PlatformEdges` y `RailBridges`.
-- **Árboles y mobiliario:** por omisión van como mallas con todas las copias ya puestas, porque Godot
-  no lee la extensión `EXT_mesh_gpu_instancing` (deja una sola copia en el origen). Con `--instancing`
-  el archivo pesa menos y cada grupo es un solo modelo repetido; para que Godot lo entienda, copia
-  [`docs/godot/addons/mapgen`](docs/godot/addons/mapgen) a `addons/` de tu proyecto y actívalo en
-  *Proyecto → Configuración → Complementos* antes de importar: cada grupo llega como `MultiMeshInstance3D`.
-  Importa con el editor abierto; la importación sin ventana (`--headless`) no guarda las posiciones.
-  Las copias que siguen la pendiente (autos, bicicleteros) traen su inclinación en el giro de cada copia,
-  y el complemento la respeta.
-- **Probado en Godot 4.5:** importación sin errores, colisiones, luces, materiales que brillan, los dos
-  scripts de ejemplo y el complemento.
-- **Materiales:** `Ground_<suelo>` (`Ground_Grass`, `Ground_Paved`…), `RoadsUnpaved`, `Concrete`, `Facade_*`, `Roof_Tiles`, `Roof_Metal`, `Roof_Slate`, `Roof_Flat`, `Roof_Membrane`, `Roof_Cool`, `Roof_Pavers`, `Roof_Green`, `Roads`, `Sidewalks`, `Markings`, `Water`,
-  `Leaves`, `Bark` y `Props`. El color de cada edificio, árbol y mueble va en el color por vértice.
-- **El `.glb.import` que va al lado:** al importar, Godot simplifica cada malla para verla de lejos (LOD).
-  Con las copas y el pasto, hechos de láminas caladas, esa simplificación las borra: a 150 m las palmeras
-  quedan en palos. mapgen deja junto a cada `.glb` un `.glb.import` que apaga el LOD solo en `Trees_*` y
-  `Grass_*`; edificios, terreno y calles lo conservan. Si el `.import` ya existe (Godot lo escribe al
-  importar), solo se completa cuando no tiene ajustes por malla, y no se toca si tú ya los cambiaste. Si
-  copiaste el `.glb` sin él, en la pestaña *Import* pon *Generate LODs* en *Disable* para esas mallas.
-- **Texturas grandes:** para mapas extensos, en la pestaña *Import* del `.glb` conviene dejar las texturas
-  en *VRAM Compressed*.
+- **Axes and scale:** X is east, Y is up, −Z is north. 1 unit is 1 meter. The point you chose
+  is at the origin, with the ground at Y = 0.
+- **Collisions:** `Terrain_*`, `Buildings_*`, `Roads`, `Sidewalks` and the other walkable surfaces (`ColoredLanes`, `Medians`, `Ballast`, `TramBed`, `Platforms`, `Bridges`, `RailBridges`, `Barriers`, `TunnelPortals`) have the `-col` suffix, with which
+  Godot creates a `StaticBody3D` with exact collision on import.
+  Repeated objects collide as a simple box, all in one `PropColliders-colonly` node, which Godot turns into
+  a static body with no visible mesh. Trees collide with the trunk up to 3 m (not the crown). Street lamps
+  and traffic lights collide with the pole. Benches, trash cans, mailboxes, drinking fountains, bike racks, bollards, bus stops,
+  parked cars and boats collide with their model's box. Grass, shrubs and moldings don't collide.
+- **Nodes:** `Terrain_x_y`, `Ground_x_y` (patches of other ground types) and `Buildings_x_y` (one per tile), `Roads`, `Sidewalks`, `Markings`, `Paths`,
+  `ColoredLanes` (colored bike lanes and bus lanes), `Medians`, `Bridges`, `Barriers`, `Water`, `Trees_<especie>_<variante>`, `Lamps`, `TrafficLights`, `Benches`, `BusShelters`, `Bollards` and `Signs`.
+  Railways go in `Ballast`, `Sleepers`, `RailSteel`, `TramBed`, `Platforms`, `PlatformEdges` and `RailBridges`.
+- **Trees and street furniture:** by default they come as meshes with all copies already placed, because Godot
+  doesn't read the `EXT_mesh_gpu_instancing` extension (it leaves a single copy at the origin). With `--instancing`
+  the file is smaller and each group is a single repeated model; for Godot to understand it, copy
+  [`docs/godot/addons/mapgen`](docs/godot/addons/mapgen) to `addons/` in your project and enable it in
+  *Project → Project Settings → Plugins* before importing: each group arrives as a `MultiMeshInstance3D`.
+  Import with the editor open; headless import (`--headless`) doesn't save the positions.
+  Copies that follow the slope (cars, bike racks) carry their tilt in each copy's rotation,
+  and the plugin respects it.
+- **Tested in Godot 4.5:** import without errors, collisions, lights, emissive materials, the two
+  example scripts and the plugin.
+- **Materials:** `Ground_<suelo>` (`Ground_Grass`, `Ground_Paved`…), `RoadsUnpaved`, `Concrete`, `Facade_*`, `Roof_Tiles`, `Roof_Metal`, `Roof_Slate`, `Roof_Flat`, `Roof_Membrane`, `Roof_Cool`, `Roof_Pavers`, `Roof_Green`, `Roads`, `Sidewalks`, `Markings`, `Water`,
+  `Leaves`, `Bark` and `Props`. The color of each building, tree and piece of furniture is in the vertex color.
+- **The `.glb.import` that comes alongside:** on import, Godot simplifies each mesh for viewing from afar (LOD).
+  With tree crowns and grass, made of alpha-cut cards, that simplification erases them: at 150 m the palm trees
+  become sticks. mapgen puts a `.glb.import` next to each `.glb` that turns off LOD only on `Trees_*` and
+  `Grass_*`; buildings, terrain and streets keep it. If the `.import` already exists (Godot writes it on
+  import), it is only filled in when it has no per-mesh settings, and it is left alone if you already changed them. If
+  you copied the `.glb` without it, in the *Import* tab set *Generate LODs* to *Disable* for those meshes.
+- **Large textures:** for large maps, in the `.glb`'s *Import* tab it's best to leave the textures
+  as *VRAM Compressed*.
 
-### Ambiente recomendado
+### Recommended environment
 
-![El mismo mapa recién importado (izquierda) y con mapgen_environment.gd (derecha)](docs/ambiente.jpg)
+![The same map freshly imported (left) and with mapgen_environment.gd (right)](docs/ambiente.jpg)
 
-Un `.glb` solo lleva geometría, materiales y luces puntuales: el sol, las sombras, el cielo y la niebla
-son de la escena. Por eso un mapa recién importado se ve plano. Para que se vea como en las capturas,
-agrega un `Node3D` con el script [`mapgen_environment.gd`](docs/godot/addons/mapgen/mapgen_environment.gd).
-No necesita configuración: crea su propio sol y su propio `WorldEnvironment`.
+A `.glb` only carries geometry, materials and point lights: the sun, shadows, sky and fog
+belong to the scene. That's why a freshly imported map looks flat. To make it look like the screenshots,
+add a `Node3D` with the [`mapgen_environment.gd`](docs/godot/addons/mapgen/mapgen_environment.gd) script.
+It needs no configuration: it creates its own sun and its own `WorldEnvironment`.
 
-| Propiedad | Qué hace | Por omisión |
+| Property | What it does | Default |
 |---|---|---|
-| `hour` | Hora solar (0 a 24). El sol, el color del cielo y la niebla la siguen; de noche queda una luz de luna tenue | 10,5 |
-| `latitude`, `declination` | Latitud del mapa y época del año: deciden por dónde pasa el sol y qué tan alto llega | −33 y 0 (equinoccio) |
-| `sun_energy` | Energía del sol al mediodía | 1,0 |
-| `shadow_distance` | Hasta dónde llegan las sombras; más corto, más nítidas de cerca | 350 m |
-| `visibility` | Distancia a la que la niebla ya tapa casi todo; 0 la apaga (si el mapa trae su bruma, manda la del mapa) | 6000 m |
-| `map_atmosphere` | Usar el cielo y la bruma que mapgen calculó para el mapa (nodo `MapgenAtmosphere`) | sí |
-| `atmosphere_json` | `.json` del mapa del que leerlos (para mapas por partes, o si el nodo no está en la escena) | vacío |
-| `clouds`, `cloud_coverage` | Nubes en el cielo, y cuántas si el mapa no lo dice | sí, 0,3 |
-| `ambient_occlusion` | Oscurece rincones y encuentros entre edificios y suelo (SSAO) | sí |
-| `visibility` | Distancia a la que la niebla ya tapa casi todo; 0 la apaga | 6000 m |
-| `ambient_occlusion` | SSAO: el detalle fino de rincones y encuentros (lo grande ya viene horneado en el mapa) | sí |
-| `far_desaturation` | Lo lejano pierde color con la distancia (cuánto y desde dónde, según `aerial` del mapa) | sí |
-| `glow` | Resplandor de ventanas, faroles y semáforos | sí |
+| `hour` | Solar time (0 to 24). The sun, the sky color and the fog follow it; at night a faint moonlight remains | 10.5 |
+| `latitude`, `declination` | Latitude of the map and time of year: they decide the sun's path and how high it gets | −33 and 0 (equinox) |
+| `sun_energy` | Sun energy at noon | 1.0 |
+| `shadow_distance` | How far shadows reach; shorter means sharper up close | 350 m |
+| `visibility` | Distance at which the fog hides almost everything; 0 turns it off (if the map has its own haze, the map's takes precedence) | 6000 m |
+| `map_atmosphere` | Use the sky and haze that mapgen calculated for the map (`MapgenAtmosphere` node) | yes |
+| `atmosphere_json` | Map `.json` to read them from (for tiled maps, or if the node isn't in the scene) | empty |
+| `clouds`, `cloud_coverage` | Clouds in the sky, and how many if the map doesn't say | yes, 0.3 |
+| `ambient_occlusion` | SSAO: the fine detail of corners and joins (the large-scale part is already baked into the map) | yes |
+| `far_desaturation` | Distant things lose color with distance (how much and from where, according to the map's `aerial`) | yes |
+| `glow` | Glow of windows, street lamps and traffic lights | yes |
 
-**Cielo y bruma.** Cada mapa trae los suyos (en el `.json`, `atmosphere`, y en un nodo vacío
-`MapgenAtmosphere` del `.glb`, que Godot importa con los datos como metadato `extras` y el visor web como
-`userData`), calculados sin descargar nada más que un relieve grueso de 30 km alrededor
-([`mapgen/atmosphere.py`](mapgen/atmosphere.py)). **Nubes:** cobertura y tipo (cúmulos, estratos o cirros)
-según el clima de la vegetación y la estación: el mediterráneo y el templado llueven en invierno, la sabana y
-el trópico en verano; con `--mes` se elige el mes (también fija la altura del sol), sin él se usa el promedio
-del año. **Bruma:** la visibilidad del aire limpio de ese clima baja con el polvo de los climas secos, la
-humedad junto al mar, el tamaño de la ciudad (cuánto hay construido y qué tan alto) y los valles cerrados por
-cerros, donde el aire se estanca bajo la inversión térmica (más en invierno y si hay ciudad), y sube con la
-altura; el color va de azulado (aire limpio) a blanquecino (húmedo), ocre (polvo) o pardo grisáceo (smog).
-En Godot es una niebla de profundidad con tope: de cerca crece como la real y de lejos no tapa todo, así la
-lejanía (cerros, cordillera) queda tintada y se funde con el horizonte, que el cielo pinta del mismo color.
-Las nubes son un sombreador de cielo con ruido (sin texturas). Mismo lugar y opciones, mismo cielo. Todo está
-en las reglas (`atmosphere`: nubosidad, tipo de nube y visibilidad por clima, cuánto pesan ciudad, valle, mar
-y altura) y se apaga con `--sin-nubes`, `--sin-bruma` o, en Godot, con `clouds` y `map_atmosphere`.
-El visor web (`?atmo=0` lo apaga) usa los mismos datos.
+**Sky and haze.** Each map comes with its own (in the `.json`, `atmosphere`, and in an empty
+`MapgenAtmosphere` node in the `.glb`, which Godot imports with the data as `extras` metadata and the web viewer as
+`userData`), calculated without downloading anything beyond a coarse 30 km terrain around it
+([`mapgen/atmosphere.py`](mapgen/atmosphere.py)). **Clouds:** coverage and type (cumulus, stratus or cirrus)
+based on the vegetation climate and the season: Mediterranean and temperate climates get rain in winter, savanna and
+tropics in summer; `--mes` chooses the month (it also sets the sun's height), without it the yearly average
+is used. **Haze:** the clean-air visibility of that climate drops with dust in dry climates,
+humidity near the sea, the size of the city (how much is built and how tall) and valleys enclosed by
+hills, where the air stagnates under the temperature inversion (more in winter and if there's a city), and rises with
+altitude; the color ranges from bluish (clean air) to whitish (humid), ochre (dust) or grayish brown (smog).
+In Godot it is a depth fog with a cap: up close it builds up like the real thing and far away it doesn't hide everything, so the
+distance (hills, mountain range) is tinted and blends into the horizon, which the sky paints the same color.
+The clouds are a sky shader with noise (no textures). Same place and options, same sky. Everything is
+in the rules (`atmosphere`: cloudiness, cloud type and visibility per climate, how much city, valley, sea
+and altitude weigh) and it is turned off with `--sin-nubes`, `--sin-bruma` or, in Godot, with `clouds` and `map_atmosphere`.
+The web viewer (`?atmo=0` turns it off) uses the same data.
 
-**Perspectiva aérea.** Junto al cielo va `atmosphere.aerial` ([`mapgen/aerial.py`](mapgen/aerial.py)): la
-densidad de la niebla (de la bruma del lugar, que ya pesa el tamaño y la densidad de la ciudad, el valle, el
-mar y la altura sobre el mar), la humedad (la del clima mezclada con la típica de la latitud: trópico húmedo,
-franja seca de los 20–30°, latitudes medias húmedas), el color (el del cielo cerca del horizonte: azulado con
-aire limpio, del color de la bruma con aire turbio), la cima de la capa de mezcla (más alta con calor seco y
-ciudad, aplastada en valles cerrados en invierno), una niebla baja que llena los bajos bajo el mapa con aire
-húmedo, cuánto toma la niebla del color del cielo y cuánto color pierde lo lejano. `mapgen_environment.gd` lo
-aplica en su `WorldEnvironment` (niebla de profundidad, perspectiva aérea, dispersión del sol, niebla por
-altura) y con un velo de pantalla que destiñe lo lejano según la profundidad (`far_desaturation`). La lejanía
-de los corredores (`lejania.glb`: relieve, cordillera, foto satelital, ciudad lejana y torres) lleva horneado
-el azul del aire (dispersión de Rayleigh): con la distancia se aclara, se azula y pierde color, y las cumbres
-que asoman sobre la capa de mezcla se ven más nítidas que el valle. Todo se ajusta o se apaga en las reglas
+**Aerial perspective.** Alongside the sky comes `atmosphere.aerial` ([`mapgen/aerial.py`](mapgen/aerial.py)): the
+fog density (from the local haze, which already accounts for the size and density of the city, the valley, the
+sea and the altitude above sea level), the humidity (the climate's, blended with what is typical for the latitude: humid tropics,
+the dry belt at 20–30°, humid mid-latitudes), the color (that of the sky near the horizon: bluish with
+clean air, the color of the haze with murky air), the top of the mixing layer (higher with dry heat and
+a city, squashed in enclosed valleys in winter), a low fog that fills the lowlands below the map with humid
+air, how much the fog takes on the sky's color and how much color distant things lose. `mapgen_environment.gd`
+applies it in its `WorldEnvironment` (depth fog, aerial perspective, sun scattering, height
+fog) and with a screen-space veil that fades distant things by depth (`far_desaturation`). The far distance
+of corridors (`lejania.glb`: terrain, mountain range, satellite photo, distant city and towers) has the
+blue of the air baked in (Rayleigh scattering): with distance it gets lighter, bluer and loses color, and the peaks
+that rise above the mixing layer look sharper than the valley. Everything can be adjusted or turned off in the rules
 (`aerial`: `density_scale`, `latitude_weight`, `layer_top_m`, `ground_fog`, `far_desaturation`,
-`rayleigh_per_m`, `bake` para hornear también parte de la bruma si el motor no pone niebla, `enabled`).
+`rayleigh_per_m`, `bake` to also bake part of the haze if the engine doesn't add fog, `enabled`).
 
-Las sombras, el cielo, la niebla y el resplandor funcionan en los tres renderizadores de Godot. La
-oclusión ambiental solo existe en *Forward+*; en *Mobile* y *Compatibility* Godot la ignora con un aviso.
-Godot usa un solo ambiente a la vez: si tu escena ya tiene un `WorldEnvironment` o un sol, quítalos o no
-uses este script. Con `mapgen_night.gd`, apaga su `night_environment` y maneja la noche con `hour`.
-Probado en Godot 4.5 con *Compatibility* y *Forward+* (sin tarjeta gráfica); *Mobile* no se probó.
+Shadows, sky, fog and glow work in all three Godot renderers. Ambient
+occlusion only exists in *Forward+*; in *Mobile* and *Compatibility* Godot ignores it with a warning.
+Godot uses only one environment at a time: if your scene already has a `WorldEnvironment` or a sun, remove them or don't
+use this script. With `mapgen_night.gd`, turn off its `night_environment` and handle night with `hour`.
+Tested in Godot 4.5 with *Compatibility* and *Forward+* (without a graphics card); *Mobile* was not tested.
 
-## Tendido eléctrico
+## Power lines
 
-![Torres de alta tensión, un poste de madera, una subestación, aerogeneradores, un poste con transformador y acometida, y una escena completa](docs/tendido.jpg)
+![High-voltage towers, a wooden pole, a substation, wind turbines, a pole with a transformer and service drop, and a complete scene](docs/tendido.jpg)
 
-Cada apoyo se arma con las etiquetas de su línea y de su nodo, en cualquier país:
+Each support is built from the tags of its line and its node, in any country:
 
-- **Tensión.** `voltage` decide la clase (distribución, subtransmisión, alta, extra alta), y con ella el
-  alto de la torre, el largo de las cadenas de aisladores y cuántos subconductores lleva cada fase. `height`
-  del nodo manda sobre el alto.
-- **Diseño.** `design` o `structure` del nodo, si están. Si no, se deduce: barril o *Donau* (según el país)
-  con dos circuitos, delta o plana con uno, monoposte tubular donde es lo corriente, marco H o poste en
-  media y baja tensión. Los postes son de madera u hormigón según el país, o lo que diga `material`.
-- **Cables.** Tres fases por circuito (`circuits` o `cables`), con su haz en extra alta, colgando con
-  catenaria; cable de guarda en las puntas de las torres de alta. En las esquinas y al final de la línea
-  las torres son de anclaje, con los aisladores horizontales.
-- **Barrio.** Los postes de esquina y de fin de línea llevan tirante; algunos con casas alrededor llevan
-  transformador, y de ellos salen las acometidas a las casas cercanas.
-- **Cableado aéreo de barrio.** Como OSM casi nunca dibuja los postes de cada cuadra, donde la red de
-  distribución es aérea se ponen solos (`mapgen/overhead.py`, regla `overhead_lines`): una fila de postes por
-  la vereda con más casas de cada calle residencial o terciaria, cada ~35 m, lejos de esquinas, accesos de
-  vehículos, paraderos y troncos, con cables en catenaria entre vecinos (y de una calle a la otra en los
-  cruces), acometidas, transformadores ocasionales, tirantes en los extremos y, más abajo, los cables de
-  telecomunicaciones con alguna caja de empalme. Si un farol ya estaba en ese tramo de vereda, el poste
-  toma su lugar y la luminaria queda montada en él. Es aérea donde OSM trae postes o líneas de distribución
-  cerca; nunca donde hay calles peatonales o cables de distribución subterráneos, ni (salvo esos postes) en
-  países de red urbana enterrada; si no, donde el barrio es bajo y poco tupido. `"enabled": false` la apaga
-  y `true` la fuerza. Los postes van como copias de un modelo y los cables, en una malla por baldosa
-  (`PowerLines_Cables_<x>_<y>`); el `.json` cuenta `street_poles`, `street_lamps_on_poles` y
-  `power_telecom_spans`, aparte de los apoyos de OSM.
-- **Instalaciones.** Subestaciones con reja, ripio, pórticos y transformadores; aerogeneradores con su buje
-  y rotor de OSM; ductos aéreos de gas, petróleo o agua sobre soportes; y bajadas de cable donde la
-  línea pasa a ser subterránea.
-- **Noche y rendimiento.** Balizas rojas en lo que pasa de 45 m. Las torres iguales se escriben como copias
-  de un solo modelo, y chocan solo con su base.
+- **Voltage.** `voltage` decides the class (distribution, subtransmission, high, extra high), and with it the
+  tower height, the length of the insulator strings and how many subconductors each phase has. The node's `height`
+  overrides the height.
+- **Design.** The node's `design` or `structure`, if present. Otherwise it is inferred: barrel or *Donau* (depending on the country)
+  with two circuits, delta or flat with one, tubular monopole where that's common, H-frame or pole for
+  medium and low voltage. Poles are wood or concrete depending on the country, or whatever `material` says.
+- **Cables.** Three phases per circuit (`circuits` or `cables`), bundled at extra high voltage, hanging in a
+  catenary; a shield wire on the tops of high-voltage towers. At corners and at the end of the line
+  the towers are anchor towers, with horizontal insulators.
+- **Neighborhood.** Corner and end-of-line poles have a guy wire; some with houses around them carry a
+  transformer, and from them run service drops to nearby houses.
+- **Neighborhood overhead wiring.** Since OSM almost never maps the poles on each block, where the
+  distribution network is overhead they are placed automatically (`mapgen/overhead.py`, rule `overhead_lines`): a row of poles along
+  the sidewalk with the most houses on each residential or tertiary street, every ~35 m, away from corners, vehicle
+  driveways, bus stops and tree trunks, with catenary cables between neighbors (and from one street to the other at
+  intersections), service drops, occasional transformers, guy wires at the ends and, lower down, the
+  telecom cables with the occasional splice box. If a street lamp was already on that stretch of sidewalk, the pole
+  takes its place and the lamp is mounted on it. It is overhead where OSM has distribution poles or lines
+  nearby; never where there are pedestrian streets or underground distribution cables, nor (except for those poles) in
+  countries with buried urban networks; otherwise, where the neighborhood is low-rise and sparse. `"enabled": false` turns it off
+  and `true` forces it. The poles are copies of a model and the cables are in one mesh per tile
+  (`PowerLines_Cables_<x>_<y>`); the `.json` counts `street_poles`, `street_lamps_on_poles` and
+  `power_telecom_spans`, separately from the OSM supports.
+- **Facilities.** Substations with fence, gravel, gantries and transformers; wind turbines with their hub
+  and rotor from OSM; overhead gas, oil or water pipelines on supports; and cable drops where the
+  line goes underground.
+- **Night and performance.** Red beacons on anything over 45 m. Identical towers are written as copies
+  of a single model, and only collide with their base.
 
-Los números exactos están en [`docs/reglas.md`](docs/reglas.md#tendido-eléctrico-mapgenpowerpy). Las estadísticas
-del `.json` cuentan apoyos por diseño (`power_designs`), cables, transformadores, tirantes, acometidas,
-balizas, subestaciones, aerogeneradores y ductos.
+The exact numbers are in [`docs/reglas.md`](docs/reglas.md#tendido-eléctrico-mapgenpowerpy). The `.json`
+statistics count supports by design (`power_designs`), cables, transformers, guy wires, service drops,
+beacons, substations, wind turbines and pipelines.
 
-## Puentes y cierres
+## Bridges and barriers
 
-![Enlace de autopista de varios niveles](docs/puentes.jpg)
+![Multi-level highway interchange](docs/puentes.jpg)
 
-![Puente sobre un río, con sus faroles y bancas en el tablero](docs/puente_rio.jpg)
+![Bridge over a river, with its street lamps and benches on the deck](docs/puente_rio.jpg)
 
-Una vía con `bridge=*` no se apoya en el terreno. Sus extremos quedan a nivel del suelo y entre ellos
-el tablero va recto, de modo que cruza quebradas y ríos encajonados sin bajar. Si por debajo pasa otra
-calle o una vía férrea, sube 5,5 m por cada nivel (`layer`); sobre agua, al menos 2 m. La subida se
-hace con rampas de 7 %: cuando la calle que llega al puente no tiene cruces cerca, la rampa empieza en
-ella, como terraplén: de tierra con pasto (talud 1:1,5) donde hay espacio a los lados y la rampa no pasa
-de 4 m de alto (nodo `RampEmbankments`), y entre muros donde un edificio, otra calle o el agua no dejan
-lugar; lo que falte se resuelve dentro del puente. Cada puente lleva
-barandas, pilares donde queda alto y su demarcación. En el `.json`, las vías sobre puente vienen con
-`"bridge": true` y la altura real de cada punto. Las vías en túnel (`tunnel=yes`) no se dibujan, pero sí
-su boca (ver abajo).
+A way with `bridge=*` doesn't rest on the terrain. Its ends are at ground level and between them
+the deck runs straight, so it crosses ravines and deep river channels without dipping. If another
+street or a railway passes underneath, it rises 5.5 m per level (`layer`); over water, at least 2 m. The rise is
+made with 7 % ramps: when the street leading onto the bridge has no intersections nearby, the ramp starts on
+it, as an embankment: earth with grass (1:1.5 slope) where there's room on the sides and the ramp doesn't exceed
+4 m in height (`RampEmbankments` node), and between walls where a building, another street or water leaves no
+room; whatever is left is handled within the bridge. Each bridge has
+railings, piers where it is high and its road markings. In the `.json`, ways on bridges come with
+`"bridge": true` and the real height of each point. Ways in tunnels (`tunnel=yes`) are not drawn, but
+their mouth is (see below).
 
-Sobre el agua el tablero nunca queda a ras, y los faroles o bancas que OpenStreetMap dibuja en un
-puente se apoyan en él. El catálogo de huellas que completa los edificios faltantes suele confundir
-barcos y puentes con edificios: se descarta todo lo que cae sobre agua o está atravesado por una vía.
+Over water the deck is never flush, and the street lamps or benches that OpenStreetMap maps on a
+bridge rest on it. The footprint catalog that fills in missing buildings often mistakes
+boats and bridges for buildings: anything that falls on water or is crossed by a way is discarded.
 
-Las rejas, muros, muros de contención, setos y defensas camineras (`barrier=*`) se levantan siguiendo
-el terreno, con el alto de la etiqueta `height` o uno típico. Las rejas usan una textura calada.
+Fences, walls, retaining walls, hedges and road barriers (`barrier=*`) are raised following
+the terrain, with the height from the `height` tag or a typical one. Fences use an alpha-cut texture.
 
-**Antejardines, rejas de las casas y medianeros.** En los barrios de casas bajas (`building=house`,
-`detached`, `semidetached_house`, `terrace`, `bungalow`, o vivienda de uno o dos pisos) la franja entre
-la vereda y la fachada retranqueada se vuelve antejardín: pasto con algunos arbustos, maicillo o
-baldosas (más pasto en climas húmedos, menos en los secos), con la entrada del auto y el camino a la
-puerta pavimentados. En el borde de la vereda va el cierre, elegido con una semilla por casa según la
-región y el clima: reja de barrotes con pilares, muro bajo con reja encima, muro macizo, cerco de
-madera, seto o, donde se acostumbra el jardín abierto (Norteamérica, parte de Oceanía), nada. Lleva un
-portón peatonal frente a la casa y uno vehicular donde OSM dibuja un acceso (`highway=service`), donde
-hay un garaje en el lote o, sin datos, a la suerte. Entre casas vecinas van muros medianeros. El lote
-sale de una parcela de OSM si la hay (`landuse=residential`, `place=plot` o un jardín privado con una
-sola casa); si no, el límite con el vecino es la bisectriz entre las dos plantas (diagrama de Voronoi),
-cortada a la profundidad del lote. Si OSM ya dibuja el cierre (`barrier=fence|wall|hedge…`), se usa ese
-y no se agrega otro. Todo va en dos nodos por baldosa, `FrontFences_<x>_<y>-col` (muros, rejas y setos,
-con colisión) y `FrontYards_<x>_<y>` (suelo y arbustos), con los mismos materiales de las rejas y
-muros de OSM. `--no-front-yards` lo quita.
+**Front yards, house fences and party walls.** In neighborhoods of low houses (`building=house`,
+`detached`, `semidetached_house`, `terrace`, `bungalow`, or one- or two-story housing) the strip between
+the sidewalk and the set-back facade becomes a front yard: grass with some shrubs, gravel or
+pavers (more grass in humid climates, less in dry ones), with the driveway and the path to the
+door paved. At the edge of the sidewalk goes the enclosure, chosen with a per-house seed according to the
+region and climate: a bar fence with pillars, a low wall with a fence on top, a solid wall, a wooden
+fence, a hedge or, where open front yards are customary (North America, parts of Oceania), nothing. It has a
+pedestrian gate in front of the house and a vehicle gate where OSM maps an access (`highway=service`), where
+there's a garage on the lot or, with no data, at random. Between neighboring houses go party walls. The lot
+comes from an OSM parcel if there is one (`landuse=residential`, `place=plot` or a private garden with a
+single house); otherwise, the boundary with the neighbor is the bisector between the two footprints (Voronoi diagram),
+cut at the lot depth. If OSM already maps the enclosure (`barrier=fence|wall|hedge…`), that one is used
+and no other is added. Everything goes in two nodes per tile, `FrontFences_<x>_<y>-col` (walls, fences and hedges,
+with collision) and `FrontYards_<x>_<y>` (ground and shrubs), with the same materials as the OSM fences and
+walls. `--no-front-yards` removes it.
 
-### Bocas de túnel
+### Tunnel portals
 
-![Rampas a estacionamientos subterráneos y bajadas al metro](docs/tuneles.jpg)
+![Ramps to underground parking and stairs down to the metro](docs/tuneles.jpg)
 
-Donde una vía de OpenStreetMap entra bajo tierra (`tunnel=yes`) y se junta con una vía a cielo abierto,
-se cava la boca (nodo `TunnelPortals`):
+Where an OpenStreetMap way goes underground (`tunnel=yes`) and meets an open-air way,
+the portal is dug out (`TunnelPortals` node):
 
-- **Autos:** una rampa entre muros de hormigón que baja por la vía que llega hasta la boca, oscura,
-  con el túnel que sigue hacia adentro. Pendiente de 12 % en calles de servicio y estacionamientos, 8 %
-  en calles y 6 % en avenidas y autopistas; altura libre de 2,4 m, 4,2 m y 4,6 m.
-  Sobre la boca de una calle va una franja de advertencia amarilla y negra, y hacia adentro una hilera de
-  luces en el cielo del túnel.
-- **Peatones** (veredas, sendas y escaleras en túnel): una escalera con baranda por los lados y sobre la boca.
-- La boca queda donde el suelo ya tapa la altura libre y la losa. Si la vía que llega no da el largo
-  (un cruce, un edificio o el agua antes), la zanja baja por el túnel mismo.
-- El terreno, el pavimento, el pasto y los parches de suelo tienen un hoyo justo sobre la zanja, y ahí
-  no van árboles, faroles, señales ni mobiliario.
-- Si no cabe una boca entera bajo el suelo, la vía queda como antes: un cajón de hormigón asomado se ve peor.
+- **Cars:** a ramp between concrete walls that descends along the way leading to the portal, dark,
+  with the tunnel continuing inward. Slope of 12 % on service roads and parking lots, 8 %
+  on streets and 6 % on avenues and highways; clearance of 2.4 m, 4.2 m and 4.6 m.
+  Above a street's portal goes a yellow-and-black warning stripe, and inside a row of
+  lights on the tunnel ceiling.
+- **Pedestrians** (sidewalks, footpaths and stairs in tunnels): a staircase with railings along the sides and above the portal.
+- The portal is placed where the ground already covers the clearance and the slab. If the way leading to it isn't long enough
+  (an intersection, a building or water comes first), the trench descends along the tunnel itself.
+- The terrain, pavement, grass and ground patches have a hole right above the trench, and no
+  trees, street lamps, signs or street furniture go there.
+- If a whole portal doesn't fit below ground, the way stays as before: a protruding concrete box looks worse.
 
-La boca lleva un marco de hormigón (pilares y dintel), luces en los muros y, si el túnel tiene
-`maxheight`, la señal de altura máxima antes de entrar. Una entrada de metro (`railway=subway_entrance`)
-que cae dentro de un edificio se dibuja en su fachada: abertura oscura, marco y letrero azul.
+The portal has a concrete frame (pillars and lintel), lights on the walls and, if the tunnel has
+`maxheight`, the maximum height sign before the entrance. A metro entrance (`railway=subway_entrance`)
+that falls inside a building is drawn on its facade: a dark opening, frame and blue sign.
 
-Se desactiva con la regla `portals.enabled`. Un paso cubierto bajo un edificio (`tunnel=building_passage`)
-no lleva boca.
+It is disabled with the `portals.enabled` rule. A covered passage under a building (`tunnel=building_passage`)
+has no portal.
 
-## Iluminación de noche
+## Night lighting
 
-![Vista nocturna: ventanas encendidas y faroles](docs/noche.jpg)
+![Night: lit windows, shopfronts and street lamps around the plaza](docs/noche.jpg)
 
-Con `--night-lights` (o la casilla «Luces de noche») el modelo queda listo para una escena nocturna:
+With `--night-lights` (or the "Night lights" checkbox) the model is ready for a night scene:
 
-- **Una luz por farol** (extensión `KHR_lights_punctual`): un foco cálido que apunta al suelo desde la
-  pantalla del farol. Godot las importa como `SpotLight3D`, agrupadas bajo el nodo `LampLights`.
-- **Materiales que brillan:** la pantalla de cada farol (`LampGlow`) y parte de las ventanas de cada
-  fachada, según el uso del edificio: en las viviendas cerca de cuatro de cada diez, con luz cálida; en
-  oficinas e instituciones pocas y blancas; en la industria casi ninguna; en el comercio, mezcladas. Cada
-  estilo tiene dos patrones, repartidos entre los edificios, para que dos vecinos no se vean idénticos.
-- **Charcos de luz en el suelo** (`LampPools`): cuando hay más faroles que `--max-lights`, los que quedan sin
-  luz real llevan un disco translúcido y tenue del color del farol, pegado al suelo (sigue veredas y
-  soleras). La calle se ve iluminada pareja sin pagar más luces. `mapgen_night.gd` lo oculta de día;
-  `"lamps": {"pool": 0}` lo quita.
-- **Vitrinas y letreros** del zócalo comercial (`Facade_Shopfront`): tres de cada cuatro locales quedan
-  encendidos, con la vitrina iluminada desde adentro y el letrero en su color.
-- **Edificios emblemáticos iluminados con focos:** templos, palacios, museos y edificios cívicos de hasta
-  80 m usan una variante de su fachada (`Facade_…_Lit`) cuyos muros brillan con un tono cálido parejo.
-- **Balizas rojas** (`AviationLight`) en lo más alto de cada edificio de 45 m o más.
+- **One light per street lamp** (`KHR_lights_punctual` extension): a warm spotlight pointing at the ground from
+  the lamp head. Godot imports them as `SpotLight3D`, grouped under the `LampLights` node.
+- **Glowing materials:** each street lamp's head (`LampGlow`) and some of the windows on each
+  facade, depending on what the building is used for: in housing about four in ten, with warm light; in
+  offices and institutions a few, in white; in industry almost none; in retail, a mix. Each
+  style has two patterns, spread across the buildings, so two neighbors don't look identical.
+- **Pools of light on the ground** (`LampPools`): when there are more street lamps than `--max-lights`, the ones
+  left without a real light get a faint translucent disc in the lamp's color, laid on the ground (it follows
+  sidewalks and curbs). The street looks evenly lit without paying for more lights. `mapgen_night.gd` hides it
+  during the day; `"lamps": {"pool": 0}` removes it.
+- **Shop windows and signs** on the commercial ground floor (`Facade_Shopfront`): three out of four shops are
+  lit, with the shop window lit from inside and the sign in its color.
+- **Floodlit landmark buildings:** temples, palaces, museums and civic buildings up to
+  80 m use a variant of their facade (`Facade_…_Lit`) whose walls glow with an even, warm tone.
+- **Red beacons** (`AviationLight`) at the top of every building 45 m or taller.
 
-![De noche: vitrinas encendidas y un edificio emblemático iluminado](docs/noche_extras.jpg)
+![At night: lit shop windows and a floodlit landmark building](docs/noche_extras.jpg)
 
-Vitrinas, focos y balizas son solo luz propia de los materiales: no agregan ninguna luz real al modelo
-ni cuestan más al dibujar.
+Shop windows, floodlighting and beacons are only emissive materials: they don't add any real lights to the
+model and cost nothing extra to render.
 
-Un `.glb` no guarda el ambiente (cielo oscuro, luz ambiente, resplandor) ni la lógica de encender y
-apagar. Para eso está [`mapgen_night.gd`](docs/godot/addons/mapgen/mapgen_night.gd): se pone en un `Node3D`,
-se le asigna el mapa y su propiedad `night` cambia entre día y noche (apaga las luces, lleva el brillo
-de las ventanas a cero y quita el ambiente nocturno).
+A `.glb` doesn't store the environment (dark sky, ambient light, glow) or the logic for switching lights on
+and off. That's what [`mapgen_night.gd`](docs/godot/addons/mapgen/mapgen_night.gd) is for: put it on a `Node3D`,
+assign it the map, and its `night` property switches between day and night (it turns off the lights, sets the
+window glow to zero and removes the night environment).
 
-Cientos de luces en tiempo real pesan. Por eso el modelo lleva a lo más `--max-lights` (300), repartidas
-parejo por el mapa, y sin sombras. El `.json` trae **todas** las posiciones en `lights.lamps`, con o sin
-`--night-lights`, para que en mapas grandes un script cree luces solo cerca del jugador. La intensidad
-va en candelas (150 por omisión) y se ajusta con `--light-intensity` o con `lamp_energy` en el script.
+Hundreds of real-time lights are expensive. That's why the model carries at most `--max-lights` (300), spread
+evenly across the map, with no shadows. The `.json` includes **all** positions in `lights.lamps`, with or without
+`--night-lights`, so that on large maps a script can create lights only near the player. Intensity
+is in candelas (150 by default) and is adjusted with `--light-intensity` or with `lamp_energy` in the script.
 
-Los motores limitan cuántas luces alcanzan a una misma malla (8 en los renderizadores *Mobile* y
-*Compatibility* de Godot). Para que eso no deje las calles a oscuras, con luces de noche el suelo, las
-calles, los edificios y el mobiliario se parten en piezas de 40 m (`Roads_t<x>_<y>`, etc.). Aun así,
-*Compatibility* dibuja a lo más 32 luces a la vez: si necesitas más, sube
-`rendering/limits/opengl/max_renderable_lights` y `max_lights_per_object` en la configuración del
-proyecto, o usa *Forward+*, que no tiene ese tope.
+Engines limit how many lights can reach a single mesh (8 in Godot's *Mobile* and
+*Compatibility* renderers). So that this doesn't leave streets dark, with night lights the ground, the
+streets, the buildings and the street furniture are split into 40 m pieces (`Roads_t<x>_<y>`, etc.). Even so,
+*Compatibility* draws at most 32 lights at once: if you need more, raise
+`rendering/limits/opengl/max_renderable_lights` and `max_lights_per_object` in the project
+settings, or use *Forward+*, which has no such cap.
 
-El **color de los faroles** se elige por temperatura con `--light-temperature` (en Kelvin) o con el
-slider «Color de los faroles» de la interfaz: 2000 K es el anaranjado del sodio, 3000 K un LED cálido
-(por omisión), 4000 K neutro y 5500 K frío. El slider cambia la vista previa al instante; el archivo
-toma el color al generar.
+The **street lamp color** is chosen by temperature with `--light-temperature` (in Kelvin) or with the
+"Street lamp color" slider in the interface: 2000 K is sodium orange, 3000 K a warm LED
+(the default), 4000 K neutral and 5500 K cool. The slider updates the preview instantly; the file
+takes the color when it is generated.
 
-### Semáforos
+### Traffic lights
 
-Cada semáforo es un nodo propio, `TrafficLight_j<cruce>_p<fase>_<número>`, bajo `TrafficLights`, y sus
-tres luces son piezas separadas (`TrafficRed…`, `TrafficAmber…`, `TrafficGreen…`). Los postes a menos
-de 45 m forman un cruce; dentro de él, una calle es la fase 0 y la que la cruza la fase 1. Si
-OpenStreetMap dibuja el semáforo en la esquina misma, cada calle que llega recibe el suyo, antes del
-cruce. Sin script el modelo queda en un instante creíble (fase 0 en verde, fase 1 en rojo), de día y
-de noche. Con [`mapgen_traffic.gd`](docs/godot/addons/mapgen/mapgen_traffic.gd) funcionan: verde, amarillo
-y rojo por cruce, con las calles que se cruzan en contrafase y cada cruce desfasado del vecino. El
-`.json` trae la lista en `traffic_signals` (nombre, posición, giro, cruce y fase). Donde el cruce tiene paso
-de cebra o se juntan dos o más vías, el semáforo lleva también una cabeza peatonal (`TrafficWalk…`, en rojo
-mientras su fase está en verde), y una flecha de viraje si alguna pista solo gira hacia el lado lejano;
-`traffic_signals` lo indica en `pedestrian` y `turn_arrow`.
+Each traffic light is its own node, `TrafficLight_j<cruce>_p<fase>_<número>`, under `TrafficLights`, and its
+three lights are separate pieces (`TrafficRed…`, `TrafficAmber…`, `TrafficGreen…`). Poles less than
+45 m apart form a junction; within it, one street is phase 0 and the one crossing it is phase 1. If
+OpenStreetMap draws the traffic light right at the corner, each incoming street gets its own, before the
+junction. Without a script the model stays frozen in a believable moment (phase 0 green, phase 1 red), by day and
+by night. With [`mapgen_traffic.gd`](docs/godot/addons/mapgen/mapgen_traffic.gd) they work: green, amber
+and red per junction, with crossing streets in opposite phase and each junction offset from its neighbor. The
+`.json` includes the list in `traffic_signals` (name, position, rotation, junction and phase). Where the junction has a
+zebra crossing or two or more roads meet, the traffic light also has a pedestrian head (`TrafficWalk…`, red
+while its phase is green), and a turn arrow if some lane only turns toward the far side;
+`traffic_signals` flags this in `pedestrian` and `turn_arrow`.
 
-## Datos para el juego: grafo de calles, lugares y direcciones
+## Game data: street graph, places and addresses
 
-Además del modelo, mapgen deja los datos que un juego necesita para moverse por la ciudad. Todo sale
-de OpenStreetMap y va en las coordenadas del modelo (`[x, y, z]`: X este, Y arriba, −Z norte, en metros),
-con la altura del terreno o del tablero del puente, así que un auto o un peatón que siga los puntos
-queda apoyado en la calle dibujada.
+Besides the model, mapgen produces the data a game needs to move around the city. All of it comes
+from OpenStreetMap and is in model coordinates (`[x, y, z]`: X east, Y up, −Z north, in meters),
+with the height of the terrain or of the bridge deck, so a car or pedestrian following the points
+stays on the rendered street.
 
-### Grafo de calles (`<nombre>_grafo.json`)
+### Street graph (`<nombre>_grafo.json`)
 
-Va en un archivo aparte, junto al `.glb`: pesa parecido al resto del `.json` (unos 0,5 KB por tramo;
-un centro urbano de 500 m de lado ronda los 0,3 a 0,7 MB) y así quien solo quiere luces o semáforos no
-lo carga. El `.json` principal apunta a él en `graph` (`file`, más el resumen de `stats`). `--no-graph` lo omite.
+It goes in a separate file, next to the `.glb`: it is about as large as the rest of the `.json` (about 0.5 KB per
+segment; a city center 500 m across is around 0.3 to 0.7 MB), so anyone who only wants lights or traffic lights doesn't
+load it. The main `.json` points to it in `graph` (`file`, plus the `stats` summary). `--no-graph` skips it.
 
-- Las vías se **parten en cada nodo que comparten**: dos calles quedan unidas donde se tocan en OSM, y
-  no donde solo se cruzan a distinto nivel (un puente sobre una avenida).
-- Se **recorta en el borde del mapa**. Cada corte es un nodo con `boundary: true`: por ahí entra y sale el tráfico.
-- Incluye **veredas dibujadas, senderos, escaleras y ciclovías** como capa peatonal, y el contorno de las plazas peatonales.
-- **Sentido único:** el tramo siempre va de `from` a `to` en el sentido en que se circula (una vía
-  dibujada al revés se da vuelta). Las rotondas y autopistas son de sentido único aunque OSM no lo diga;
-  una avenida de dos calzadas son dos series de tramos de sentido único.
-- **Túneles, pasos cubiertos y pasillos interiores** (estaciones, galerías) están en el grafo aunque el
-  modelo no los dibuje: `tunnel`, `covered` o `indoor`, con `in_model: false`. Suelen ser lo que une a pie
-  los dos lados de una estación o de una autopista.
+- Roads are **split at every node they share**: two streets are joined where they touch in OSM, and
+  not where they merely cross at different levels (a bridge over an avenue).
+- It is **clipped at the map edge**. Each cut is a node with `boundary: true`: that's where traffic enters and leaves.
+- It includes **mapped sidewalks, paths, stairs and bike lanes** as a pedestrian layer, and the outline of pedestrian plazas.
+- **One-way:** a segment always runs from `from` to `to` in the direction of travel (a road
+  drawn backwards gets flipped). Roundabouts and motorways are one-way even if OSM doesn't say so;
+  a dual-carriageway avenue is two series of one-way segments.
+- **Tunnels, covered passages and indoor corridors** (stations, arcades) are in the graph even though the
+  model doesn't draw them: `tunnel`, `covered` or `indoor`, with `in_model: false`. They are often what connects
+  the two sides of a station or a motorway on foot.
 
 ```json
 {
@@ -1986,50 +2081,50 @@ lo carga. El `.json` principal apunta a él en `graph` (`file`, más el resumen 
 }
 ```
 
-`stats` resume el grafo: `components` es en cuántos pedazos sin conexión entre sí queda (sin mirar
-sentidos) y `largest_component_share` qué parte de los metros de vías está en el mayor. Que haya pedazos
-sueltos es normal: el recorte deja fuera las calles que los unían, y una autopista cruza el mapa sin tocar
-las calles locales. `car_m`, `bicycle_m` y `foot_m` son los metros que puede usar cada uno.
+`stats` summarizes the graph: `components` is how many mutually disconnected pieces it splits into (ignoring
+direction) and `largest_component_share` is the fraction of road meters in the largest one. Having loose pieces
+is normal: clipping leaves out the streets that connected them, and a motorway crosses the map without touching
+local streets. `car_m`, `bicycle_m` and `foot_m` are the meters each mode can use.
 
-**Nodos.** El `id` es su posición en la lista.
+**Nodes.** The `id` is its position in the list.
 
-| Campo | Qué es |
+| Field | What it is |
 |---|---|
-| `position` | `[x, y, z]` en el modelo, con la altura de la calzada |
-| `junction` | `true` si llegan tres o más tramos |
-| `boundary` | `true` si es un corte en el borde del mapa: punto de entrada o salida |
-| `signal` | Número de cruce del semáforo que hay en ese nodo (el mismo de `traffic_signals` y de los nodos `TrafficLight_j<cruce>_…`), o `-1` |
-| `crossing` | `true` si es un paso peatonal de OSM |
+| `position` | `[x, y, z]` in the model, at road surface height |
+| `junction` | `true` if three or more segments meet there |
+| `boundary` | `true` if it is a cut at the map edge: an entry or exit point |
+| `signal` | Junction number of the traffic light at that node (the same as in `traffic_signals` and in the `TrafficLight_j<cruce>_…` nodes), or `-1` |
+| `crossing` | `true` if it is an OSM pedestrian crossing |
 
-**Tramos.** El `id` es su posición en la lista; `from` y `to` son ids de nodos.
+**Segments.** The `id` is its position in the list; `from` and `to` are node ids.
 
-| Campo | Qué es |
+| Field | What it is |
 |---|---|
-| `points` | Trazado de `from` a `to`, con altura; el primero y el último son los nodos |
-| `length` | Largo en metros, siguiendo el relieve |
-| `highway`, `kind` | Tipo de vía de OSM (`primary`, `residential`, `footway`, `steps`…) y si es calzada (`road`) o senda (`path`) |
-| `name`, `osm_id` | Nombre de la calle (vacío si no tiene) y vía de OSM de la que sale |
-| `width` | Ancho de la calzada o senda, el mismo que usa el modelo |
-| `lanes`, `lanes_forward`, `lanes_backward` | Pistas totales, en el sentido del tramo y en contra. Con una sola pista y doble sentido ambas valen 1: se comparte. En sendas, 0 |
-| `oneway` | `true`: los vehículos solo van de `from` a `to`. Los peatones caminan en ambos sentidos |
-| `maxspeed`, `maxspeed_source` | Velocidad máxima en km/h y de dónde sale: `osm` (etiqueta `maxspeed`, convertida si viene en mph) o `default` (la general del país para ese tipo de vía y entorno). En sendas, 0 |
-| `bridge`, `tunnel` | Puente (la altura es la del tablero) o túnel (la altura es una recta entre sus bocas) |
-| `in_model` | `false` si el modelo no dibuja esa vía: túneles, pasos cubiertos, pasillos interiores y veredas o cruces que el modelo genera por regla |
-| `car`, `bicycle`, `foot` | Quién puede usarlo, según el tipo de vía y las etiquetas de acceso de OSM |
+| `points` | Path from `from` to `to`, with height; the first and last are the nodes |
+| `length` | Length in meters, following the terrain |
+| `highway`, `kind` | OSM road type (`primary`, `residential`, `footway`, `steps`…) and whether it is a roadway (`road`) or a path (`path`) |
+| `name`, `osm_id` | Street name (empty if it has none) and the OSM way it comes from |
+| `width` | Width of the roadway or path, the same one the model uses |
+| `lanes`, `lanes_forward`, `lanes_backward` | Total lanes, lanes in the segment's direction and against it. With a single two-way lane both are 1: it is shared. On paths, 0 |
+| `oneway` | `true`: vehicles only go from `from` to `to`. Pedestrians walk both ways |
+| `maxspeed`, `maxspeed_source` | Speed limit in km/h and where it comes from: `osm` (the `maxspeed` tag, converted if given in mph) or `default` (the country's general limit for that road type and setting). On paths, 0 |
+| `bridge`, `tunnel` | Bridge (the height is the deck's) or tunnel (the height is a straight line between its portals) |
+| `in_model` | `false` if the model doesn't draw that road: tunnels, covered passages, indoor corridors, and sidewalks or crossings that the model generates by rule |
+| `car`, `bicycle`, `foot` | Who can use it, based on the road type and OSM access tags |
 
-Solo cuando aplican aparecen también: `ref` (número de ruta), `subtype` (`driveway`, `parking_aisle`,
-`alley` en calles de servicio; `sidewalk` o `crossing` en veredas), `roundabout`, `covered`, `indoor`, `layer`,
-`oneway_bicycle: false` (se permite ir a contramano en bicicleta), `driving_side` (si el tramo cambia de
-lado respecto del mapa) y `signal_phase: [fase en from, fase en to]` (la fase, 0 o 1, del semáforo que
-enfrenta quien llega a ese nodo por el tramo; `-1` donde no hay).
+These also appear, only when they apply: `ref` (route number), `subtype` (`driveway`, `parking_aisle`,
+`alley` on service roads; `sidewalk` or `crossing` on sidewalks), `roundabout`, `covered`, `indoor`, `layer`,
+`oneway_bicycle: false` (cycling against the flow is allowed), `driving_side` (if the segment drives on a different
+side than the rest of the map) and `signal_phase: [phase at from, phase at to]` (the phase, 0 or 1, of the traffic light
+facing someone who reaches that node along the segment; `-1` where there is none).
 
-Las velocidades por omisión salen de una tabla por país (`urban`, `rural`, `motorway`; `speeds` las
-muestra) y se pueden cambiar con la regla `speeds`, por ejemplo `{"speeds": {"urban": 30, "service": 10}}`
-en el archivo de `--rules`.
+Default speeds come from a per-country table (`urban`, `rural`, `motorway`; `speeds` shows
+them) and can be changed with the `speeds` rule, for example `{"speeds": {"urban": 30, "service": 10}}`
+in the `--rules` file.
 
-### Lugares, edificios, direcciones y calles (dentro del `.json`)
+### Places, buildings, addresses and streets (inside the `.json`)
 
-`--no-places` los omite. `places` trae las cuentas (cuántos lugares por categoría, edificios, direcciones y calles).
+`--no-places` skips them. `places` has the counts (how many places per category, buildings, addresses and streets).
 
 ```json
 {
@@ -2052,224 +2147,224 @@ en el archivo de `--rules`.
 }
 ```
 
-- **`pois`**: lugares con nombre (`amenity`, `shop`, `tourism`, `leisure`, `office`, `craft`, `healthcare`,
-  `historic`) y paraderos y estaciones de transporte, tengan nombre o no. `category` es una agrupación
-  pensada para el juego: `food`, `shop`, `health`, `education`, `finance`, `culture`, `worship`, `public`,
-  `transport`, `lodging`, `tourism`, `leisure`, `office` u `other`; `key` y `type` son la etiqueta original
-  de OSM. `building` es el `id` del edificio que lo contiene (0 si está al aire libre). `address` y `tags`
-  (`brand`, `cuisine`, `opening_hours`, `operator`, `religion`, `wheelchair`, `level`) solo aparecen si OSM los trae.
-  Un paradero dibujado como poste, andén y punto de detención queda una sola vez.
-- **`buildings`**: los edificios que tienen nombre o dirección, o que contienen algún lugar. `id` es el
-  de OSM (negativo si el edificio viene del catálogo de huellas), `type` el valor de `building`, y `height`
-  la altura con que quedó en el modelo. Las direcciones que OSM dibuja como puntos dentro del edificio
-  (entradas, locales) pasan a su ficha; si son varias, van todas en `addresses`.
-- **`addresses`**: direcciones sueltas, las que están dibujadas como un punto fuera de todo edificio.
-- **`streets`**: cada calle con nombre, su tipo dominante, cuántos metros tiene dentro del mapa y un punto
-  sobre ella (útil para un rótulo). Para saber en qué calle está algo, usa el `name` de los tramos del grafo.
+- **`pois`**: named places (`amenity`, `shop`, `tourism`, `leisure`, `office`, `craft`, `healthcare`,
+  `historic`) plus public transport stops and stations, named or not. `category` is a grouping
+  designed for games: `food`, `shop`, `health`, `education`, `finance`, `culture`, `worship`, `public`,
+  `transport`, `lodging`, `tourism`, `leisure`, `office` or `other`; `key` and `type` are the original OSM
+  tag. `building` is the `id` of the building that contains it (0 if it is outdoors). `address` and `tags`
+  (`brand`, `cuisine`, `opening_hours`, `operator`, `religion`, `wheelchair`, `level`) only appear if OSM has them.
+  A bus stop mapped as a pole, a platform and a stop position appears only once.
+- **`buildings`**: buildings that have a name or address, or that contain some place. `id` is the
+  OSM one (negative if the building comes from the footprint catalog), `type` is the `building` value, and `height`
+  is the height it ended up with in the model. Addresses that OSM maps as points inside the building
+  (entrances, shops) go into its record; if there are several, they all go in `addresses`.
+- **`addresses`**: standalone addresses, the ones mapped as a point outside any building.
+- **`streets`**: each named street, its dominant type, how many meters of it are inside the map, and a point
+  on it (useful for a label). To find which street something is on, use the `name` of the graph segments.
 
-### En Godot
+### In Godot
 
-[`mapgen_data.gd`](docs/godot/addons/mapgen/mapgen_data.gd) lee los dos archivos y responde las preguntas típicas:
+[`mapgen_data.gd`](docs/godot/addons/mapgen/mapgen_data.gd) reads both files and answers the typical questions:
 
 ```gdscript
 const MapgenData := preload("res://addons/mapgen/mapgen_data.gd")
 
 var data := MapgenData.new()
 if data.load_file("res://maps/santiago.json"):
-    var route := data.find_path(auto.global_position, destino, "car")   # A*, respeta el sentido único
+    var route := data.find_path(auto.global_position, destino, "car")   # A*, respects one-way streets
     if route["found"]:
-        print(route["length"], " m; ", route["points"].size(), " puntos")   # PackedVector3Array listo para un Path3D
-    var a_pie := data.find_path(origen, destino, "foot")                 # veredas, senderos y escaleras
-    var nodo := data.nearest_node(posicion, "car")                       # el nodo más cercano que un auto puede usar
-    for poi in data.pois("food"):                                        # por categoría o por tipo de OSM ("cafe")
+        print(route["length"], " m; ", route["points"].size(), " puntos")   # PackedVector3Array ready for a Path3D
+    var a_pie := data.find_path(origen, destino, "foot")                 # sidewalks, paths and stairs
+    var nodo := data.nearest_node(posicion, "car")                       # the nearest node a car can use
+    for poi in data.pois("food"):                                        # by category or by OSM type ("cafe")
         print(poi["name"], " en ", data.poi_position(poi))
-    var entradas := data.entry_nodes("car")                              # dónde aparecen los autos
-    var salidas := data.exit_nodes("car")                                # y dónde desaparecen
+    var entradas := data.entry_nodes("car")                              # where cars appear
+    var salidas := data.exit_nodes("car")                                # and where they disappear
 ```
 
-| Función | Qué hace |
+| Function | What it does |
 |---|---|
-| `load_file(ruta)` | Carga el `.json` y el grafo al que apunta. `false` si no se puede (el motivo queda en `error`) |
-| `nearest_node(posición, modo)` | Nodo más cercano; con modo, solo entre los que ese modo puede usar |
-| `find_path(desde, hasta, modo, por_tiempo)` | Ruta más corta (o más rápida) entre dos posiciones: `{found, length, seconds, nodes, edges, points}` |
-| `find_path_nodes(a, b, modo, por_tiempo)` | Lo mismo entre dos nodos |
-| `edges_from(nodo, modo)` | Tramos por los que se puede salir de un nodo |
-| `set_hidden_ways(túneles, interiores)` | Si las rutas pueden usar túneles y pasillos interiores (por omisión, sí) |
-| `boundary_nodes(modo)`, `entry_nodes(modo)`, `exit_nodes(modo)` | Nodos del borde del mapa: todos, por los que se puede entrar y por los que se puede salir |
-| `signal_phase(tramo, nodo)` | Fase del semáforo que enfrenta quien llega al nodo por ese tramo |
-| `pois(categoría)`, `poi_categories()`, `nearest_poi(posición, categoría)` | Lugares |
-| `building(id)`, `pois_in_building(id)` | Ficha de un edificio y los lugares que contiene |
-| `street_names()`, `street_at(posición)` | Calles |
+| `load_file(ruta)` | Loads the `.json` and the graph it points to. `false` if it can't (the reason is left in `error`) |
+| `nearest_node(posición, modo)` | Nearest node; with a mode, only among those that mode can use |
+| `find_path(desde, hasta, modo, por_tiempo)` | Shortest (or fastest) route between two positions: `{found, length, seconds, nodes, edges, points}` |
+| `find_path_nodes(a, b, modo, por_tiempo)` | The same, between two nodes |
+| `edges_from(nodo, modo)` | Segments you can leave a node by |
+| `set_hidden_ways(túneles, interiores)` | Whether routes may use tunnels and indoor corridors (yes by default) |
+| `boundary_nodes(modo)`, `entry_nodes(modo)`, `exit_nodes(modo)` | Map edge nodes: all of them, those you can enter by, and those you can exit by |
+| `signal_phase(tramo, nodo)` | Phase of the traffic light facing someone who reaches the node along that segment |
+| `pois(categoría)`, `poi_categories()`, `nearest_poi(posición, categoría)` | Places |
+| `building(id)`, `pois_in_building(id)` | A building's record and the places it contains |
+| `street_names()`, `street_at(posición)` | Streets |
 
-Los modos son `"car"` (respeta el sentido único), `"bicycle"` (lo respeta salvo donde se permite ir a
-contramano), `"foot"` (ambos sentidos) y `""` (cualquier tramo). Las posiciones son las del modelo: si
-el mapa está movido o girado en tu escena, conviértelas antes con `mapa.to_local(...)`. Al exportar el
-juego, agrega `*.json` a los archivos que no son recursos (*Exportar → Recursos → Filtros*), porque
-Godot no los incluye solo.
+The modes are `"car"` (respects one-way streets), `"bicycle"` (respects them except where riding against the
+flow is allowed), `"foot"` (both directions) and `""` (any segment). Positions are model positions: if
+the map is moved or rotated in your scene, convert them first with `mapa.to_local(...)`. When exporting the
+game, add `*.json` to the non-resource files (*Export → Resources → Filters*), because
+Godot doesn't include them on its own.
 
-En un mapa chico no toda ruta en auto existe: una calle de sentido único que cruza el mapa solo lleva
-de su entrada a su salida. `find_path` devuelve `found: false` en ese caso; para el tráfico conviene
-elegir un nodo de `entry_nodes("car")` como origen y uno de `exit_nodes("car")` como destino.
+On a small map not every car route exists: a one-way street that crosses the map only leads
+from its entry to its exit. `find_path` returns `found: false` in that case; for traffic it's best to
+pick a node from `entry_nodes("car")` as the origin and one from `exit_nodes("car")` as the destination.
 
-## Revisión automática de la escena (`quality` y `mapgen check`)
+## Automatic scene check (`quality` and `mapgen check`)
 
-Al terminar cada escena (o cada tramo de un corredor), el generador revisa lo que armó con reglas generales
-y escribe la sección `quality` en su `.json`, más un resumen en `notes`. No cambia nada de la geometría:
-solo informa. Busca edificios cuya caja cruza una vía donde pasaría el tren (`edificio_sobre_via`), agua que
-tapa una fracción absurda de la escena, como un `width` de cauce mal puesto (`agua_excesiva`), vehículos
-superpuestos o metidos en un edificio, árboles, mobiliario y vehículos flotando o enterrados respecto de la
-superficie que tienen debajo (terreno, calzada, puente o andén), plantas bajas encima de una calzada o una
-vereda (`calle_tapada`, `vereda_tapada`; sobre un pasaje o solo en el borde de la calzada es un aviso, porque
-el ancho de OSM es aproximado) y alturas, pisos, anchos o pistas imposibles en las etiquetas de OSM
-(`etiqueta_imposible`). Cada hallazgo trae `type`, `severity` (`error` o `aviso`), `position` (ejes de
-Godot), `message` y, cuando se sabe, `osm_id` con `osm_url` y `edit_url` para corregirlo en el editor de
-OSM; `counts` los cuenta todos y se guardan hasta 100 de cada tipo. Todas las búsquedas van con `STRtree`:
-la revisión toma menos de un segundo por escena. `--no-quality` la apaga.
+When each scene (or each segment of a corridor) is finished, the generator checks what it built against general rules
+and writes the `quality` section into its `.json`, plus a summary in `notes`. It doesn't change any geometry:
+it only reports. It looks for buildings whose box crosses a track where the train would pass (`edificio_sobre_via`), water
+covering an absurd fraction of the scene, such as from a wrongly set river `width` (`agua_excesiva`), vehicles
+overlapping or stuck inside a building, trees, street furniture and vehicles floating above or buried in the
+surface below them (terrain, roadway, bridge or platform), ground floors sitting on top of a roadway or a
+sidewalk (`calle_tapada`, `vereda_tapada`; over an alley or only at the edge of the roadway it is a warning, because
+OSM widths are approximate) and impossible heights, floor counts, widths or lanes in the OSM tags
+(`etiqueta_imposible`). Each finding has `type`, `severity` (`error` or `aviso`), `position` (Godot
+axes), `message` and, when known, `osm_id` with `osm_url` and `edit_url` so you can fix it in the OSM
+editor; `counts` counts them all, and up to 100 of each type are kept. All lookups use `STRtree`:
+the check takes less than a second per scene. `--no-quality` turns it off.
 
-`mapgen check <archivo.glb | carpeta>` revisa una salida ya generada (un mapa, un corredor o un mapa por
-partes) leyendo la malla del `.glb` y el `.json` de al lado, y lista lo que encuentra; con `--write` guarda
-el resultado en la sección `quality` de cada `.json` y con `--json` lo escribe entero. Desde el `.glb` no se
-saben los `osm_id` de los edificios ni las etiquetas de OSM: las etiquetas imposibles se toman de la revisión
-anterior guardada en el `.json`, o de los anchos de las calles que trae.
+`mapgen check <archivo.glb | carpeta>` checks output that has already been generated (a map, a corridor or a map in
+parts) by reading the `.glb` mesh and the `.json` next to it, and lists what it finds; with `--write` it saves
+the result into the `quality` section of each `.json`, and with `--json` it prints it in full. From the `.glb` alone
+the buildings' `osm_id`s and the OSM tags are unknown: impossible tags are taken from the previous check
+saved in the `.json`, or from the street widths it contains.
 
-## Límites conocidos
+## Known limitations
 
-- **Detalle urbano:** una playa sin sus pasillos dibujados ordena los autos según el rectángulo que la
-  contiene. Los letreros usan una sola letra; el pictograma de un local sin nombre cubre los rubros más
-  comunes y los demás llevan uno genérico. Los cables de alta solo existen donde OSM tiene el tendido dibujado; los de barrio se deducen y pueden faltar o sobrar donde la red real es distinta.
+- **Urban detail:** a parking lot without its aisles mapped arranges cars according to its bounding
+  rectangle. Signs use a single font; the pictogram for an unnamed shop covers the most common
+  trades and the rest get a generic one. High-voltage lines only exist where OSM has the line mapped; neighborhood lines are inferred and may be missing or extra where the real network differs.
 
-- **Corredor:** el nivel de un lago o un río se calcula por tramo, así que un cuerpo de agua que cruza un
-  corte puede quedar con unos centímetros de diferencia entre un lado y otro (el terreno y las calles sí
-  calzan). El suelo base y el contexto (ciudad o campo) también se deciden por tramo. Los vecinos se cosen
-  al generarse en orden: si rehaces un solo tramo, usa `--restart` para rehacer la línea completa.
-- **El grafo de calles une las vías donde OpenStreetMap las une.** Una calle mal conectada en OSM queda
-  suelta también en el grafo, y un mapa chico puede cortar una calle de sentido único de modo que no se
-  pueda volver a ella sin salir del mapa.
-- **Las plazas peatonales se recorren por su contorno,** no en diagonal. Los túneles están en el grafo
-  pero no en el modelo: su altura es una recta entre las dos bocas. Los pasillos interiores van a la
-  altura del terreno, sin distinguir pisos.
-- **Las velocidades por omisión son las generales de cada país,** no las de cada calle: valen cuando OSM
-  no trae `maxspeed`. Los lugares y direcciones son tan completos como lo sea OSM en la zona.
+- **Corridor:** the level of a lake or river is computed per segment, so a body of water that crosses a
+  cut can end up a few centimeters off between one side and the other (the terrain and streets do
+  match). The base ground and the context (city or countryside) are also decided per segment. Neighbors are stitched
+  together when generated in order: if you redo a single segment, use `--restart` to redo the whole line.
+- **The street graph joins roads where OpenStreetMap joins them.** A badly connected street in OSM is
+  also disconnected in the graph, and a small map can cut a one-way street so that you can't
+  get back to it without leaving the map.
+- **Pedestrian plazas are traversed along their outline,** not diagonally. Tunnels are in the graph
+  but not in the model: their height is a straight line between the two portals. Indoor corridors are at
+  terrain height, with no distinction between floors.
+- **Default speeds are each country's general limits,** not each street's: they apply when OSM
+  has no `maxspeed`. Places and addresses are only as complete as OSM is in the area.
 
-- **Godot se probó con *Compatibility* y *Forward+*** (4.5, sin tarjeta gráfica): en *Mobile*, la intensidad de las luces puede necesitar ajuste con `lamp_energy`.
-- **Los semáforos tienen solo dos fases por cruce:** la cabeza peatonal y la flecha siguen la fase de su calle, sin fase exclusiva de viraje ni de peatones. Las ventanas encendidas se repiten con la textura de la fachada (dos patrones por estilo).
+- **Godot was tested with *Compatibility* and *Forward+*** (4.5, without a graphics card): on *Mobile*, light intensity may need adjusting with `lamp_energy`.
+- **Traffic lights have only two phases per junction:** the pedestrian head and the arrow follow their street's phase, with no exclusive turn or pedestrian phase. Lit windows repeat with the facade texture (two patterns per style).
 
-- **Bocas de túnel:** solo donde el túnel se junta en OSM con una vía a cielo abierto y hay lugar para la
-  zanja. El marco es genérico, sin portón ni nombre del túnel.
-- **Trincheras y terraplenes:** la profundidad y la altura son las de la regla, no las reales (OSM no las
-  anota); una trinchera de un solo lado (`cutting=left|right`) baja la mitad en ambos lados, y el talud es
-  siempre de tierra. El terraplén de un puente ferroviario es de tierra solo donde cabe; si no, es un muro.
-- **Ferrocarril:** las señales y los postes de catenaria van al lado que indica el sentido de las calles
-  del país (OSM rara vez dice de qué lado circulan los trenes), las señales muestran siempre verde y las
-  barreras de los pasos a nivel están siempre levantadas.
-- **Las flechas y las pistas especiales dependen de OSM.** Donde nadie anotó `turn:lanes`, `lanes:both_ways`, ciclovías o estacionamientos, la calle queda solo con sus líneas de pista.
-- **Señales:** PARE, ceda el paso, velocidad, contramano, rotonda, estacionamiento, paso de peatones y altura máxima, en estilo Viena o MUTCD; sin variantes locales (el PARE japonés triangular, por ejemplo).
-- **Un bandejón solo aparece entre dos calzadas dibujadas por separado** en OSM; una avenida dibujada como una sola línea no lo tiene.
-- **Un puente corto sobre otra calle queda empinado** si sus accesos tienen cruces pegados al puente y no hay dónde hacer la rampa.
+- **Tunnel portals:** only where the tunnel joins an open-air road in OSM and there is room for the
+  cutting. The frame is generic, with no gate or tunnel name.
+- **Cuttings and embankments:** depth and height come from the rule, not reality (OSM doesn't
+  record them); a one-sided cutting (`cutting=left|right`) drops half on both sides, and the slope is
+  always earth. A railway bridge's embankment is earth only where it fits; otherwise it is a wall.
+- **Railway:** signals and catenary poles go on the side given by the country's road driving
+  direction (OSM rarely says which side trains run on), signals always show green, and
+  level crossing barriers are always up.
+- **Arrows and special lanes depend on OSM.** Where nobody tagged `turn:lanes`, `lanes:both_ways`, bike lanes or parking, the street only gets its lane lines.
+- **Signs:** STOP, yield, speed limit, no entry, roundabout, parking, pedestrian crossing and maximum height, in Vienna or MUTCD style; no local variants (the triangular Japanese STOP sign, for example).
+- **A median only appears between two roadways mapped separately** in OSM; an avenue mapped as a single line doesn't have one.
+- **A short bridge over another street ends up steep** if its approaches have junctions right next to the bridge and there is no room for the ramp.
 
-- **El clima es una aproximación gruesa.** Sale de la latitud, la altura y una tabla de grandes regiones,
-  no de datos de clima: en los bordes de una región o en un microclima puede errar. `--climate` lo corrige.
-- **Los barcos y contenedores son los de la fecha de la foto satelital,** no los de hoy, y son genéricos:
-  el tipo (portacontenedores, granelero, buque gris, carga general o bote) se adivina por la forma y el
-  color vistos desde arriba, y puede errar: un mercante gris y fino puede salir como buque de guerra, y un
-  petrolero sale como granelero. Ninguno es un modelo del barco real. Un barco muy pegado a
-  otro de su mismo color puede salir como uno solo ancho, una lancha de menos de 10 m no se ve, y una
-  sombra larga sobre el agua puede alargar un casco. Las pilas blancas a la sombra o grises como el
-  pavimento se pierden, y un techo blanco que OSM no tiene puede llenarse de contenedores. Las grúas
-  pórtico salen por regla, una cada 100 m, no de la foto, y solo donde hay un terminal de contenedores mapeado.
-- **Los botes dependen de OSM.** Solo aparecen donde hay una marina, un borde de amarre o un amarre
-  mapeado, y son de tres formas genéricas. Los muelles verticales se deciden por el suelo de la orilla
-  o por un `man_made=quay` cercano; sin él, un muelle de piedra junto a un parque queda como talud. La
-  altura del canto es una estimación, y el muro de madera o acero es liso, sin pilotes ni tablestacas en relieve.
-- **El nivel del agua sale de la elevación,** que tiene varios metros de error: un lago puede quedar algo
-  más alto o más bajo que el real, y una esclusa o presa de menos de 2,5 m de desnivel se pierde. La
-  costa baja es una estimación: el borde queda a 2 m sobre el mar aunque el real esté a 1 o a 5, y una
-  costa construida sin calles, edificios ni orilla recta cerca (un puerto sin dibujar) puede seguir alta.
-- **Las vitrinas dependen de OSM:** van donde el comercio está etiquetado en el edificio o en un punto
-  dentro de él, en los muros desde los que se ve una calle de frente a menos de 30 m. Si la calle de un
-  local no está dibujada, lleva vitrinas solo su muro más cercano a una.
-- **Las fachadas no son fotos.** Son texturas genéricas por tipo de edificio; de las fotos solo se toma el color.
-- **Un edificio emblemático no queda idéntico al real.** Mejora su tipo de fachada, color, altura y techo,
-  pero no se reconstruyen torres, columnas ni ornamentos que no estén dibujados en OSM.
-- **No todos tienen ficha.** Sin ficha en Wikidata o sin foto exterior de día, el edificio queda con el color de la paleta.
-- **Aeropuertos:** la pintura sigue el patrón OACI general (sin letreros de rodaje); sin `ref`, el número de pista sale del rumbo geográfico, que puede diferir del magnético en un número, y un puesto de estacionamiento dibujado como punto solo tiene línea guía si hay una calle de rodaje a menos de 150 m. No hay aviones.
-- **El color real depende de que haya fotos.** Sin token de Mapillary, en la mayoría de los países habrá pocas o ninguna.
-- **Las veredas siguen la regla, no la realidad.** Su ancho es el de la regla o la etiqueta de OSM, no una medición.
-- **La altura depende de OSM.** Donde no hay altura ni número de pisos, se estima por el tipo y el tamaño del edificio.
-- **Los bordes entre suelos son netos.** Con materiales que se repiten, el paso de pasto a tierra es una línea
-  y no un degradado. `--ground catalog` da transiciones suaves, a cambio de verse borroso de cerca.
-- **La lectura de la imagen se equivoca a veces.** Un techo no dibujado en OSM o un pavimento rojizo pueden
-  quedar como tierra. Dibujar el área en OpenStreetMap lo corrige.
-- **El color del techo de los edificios altos no se lee.** La imagen no es perfectamente vertical y sobre
-  30 m de altura lo que se ve encima de la planta ya no es su techo: quedan con un gris neutro.
-- **La elevación tiene unos 30 m de detalle real.** Sirve para cerros y pendientes, no para escalinatas ni muros.
-  Los lomos falsos que dejan los edificios se aplanan con una [regla ajustable](docs/reglas.md#relieve-falso-terrainflatten).
-- **Cobertura dispareja.** Donde OSM tiene pocos datos, edificios y árboles salen de fuentes automáticas:
-  las plantas pueden estar corridas un par de metros o faltar bajo árboles, la altura es estimada, y un
-  árbol plantado marca dónde hay copa, no cada tronco real.
+- **Climate is a rough approximation.** It comes from latitude, elevation and a table of large regions,
+  not from climate data: at the edges of a region or in a microclimate it can be wrong. `--climate` overrides it.
+- **Ships and containers are the ones from the satellite photo's date,** not today's, and they are generic:
+  the type (container ship, bulk carrier, gray warship, general cargo or boat) is guessed from the shape and
+  color seen from above, and can be wrong: a thin gray merchant ship can come out as a warship, and an
+  oil tanker comes out as a bulk carrier. None is a model of the real ship. A ship very close to
+  another of the same color can come out as a single wide one, a launch under 10 m isn't seen, and a
+  long shadow on the water can lengthen a hull. White container stacks in shadow or gray ones like the
+  pavement get lost, and a white roof that OSM doesn't have can fill up with containers. Gantry
+  cranes are placed by rule, one every 100 m, not from the photo, and only where there is a mapped container terminal.
+- **Boats depend on OSM.** They only appear where there is a marina, a mooring edge or a mapped
+  mooring, and they come in three generic shapes. Vertical quays are decided by the shore's ground
+  or by a nearby `man_made=quay`; without one, a stone quay next to a park ends up as a slope. The
+  edge height is an estimate, and the timber or steel wall is flat, with no modeled piles or sheet piling.
+- **Water level comes from elevation,** which has several meters of error: a lake can end up somewhat
+  higher or lower than the real one, and a lock or dam with less than 2.5 m of drop is lost. The
+  low coastline is an estimate: the edge sits 2 m above the sea even if the real one is at 1 or 5, and a
+  built-up coast with no streets, buildings or straight shoreline nearby (an unmapped port) can stay high.
+- **Shop windows depend on OSM:** they go where the shop is tagged on the building or on a point
+  inside it, on the walls from which a street is seen head-on less than 30 m away. If a shop's
+  street isn't mapped, only its wall closest to one gets shop windows.
+- **Facades are not photos.** They are generic textures per building type; only the color is taken from the photos.
+- **A landmark building doesn't end up identical to the real one.** Its facade type, color, height and roof are improved,
+  but towers, columns or ornaments that aren't mapped in OSM are not rebuilt.
+- **Not all of them have a record.** Without a Wikidata entry or a daytime exterior photo, the building keeps the palette color.
+- **Airports:** the markings follow the general ICAO pattern (no taxiway signs); without `ref`, the runway number comes from the true heading, which can differ from the magnetic one by one number, and a parking stand mapped as a point only gets a lead-in line if there is a taxiway within 150 m. There are no airplanes.
+- **Real color depends on photos being available.** Without a Mapillary token, most countries will have few or none.
+- **Sidewalks follow the rule, not reality.** Their width is the rule's or the OSM tag's, not a measurement.
+- **Height depends on OSM.** Where there is no height or floor count, it is estimated from the building's type and size.
+- **Borders between ground types are sharp.** With tiling materials, the change from grass to dirt is a line
+  and not a gradient. `--ground catalog` gives smooth transitions, at the cost of looking blurry up close.
+- **Image reading is sometimes wrong.** A roof not mapped in OSM or reddish pavement can
+  end up as dirt. Mapping the area in OpenStreetMap fixes it.
+- **The roof color of tall buildings isn't read.** The image isn't perfectly vertical, and above
+  30 m of height what you see over the footprint is no longer its roof: they get a neutral gray.
+- **Elevation has about 30 m of real detail.** It works for hills and slopes, not for stairways or walls.
+  The false bumps left by buildings are flattened with an [adjustable rule](docs/reglas.md#relieve-falso-terrainflatten).
+- **Uneven coverage.** Where OSM has little data, buildings and trees come from automatic sources:
+  footprints can be shifted a couple of meters or missing under trees, height is estimated, and a
+  placed tree marks where there is canopy, not each real trunk.
 
-## Datos y licencias
+## Data and licenses
 
-El programa es software libre con licencia MIT: ver [LICENSE](LICENSE). La licencia cubre el código;
-los datos con que se arma cada modelo tienen las suyas, que siguen aquí.
+The program is free software under the MIT license: see [LICENSE](LICENSE). The license covers the code;
+the data each model is built from has its own licenses, listed here.
 
-El modelo generado contiene datos de terceros; si lo publicas, incluye estas atribuciones
-(también vienen dentro del `.json`):
+The generated model contains third-party data; if you publish it, include these attributions
+(they also come inside the `.json`):
 
-- Geometría, grafo de calles, lugares y direcciones: © colaboradores de OpenStreetMap, licencia ODbL.
-  De cada lugar se guarda solo su nombre, tipo y dirección postal; no se copian teléfonos, correos ni sitios web.
-- Imagen: © Esri, Maxar, Earthstar Geographics y la comunidad de usuarios GIS. Por omisión solo se lee como
-  referencia y no queda dentro del modelo. Si usas `--ground satellite`, las texturas sí son la imagen: revisa las
-  [condiciones de uso de Esri](https://www.esri.com/en-us/legal/terms/full-master-agreement) antes de
-  distribuir un juego con ellas, o usa otro proveedor con `--imagery-url`.
-- Texturas de materiales: Poly Haven y ambientCG, licencia CC0 (no exigen atribución).
-- Edificios que faltan en OSM: Microsoft Global ML Building Footprints, licencia ODbL.
-- Elevación: Mapzen Terrain Tiles (AWS Open Data).
-- Fotos de calle: Panoramax y Mapillary, licencia CC BY-SA. Solo se usa su color; las fotos no se incluyen en el modelo.
+- Geometry, street graph, places and addresses: © OpenStreetMap contributors, ODbL license.
+  For each place only its name, type and postal address are kept; phone numbers, emails and websites are not copied.
+- Imagery: © Esri, Maxar, Earthstar Geographics and the GIS user community. By default it is only read as a
+  reference and does not end up in the model. If you use `--ground satellite`, the textures are the imagery: check the
+  [Esri terms of use](https://www.esri.com/en-us/legal/terms/full-master-agreement) before
+  distributing a game with them, or use another provider with `--imagery-url`.
+- Material textures: Poly Haven and ambientCG, CC0 license (no attribution required).
+- Buildings missing from OSM: Microsoft Global ML Building Footprints, ODbL license.
+- Elevation: Mapzen Terrain Tiles (AWS Open Data).
+- Street photos: Panoramax and Mapillary, CC BY-SA license. Only their color is used; the photos are not included in the model.
 
-### Bibliotecas incluidas en el paquete
+### Libraries bundled in the package
 
-La interfaz web trae copiadas, sin cambios, dos bibliotecas de terceros. Sus licencias van junto a
-ellas y hay que conservarlas al redistribuir `mapgen`:
+The web interface ships unmodified copies of two third-party libraries. Their licenses are next to
+them and must be kept when redistributing `mapgen`:
 
-- [Leaflet](https://leafletjs.com) 1.9.4, licencia BSD de 2 cláusulas: `mapgen/web/vendor/leaflet/LICENSE`.
-- [three.js](https://threejs.org) 0.160.0 (el núcleo, `GLTFLoader`, `OrbitControls` y `BufferGeometryUtils`),
-  licencia MIT: `mapgen/web/vendor/three/LICENSE`.
+- [Leaflet](https://leafletjs.com) 1.9.4, 2-clause BSD license: `mapgen/web/vendor/leaflet/LICENSE`.
+- [three.js](https://threejs.org) 0.160.0 (the core, `GLTFLoader`, `OrbitControls` and `BufferGeometryUtils`),
+  MIT license: `mapgen/web/vendor/three/LICENSE`.
 
-Qué archivos son y cómo actualizarlos está en [`mapgen/web/vendor/LEEME.md`](mapgen/web/vendor/LEEME.md).
+Which files they are and how to update them is described in [`mapgen/web/vendor/LEEME.md`](mapgen/web/vendor/LEEME.md).
 
-## Desarrollo
+## Development
 
 ```bash
 pip install -e ".[dev]"
 pytest
 ```
 
-Las pruebas no usan la red. La versión se escribe en un solo lugar, `mapgen/__init__.py`; de ahí la
-toman `pyproject.toml`, `mapgen --version` y la identificación de las descargas.
+The tests don't use the network. The version is written in a single place, `mapgen/__init__.py`; from there
+`pyproject.toml`, `mapgen --version` and the download identification pick it up.
 
-### Batería mundial
+### World test suite
 
-Para comprobar que un cambio no rompe otros lugares del mundo hay una batería aparte, que sí usa la
-red y tarda varios minutos. Genera 18 lugares de todos los continentes (centros históricos, campo,
-desierto, montaña, canales, enlaces de autopista) y compara país, lado de conducción, tipo de entorno,
-relieve, cuentas de edificios, calles, árboles, puentes y cierres, y el reparto de suelos con una
-referencia guardada en `tests/world/expected.json`:
+To check that a change doesn't break other places in the world there is a separate suite, which does use the
+network and takes several minutes. It generates 18 places on every continent (historic centers, countryside,
+desert, mountains, canals, motorway interchanges) and compares country, driving side, setting type,
+terrain, counts of buildings, streets, trees, bridges and barriers, and the ground type distribution against a
+reference stored in `tests/world/expected.json`:
 
 ```bash
 MAPGEN_WORLD=1 pytest tests/test_world.py
 ```
 
-Los 18 lugares importados y dibujados en Godot 4.5, de día y de noche:
+The 18 places imported and rendered in Godot 4.5, by day and by night:
 
-![Los 18 lugares de la batería en Godot](docs/mundo.jpg)
+![The 18 suite places in Godot](docs/mundo.jpg)
 
-Como OpenStreetMap cambia con el tiempo, la comparación tiene holgura. Si un cambio mueve los
-números a propósito, esto muestra la tabla nueva y renueva la referencia:
+Since OpenStreetMap changes over time, the comparison has some tolerance. If a change moves the
+numbers on purpose, this shows the new table and refreshes the reference:
 
 ```bash
 python tests/world/snapshot.py --update
 ```
 
-Los lugares están en `tests/world/places.json`; agregar uno es agregar una línea. La batería no guarda
-imágenes ni modelos en el repositorio.
+The places are in `tests/world/places.json`; adding one means adding a line. The suite doesn't store
+images or models in the repository.

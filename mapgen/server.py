@@ -240,10 +240,19 @@ def serve(
     cache_dir: str = ".mapgen-cache",
     rules_path: str | None = None,
     models_dir: str | None = None,
+    open_browser: bool = False,
 ) -> None:
     jobs = Jobs(output_dir, cache_dir, rules_path, models_dir)
     httpd = ThreadingHTTPServer((host, port), make_handler(jobs))
-    print(f"mapgen en http://{host}:{port}  (Ctrl+C para salir)")
+    shown = "localhost" if host in ("127.0.0.1", "::1", "localhost") else host
+    url = f"http://{shown}:{port}"
+    print(f"mapgen está funcionando en este equipo: {url}")
+    print("Si el navegador no se abre solo, pega esa dirección en él. Ctrl+C para salir.")
+    if open_browser:
+        import threading
+        import webbrowser
+
+        threading.Timer(0.5, lambda: webbrowser.open(url)).start()
     try:
         httpd.serve_forever()
     except KeyboardInterrupt:

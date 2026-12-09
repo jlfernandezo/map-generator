@@ -154,9 +154,11 @@ def _add_options(p) -> None:
 
 
 def _add_serve(sub) -> None:
-    p = sub.add_parser("serve", help="Abre la interfaz web con mapa")
-    p.add_argument("--host", default="127.0.0.1")
+    p = sub.add_parser("serve", help="Abre la interfaz web con mapa en el navegador de este equipo")
+    p.add_argument("--host", default="127.0.0.1",
+                   help="Dirección donde escucha la interfaz; la de omisión solo es visible desde este equipo")
     p.add_argument("--port", type=int, default=8765)
+    p.add_argument("--no-browser", action="store_true", help="No abrir el navegador al partir")
     p.add_argument("--output-dir", default="output", help="Carpeta donde se guardan los modelos")
     p.add_argument("--cache-dir", default=".mapgen-cache")
     p.add_argument("--rules", help="Archivo JSON con reglas de calles")
@@ -347,7 +349,8 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "serve":
         from .server import serve
 
-        serve(args.host, args.port, args.output_dir, args.cache_dir, args.rules, args.models)
+        serve(args.host, args.port, args.output_dir, args.cache_dir, args.rules, args.models,
+              open_browser=not args.no_browser)
         return 0
 
     def progress(fraction: float, message: str) -> None:
