@@ -139,6 +139,13 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { Sky } from 'three/addons/objects/Sky.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { SMAAPass } from 'three/addons/postprocessing/SMAAPass.js';
 
 const $ = id => document.getElementById(id);
 const params = new URLSearchParams(location.search);
@@ -205,88 +212,281 @@ $('pathClear').onclick = e => { e.preventDefault(); pathText = null; $('pathFile
 ['corridorWidth', 'chunkAlong', 'skip', 'corridorOrigin'].forEach(id => $(id).addEventListener('change', () => { if (pathText !== null) previewCorridor(); }));
 
 // ---- vista 3D
-let renderer, scene, camera, controls, current;
-function initView() {
-  if (renderer) return;
-  const el = $('view');
-  renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
-  renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
-  renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-  renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  el.appendChild(renderer.domElement);
-  scene = new THREE.Scene();
-  scene.background = new THREE.Color(0x9fc3e6);
-  camera = new THREE.PerspectiveCamera(45, 1, 1, 50000);
-  controls = new OrbitControls(camera, renderer.domElement);
-  controls.maxPolarAngle = Math.PI * 0.495;
-  scene.add(new THREE.HemisphereLight(0xdfeaff, 0x55504a, 1.5));
-  const resize = () => {
-    renderer.setSize(el.clientWidth, el.clientHeight);
-    camera.aspect = el.clientWidth / Math.max(1, el.clientHeight);
-    camera.updateProjectionMatrix();
-  };
-  new ResizeObserver(resize).observe(el);
-  resize();
-  renderer.setAnimationLoop(() => { controls.update(); renderer.render(scene, camera); });
-}
-// ---- cielo y bruma del mapa: nodo MapgenAtmosphere del .glb (ver mapgen/atmosphere.py). ?atmo=0 los apaga.
-const FOG_CHUNK = THREE.ShaderChunk.fog_fragment;
-const SKY_VERT = `varying vec3 vDir; void main() { vDir = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); gl_Position.z = gl_Position.w; }`;
-const SKY_FRAG = `varying vec3 vDir;
-uniform vec3 top, horizon, haze; uniform float hazeAmount, coverage, kind, energy; uniform vec2 wind, offset; uniform vec3 sunDir;
+const HQ = params.get('hq') !== '0';  // ?hq=0: sin oclusión ambiental ni posproceso, para equipos modestos
+const D2R = Math.PI / 180;
+let renderer, scene, camera, controls, current, composer, aoPass, bloomPass, sky, sun, ground, envTarget, dirty = true;
+const redraw = () => { dirty = true; };  // solo se dibuja cuando algo cambia: la vista quieta no gasta GPU
+// Bruma física: transmitancia exp(-extinción · distancia), en vez del exponencial al cuadrado de three. Como three la mezcla
+// después del mapeo de tonos, con ?hq=0 su color pasa por el mismo mapeo.
+THREE.ShaderChunk.fog_fragment = THREE.ShaderChunk.fog_fragment.replace('fogDensity * fogDensity * vFogDepth * vFogDepth', 'fogDensity * vFogDepth')
+  .replace('fogColor, fogFactor )', `
+    #ifdef TONE_MAPPING
+      linearToOutputTexel( vec4( toneMapping( fogColor ), 1.0 ) ).rgb
+    #else
+      fogColor
+    #endif
+    , fogFactor )`);
+// Nubes del mapa sobre el cielo físico (Preetham) de three. Colores en las mismas unidades que el cielo.
+const CLOUD_GLSL = `uniform vec3 cloudLit, cloudShade; uniform float coverage, kind, night, disk; uniform vec2 wind, offset;
 float hash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
 float noise(vec2 p) { vec2 i = floor(p), f = fract(p), u = f * f * (3.0 - 2.0 * f);
   return mix(mix(hash(i), hash(i + vec2(1, 0)), u.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), u.x), u.y); }
 float fbm(vec2 p) { float v = 0.0, a = 0.5; mat2 r = mat2(0.8, 0.6, -0.6, 0.8);
   for (int i = 0; i < 6; i++) { v += a * noise(p); p = r * p * 2.03 + vec2(17.1, 9.2); a *= 0.5; } return v; }
-void main() {
-  vec3 d = normalize(vDir); float h = d.y;
-  vec3 col = h >= 0.0 ? mix(horizon, top, pow(h, 0.45)) : horizon * 0.6;
-  float c = max(dot(d, sunDir), 0.0);
-  col += vec3(1.0, 0.95, 0.85) * (smoothstep(0.9998, 0.9999, c) * 4.0 + pow(c, 400.0) * 0.4) * energy;
-  if (h > 0.0 && coverage > 0.001) {
-    vec2 uv = d.xz / (h + 0.06) * 0.55 + offset; float n;
-    if (kind > 1.5) { vec2 q = vec2(dot(uv, wind) * 0.6, dot(uv, vec2(-wind.y, wind.x)) * 1.8); n = fbm(q + 1.2 * vec2(fbm(q * 0.4), fbm(q * 0.4 + 5.3))); }
-    else if (kind > 0.5) n = 0.75 * fbm(uv * 0.3) + 0.25 * fbm(uv * 1.7);
-    else n = fbm(uv + 0.9 * vec2(fbm(uv * 0.6 + 3.1), fbm(uv * 0.6 + 7.7)));
-    float t = mix(0.70, 0.30, kind > 1.5 ? coverage * 0.7 : coverage), soft = kind < 0.5 ? 0.07 : 0.18;
-    float dens = smoothstep(t - soft, t + soft, n) * smoothstep(0.0, 0.16, h) * (kind > 1.5 ? 0.45 : 1.0);
-    float thick = smoothstep(t, t + 0.25, n) * (kind > 1.5 ? 0.15 : kind > 0.5 ? 0.55 : 0.8);
-    col = mix(col, mix(vec3(1.0, 0.99, 0.97) * energy, mix(top, horizon, 0.6) * 0.65, thick), dens);
+float cloudField(vec2 uv) {
+  if (kind > 1.5) { vec2 q = vec2(dot(uv, wind) * 0.6, dot(uv, vec2(-wind.y, wind.x)) * 1.8); return fbm(q + 1.2 * vec2(fbm(q * 0.4), fbm(q * 0.4 + 5.3))); }
+  if (kind > 0.5) return 0.75 * fbm(uv * 0.3) + 0.25 * fbm(uv * 1.7);
+  return fbm(uv + 0.9 * vec2(fbm(uv * 0.6 + 3.1), fbm(uv * 0.6 + 7.7)));
+}
+vec3 clouds(vec3 back, vec3 d, vec3 sunDir) {
+  if (d.y <= 0.0 || coverage < 0.001) return back;
+  vec2 uv = d.xz / (d.y + 0.06) * 0.55 + offset;
+  float field = cloudField(uv), toSun = cloudField(uv + normalize(sunDir.xz + 1e-4) * 0.12);
+  float t = mix(0.70, 0.30, kind > 1.5 ? coverage * 0.7 : coverage), soft = kind < 0.5 ? 0.09 : 0.18;
+  float dens = smoothstep(t - soft, t + soft, field) * smoothstep(0.0, 0.14, d.y) * (kind > 1.5 ? 0.45 : 1.0);
+  float thick = kind > 1.5 ? 0.15 : clamp(0.55 * smoothstep(t, t + 0.3, field) + 2.2 * (toSun - t), 0.0, kind > 0.5 ? 0.6 : 0.85);
+  vec3 lit = cloudLit * (1.0 + 1.5 * pow(max(dot(d, sunDir), 0.0), 12.0));
+  return mix(back, mix(lit, cloudShade, thick), dens);
+}
+`;
+function makeSky() {
+  const s = new Sky(), m = s.material;
+  s.scale.setScalar(40000);
+  s.renderOrder = 1;  // después del modelo (no se pinta lo tapado) y antes del entorno satelital, que no escribe profundidad
+  Object.assign(m.uniforms, { cloudLit: { value: new THREE.Color() }, cloudShade: { value: new THREE.Color() }, coverage: { value: 0 }, kind: { value: 0 },
+    night: { value: 0 }, disk: { value: 1 }, wind: { value: new THREE.Vector2(1, 0) }, offset: { value: new THREE.Vector2() } });
+  m.fragmentShader = m.fragmentShader.replace('void main() {', CLOUD_GLSL + 'void main() {')
+    // Bajo 3,5° Preetham se oscurece; en el horizonte real la bruma lo aclara: se repite el valor de ahí.
+    .replace('max( 0.0, dot( up, direction ) )', 'max( 0.06, dot( up, direction ) )')
+    .replace('* sundisk;', '* sundisk * disk;')
+    .replace('gl_FragColor = vec4( retColor, 1.0 );', `// Preetham lava el azul; de noche, cielo azul marino con el resplandor de la ciudad en el horizonte.
+      retColor = max( mix( vec3( dot( retColor, vec3( 0.2126, 0.7152, 0.0722 ) ) ), retColor, 1.5 ), 0.0 );
+      if ( night > 0.5 ) retColor = mix( vec3( 0.034, 0.027, 0.030 ), vec3( 0.004, 0.008, 0.024 ), pow( max( direction.y, 0.0 ), 0.45 ) );
+      gl_FragColor = vec4( clouds( min( retColor, 40.0 ), direction, vSunDirection ), 1.0 );`);
+  return s;
+}
+function initView() {
+  if (renderer) return;
+  const el = $('view');
+  renderer = new THREE.WebGLRenderer({ antialias: !HQ, preserveDrawingBuffer: true, powerPreference: 'high-performance' });
+  renderer.setPixelRatio(Math.min(devicePixelRatio, HQ ? 1.5 : 2));
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.shadowMap.autoUpdate = false;  // la escena es fija: las sombras se calculan una vez por modelo
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  el.appendChild(renderer.domElement);
+  scene = new THREE.Scene();
+  camera = new THREE.PerspectiveCamera(45, 1, 1, 1e6);
+  controls = new OrbitControls(camera, renderer.domElement);
+  controls.maxPolarAngle = Math.PI * 0.495;
+  controls.addEventListener('change', redraw);
+  sky = makeSky();
+  sun = new THREE.DirectionalLight();
+  sun.shadow.mapSize.set(4096, 4096);
+  sun.shadow.bias = -0.0002; sun.shadow.normalBias = 0.12;
+  ground = new THREE.Group();
+  scene.add(sky, sun, sun.target, ground);
+  if (HQ) {
+    composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType }));
+    composer.addPass(new RenderPass(scene, camera));
+    aoPass = new GTAOPass(scene, camera, 1, 1, undefined, { radius: 2.5, distanceExponent: 1.5, thickness: 2, scale: 1, samples: 16 }, { radius: 4, samples: 12 });
+    // Normales para la oclusión: las hojas se recortan con su textura (el pase de three las dibuja como cartones opacos)
+    // y el cielo, el entorno y las calcomanías no cuentan.
+    const cutouts = new WeakMap();
+    const cutout = source => {
+      if (!cutouts.has(source)) {
+        const m = new THREE.MeshNormalMaterial({ side: source.side, blending: THREE.NoBlending });
+        m.onBeforeCompile = shader => {
+          shader.uniforms.cut = { value: source.map };
+          shader.vertexShader = shader.vertexShader.replace('void main() {', 'varying vec2 vCut;\nvoid main() {\nvCut = uv;');
+          shader.fragmentShader = shader.fragmentShader.replace('void main() {', `uniform sampler2D cut; varying vec2 vCut;\nvoid main() {\nif (texture2D(cut, vCut).a < ${source.alphaTest.toFixed(3)}) discard;`);
+        };
+        m.customProgramCacheKey = () => 'cutout' + source.alphaTest;
+        cutouts.set(source, m);
+      }
+      return cutouts.get(source);
+    };
+    aoPass.renderOverride = (r, normal, target, colour, alpha) => {
+      const saved = [];
+      scene.traverse(o => { if (o.isMesh) saved.push([o, o.material, o.visible]); });
+      for (const [o, m] of saved) {
+        if (o === sky || o.parent === ground || m.transparent) o.visible = false;
+        else o.material = m.alphaTest > 0 && m.map ? cutout(m) : normal;
+      }
+      const clear = r.getClearColor(new THREE.Color()), clearAlpha = r.getClearAlpha();
+      r.setRenderTarget(target); r.setClearColor(colour, alpha);
+      r.render(scene, camera);
+      r.setClearColor(clear, clearAlpha);
+      for (const [o, m, visible] of saved) { o.material = m; o.visible = visible; }
+    };
+    composer.addPass(aoPass);
+    bloomPass = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.12, 0.35, 1.5);
+    composer.addPass(bloomPass);
+    composer.addPass(new OutputPass());
+    composer.addPass(new SMAAPass(1, 1));
   }
-  gl_FragColor = vec4(mix(col, haze, exp(-max(h, 0.0) * 10.0) * hazeAmount), 1.0);
-}`;
-let skyDome = null, fogKey = '';
-function applyAtmosphere(root, night, sunPos) {
+  const resize = () => {
+    renderer.setSize(el.clientWidth, el.clientHeight);
+    if (composer) composer.setSize(el.clientWidth, el.clientHeight);
+    camera.aspect = el.clientWidth / Math.max(1, el.clientHeight);
+    camera.updateProjectionMatrix();
+    redraw();
+  };
+  new ResizeObserver(resize).observe(el);
+  resize();
+  renderer.setAnimationLoop(() => {
+    controls.update();
+    if (!dirty) return;
+    dirty = false;
+    if (composer) composer.render(); else renderer.render(scene, camera);
+  });
+}
+// Radiancia media (lineal) de lo que ve una cámara; ``keep`` elige qué píxeles de los n × n cuentan.
+function measure(what, cam, keep = () => true) {
+  const n = 64, rt = new THREE.WebGLRenderTarget(n, n, { type: THREE.FloatType }), px = new Float32Array(n * n * 4);
+  renderer.setRenderTarget(rt);
+  renderer.render(what, cam);
+  renderer.setRenderTarget(null);
+  renderer.readRenderTargetPixels(rt, 0, 0, n, n, px);
+  rt.dispose();
+  const sum = [0, 0, 0]; let count = 0;
+  for (let i = 0; i < n * n; i++) if (keep(i % n, Math.floor(i / n), n)) { count++; for (let k = 0; k < 3; k++) sum[k] += px[i * 4 + k]; }
+  return new THREE.Color().setRGB(...sum.map(v => v / Math.max(1, count)));
+}
+function lookCamera(dir, fov) {
+  const cam = new THREE.PerspectiveCamera(fov, 1, 1, 100000);
+  if (Math.abs(dir.y) > 0.99) cam.up.set(0, 0, 1);
+  cam.position.set(0, 10, 0);
+  cam.lookAt(dir.clone().add(cam.position));
+  return cam;
+}
+const luminance = c => 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
+// Color del sol tras cruzar la atmósfera: la misma extinción que usa el cielo (Rayleigh + Mie).
+function sunTint(sinEl, turbidity, rayleigh, mie) {
+  const path = 1 / (sinEl + 0.15 * Math.pow(93.885 - Math.acos(sinEl) / D2R, -1.253));
+  const c = [[5.8045e-6, 1.83999e14], [1.35629e-5, 2.7798e14], [3.02659e-5, 4.07905e14]]
+    .map(([r, m]) => Math.exp(-(r * rayleigh * 8400 + 0.434 * 0.2 * turbidity * 1e-17 * m * mie * 1250) * path));
+  return new THREE.Color().setRGB(...c.map(v => v / Math.max(...c)));
+}
+// Luz de la escena: posición real del sol (latitud y declinación del mapa, ?hour=15 hora solar), cielo físico con las
+// nubes y la turbiedad del nodo MapgenAtmosphere del .glb (ver mapgen/atmosphere.py; ?atmo=0 lo ignora), iluminación
+// ambiental sacada de ese mismo cielo, bruma con la extinción del mapa y exposición fijada como en una cámara.
+function lightScene(night) {
   let atmo = null;
-  root.traverse(o => { if (!atmo && o.userData && o.userData.mapgen_atmosphere) atmo = o.userData.mapgen_atmosphere; });
-  if (skyDome) { scene.remove(skyDome); skyDome = null; }
-  scene.fog = null;
-  if (!atmo || params.get('atmo') === '0') return;
-  const haze = atmo.haze || {}, clouds = atmo.clouds || {};
-  const murk = haze.visibility_m ? Math.min(1, Math.max(0, 1 - haze.visibility_m / 120000)) : 0;
-  const top = new THREE.Color(night ? 0x03050c : 0x4f7fbf), horizon = new THREE.Color(night ? 0x0b1020 : 0x9fc3e6);
-  if (haze.colour && !night) horizon.lerp(new THREE.Color().fromArray(haze.colour), 0.25 + 0.6 * murk);
-  top.lerp(horizon, murk * 0.35);
-  const wind = (clouds.wind_deg ?? 60) * Math.PI / 180, seed = atmo.seed ?? 7;
-  skyDome = new THREE.Mesh(new THREE.SphereGeometry(1000, 48, 24), new THREE.ShaderMaterial({
-    vertexShader: SKY_VERT, fragmentShader: SKY_FRAG, side: THREE.BackSide, depthWrite: false, fog: false,
-    uniforms: { top: { value: top }, horizon: { value: horizon }, haze: { value: horizon }, hazeAmount: { value: haze.visibility_m ? 0.25 + 0.6 * murk : 0 },
-      coverage: { value: clouds.coverage ?? 0 }, kind: { value: { cumulus: 0, stratus: 1, cirrus: 2 }[clouds.kind] ?? 0 }, energy: { value: night ? 0.15 : 1 },
-      wind: { value: new THREE.Vector2(Math.sin(wind), -Math.cos(wind)) }, offset: { value: new THREE.Vector2(seed % 997, Math.floor(seed / 997) % 991).multiplyScalar(0.37) },
-      sunDir: { value: sunPos.clone().normalize() } },
-  }));
-  skyDome.renderOrder = -1;
-  skyDome.onBeforeRender = (r, s, cam) => skyDome.position.copy(cam.position);
-  scene.add(skyDome);
-  if (haze.visibility_m) {
-    // Niebla con tope (depth_fog.max): la lejanía queda tintada, no borrada.
-    const cap = (haze.depth_fog && haze.depth_fog.max) || 0.85;
-    THREE.ShaderChunk.fog_fragment = FOG_CHUNK.replace('fogColor, fogFactor )', 'fogColor, fogFactor * ' + cap.toFixed(3) + ' )');
-    fogKey = 'mapgenfog' + cap.toFixed(3);
-    scene.fog = new THREE.FogExp2(horizon, 1.2 / haze.visibility_m);
-    root.traverse(o => { if (o.isMesh) { o.material.customProgramCacheKey = () => fogKey; o.material.needsUpdate = true; } });
+  if (params.get('atmo') !== '0') current.traverse(o => { atmo = atmo || (o.userData && o.userData.mapgen_atmosphere) || null; });
+  const haze = (atmo && atmo.haze) || {}, clouds = (atmo && atmo.clouds) || {};
+  const lat = (atmo ? atmo.latitude : +$('lat').value) * D2R, dec = ((atmo && atmo.sun_declination) || 0) * D2R;
+  const hour = (+(params.get('hour') ?? 15) - 12) * 15 * D2R;
+  const sunDir = new THREE.Vector3(-Math.cos(dec) * Math.sin(hour), Math.sin(lat) * Math.sin(dec) + Math.cos(lat) * Math.cos(dec) * Math.cos(hour),
+    Math.sin(lat) * Math.cos(dec) * Math.cos(hour) - Math.cos(lat) * Math.sin(dec));
+  sunDir.y = Math.max(sunDir.y, 0.04); sunDir.normalize();
+  const lightDir = night ? new THREE.Vector3(0.35, 0.8, 0.45).normalize() : sunDir;  // de noche, la luna
+  const u = sky.material.uniforms;
+  const turbidity = Math.min(10, Math.max(2, 1.8 + 40000 / (haze.visibility_m || 60000))), rayleigh = 1.3, mie = 0.006;
+  u.turbidity.value = turbidity; u.rayleigh.value = rayleigh; u.mieCoefficient.value = mie; u.mieDirectionalG.value = 0.8;
+  u.sunPosition.value.copy(night ? new THREE.Vector3(-0.9, -0.06, 0.3).normalize() : sunDir);
+  u.night.value = night ? 1 : 0; u.disk.value = 0; u.coverage.value = 0;
+  const wind = (clouds.wind_deg ?? 60) * D2R, seed = (atmo && atmo.seed) ?? 7;
+  u.kind.value = { cumulus: 0, stratus: 1, cirrus: 2 }[clouds.kind] ?? 0;
+  u.wind.value.set(Math.sin(wind), -Math.cos(wind)); u.offset.value.set(seed % 997, Math.floor(seed / 997) % 991).multiplyScalar(0.37);
+
+  const dome = new THREE.Scene(), bounce = new THREE.Mesh(new THREE.CircleGeometry(60000, 32).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0 }));
+  bounce.position.y = -1;
+  dome.add(sky, bounce);
+  const zenith = measure(dome, lookCamera(new THREE.Vector3(0, 1, 0), 120)), sky1 = luminance(zenith);
+  // Reparto de un día despejado con bruma: el cielo aporta cerca del 28 % de la luz sobre un plano horizontal.
+  const tint = night ? new THREE.Color(0.45, 0.64, 1) : sunTint(sunDir.y, turbidity, rayleigh, mie);
+  const skyE = Math.PI * sky1, sunE = night ? 0.09 : skyE / 0.28;
+  sun.color.copy(tint); sun.intensity = sunE / Math.max(0.2, lightDir.y) / luminance(tint);
+  if (night) { u.cloudLit.value.setRGB(0.022, 0.022, 0.030); u.cloudShade.value.setRGB(0.034, 0.026, 0.024); }  // resplandor de la ciudad en la base
+  else { u.cloudLit.value.copy(tint).lerp(new THREE.Color(1, 1, 1), 0.6).multiplyScalar(sky1 * 3.8); u.cloudShade.value.copy(zenith).lerp(new THREE.Color(sky1, sky1, sky1), 0.6).multiplyScalar(1.5); }
+  u.coverage.value = clouds.coverage ?? 0;
+  bounce.material.color.setRGB(0.30, 0.27, 0.22).multiplyScalar((sunE + skyE) / Math.PI);  // luz que rebota en el suelo
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  if (envTarget) envTarget.dispose();
+  envTarget = pmrem.fromScene(dome, 0, 1, 100000);
+  pmrem.dispose();
+  scene.environment = envTarget.texture;
+  const away = new THREE.Vector3(-sunDir.x, 0, -sunDir.z).normalize().setY(0.01);
+  const horizon = measure(dome, lookCamera(away, 1));
+  scene.fog = haze.extinction_per_m ? new THREE.FogExp2(horizon, haze.extinction_per_m) : null;
+  u.disk.value = night ? 0 : 1;
+  scene.add(sky);
+  bounce.geometry.dispose(); bounce.material.dispose();
+  renderer.toneMappingExposure = +(params.get('exposure') ?? 1) * (night ? 2.4 : 1.25 * Math.PI / (sunE + skyE));
+  if (bloomPass) bloomPass.enabled = night;
+
+  // Sombras: la cámara del sol se ajusta al contorno del modelo, sin gastar resolución afuera.
+  current.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(current), centre = box.getCenter(new THREE.Vector3()), radius = box.getSize(new THREE.Vector3()).length() / 2;
+  sun.position.copy(centre).addScaledVector(lightDir, radius * 2); sun.target.position.copy(centre);
+  const cam = sun.shadow.camera;
+  cam.position.copy(sun.position); cam.lookAt(centre); cam.updateMatrixWorld(true);
+  const view = new THREE.Box3();
+  for (let i = 0; i < 8; i++) view.expandByPoint(new THREE.Vector3(i & 1 ? box.max.x : box.min.x, i & 2 ? box.max.y : box.min.y, i & 4 ? box.max.z : box.min.z).applyMatrix4(cam.matrixWorldInverse));
+  Object.assign(cam, { left: view.min.x, right: view.max.x, bottom: view.min.y, top: view.max.y, near: -view.max.z - 5, far: -view.min.z + 5 });
+  cam.updateProjectionMatrix();
+  renderer.shadowMap.needsUpdate = true;
+  if (aoPass) aoPass.setSceneClipBox(box.clone().expandByScalar(5));
+  redraw();
+}
+// El entorno del modelo hasta el horizonte: la misma imagen satelital del panel del mapa, en niveles cada vez más amplios,
+// para que el modelo no flote en el vacío. No escribe profundidad: los niveles se pintan uno sobre otro. Sin internet queda un suelo liso.
+function surround(origin, size, y, night) {
+  ground.traverse(o => { if (o.isMesh) { o.geometry.dispose(); if (o.material.map) o.material.map.dispose(); o.material.dispose(); } });
+  ground.clear();
+  ground.position.set(0, y, 0); ground.userData.origin = origin;
+  const layer = (width, order, options) => {
+    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(width, width).rotateX(-Math.PI / 2),
+      new THREE.MeshStandardMaterial({ roughness: 1, depthWrite: false, blending: THREE.CustomBlending, blendSrcAlpha: THREE.OneFactor, ...options }));
+    mesh.renderOrder = order; mesh.receiveShadow = true;
+    // Con foto: bordes difuminados para fundir cada nivel con el siguiente, agua (oscura y azulada) que refleja el cielo
+    // y, de noche, las luces de la ciudad: un punto cada 32 m, promediado cuando es más chico que un píxel.
+    mesh.material.onBeforeCompile = shader => {
+      // Los faroles del modelo no llegan hasta acá: calcularlos en cada píxel del entorno duplicaba el costo de la noche.
+      shader.fragmentShader = shader.fragmentShader.replace('#include <lights_fragment_begin>',
+        THREE.ShaderChunk.lights_fragment_begin.replace('( NUM_SPOT_LIGHTS > 0 )', '( 0 > 1 )').replace('( NUM_POINT_LIGHTS > 0 )', '( 0 > 1 )'));
+      if (options.map) shader.fragmentShader = shader.fragmentShader.replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+        diffuseColor.a *= 1.0 - smoothstep( 0.36, 0.5, length( vMapUv - 0.5 ) );
+        float water = smoothstep( 1.1, 1.5, diffuseColor.b / ( diffuseColor.r + 0.002 ) ) * smoothstep( 0.16, 0.08, diffuseColor.r );
+        roughnessFactor = mix( 1.0, 0.22, water );`)
+        .replace('#include <emissivemap_fragment>', night ? `
+        vec2 spot = vMapUv * ${width.toFixed(1)} / 32.0, cell = floor( spot );
+        vec3 rnd = fract( sin( vec3( dot( cell, vec2( 127.1, 311.7 ) ), dot( cell, vec2( 269.5, 183.3 ) ), dot( cell, vec2( 419.2, 371.9 ) ) ) ) * 43758.5453 );
+        float px = max( length( fwidth( spot ) ), 0.0001 ), size = max( 0.05, px );
+        float lamp = smoothstep( size, 0.0, length( spot - cell - 0.2 - 0.6 * rnd.xy ) ) * min( 1.0, 0.0025 / ( px * px ) );
+        lamp = mix( lamp, 0.0025, smoothstep( 0.3, 1.0, px ) ) * step( rnd.z, 0.55 );
+        float land = ( 1.0 - water ) * smoothstep( 0.30, 0.18, diffuseColor.r );
+        totalEmissiveRadiance = mix( vec3( 1.0, 0.55, 0.22 ), vec3( 1.0, 0.85, 0.65 ), rnd.x ) * land * lamp * 6.0
+          + diffuseColor.rgb * vec3( 1.0, 0.6, 0.3 ) * ( 1.0 - water ) * 0.06;` : '');
+    };
+    mesh.material.customProgramCacheKey = () => 'entorno' + width + night + !!options.map;
+    ground.add(mesh);
+    return mesh;
+  };
+  layer(1.2e6, 2, { color: 0x6f6a58 });
+  if (!origin || params.get('atmo') === '0') return;
+  const n = 6, equator = 40075016.7, cos = Math.cos(origin.lat * D2R), base = Math.min(18, Math.floor(Math.log2(n * equator * cos / (size * 4))));
+  for (let i = 0, zoom = base; i < 4 && zoom > 5; i++, zoom -= 2) {
+    const tiles = 2 ** zoom, metres = equator * cos / tiles;
+    const tx = (origin.lon + 180) / 360 * tiles, ty = (1 - Math.asinh(Math.tan(origin.lat * D2R)) / Math.PI) / 2 * tiles;
+    const x0 = Math.round(tx - n / 2), y0 = Math.round(ty - n / 2), px = n * 256;
+    const canvas = Object.assign(document.createElement('canvas'), { width: px, height: px }), g = canvas.getContext('2d');
+    Promise.all(Array.from({ length: n * n }, (_, k) => new Promise(done => {
+      const img = new Image();
+      img.crossOrigin = 'anonymous';
+      img.onload = () => { g.drawImage(img, k % n * 256, Math.floor(k / n) * 256); done(true); };
+      img.onerror = () => done(false);
+      img.src = L.Util.template(sat._url, { z: zoom, x: x0 + k % n, y: y0 + Math.floor(k / n) });
+    }))).then(loaded => {
+      if (!loaded.some(Boolean) || ground.userData.origin !== origin) return;  // sin internet, o ya se abrió otro modelo
+      const map = new THREE.CanvasTexture(canvas);
+      // color 0,5: la foto ya trae el sol puesto; así queda cerca del albedo real.
+      map.colorSpace = THREE.SRGBColorSpace; map.anisotropy = renderer.capabilities.getMaxAnisotropy();
+      const mesh = layer(n * metres, 6 - i, { map, color: new THREE.Color(0.5, 0.5, 0.5) });
+      mesh.position.set((x0 + n / 2 - tx) * metres, 0, (y0 + n / 2 - ty) * metres);
+      redraw();
+    });
   }
 }
 // Color de una luz según su temperatura en Kelvin (misma aproximación que usa el generador).
@@ -309,35 +509,35 @@ function tintLamps() {
     if (o.isSpotLight || o.isPointLight) o.color.copy(colour);
     if (o.isMesh && o.material.name === 'LampGlow') o.material.emissive.copy(colour);
   });
+  redraw();
 }
 function showModel(url, size, night) {
   initView();
   return new Promise((resolve, reject) => new GLTFLoader().load(url, gltf => {
     if (current) scene.remove(current);
     current = gltf.scene;
+    const emissive = new Set();  // un material se comparte entre mallas
     current.traverse(o => { if (o.isMesh) { o.castShadow = !o.name.startsWith('Terrain'); o.receiveShadow = true;
-      o.material.vertexColors = true; o.material.needsUpdate = true; } });
+      o.material.vertexColors = true; o.material.needsUpdate = true;
+      if (!night) o.material.emissiveIntensity = 0; else emissive.add(o.material); } });  // de día, las ventanas y los faroles encendidos no se notan
+    emissive.forEach(m => { m.emissiveIntensity = Math.min(10, m.emissiveIntensity * 0.6); });
     scene.add(current);
-    // De noche: cielo oscuro, casi sin sol, y solo las luces más cercanas al centro (el navegador no aguanta cientos).
-    scene.background = new THREE.Color(night ? 0x0b1020 : 0x9fc3e6);
-    scene.children.filter(o => o.isHemisphereLight).forEach(o => o.intensity = night ? 0.12 : 1.5);
+    // De noche, solo las luces más cercanas al centro (el navegador no aguanta cientos).
     const lamps = [];
     current.traverse(o => { if (o.isSpotLight || o.isPointLight) lamps.push(o); });
     const focus = new THREE.Vector3(+(params.get('tx') ?? 0), 0, +(params.get('tz') ?? 0));
     lamps.sort((a, b) => a.getWorldPosition(new THREE.Vector3()).distanceTo(focus) - b.getWorldPosition(new THREE.Vector3()).distanceTo(focus));
-    lamps.forEach((lamp, i) => { lamp.visible = night && i < 28; lamp.intensity *= 2.4; lamp.castShadow = false; });
+    lamps.forEach((lamp, i) => { lamp.visible = night && i < 28; lamp.intensity *= 4; lamp.castShadow = false; });
     tintLamps();
-    scene.children.filter(o => o.isDirectionalLight).forEach(o => scene.remove(o));
-    const sun = new THREE.DirectionalLight(night ? 0x8fa8ff : 0xfff2dc, night ? 0.08 : 2.6);
-    sun.position.set(size * 0.5, size * 0.9, size * 0.35);
     sun.castShadow = true;
-    sun.shadow.mapSize.set(4096, 4096);
-    const s = size * 0.75;
-    Object.assign(sun.shadow.camera, { left: -s, right: s, top: s, bottom: -s, near: 1, far: size * 4 });
-    sun.shadow.bias = -0.0005; sun.shadow.normalBias = 0.6;
-    scene.add(sun);
-    applyAtmosphere(current, night, sun.position);
-    const az = +(params.get('az') ?? 35) * Math.PI / 180, el = +(params.get('el') ?? 32) * Math.PI / 180;
+    lightScene(night);
+    const floor = new THREE.Box3();
+    current.traverse(o => { if (o.isMesh && o.name.startsWith('Terrain')) floor.expandByObject(o); });
+    const level = floor.isEmpty() ? 0 : floor.min.y;
+    surround(null, size, level, night);
+    // El origen (latitud y longitud) viene en el .json que acompaña al .glb.
+    fetch(url.replace(/\.glb$/, '.json')).then(r => r.json()).then(meta => { if (current === gltf.scene) surround(meta.origin, size, level, night); }).catch(() => {});
+    const az = +(params.get('az') ?? 35) * D2R, el = +(params.get('el') ?? 32) * D2R;
     const dist = size * +(params.get('dist') ?? 0.95);
     const tx = +(params.get('tx') ?? 0), ty = +(params.get('ty') ?? 0), tz = +(params.get('tz') ?? 0);  // objetivo en coordenadas de Godot
     controls.target.set(tx, ty, tz);
@@ -360,16 +560,14 @@ async function showCorridor(index) {
   index.pieces.forEach(p => size = Math.max(size, Math.abs(p.min[0] - centre.x), Math.abs(p.max[0] - centre.x), Math.abs(p.min[2] - centre.z), Math.abs(p.max[2] - centre.z)));
   await Promise.all(index.pieces.map(p => new Promise(resolve => new GLTFLoader().load(index.base_url + ((light && p.lod) || p.file), gltf => {
     gltf.scene.position.set(p.offset[0] - centre.x, p.offset[1], p.offset[2] - centre.z);
-    gltf.scene.traverse(o => { if (o.isMesh) { o.material.vertexColors = true; o.material.needsUpdate = true; } if (o.isLight) o.visible = false; });
+    gltf.scene.traverse(o => { if (o.isMesh) { o.material.vertexColors = true; o.material.needsUpdate = true; o.material.emissiveIntensity = 0; } if (o.isLight) o.visible = false; });
     current.add(gltf.scene);
     resolve();
   }, undefined, resolve))));
-  scene.background = new THREE.Color(0x9fc3e6);
-  scene.children.filter(o => o.isDirectionalLight).forEach(o => scene.remove(o));
-  const sun = new THREE.DirectionalLight(0xfff2dc, 2.6);
-  sun.position.set(size * 0.5, size * 0.9, size * 0.35);
-  scene.add(sun);
-  applyAtmosphere(current, false, sun.position);
+  sun.castShadow = false;  // un corredor largo no cabe en un mapa de sombras útil
+  lightScene(false);
+  surround(index.origin, size, new THREE.Box3().setFromObject(current).min.y, false);
+  ground.position.x = -centre.x; ground.position.z = -centre.z;
   controls.target.set(0, 0, 0);
   camera.position.set(size * 0.6, size * 0.7, size * 0.9);
   window.__modelReady = true;
@@ -459,6 +657,11 @@ $('go').onclick = async () => {
   } catch (err) { setStatus('Error: ' + err.message, true); }
   $('go').disabled = false;
 };
+// ?glb=map_x.glb&size=300: abre en la vista 3D un modelo ya generado de la carpeta de salida.
+if (params.has('glb')) {
+  $('tabView').disabled = false; tab(true);
+  showModel('/files/' + encodeURIComponent(params.get('glb')), +(params.get('size') ?? 300), params.has('night'));
+}
 </script>
 </body>
 </html>
