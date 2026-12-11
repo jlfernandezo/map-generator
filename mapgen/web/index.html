@@ -458,7 +458,9 @@ function surround(origin, size, y, night, cut) {
       if (options.map) shader.fragmentShader = shader.fragmentShader.replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
         vec2 rim = abs( vMapUv - 0.5 );
         diffuseColor.a *= 1.0 - smoothstep( 0.42, 0.5, max( rim.x, rim.y ) );
-        float water = smoothstep( 1.1, 1.5, diffuseColor.b / ( diffuseColor.r + 0.002 ) ) * smoothstep( 0.16, 0.08, diffuseColor.r );
+        // Promedio de unos 16 m: de cerca, el asfalto a la sombra también es oscuro y azulado.
+        vec3 mean = texture2D( map, vMapUv, ${Math.max(0, Math.log2(16 * options.map.image.width / width)).toFixed(1)} ).rgb * diffuse;
+        float water = smoothstep( 1.3, 1.8, mean.b / ( mean.r + 0.002 ) ) * smoothstep( 0.16, 0.08, mean.r );
         roughnessFactor = mix( 1.0, 0.22, water );`)
         .replace('#include <emissivemap_fragment>', night ? `
         vec2 spot = vMapUv * ${width.toFixed(1)} / 32.0, cell = floor( spot );
