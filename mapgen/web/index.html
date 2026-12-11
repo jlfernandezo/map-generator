@@ -432,7 +432,8 @@ function lightScene(night) {
 }
 // El entorno del modelo hasta el horizonte: la misma imagen satelital del panel del mapa, en niveles cada vez más amplios,
 // para que el modelo no flote en el vacío. No escribe profundidad: los niveles se pintan uno sobre otro. Sin internet queda un suelo liso.
-function surround(origin, size, y, night) {
+// ``cut``: rectángulo del modelo (x0, z0, x1, z1) donde no se pinta; su borde se funde con la foto en una franja de 6 m.
+function surround(origin, size, y, night, cut) {
   ground.traverse(o => { if (o.isMesh) { o.geometry.dispose(); if (o.material.map) o.material.map.dispose(); o.material.dispose(); } });
   ground.clear();
   ground.position.set(0, y, 0); ground.userData.origin = origin;
@@ -446,8 +447,17 @@ function surround(origin, size, y, night) {
       // Los faroles del modelo no llegan hasta acá: calcularlos en cada píxel del entorno duplicaba el costo de la noche.
       shader.fragmentShader = shader.fragmentShader.replace('#include <lights_fragment_begin>',
         THREE.ShaderChunk.lights_fragment_begin.replace('( NUM_SPOT_LIGHTS > 0 )', '( 0 > 1 )').replace('( NUM_POINT_LIGHTS > 0 )', '( 0 > 1 )'));
+      shader.vertexShader = shader.vertexShader.replace('void main() {', 'varying vec2 vGround;\nvoid main() {')
+        .replace('#include <project_vertex>', '#include <project_vertex>\nvGround = ( modelMatrix * vec4( transformed, 1.0 ) ).xz;');
+      shader.uniforms.cut = { value: cut || new THREE.Vector4(1, 1, -1, -1) };
+      shader.fragmentShader = shader.fragmentShader.replace('void main() {', 'uniform vec4 cut; varying vec2 vGround;\nvoid main() {')
+        .replace('#include <map_fragment>', `#include <map_fragment>
+        vec2 inner = min( vGround - cut.xy, cut.zw - vGround );
+        diffuseColor.a *= 1.0 - smoothstep( 0.0, 6.0, min( inner.x, inner.y ) );
+        if ( diffuseColor.a < 0.004 ) discard;`);
       if (options.map) shader.fragmentShader = shader.fragmentShader.replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
-        diffuseColor.a *= 1.0 - smoothstep( 0.36, 0.5, length( vMapUv - 0.5 ) );
+        vec2 rim = abs( vMapUv - 0.5 );
+        diffuseColor.a *= 1.0 - smoothstep( 0.42, 0.5, max( rim.x, rim.y ) );
         float water = smoothstep( 1.1, 1.5, diffuseColor.b / ( diffuseColor.r + 0.002 ) ) * smoothstep( 0.16, 0.08, diffuseColor.r );
         roughnessFactor = mix( 1.0, 0.22, water );`)
         .replace('#include <emissivemap_fragment>', night ? `
@@ -466,24 +476,32 @@ function surround(origin, size, y, night) {
   };
   layer(1.2e6, 2, { color: 0x6f6a58 });
   if (!origin || params.get('atmo') === '0') return;
-  const n = 6, equator = 40075016.7, cos = Math.cos(origin.lat * D2R), base = Math.min(18, Math.floor(Math.log2(n * equator * cos / (size * 4))));
-  for (let i = 0, zoom = base; i < 4 && zoom > 5; i++, zoom -= 2) {
+  // Anillo cercano: 300 m alrededor del modelo con el mayor zoom que quepa en 14 × 14 baldosas (0,3 m por píxel hasta unos
+  // 350 m de lado). Los demás niveles cubren cada vez cuatro veces más terreno por píxel.
+  const equator = 40075016.7, cos = Math.cos(origin.lat * D2R), near = 14;
+  const base = Math.min(19, Math.floor(Math.log2(near * equator * cos / (size + 600))));
+  // Donde falta el nivel más fino, Esri responde 404 (blankTile=false): se amplía el pedazo que toca de la baldosa más gruesa.
+  const tile = (g, dx, dy, zoom, x, y, up = 0) => new Promise(done => {
+    const img = new Image(), part = 2 ** up;
+    img.crossOrigin = 'anonymous';
+    img.onload = () => { g.drawImage(img, x % part * 256 / part, y % part * 256 / part, 256 / part, 256 / part, dx, dy, 256, 256); done(true); };
+    img.onerror = () => up < 3 ? tile(g, dx, dy, zoom, x, y, up + 1).then(done) : done(false);
+    img.src = L.Util.template(sat._url, { z: zoom - up, x: Math.floor(x / part), y: Math.floor(y / part) }) + '?blankTile=false';
+  });
+  for (let i = 4; i >= 0; i--) {  // de lo lejano a lo cercano: con pocas baldosas ya hay horizonte, y el detalle llega después
+    const zoom = base - 2 * i;
+    if (zoom < 4) continue;
+    const n = i ? 6 : Math.min(near, Math.ceil((size + 600) * 2 ** zoom / (equator * cos)));
     const tiles = 2 ** zoom, metres = equator * cos / tiles;
     const tx = (origin.lon + 180) / 360 * tiles, ty = (1 - Math.asinh(Math.tan(origin.lat * D2R)) / Math.PI) / 2 * tiles;
     const x0 = Math.round(tx - n / 2), y0 = Math.round(ty - n / 2), px = n * 256;
     const canvas = Object.assign(document.createElement('canvas'), { width: px, height: px }), g = canvas.getContext('2d');
-    Promise.all(Array.from({ length: n * n }, (_, k) => new Promise(done => {
-      const img = new Image();
-      img.crossOrigin = 'anonymous';
-      img.onload = () => { g.drawImage(img, k % n * 256, Math.floor(k / n) * 256); done(true); };
-      img.onerror = () => done(false);
-      img.src = L.Util.template(sat._url, { z: zoom, x: x0 + k % n, y: y0 + Math.floor(k / n) });
-    }))).then(loaded => {
+    Promise.all(Array.from({ length: n * n }, (_, k) => tile(g, k % n * 256, Math.floor(k / n) * 256, zoom, x0 + k % n, y0 + Math.floor(k / n)))).then(loaded => {
       if (!loaded.some(Boolean) || ground.userData.origin !== origin) return;  // sin internet, o ya se abrió otro modelo
       const map = new THREE.CanvasTexture(canvas);
       // color 0,5: la foto ya trae el sol puesto; así queda cerca del albedo real.
       map.colorSpace = THREE.SRGBColorSpace; map.anisotropy = renderer.capabilities.getMaxAnisotropy();
-      const mesh = layer(n * metres, 6 - i, { map, color: new THREE.Color(0.5, 0.5, 0.5) });
+      const mesh = layer(n * metres, 7 - i, { map, color: new THREE.Color(0.5, 0.5, 0.5) });
       mesh.position.set((x0 + n / 2 - tx) * metres, 0, (y0 + n / 2 - ty) * metres);
       redraw();
     });
@@ -531,12 +549,23 @@ function showModel(url, size, night) {
     tintLamps();
     sun.castShadow = true;
     lightScene(night);
-    const floor = new THREE.Box3();
-    current.traverse(o => { if (o.isMesh && o.name.startsWith('Terrain')) floor.expandByObject(o); });
-    const level = floor.isEmpty() ? 0 : floor.min.y;
-    surround(null, size, level, night);
+    // Altura del entorno: la del borde del terreno. Si el borde es parejo, el entorno llega a ras y se funde con el modelo;
+    // en cerros queda por debajo de todo, para no tapar las partes bajas.
+    const floor = new THREE.Box3(), edge = [], p = new THREE.Vector3(), terrain = [];
+    current.updateMatrixWorld(true);
+    current.traverse(o => { if (o.isMesh && o.name.startsWith('Terrain')) { terrain.push(o); floor.expandByObject(o); } });
+    terrain.forEach(o => { const at = o.geometry.attributes.position;
+      for (let i = 0; i < at.count; i++) {
+        p.fromBufferAttribute(at, i).applyMatrix4(o.matrixWorld);
+        if (Math.min(p.x - floor.min.x, floor.max.x - p.x, p.z - floor.min.z, floor.max.z - p.z) < 1) edge.push(p.y);
+      } });
+    edge.sort((a, b) => a - b);
+    const at = f => edge[Math.floor(edge.length * f)] ?? 0, flat = edge.length > 0 && at(0.95) - at(0.05) < 2;
+    const level = flat ? at(0.5) + 0.04 : floor.isEmpty() ? 0 : floor.min.y;
+    const cut = flat ? new THREE.Vector4(floor.min.x, floor.min.z, floor.max.x, floor.max.z) : null;
+    surround(null, size, level, night, cut);
     // El origen (latitud y longitud) viene en el .json que acompaña al .glb.
-    fetch(url.replace(/\.glb$/, '.json')).then(r => r.json()).then(meta => { if (current === gltf.scene) surround(meta.origin, size, level, night); }).catch(() => {});
+    fetch(url.replace(/\.glb$/, '.json')).then(r => r.json()).then(meta => { if (current === gltf.scene) surround(meta.origin, size, level, night, cut); }).catch(() => {});
     const az = +(params.get('az') ?? 35) * D2R, el = +(params.get('el') ?? 32) * D2R;
     const dist = size * +(params.get('dist') ?? 0.95);
     const tx = +(params.get('tx') ?? 0), ty = +(params.get('ty') ?? 0), tz = +(params.get('tz') ?? 0);  // objetivo en coordenadas de Godot
