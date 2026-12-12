@@ -531,11 +531,14 @@ function tintLamps() {
   });
   redraw();
 }
+// Mallas auxiliares de Godot (oclusores y colisiones): el importador de Godot las esconde, aquí también.
+const hideHelpers = root => root.traverse(o => { if (/-(occonly|colonly)(_\d+)?$/.test(o.name)) o.visible = false; });
+
 function showModel(url, size, night) {
   initView();
   return new Promise((resolve, reject) => new GLTFLoader().load(url, gltf => {
     if (current) scene.remove(current);
-    current = gltf.scene;
+    current = gltf.scene; hideHelpers(current);
     const emissive = new Set();  // un material se comparte entre mallas
     current.traverse(o => { if (o.isMesh) { o.castShadow = !o.name.startsWith('Terrain'); o.receiveShadow = true;
       o.material.vertexColors = true; o.material.needsUpdate = true;
@@ -592,7 +595,7 @@ async function showCorridor(index) {
   await Promise.all(index.pieces.map(p => new Promise(resolve => new GLTFLoader().load(index.base_url + ((light && p.lod) || p.file), gltf => {
     gltf.scene.position.set(p.offset[0] - centre.x, p.offset[1], p.offset[2] - centre.z);
     gltf.scene.traverse(o => { if (o.isMesh) { o.material.vertexColors = true; o.material.needsUpdate = true; o.material.emissiveIntensity = 0; } if (o.isLight) o.visible = false; });
-    current.add(gltf.scene);
+    hideHelpers(gltf.scene); current.add(gltf.scene);
     resolve();
   }, undefined, resolve))));
   sun.castShadow = false;  // un corredor largo no cabe en un mapa de sombras útil
