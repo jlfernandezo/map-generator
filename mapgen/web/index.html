@@ -302,6 +302,7 @@ function initView() {
           shader.fragmentShader = shader.fragmentShader.replace('void main() {', `uniform sampler2D cut; varying vec2 vCut;\nvoid main() {\nif (texture2D(cut, vCut).a < ${source.alphaTest.toFixed(3)}) discard;`);
         };
         m.customProgramCacheKey = () => 'cutout' + source.alphaTest;
+        source.addEventListener('dispose', () => m.dispose());
         cutouts.set(source, m);
       }
       return cutouts.get(source);
@@ -326,6 +327,7 @@ function initView() {
     composer.addPass(new SMAAPass(1, 1));
   }
   const resize = () => {
+    if (!el.clientWidth || !el.clientHeight) return;  // con la pestaña del mapa a la vista, el panel mide cero
     renderer.setSize(el.clientWidth, el.clientHeight);
     if (composer) composer.setSize(el.clientWidth, el.clientHeight);
     camera.aspect = el.clientWidth / Math.max(1, el.clientHeight);
@@ -477,7 +479,7 @@ function surround(origin, size, y, night, cut) {
     return mesh;
   };
   layer(1.2e6, 2, { color: 0x6f6a58 });
-  if (!origin || params.get('atmo') === '0') return;
+  if (!origin || params.get('atmo') === '0' || !navigator.onLine) return;
   // Anillo cercano: 300 m alrededor del modelo con el mayor zoom que quepa en 14 × 14 baldosas (0,3 m por píxel hasta unos
   // 350 m de lado). Los demás niveles cubren cada vez cuatro veces más terreno por píxel.
   const equator = 40075016.7, cos = Math.cos(origin.lat * D2R), near = 14;
@@ -487,7 +489,7 @@ function surround(origin, size, y, night, cut) {
     const img = new Image(), part = 2 ** up;
     img.crossOrigin = 'anonymous';
     img.onload = () => { g.drawImage(img, x % part * 256 / part, y % part * 256 / part, 256 / part, 256 / part, dx, dy, 256, 256); done(true); };
-    img.onerror = () => up < 3 ? tile(g, dx, dy, zoom, x, y, up + 1).then(done) : done(false);
+    img.onerror = () => up < 3 && ground.userData.origin === origin ? tile(g, dx, dy, zoom, x, y, up + 1).then(done) : done(false);
     img.src = L.Util.template(sat._url, { z: zoom - up, x: Math.floor(x / part), y: Math.floor(y / part) }) + '?blankTile=false';
   });
   for (let i = 4; i >= 0; i--) {  // de lo lejano a lo cercano: con pocas baldosas ya hay horizonte, y el detalle llega después
@@ -498,7 +500,7 @@ function surround(origin, size, y, night, cut) {
     const tx = (origin.lon + 180) / 360 * tiles, ty = (1 - Math.asinh(Math.tan(origin.lat * D2R)) / Math.PI) / 2 * tiles;
     const x0 = Math.round(tx - n / 2), y0 = Math.round(ty - n / 2), px = n * 256;
     const canvas = Object.assign(document.createElement('canvas'), { width: px, height: px }), g = canvas.getContext('2d');
-    Promise.all(Array.from({ length: n * n }, (_, k) => tile(g, k % n * 256, Math.floor(k / n) * 256, zoom, x0 + k % n, y0 + Math.floor(k / n)))).then(loaded => {
+    Promise.all(Array.from({ length: n * n }, (_, k) => tile(g, k % n * 256, Math.floor(k / n) * 256, zoom, (x0 + k % n + tiles) % tiles, y0 + Math.floor(k / n)))).then(loaded => {
       if (!loaded.some(Boolean) || ground.userData.origin !== origin) return;  // sin internet, o ya se abrió otro modelo
       const map = new THREE.CanvasTexture(canvas);
       // color 0,5: la foto ya trae el sol puesto; así queda cerca del albedo real.
@@ -534,10 +536,22 @@ function tintLamps() {
 // Mallas auxiliares de Godot (oclusores y colisiones): el importador de Godot las esconde, aquí también.
 const hideHelpers = root => root.traverse(o => { if (/-(occonly|colonly)(_\d+)?$/.test(o.name)) o.visible = false; });
 
+// Saca un modelo de la escena y libera su memoria de video: si no, cada mapa nuevo se suma al anterior.
+function discard(root) {
+  if (!root) return;
+  scene.remove(root);
+  root.traverse(o => {
+    if (!o.isMesh) return;
+    Object.values(o.material).forEach(v => { if (v && v.isTexture) v.dispose(); });
+    o.material.dispose(); o.geometry.dispose();
+    if (o.isInstancedMesh) o.dispose();
+  });
+}
+
 function showModel(url, size, night) {
   initView();
   return new Promise((resolve, reject) => new GLTFLoader().load(url, gltf => {
-    if (current) scene.remove(current);
+    discard(current);
     current = gltf.scene; hideHelpers(current);
     const emissive = new Set();  // un material se comparte entre mallas
     current.traverse(o => { if (o.isMesh) { o.castShadow = !o.name.startsWith('Terrain'); o.receiveShadow = true;
@@ -583,7 +597,7 @@ function showModel(url, size, night) {
 // Un corredor: cada tramo (su versión liviana si la línea es larga) en el lugar que dice el índice.
 async function showCorridor(index) {
   initView();
-  if (current) scene.remove(current);
+  discard(current);
   current = new THREE.Group();
   scene.add(current);
   const light = index.pieces.length > 8;
@@ -600,8 +614,9 @@ async function showCorridor(index) {
   }, undefined, resolve))));
   sun.castShadow = false;  // un corredor largo no cabe en un mapa de sombras útil
   lightScene(false);
-  surround(index.origin, size, new THREE.Box3().setFromObject(current).min.y, false);
-  ground.position.x = -centre.x; ground.position.z = -centre.z;
+  // El entorno va centrado en el medio del corredor, no en su origen (el primer punto de la línea), que puede quedar a kilómetros.
+  const degree = 40075016.7 / 360, { lat, lon } = index.origin;
+  surround({ lat: lat - centre.z / degree, lon: lon + centre.x / (degree * Math.cos(lat * D2R)) }, size * 2, new THREE.Box3().setFromObject(current).min.y, false);
   controls.target.set(0, 0, 0);
   camera.position.set(size * 0.6, size * 0.7, size * 0.9);
   window.__modelReady = true;
@@ -694,7 +709,8 @@ $('go').onclick = async () => {
 // ?glb=map_x.glb&size=300: abre en la vista 3D un modelo ya generado de la carpeta de salida.
 if (params.has('glb')) {
   $('tabView').disabled = false; tab(true);
-  showModel('/files/' + encodeURIComponent(params.get('glb')), +(params.get('size') ?? 300), params.has('night'));
+  showModel('/files/' + encodeURIComponent(params.get('glb')), +(params.get('size') ?? 300), params.has('night'))
+    .catch(err => setStatus('Error: ' + err.message, true));
 }
 </script>
 </body>
