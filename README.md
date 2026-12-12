@@ -646,8 +646,8 @@ in `ambient_occlusion` (`objects`, `seam`, `inner_corners`; 0 turns each part of
   `area=yes`) is paved entirely, not just the strip along its outline. Lawns, planters and fountains
   drawn inside keep their ground. The paving has a darker border along the edge
   and, in plazas over 500 m², a grid of joints every 7 m aligned with the plaza.
-- **Ground without flat patches** (`mapgen/soil.py`). Between natural grounds the transition is gradual: near the
-  edge, loose patches of the neighbor appear (denser at the edge, sparser at 2,4 m) and the outline
+- **Ground without flat patches** (`mapgen/soil.py`). Between natural grounds the transition is gradual: each
+  patch fades over its neighbor in 1.6 m (opacity per vertex, `Ground_*_soft` materials) and the outline
   undulates with world noise, the same on both sides and across tiles; OSM pavement keeps its
   sharp edge and pavement only seen in the image undulates a little. Unwatered grass fills with dry patches
   according to the climate (`mapgen.climate`) and the `atmosphere` month (Santiago: dry in January, green in July);
@@ -1754,7 +1754,8 @@ command line.
 
 The plugin also includes:
 
-- `gpu_instancing.gd`: makes Godot read the trees and street furniture from `--instancing` as `MultiMeshInstance3D`.
+- `gpu_instancing.gd`: makes Godot read the trees and street furniture from `--instancing` as `MultiMeshInstance3D`,
+  and draws the `Ground_*_soft` materials before the contact shadows that go on top of them.
 - `view_ranges.gd`: on import, gives grass, tree pits and street furniture their draw distance and turns off
   shadows where they add nothing (see [Performance in Godot](#performance-in-godot)).
 - `mapgen_night.gd` and `mapgen_traffic.gd`: the night and traffic light scripts. As children of the map
@@ -1803,8 +1804,8 @@ Details of how the model comes:
   `Leaves`, `Bark` and `Props`. The color of each building, tree and piece of furniture is in the vertex color.
 - **The `.glb.import` that comes alongside:** on import, Godot simplifies each mesh for viewing from afar (LOD).
   With tree crowns and grass, made of alpha-cut cards, that simplification erases them: at 150 m the palm trees
-  become sticks. mapgen puts a `.glb.import` next to each `.glb` that turns off LOD only on `Trees_*` and
-  `Grass_*`; buildings, terrain and streets keep it. If the `.import` already exists (Godot writes it on
+  become sticks. It also ignores vertex opacity and breaks the fade between grounds. mapgen puts a `.glb.import`
+  next to each `.glb` that turns off LOD only on foliage (`Trees_*`, `Grass_*`…) and `Ground_*`; buildings, terrain and streets keep it. If the `.import` already exists (Godot writes it on
   import), it is only filled in when it has no per-mesh settings, and it is left alone if you already changed them. If
   you copied the `.glb` without it, in the *Import* tab set *Generate LODs* to *Disable* for those meshes.
 - **Large textures:** for large maps, in the `.glb`'s *Import* tab it's best to leave the textures

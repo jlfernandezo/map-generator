@@ -824,14 +824,14 @@ def test_pitched_roof_eaves_and_ridges():
     assert pos[:, 2].max() == pytest.approx(6.0 + rise + 0.09, abs=0.02)
 
 
-def test_godot_import_turns_off_lod_for_foliage_only(tmp_path):
+def test_godot_import_turns_off_lod_for_foliage_and_soft_ground_only(tmp_path):
     from mapgen import gltf
 
     glb = tmp_path / "mapa.glb"
-    gltf.write_godot_import(str(glb), ["Terrain_0_0-col", "Buildings_0_0-col", "Trees_palm_1", "Grass_lawn_1"])
+    gltf.write_godot_import(str(glb), ["Terrain_0_0-col", "Buildings_0_0-col", "Trees_palm_1", "Grass_lawn_1", "Ground_0_0"])
     text = (tmp_path / "mapa.glb.import").read_text()
-    assert '"Map_Trees_palm_1"' in text and '"Map_Grass_lawn_1"' in text and "Buildings" not in text
-    assert text.count('"generate/lods": 2') == 2
+    assert '"Map_Trees_palm_1"' in text and '"Map_Grass_lawn_1"' in text and '"Map_Ground_0_0"' in text and "Buildings" not in text
+    assert text.count('"generate/lods": 2') == 3
     # Uno que Godot ya escribió (con su uid) solo se completa; uno con ajustes propios no se toca.
     (tmp_path / "otro.glb.import").write_text('[remap]\nuid="uid://abc"\n[params]\n_subresources={}\n')
     gltf.write_godot_import(str(tmp_path / "otro.glb"), ["Trees_palm_1"])

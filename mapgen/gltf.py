@@ -573,12 +573,13 @@ def write_glb(
 
 
 # Follaje hecho de láminas caladas: el LOD automático de Godot (que crea al importar cualquier .glb) las junta
-# hasta borrarlas, y de lejos las palmeras quedan en palos. Para estas mallas se apaga; el resto lo conserva.
-NO_LOD_PREFIXES = ("Trees_", "Grass_", "Shrubs_", "Scrub_")
+# hasta borrarlas, y de lejos las palmeras quedan en palos. Los suelos que se funden (``Ground_x_y``) son planos: el
+# LOD no ve la opacidad por vértice y se come los bordes a pocos metros. Para estas mallas se apaga; el resto lo conserva.
+NO_LOD_PREFIXES = ("Trees_", "Grass_", "Shrubs_", "Scrub_", "Ground_")
 
 
 def godot_import_text(mesh_names: list[str], scene_name: str = "Map") -> str | None:
-    """Bloque ``_subresources`` del ``.glb.import`` de Godot que apaga el LOD de las mallas de follaje."""
+    """Bloque ``_subresources`` del ``.glb.import`` de Godot que apaga el LOD del follaje y de los suelos que se funden."""
     names = sorted({n for n in mesh_names if n.startswith(NO_LOD_PREFIXES)})
     if not names:
         return None
