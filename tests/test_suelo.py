@@ -4,9 +4,11 @@ import json
 
 import numpy as np
 import pytest
+import shapely
 from shapely.geometry import LineString, Point, box
 
-from mapgen import ground, scene, soil, streets
+from mapgen import ground, layers, scene, soil, streets
+from mapgen.gltf import Material, Node, write_glb
 from mapgen.osm import Feature
 
 from .test_mapgen import LAT, LON, FakeFetcher, _node, _square, fake_osm, read_glb
@@ -72,19 +74,34 @@ def test_noise_patches_cover_about_the_share_and_match_across_tiles():
     assert soil.noise_patches(zone, 0.0, 6.0, 7).is_empty
 
 
-def test_fringe_mixes_the_edge_but_not_the_tile_seam():
-    tile = box(0, 0, 100, 100)
-    patch = box(0, 20, 60, 80)  # toca el borde de la baldosa en x = 0
-    soft = soil.fringe(patch, tile, 2.4, 41)
-    assert soft.symmetric_difference(patch).area > 15.0  # el borde real se mezcla
-    assert abs(soft.area - patch.area) < 0.15 * patch.area
-    # Junto al borde de la baldosa no se muerde nada (lo sigue el parche de la baldosa de al lado).
-    seam = box(0, 30, 0.3, 70)
-    assert soft.contains(seam)
-    # Hay manchones sueltos afuera y huecos adentro, cerca del borde y no lejos.
-    outside = soft.difference(patch)
-    assert not outside.is_empty and patch.buffer(2.6).contains(outside)
-    assert soft.contains(box(10, 30, 50, 70))
+def test_ground_patch_fades_out_over_its_neighbour():
+    tile, patch, road = (0, 0, 100, 100), box(0, 20, 60, 80), box(40, 80, 50, 100)
+    mesh = layers.MeshBuilder()
+    layers.drape_soft(mesh, patch, layers.FlatField(2.0), tile, 6.0, 0.035, 2.0, None, "grass", 1.6, road)
+    pos, _, _, col, idx = mesh.arrays()
+    assert col.shape[1] == 4 and np.allclose(pos[:, 2], 2.035)
+    away = shapely.distance(shapely.points(pos[:, :2]), patch)
+    assert away.max() <= 1.61 and np.allclose(col[away < 1e-6, 3], 1.0) and np.allclose(col[away > 1.475, 3], 0.0)  # también en las esquinas: sin borde a la vista
+    between = col[(away > 0.5) & (away < 0.6), 3]
+    assert 0.0 < between.mean() < 1.0 and np.ptp(between) > 0.3  # rala a ratos, tupida a ratos
+    got = shapely.union_all(shapely.polygons(pos[idx].reshape(-1, 3, 3)[:, :, :2]))
+    assert got.intersection(road).area < 1e-6 and got.intersection(patch).area < 1e-6  # ni la calle ni el propio parche
+    ring = patch.buffer(1.6, quad_segs=2).difference(patch).difference(road).intersection(box(*tile))
+    assert ring.difference(got).area < 0.01 * ring.area  # sin rendijas junto al parche
+
+
+def test_vertex_opacity_reaches_the_file(tmp_path):
+    mesh = layers.MeshBuilder()
+    layers.drape_soft(mesh, box(20, 20, 60, 60), layers.FlatField(0.0), (0, 0, 100, 100), 6.0, 0.0, 2.0)
+    path = tmp_path / "suave.glb"
+    write_glb(str(path), [Node("Ground", [(mesh, 0)])], [Material("Ground_Grass_soft", blend=True)])
+    gltf, data = read_glb(path), path.read_bytes()
+    binary = data[28 + int.from_bytes(data[12:16], "little"):]
+    assert gltf["materials"][0]["alphaMode"] == "BLEND"
+    acc = gltf["accessors"][gltf["meshes"][0]["primitives"][0]["attributes"]["COLOR_0"]]
+    start = gltf["bufferViews"][acc["bufferView"]]["byteOffset"]
+    alpha = np.frombuffer(binary, np.uint8, acc["count"] * 4, start).reshape(-1, 4)[:, 3]
+    assert alpha.min() == 0 and alpha.max() == 255
 
 
 def test_warp_keeps_neighbours_fitting():
@@ -102,16 +119,16 @@ def test_soften_keeps_patches_apart_and_pavement_crisp():
     tile = box(0, 0, 100, 100)
     grass, dirt, paved = ground.INDEX["grass"], ground.INDEX["dirt"], ground.INDEX["paved"]
     patches = {grass: [box(10, 10, 50, 90)], dirt: [box(50, 10, 90, 50)], paved: [box(50, 50, 90, 90)]}
-    out = soil.soften(patches, names, tile)
+    out = soil.soften(patches, names)
     assert out[paved].symmetric_difference(box(50, 50, 90, 90)).area < 1e-6  # el pavimento de OSM no cambia
     for i in out:
         for j in out:
             if i < j:
                 assert out[i].intersection(out[j]).area < 1e-3
-    assert out[grass].symmetric_difference(box(10, 10, 50, 90)).area > 20.0
+    assert out[grass].symmetric_difference(box(10, 10, 50, 90)).area > 8.0  # el borde ondula
     # Pavimento que solo vio la imagen: su borde ondula un poco.
     seen = {paved: box(50, 50, 90, 90)}
-    loose = soil.soften(patches, names, tile, seen=seen)[paved]
+    loose = soil.soften(patches, names, seen=seen)[paved]
     assert loose.symmetric_difference(box(50, 50, 90, 90)).area > 1.0
 
 
@@ -173,6 +190,8 @@ def test_chunk_zones_treats_bare_city_ground_as_vacant():
     g, watered, d, empty = soil.chunk_zones(patches, names, "paved", tile, seen, None, None, True)
     assert g.area == pytest.approx(1600) and watered is None
     assert empty.area == pytest.approx(400) and d.area == pytest.approx(4)  # la mancha chica sigue siendo tierra
+    _, _, beach, _ = soil.chunk_zones({}, names, "sand", tile, {}, None, None, False)
+    assert beach.is_empty  # la arena de una playa no lleva matas: se veía como un camuflaje verde
     g, _, d, empty = soil.chunk_zones(patches, names, "grass", tile, seen, None, box(80, 80, 120, 120), False)
     assert empty.area == pytest.approx(400) and g.area > 9000
 
