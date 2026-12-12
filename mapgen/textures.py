@@ -148,13 +148,13 @@ def pavement(size: int = 512) -> bytes:
 def leaves(size: int = 512) -> bytes:
     """Follaje: manchas de hojas claras y oscuras sobre verde profundo."""
     rng = np.random.default_rng(101)
-    img = Image.new("RGB", (size * 3, size * 3), (38, 70, 26))
+    img = Image.new("RGB", (size * 3, size * 3), (44, 62, 30))
     draw = ImageDraw.Draw(img)
     for _ in range(2600):
         x, y = rng.uniform(0, size, 2)
         w, h = rng.uniform(size / 60, size / 22, 2)
         tone = rng.uniform(0.55, 1.5)
-        colour = (int(min(255, 52 * tone + rng.uniform(0, 14))), int(min(255, 96 * tone)), int(min(255, 34 * tone)))
+        colour = (int(min(255, 66 * tone + rng.uniform(0, 12))), int(min(255, 92 * tone)), int(min(255, 42 * tone)))
         for ox in (0, size, 2 * size):
             for oy in (0, size, 2 * size):
                 draw.ellipse([x + ox - w, y + oy - h, x + ox + w, y + oy + h], fill=colour)
@@ -565,7 +565,7 @@ def _roof(kind: str, size: int = 512) -> bytes:
         arr += rng.normal(0, 7, (size // 16, size // 8)).repeat(16, 0).repeat(8, 1)[..., None]
     elif kind in ("membrane", "cool"):
         # Membrana en rollos de 1 m (64 px con 8 m por lámina): traslapes, parches y marcas de agua.
-        arr += _noise(rng, size, 40.0)[..., None] * 0.8
+        arr += _noise(rng, size, 9.0)[..., None]  # suave: las manchas grandes van por vértice; aquí se verían repetidas
         lap = (rows % 64) < 3
         arr -= lap[None, :, None] * 22.0
         arr += ((rows % 64) == 3)[None, :, None] * 10.0
@@ -576,7 +576,7 @@ def _roof(kind: str, size: int = 512) -> bytes:
             arr -= 10.0
     elif kind == "pavers":
         # Baldosas de 50 cm (64 px con 4 m por lámina), cada una de un tono, con su junta.
-        tone = rng.normal(0, 9, (size // 64, size // 64)).repeat(64, 0).repeat(64, 1)
+        tone = rng.normal(0, 6, (size // 64, size // 64)).repeat(64, 0).repeat(64, 1)
         arr += tone[..., None]
         joint = ((rows % 64) < 3)[:, None] | ((rows % 64) < 3)[None, :]
         arr -= joint[..., None] * 48.0
@@ -601,7 +601,7 @@ def _roof(kind: str, size: int = 512) -> bytes:
         arr += rng.normal(0, 9, (size, size))[..., None]  # gránulo
     elif kind == "concrete":
         # Losa de hormigón (6 m por lámina): manchas de agua, juntas cada 3 m y alguna grieta.
-        arr += _noise(rng, size, 22.0)[..., None]
+        arr += _noise(rng, size, 6.0)[..., None]
         joint = ((rows % 256) < 2)[:, None] | ((rows % 256) < 2)[None, :]
         arr -= joint[..., None] * 34.0
         for _ in range(5):
@@ -729,7 +729,7 @@ def window_glow(facade: bytes, seed: int = 0, lit: float = 0.42, light: str = "w
 #   (0, 0) ramillete de hojas anchas     (1, 0) ramillete de hojitas finas (acacias, copas livianas)
 #   (0, 1) rama de conífera con agujas   (1, 1) hoja de palmera
 LEAF_CELLS = {"broad": (0, 0), "fine": (1, 0), "needles": (0, 1), "frond": (1, 1)}
-LEAF_GREEN = (50, 92, 34)  # verde medio de las hojas: el color de cada especie lo da el color por vértice
+LEAF_GREEN = (62, 90, 42)  # verde oliva medio, como se ve una hoja al sol: el color de cada especie lo da el color por vértice
 
 
 def _leaf(draw_rgb, draw_a, x, y, length, width, angle, colour):
@@ -756,7 +756,7 @@ def leaf_cards(size: int = 768) -> bytes:
     d_rgb, d_a = ImageDraw.Draw(rgb), ImageDraw.Draw(alpha)
 
     def green(tone: float):
-        return (int(LEAF_GREEN[0] * tone + rng.uniform(0, 10)), int(min(255, LEAF_GREEN[1] * tone)), int(LEAF_GREEN[2] * tone))
+        return (int((LEAF_GREEN[0] + rng.uniform(0, 8)) * tone), int(min(255, LEAF_GREEN[1] * tone)), int(LEAF_GREEN[2] * tone))
 
     def twig(points, width):
         d_rgb.line(points, fill=(74, 58, 40), width=width)

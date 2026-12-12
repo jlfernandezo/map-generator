@@ -295,6 +295,43 @@ def drape(mesh: MeshBuilder, geom, hf: HeightField, bounds, cell: float, offset:
         mesh.add(np.column_stack([verts, z]), UP, idx, verts / uv_scale, _vary(color, verts, kind))
 
 
+def drape_soft(mesh: MeshBuilder, geom, hf: HeightField, bounds, cell: float, offset: float, uv_scale: float, color=None, kind: str | None = None,
+               width: float = 1.6, avoid=None, alpha: float = 1.0) -> None:  # fmt: skip
+    """Franja alrededor de ``geom`` que se desvanece hacia afuera en ``width`` metros (opacidad por vértice: el material va
+    con ``Material.blend``). El ancho y la opacidad cambian con un ruido del mundo: un suelo natural se ralea, no se corta.
+
+    ``avoid``: lo que la franja no puede pisar. Con ``alpha`` < 1 también va ``geom``, con esa opacidad."""
+    if geom is None or geom.is_empty or width <= 0:
+        return
+    shape = shapely.segmentize(geom, 1.2)
+    shapely.prepare(shape)
+    inner = shape
+    zones = [(shape, True)] if alpha < 1.0 else []
+    for reach in (0.35 * width, width):
+        outer = shapely.segmentize(shape.buffer(reach, quad_segs=2).simplify(0.04), 1.2)
+        zones.append((outer.difference(inner), False))
+        inner = outer
+    for zone, core in zones:
+        if avoid is not None and not avoid.is_empty:
+            zone = zone.difference(avoid)
+        zone = shapely.clip_by_rect(zone, *bounds) if not zone.is_empty else zone
+        for piece in split_by_grid(zone, bounds, cell):
+            # Delaunay y no ``triangulate``: sus abanicos largos y finos se verían como cortes en el degradado.
+            verts = shapely.get_coordinates([shapely.orient_polygons(t) for t in shapely.constrained_delaunay_triangles(shapely.segmentize(piece, 1.2)).geoms]).reshape(-1, 4, 2)[:, :3].reshape(-1, 2)
+            if not len(verts):
+                continue
+            idx = np.arange(len(verts))
+            away = np.zeros(len(verts)) if core else np.minimum(shapely.distance(shapely.points(verts), shape) / (0.92 * width), 1.0)  # 0,92: una esquina redondeada es una cuerda
+            ragged = 0.65 * world_noise(verts[:, 0], verts[:, 1], 1.7, 171) + 0.35 * world_noise(verts[:, 0], verts[:, 1], 6.5, 172)
+            # Opaca en el borde y cero afuera; entre medio, rala a ratos y tupida a ratos.
+            fade = np.interp(away, [0.0, 0.35, 1.0], [1.0, 0.5, 0.0]) + np.clip(4.0 * away * (1.0 - away), 0.0, 1.0) * 0.9 * ragged
+            opacity = alpha * np.where(away < 0.01, 1.0, np.where(away > 0.99, 0.0, np.clip(fade, 0.0, 1.0)))
+            tone = _vary(color, verts, kind)
+            tone = np.ones(3, dtype=np.float32) if tone is None else np.asarray(tone, dtype=np.float32)
+            z = hf.sample(verts[:, 0], verts[:, 1]) + offset
+            mesh.add(np.column_stack([verts, z]), UP, idx, verts / uv_scale, np.column_stack([np.broadcast_to(tone, (len(verts), 3)), opacity]))
+
+
 # ------------------------------------------------------------------ edificios
 
 LEVEL_HEIGHT = 3.2
@@ -831,6 +868,7 @@ def roof_faces(poly: Polygon, shape: str, tags: dict | None = None) -> list[Poly
 
 
 ROOF_WEAR_CELL = 7.0  # metros: con esta grilla el color del techo cambia de un lugar a otro
+FLAT_ROOF_CELL = 2.5  # en uno plano el agua se empoza y deja manchas de pocos metros: grilla más fina
 
 
 def roof_wear(xy: np.ndarray, rise: np.ndarray | None = None, edge: np.ndarray | None = None) -> np.ndarray:
@@ -844,7 +882,10 @@ def roof_wear(xy: np.ndarray, rise: np.ndarray | None = None, edge: np.ndarray |
     if rise is not None:
         f = f * (0.86 + 0.14 * np.clip(np.asarray(rise) / 1.2, 0.0, 1.0))
     if edge is not None:
-        f = f * (0.8 + 0.2 * np.clip(np.asarray(edge) / 1.0, 0.0, 1.0))
+        # Charcos que se secan y dejan su marca, y la mugre que el viento arrincona contra el pretil: pareja no es.
+        pond = np.clip(0.7 * world_noise(x, y, 6.5, 14) + 0.3 * world_noise(x, y, 3.0, 15) - 0.05, 0.0, 0.5) * 2.0
+        reach = 1.2 + 0.8 * world_noise(x, y, 5.0, 16)
+        f = f * (1.0 - 0.3 * pond) * (0.68 + 0.32 * np.clip(np.asarray(edge) / np.maximum(reach, 0.4), 0.0, 1.0))
     return np.clip(f, 0.0, 1.2).astype(np.float32)
 
 
@@ -852,7 +893,9 @@ def _wear_colours(colour, xy, rise=None, edge=None):
     if colour is None:
         return None
     base = np.asarray(colour, dtype=np.float32).reshape(-1)[:3]
-    return np.clip(roof_wear(xy, rise, edge)[:, None] * base[None, :], 0.0, 1.0)
+    wear = roof_wear(xy, rise, edge)
+    dirt = np.clip(1.0 - wear, 0.0, 0.5)[:, None] * np.array([0.0, 0.08, 0.28], dtype=np.float32)  # la mugre es parda, no gris
+    return np.clip(wear[:, None] * (1.0 - dirt) * base[None, :], 0.0, 1.0)
 
 
 STEEP_ROOF_NZ = 0.55  # una cara más empinada que esto (unos 57°) es fachada, no techo
@@ -918,7 +961,7 @@ def add_flat_roof(mesh: MeshBuilder, piece: Polygon, z: float, uv_fn, colour, ou
     edge_line = (outline if outline is not None else piece).boundary
     rim = piece.difference(piece.buffer(-1.0)) if piece.area > 8.0 else piece
     inner = piece.difference(rim) if rim is not piece else Polygon()
-    for part in [*polygons_of(rim), *[g for p in polygons_of(inner) for g in split_by_grid(p, p.bounds, ROOF_WEAR_CELL)]]:
+    for part in [*polygons_of(rim), *[g for p in polygons_of(inner) for g in split_by_grid(p, p.bounds, FLAT_ROOF_CELL)]]:
         verts, idx = triangulate(part)
         if not len(idx):
             continue

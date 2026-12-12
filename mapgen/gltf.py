@@ -31,6 +31,7 @@ class Material:
     emissive: tuple[float, float, float] | None = None  # luz propia (faroles, ventanas encendidas)
     emissive_image: bytes | None = None  # JPEG: dónde y de qué color brilla
     emissive_strength: float = 1.0
+    blend: bool = False  # mezcla con lo de abajo según la opacidad por vértice (cuarta columna del color)
 
 
 class MeshBuilder:
@@ -396,7 +397,7 @@ def write_glb(
                 used_extensions.add("KHR_materials_emissive_strength")
         if mat.alpha_cutoff is not None:
             entry["alphaMode"], entry["alphaCutoff"] = "MASK", float(mat.alpha_cutoff)
-        elif mat.color[3] < 1.0:
+        elif mat.blend or mat.color[3] < 1.0:
             entry["alphaMode"] = "BLEND"
         gl_materials.append(entry)
 
@@ -463,14 +464,14 @@ def write_glb(
             else:
                 attributes["TEXCOORD_0"] = add_accessor(uv.astype(np.float32), 5126, "VEC2", 34962)
             if compact:
-                # Cuatro bytes por vértice (el cuarto es la opacidad, siempre entera): sin relleno y alineado.
+                # Cuatro bytes por vértice (el cuarto es la opacidad, entera si la malla no trae la suya): sin relleno y alineado.
                 # Va también donde todo es blanco: en Godot una superficie sin color usa otra variante del
                 # sombreador y, donde dos capas coinciden en altura, eso basta para que parpadeen entre sí.
                 rgba = np.full((len(col), 4), 255, dtype=np.uint8)
-                rgba[:, :3] = np.round(col * 255.0)
+                rgba[:, : col.shape[1]] = np.round(col * 255.0)
                 attributes["COLOR_0"] = add_accessor(rgba, 5121, "VEC4", 34962, normalized=True)
             else:
-                attributes["COLOR_0"] = add_accessor(col.astype(np.float32), 5126, "VEC3", 34962)
+                attributes["COLOR_0"] = add_accessor(col.astype(np.float32), 5126, f"VEC{col.shape[1]}", 34962)
             if compact and len(pos) <= 65535:
                 indices = add_accessor(idx.astype(np.uint16), 5123, "SCALAR", 34963)
             else:
