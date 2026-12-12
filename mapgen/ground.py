@@ -265,6 +265,9 @@ def flat_finish(tags: dict, area: float, style: str, warm: bool, pick: float) ->
     return "flat"
 
 
+ROOF_WHITEST = 200.0  # brillo (sRGB) de un techo blanco ya expuesto al polvo; el hormigón, algo menos
+
+
 def roof_tint(seen: np.ndarray | None, kind: str) -> np.ndarray:
     """Color del techo (lineal, para COLOR_0), a partir del que se ve en la imagen."""
     fallback = {"tiles": (176, 96, 70), "metal": (168, 172, 176), "slate": (92, 96, 104), "flat": (150, 150, 148), "membrane": (118, 120, 124),
@@ -275,6 +278,8 @@ def roof_tint(seen: np.ndarray | None, kind: str) -> np.ndarray:
         # Lo que se ve trae sombras y suciedad: se mezcla con el color típico del material y se aclara si quedó muy oscuro.
         colour = 0.65 * np.asarray(seen, dtype=np.float32) + 0.35 * colour
         colour *= max(1.0, 80.0 / max(1.0, float(colour.mean())))
+    # Ni la membrana blanca sigue blanca: al par de años refleja cerca del 60 % (sRGB 200), y al sol se quemaba.
+    colour *= min(1.0, (ROOF_WHITEST - 28.0 * (kind == "concrete")) / max(1.0, float(colour.mean())))
     srgb = np.clip(colour, 0, 255) / 255.0
     linear = np.where(srgb <= 0.04045, srgb / 12.92, ((srgb + 0.055) / 1.055) ** 2.4)
     return np.clip(linear / textures.ROOF_BRIGHTNESS, 0.04, 1.0).astype(np.float32)

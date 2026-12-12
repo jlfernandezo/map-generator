@@ -868,6 +868,7 @@ def roof_faces(poly: Polygon, shape: str, tags: dict | None = None) -> list[Poly
 
 
 ROOF_WEAR_CELL = 7.0  # metros: con esta grilla el color del techo cambia de un lugar a otro
+FLAT_ROOF_CELL = 2.5  # en uno plano el agua se empoza y deja manchas de pocos metros: grilla más fina
 
 
 def roof_wear(xy: np.ndarray, rise: np.ndarray | None = None, edge: np.ndarray | None = None) -> np.ndarray:
@@ -881,7 +882,10 @@ def roof_wear(xy: np.ndarray, rise: np.ndarray | None = None, edge: np.ndarray |
     if rise is not None:
         f = f * (0.86 + 0.14 * np.clip(np.asarray(rise) / 1.2, 0.0, 1.0))
     if edge is not None:
-        f = f * (0.8 + 0.2 * np.clip(np.asarray(edge) / 1.0, 0.0, 1.0))
+        # Charcos que se secan y dejan su marca, y la mugre que el viento arrincona contra el pretil: pareja no es.
+        pond = np.clip(0.7 * world_noise(x, y, 6.5, 14) + 0.3 * world_noise(x, y, 3.0, 15) - 0.05, 0.0, 0.5) * 2.0
+        reach = 1.2 + 0.8 * world_noise(x, y, 5.0, 16)
+        f = f * (1.0 - 0.3 * pond) * (0.68 + 0.32 * np.clip(np.asarray(edge) / np.maximum(reach, 0.4), 0.0, 1.0))
     return np.clip(f, 0.0, 1.2).astype(np.float32)
 
 
@@ -889,7 +893,9 @@ def _wear_colours(colour, xy, rise=None, edge=None):
     if colour is None:
         return None
     base = np.asarray(colour, dtype=np.float32).reshape(-1)[:3]
-    return np.clip(roof_wear(xy, rise, edge)[:, None] * base[None, :], 0.0, 1.0)
+    wear = roof_wear(xy, rise, edge)
+    dirt = np.clip(1.0 - wear, 0.0, 0.5)[:, None] * np.array([0.0, 0.08, 0.28], dtype=np.float32)  # la mugre es parda, no gris
+    return np.clip(wear[:, None] * (1.0 - dirt) * base[None, :], 0.0, 1.0)
 
 
 STEEP_ROOF_NZ = 0.55  # una cara más empinada que esto (unos 57°) es fachada, no techo
@@ -955,7 +961,7 @@ def add_flat_roof(mesh: MeshBuilder, piece: Polygon, z: float, uv_fn, colour, ou
     edge_line = (outline if outline is not None else piece).boundary
     rim = piece.difference(piece.buffer(-1.0)) if piece.area > 8.0 else piece
     inner = piece.difference(rim) if rim is not piece else Polygon()
-    for part in [*polygons_of(rim), *[g for p in polygons_of(inner) for g in split_by_grid(p, p.bounds, ROOF_WEAR_CELL)]]:
+    for part in [*polygons_of(rim), *[g for p in polygons_of(inner) for g in split_by_grid(p, p.bounds, FLAT_ROOF_CELL)]]:
         verts, idx = triangulate(part)
         if not len(idx):
             continue
