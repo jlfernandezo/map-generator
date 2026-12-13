@@ -1,0 +1,72 @@
+# Vehículos, agua y puertos
+
+[English](visual.md) · Español
+
+La web y el panel de Godot abren en **Medio**. Al omitir `--visual`, la CLI respeta las reglas configuradas. Activa `--traffic` o `--parked-cars` para poblar las calles. Los modelos propios de `--models` tienen prioridad.
+
+| Perfil | Autos | Agua y puerto |
+| --- | --- | --- |
+| `low` | Flota liviana | Material común y geometría básica |
+| `medium` | Flota estándar | Material común y geometría básica |
+| `high` | Carrocerías por secciones, ruedas de 20 lados y ópticas independientes | Agua por entorno, cascos por secciones, terminal y maquinaria |
+| `ultra` | Ruedas de 24 lados, vidrio translúcido, butacas, tablero y volante | Más secciones en mercantes, escaleras y barandas de grúa más densas |
+
+En Alto y Ultra, el complemento de Godot cambia a la flota estándar a 38 m del centro de cada grupo, con 2 m de histéresis. Los grupos abarcan hasta 36 m por eje. El visor web oculta las copias lejanas. En otros motores, aplica los límites de `extras.mapgen_range_begin` y `extras.mapgen_range` para evitar dibujar ambos niveles. Con `--instancing` se comparten geometría y transformaciones. El importador debe admitir `EXT_mesh_gpu_instancing`.
+
+## Comparaciones de modelos
+
+Medio a la izquierda y Ultra a la derecha. Los dos primeros pares son escenas de prueba en Blender y el tercero usa el mapa de Valparaíso.
+
+![Autos](visual-cars.jpg)
+
+![Granelero y grúa](visual-ship.jpg)
+
+![Terminal de Valparaíso](visual-port.jpg)
+
+## Reproducir el piloto
+
+Guarda las reglas para omitir logos en `pilot.json`. Usa la misma caché para todas las generaciones. Si faltan datos náuticos opcionales, ejecuta Alto una vez con conexión.
+
+```json
+{"shop_signs":{"logos":false},"station_signs":{"logos":false}}
+```
+
+```sh
+mapgen generate -33.0338 -71.631 --radius 480 --traffic --parked-cars --no-photos --no-ml-buildings --no-landmarks --no-download-textures --instancing --rules pilot.json --visual medium -o medium.glb
+mapgen generate -33.0338 -71.631 --radius 480 --traffic --parked-cars --no-photos --no-ml-buildings --no-landmarks --no-download-textures --instancing --rules pilot.json --visual high --offline -o high.glb
+mapgen generate -33.0338 -71.631 --radius 480 --traffic --parked-cars --no-photos --no-ml-buildings --no-landmarks --no-download-textures --instancing --rules pilot.json --visual ultra --offline -o ultra.glb
+```
+
+Cada celda indica bytes del GLB y triángulos con copias, incluidos ambos niveles de detalle. Godot dibuja un nivel por grupo. Los tres primeros casos usan 630 vehículos y un radio de 480 m en Valparaíso. Las otras filas usan los recortes de las pruebas mundiales con las mismas exclusiones del piloto y sin tráfico añadido. La base es `e428236`. Los datos públicos pueden cambiar.
+
+| Escena | Antes | Después |
+| --- | ---: | ---: |
+| Medium | 48 642 880 / 1 159 025 | 45 843 656 / 1 135 075 |
+| High | 54 528 132 / 2 231 925 | 48 970 884 / 2 386 829 |
+| Ultra | 57 142 572 / 2 525 105 | 50 527 532 / 2 680 009 |
+| Dubai | 14 758 232 / 428 357 | 9 036 472 / 211 203 |
+| Cairo | 28 522 504 / 505 632 | 27 288 216 / 479 277 |
+| Valparaíso | 37 300 388 / 584 166 | 37 177 120 / 579 502 |
+| Zermatt | 35 261 540 / 809 873 | 35 261 388 / 809 873 |
+
+## Agua en Godot
+
+Actualiza la carpeta completa `docs/godot/addons/mapgen`, activa el complemento y reimporta los GLB. Alto y Ultra usan franjas de 14 m con color por vértice y ondas sincronizadas entre tipos de agua quieta. Forward+ agrega Fresnel, opacidad por profundidad y espuma de contacto. Mobile y Compatibility usan opacidad fija de 0,9 sin leer la profundidad. El agua se dibuja con prioridad 0 y el suelo blando con −1. Sin niveles de agua (`--no-level-water`) se conserva el material estándar. El visor web pausa las ondas al ocultarse, con movimiento reducido o con `?hq=0`.
+
+## Mediciones en Godot
+
+Godot 4.7.2 Forward+, 640 × 360, 6 cuadros de calentamiento y 20 medidos. Renderizado por CPU con llvmpipe. Las cifras varían con la carga y no representan el rendimiento de una GPU.
+
+| Calle con tránsito | FPS antes | FPS después |
+| --- | ---: | ---: |
+| Medium | 6.79 | 5.41 |
+| High | 5.40 | 8.02 |
+| Ultra | 3.53 | 8.28 |
+
+## Alcance
+
+- El modelo detallado cubre sedán, hatchback, SUV, pickup y taxi. Se mantienen las versiones existentes de bus, moto, furgón y camión. En Ultra, la ubicación del volante sigue el sentido de tránsito configurado o deducido del país, tanto en autos estacionados como en circulación. Las patentes son ilustrativas.
+- Los barcos se clasifican por proporciones, color y brillo. Las variantes de remolcador, pesquero, yate, petrolero y crucero son estimaciones. La posición de las grúas se ajusta cuando se observan dos bandas de contraste sobre el agua. Sin evidencia se conserva el espaciado configurado. Se descartan apoyos fuera del mapa o en el agua.
+- Los patios alternan contenedores de 20 y 40 pies y de altura estándar o alta. La maquinaria se ubica en espacios disponibles. La distribución, la altura del terreno y los amarres dependen de las fuentes disponibles.
+
+Datos cartográficos de [OpenStreetMap y sus colaboradores](https://www.openstreetmap.org/copyright).

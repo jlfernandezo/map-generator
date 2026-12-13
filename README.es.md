@@ -1,7 +1,5 @@
 # mapgen
 
-[Perfiles visuales, comparaciones de vehículos y puertos, y agua en Godot](docs/visual.md)
-
 *[English](README.md) · Español*
 
 Eliges un punto del mapa y un radio, y mapgen arma un modelo 3D de ese lugar listo para Godot:
@@ -218,8 +216,11 @@ Las coordenadas van en grados decimales, latitud primero (las que copias de cual
 ecuador y al oeste de Greenwich son negativas). El mapa es un cuadrado de `2 × radio` de lado, centrado
 en el punto. Opciones más usadas:
 
+[Perfiles visuales, comparaciones y agua en Godot](docs/visual.es.md)
+
 | Opción | Para qué | Por omisión |
 |---|---|---|
+| `--visual` | Detalle de vehículos, agua y puertos (`low`, `medium`, `high`, `ultra`) | Medio en la web y Godot. La CLI conserva las reglas si se omite |
 | `--radius` | Radio en metros (20 a 5000) | 300 |
 | `--resolution` | Metros por píxel de la textura del suelo | 0.3 |
 | `--no-facade-details` | Fachadas planas, sin relieve, planta baja propia, cornisas ni balcones (archivos más livianos) | con detalle |

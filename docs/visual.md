@@ -1,31 +1,31 @@
-# Vehículos, agua y puertos
+# Vehicles, water and harbours
 
-La web y el panel de Godot abren en **Medio**, que genera lo mismo que la CLI sin `--visual`. Alto y Ultra suman detalle y peso: en un puerto de 450 m de radio, el GLB crece cerca de un 12 % y un 17 %, y los autos tienen hasta siete veces más triángulos. Activa **Tráfico** o **Autos estacionados** para poblar las calles. La CLI conserva las reglas anteriores si se omite `--visual`. Los modelos de `--models` siguen teniendo prioridad.
+English · [Español](visual.es.md)
 
-| Perfil | Autos | Agua y puerto |
+The web app and Godot panel start on **Medium**. Omitting `--visual` preserves the configured CLI rules. Enable `--traffic` or `--parked-cars` to populate streets. Custom `--models` take precedence.
+
+| Profile | Vehicles | Water and harbours |
 | --- | --- | --- |
-| `low` | Flota liviana | Material común y geometría básica |
-| `medium` | Flota estándar | Material común y geometría básica |
-| `high` | Carrocerías por secciones, ruedas de 20 lados y ópticas independientes | Agua por entorno, cascos por secciones, terminal y maquinaria |
-| `ultra` | Ruedas de 24 lados, vidrio translúcido, butacas, tablero y volante | Más secciones en mercantes, escaleras y barandas de grúa más densas |
+| `low` | Lightweight fleet | Shared material and basic geometry |
+| `medium` | Standard fleet | Shared material and basic geometry |
+| `high` | Section-built bodies, 20-sided wheels and separate lights | Contextual water, section-built hulls, terminals and equipment |
+| `ultra` | 24-sided wheels, translucent glass, seats, dashboard and steering wheel | More merchant hull sections, denser crane ladders and railings |
 
-Los perfiles se eligen al generar. El motor sigue controlando sus propios niveles de detalle y el complemento conserva las distancias de visibilidad. En mapas poblados conviene activar `--instancing` y usar el complemento de Godot. Otros importadores requieren soporte para `EXT_mesh_gpu_instancing`. En la exportación con instancias, los grupos espaciales comparten los datos geométricos y conservan sus transformaciones.
+On High and Ultra the Godot plugin switches to the standard fleet at 38 m from each group centre with 2 m of hysteresis. Groups span up to 36 m per axis. The web viewer hides distant copies. In other engines, apply `extras.mapgen_range_begin` and `extras.mapgen_range` to avoid drawing both levels. With `--instancing`, geometry and transforms are shared. Importers must support `EXT_mesh_gpu_instancing`.
 
-## Comparaciones
+## Model comparisons
 
-Izquierda en Medio y derecha en Ultra. Renders estáticos en Blender con la misma cámara en cada par. Los dos primeros pares aíslan los modelos procedurales en escenas de prueba. El último corresponde al mapa generado con los datos de Valparaíso.
+Medium on the left and Ultra on the right. The first two pairs show Blender test scenes. The third uses the Valparaíso map.
 
-![Sedán, SUV y otros vehículos](visual-cars.jpg)
+![Vehicles](visual-cars.jpg)
 
-![Granelero y grúa de muelle](visual-ship.jpg)
+![Bulk carrier and crane](visual-ship.jpg)
 
-![Terminal de Valparaíso](visual-port.jpg)
+![Valparaíso terminal](visual-port.jpg)
 
-Datos cartográficos de [OpenStreetMap y sus colaboradores](https://www.openstreetmap.org/copyright). Las formas y colores inferidos desde imágenes de referencia son aproximaciones.
+## Reproduce the pilot
 
-## Reproducir el piloto
-
-Guardar en `pilot.json` las reglas para omitir la búsqueda de logos.
+Save the rules to skip logo lookups in `pilot.json`. Reuse the same cache for all runs. If optional nautical data is missing, run High online once.
 
 ```json
 {"shop_signs":{"logos":false},"station_signs":{"logos":false}}
@@ -33,26 +33,40 @@ Guardar en `pilot.json` las reglas para omitir la búsqueda de logos.
 
 ```sh
 mapgen generate -33.0338 -71.631 --radius 480 --traffic --parked-cars --no-photos --no-ml-buildings --no-landmarks --no-download-textures --instancing --rules pilot.json --visual medium -o medium.glb
+mapgen generate -33.0338 -71.631 --radius 480 --traffic --parked-cars --no-photos --no-ml-buildings --no-landmarks --no-download-textures --instancing --rules pilot.json --visual high --offline -o high.glb
 mapgen generate -33.0338 -71.631 --radius 480 --traffic --parked-cars --no-photos --no-ml-buildings --no-landmarks --no-download-textures --instancing --rules pilot.json --visual ultra --offline -o ultra.glb
 ```
 
-Resultados con la misma caché en las dos ejecuciones, radio de 480 m y 630 vehículos. Los datos de origen pueden cambiar.
+Each cell gives GLB bytes and triangles including copies and both levels of detail. Godot draws one level per group. The first three rows use 630 vehicles within a 480 m radius in Valparaíso. The remaining rows use the world test areas with the same exclusions and no added traffic. The baseline is `e428236`. Public data may change.
 
-| Métrica | Medio | Ultra |
+| Scene | Before | After |
 | --- | ---: | ---: |
-| GLB, bytes | 48 642 880 | 57 142 572 |
-| Triángulos con copias | 1 159 025 | 2 525 105 |
-| Barcos / pilas de contenedores / grúas STS | 7 / 398 / 8 | 7 / 398 / 8 |
-| Tractores / grúas horquilla / torres / pórticos de patio | 0 / 0 / 0 / 0 | 6 / 6 / 6 / 3 |
+| Medium | 48 642 880 / 1 159 025 | 45 843 656 / 1 135 075 |
+| High | 54 528 132 / 2 231 925 | 48 970 884 / 2 386 829 |
+| Ultra | 57 142 572 / 2 525 105 | 50 527 532 / 2 680 009 |
+| Dubai | 14 758 232 / 428 357 | 9 036 472 / 211 203 |
+| Cairo | 28 522 504 / 505 632 | 27 288 216 / 479 277 |
+| Valparaíso | 37 300 388 / 584 166 | 37 177 120 / 579 502 |
+| Zermatt | 35 261 540 / 809 873 | 35 261 388 / 809 873 |
 
-El tamaño creció un 17,5 %. La carga de geometría visible depende de la cámara. No se midieron FPS. El control automático encontró en ambos perfiles los mismos conteos de problemas del mapa, 7 errores y 121 avisos, principalmente calles y veredas tapadas por edificios. Ver `quality.findings` del JSON.
+## Water in Godot
 
-## Agua y compatibilidad
+Update the entire `docs/godot/addons/mapgen` directory, enable the plugin and reimport the GLBs. High and Ultra use 14 m bands of vertex colour and synchronised waves between types of level water. Forward+ adds Fresnel, depth-based opacity and contact foam. Mobile and Compatibility use fixed 0.9 opacity without sampling depth. Water renders at priority 0 and soft ground at −1. Disabling water levels (`--no-level-water`) keeps the standard material. The web viewer pauses waves when hidden, with reduced motion or with `?hq=0`.
 
-Actualizar toda la carpeta `docs/godot/addons/mapgen`, activar el complemento y reimportar los GLB. En Alto y Ultra el nodo Water conserva superficies PBR independientes. En el visor web, la animación se pausa si la vista está oculta, se pide movimiento reducido o se utiliza `?hq=0`. El complemento de importación de Godot agrega dos capas de ondas, Fresnel, transparencia según profundidad y espuma de contacto. La dirección de deriva es estilizada. La profundidad depende de la geometría visible tras la superficie. Sin niveles de agua (`--no-level-water`) se conserva el material estándar.
+## Godot measurements
 
-## Alcance
+Godot 4.7.2 Forward+, 640 × 360, 6 warm-up frames and 20 measured frames. CPU rendering via llvmpipe. These figures depend on system load and do not predict GPU performance.
 
-- El modelo detallado cubre sedán, hatchback, SUV, pickup y taxi. Se mantienen las versiones existentes de bus, moto, furgón y camión. En Ultra, la ubicación del volante sigue el sentido de tránsito configurado o deducido del país, tanto en autos estacionados como en circulación. Las patentes son ilustrativas.
-- Los barcos se clasifican por proporciones, color y brillo. Las variantes de remolcador, pesquero, yate, petrolero y crucero son estimaciones. La posición de las grúas se ajusta cuando se observan dos bandas de contraste sobre el agua. Sin evidencia se conserva el espaciado configurado. Se descartan apoyos fuera del mapa o en el agua.
-- Los patios alternan contenedores de 20 y 40 pies y de altura estándar o alta. La maquinaria se ubica en espacios disponibles. La distribución, la altura del terreno y los amarres dependen de las fuentes disponibles.
+| Street with traffic | FPS before | FPS after |
+| --- | ---: | ---: |
+| Medium | 6.79 | 5.41 |
+| High | 5.40 | 8.02 |
+| Ultra | 3.53 | 8.28 |
+
+## Scope
+
+- Detailed bodies cover sedans, hatchbacks, SUVs, pickups and taxis. Buses, motorcycles, vans and trucks retain their existing models. Ultra places the steering wheel according to the configured or inferred traffic side for both parked and moving cars. Plates are illustrative.
+- Ship proportions, colour and brightness suggest tug, fishing boat, yacht, tanker and cruise ship variants. Two contrasting bands over water help position cranes. Otherwise the configured spacing applies. Supports outside the map or in water are discarded.
+- Yards mix standard and high-cube containers in 20 and 40 ft lengths. Equipment goes in free space. Layout, ground height and moorings depend on available sources.
+
+Map data from [OpenStreetMap contributors](https://www.openstreetmap.org/copyright).
