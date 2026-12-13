@@ -63,6 +63,25 @@ Godot 4.7.2 Forward+, 640 × 360, 6 warm-up frames and 20 measured frames. CPU r
 | High | 5.40 | 8.02 |
 | Ultra | 3.53 | 8.28 |
 
+On the pilot, the automated review reported the same 7 errors and 121 warnings on the baseline and the PR, mainly where buildings overlap roads or sidewalks.
+
+The High comparison uses the same GLB with the standard material and the plugin shader. Variation in these short samples precludes claiming a speedup.
+
+| View | Standard FPS | Shader FPS |
+| --- | ---: | ---: |
+| Harbour | 6.74 | 7.29 |
+| Coast | 10.62 | 10.50 |
+
+## Godot comparisons
+
+Baseline on the left and changes on the right, with the same camera for each pair. All three views use High.
+
+![Street](visual/street.jpg)
+
+![Harbour](visual/port.jpg)
+
+![Coast](visual/coast.jpg)
+
 ## Scope
 
 - Detailed bodies cover sedans, hatchbacks, SUVs, pickups and taxis. Buses, motorcycles, vans and trucks retain their existing models. Ultra places the steering wheel according to the configured or inferred traffic side for both parked and moving cars. Plates are illustrative.

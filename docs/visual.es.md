@@ -63,6 +63,25 @@ Godot 4.7.2 Forward+, 640 × 360, 6 cuadros de calentamiento y 20 medidos. Rende
 | High | 5.40 | 8.02 |
 | Ultra | 3.53 | 8.28 |
 
+En el piloto, la revisión automática registró los mismos 7 errores y 121 avisos en la base y en el PR, principalmente por superposiciones de edificios con calles y veredas.
+
+En Alto se comparó el mismo GLB con el material estándar y con el shader del complemento. Las variaciones de estas muestras cortas no permiten concluir que el shader acelere el renderizado.
+
+| Vista | FPS estándar | FPS con shader |
+| --- | ---: | ---: |
+| Puerto | 6,74 | 7,29 |
+| Costa | 10,62 | 10,50 |
+
+## Comparaciones en Godot
+
+Base a la izquierda y cambios a la derecha, con la misma cámara en cada par. Las tres vistas usan Alto.
+
+![Calle](visual/street.jpg)
+
+![Puerto](visual/port.jpg)
+
+![Costa](visual/coast.jpg)
+
 ## Alcance
 
 - El modelo detallado cubre sedán, hatchback, SUV, pickup y taxi. Se mantienen las versiones existentes de bus, moto, furgón y camión. En Ultra, la ubicación del volante sigue el sentido de tránsito configurado o deducido del país, tanto en autos estacionados como en circulación. Las patentes son ilustrativas.
