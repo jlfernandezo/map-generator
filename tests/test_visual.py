@@ -1,0 +1,154 @@
+"""Regresión de geometría y materiales sin consultas de red."""
+
+from types import SimpleNamespace
+
+import numpy as np
+import pytest
+from shapely.geometry import Polygon, box
+
+from mapgen import boats, dockside, harbour, scene, vehicles, waterscape
+from mapgen.gltf import MeshBuilder
+
+from .test_mapgen import LAT, LON, read_glb
+from .test_realismo import WaterFetcher
+from .test_vehiculos import _all, _winding_ok
+
+
+@pytest.mark.parametrize("kind", vehicles.CAR_SPECS)
+@pytest.mark.parametrize("detail", ("high", "ultra"))
+def test_coachwork(kind, detail):
+    parts = vehicles.build(kind, 1, detail=detail)
+    pos = _all(parts)
+    length, width = vehicles.SIZES[kind]
+    assert np.isfinite(pos).all()
+    assert np.ptp(pos[:, 0]) == pytest.approx(length, abs=0.08)
+    assert np.ptp(pos[:, 1]) <= width + 0.1
+    assert pos[:, 2].min() == pytest.approx(0, abs=0.001)
+    assert pos[:, 2].max() == pytest.approx(vehicles.HEIGHTS[kind], abs=0.06)
+    assert all(_winding_ok(m) for m in parts.values())
+    assert 1000 < sum(m.triangle_count for m in parts.values()) < 3500
+    assert ("tinted" in parts) == (detail == "ultra")
+    assert {"headlights", "taillights", "rubber", "alloy"} <= set(parts)
+
+
+def test_water_partitions():
+    sea = box(0, 0, 600, 500)
+    docks = [box(0, -20, 150, 0)]
+    features = [SimpleNamespace(tags={"natural": "beach"}, geom=box(550, -20, 600, 0))]
+    parts = dict(waterscape.surfaces([{"kind": "sea", "geom": sea, "level": 3}], features, docks, True))
+    assert set(parts) == {"WaterSea", "WaterCoast", "WaterPort"}
+    assert sum(body["geom"].area for body in parts.values()) == pytest.approx(sea.area)
+    assert all(body["level"] == 3 for body in parts.values())
+
+
+def test_export_water(tmp_path, monkeypatch):
+    monkeypatch.setattr(scene, "Fetcher", WaterFetcher)
+    out = tmp_path / "water.glb"
+    scene.generate(
+        scene.Options(lat=LAT, lon=LON, radius=200, output=str(out), resolution=2, visual="high", traffic=True, night_lights=True)
+    )
+    glb = read_glb(out)
+    mats = {m["name"]: m for m in glb["materials"]}
+    assert "normalTexture" in mats["WaterLake"]
+    assert any(n["name"] == "Water" for n in glb["nodes"])
+
+
+@pytest.mark.parametrize("kind", ["bulk", "cargo", "container", "small"])
+def test_ship(kind):
+    mean = np.array([210] * 3)
+    ship = harbour.Ship((0, 0), (1, 0), 145, 24, (0.4, 0.32, 0.26), [], kind)
+    mesh, boxes = MeshBuilder(), MeshBuilder()
+    harbour.ship_mesh(mesh, boxes, ship, 0, 3, mean, mean, detail="ultra")
+    pos = mesh.arrays()[0]
+    assert np.isfinite(pos).all()
+    assert abs(pos[pos[:, 2] == 0, 1]).max() < 12
+    assert _winding_ok(mesh)
+    assert boxes.empty == (kind != "container")
+
+
+def test_gear_and_cranes():
+    mean = np.array([210] * 3)
+    water = box(-100, 0, 100, 100)
+    terminals = [box(-100, -100, 100, 0)]
+    cranes = [((0, 0), (0, 1))]
+    img = np.zeros((100, 200, 3), np.uint8)
+
+    def refine():
+        return dockside.refine_cranes(cranes, img, water.bounds, water, terminals)
+
+    assert refine() == cranes
+    img[54:90, [107, 113], :] = 190
+    assert refine()[0][0] == (10, 0)
+    mesh = MeshBuilder()
+    harbour.crane_mesh(mesh, (0, 0), (0, 1), 2, (0.8, 0.3, 0.2), mean, detail="ultra")
+    dockside.berth(mesh, np.array([0.0, 0.0]), np.array([0.0, 1.0]), 2, water, mean)
+    stacks = [((i * 15, -60), (1, 0), (0.6, 0.3, 0.1), 2) for i in range(-5, 6)]
+    flat = lambda p: np.zeros(len(p))
+    assert dockside.yard_gear(mesh, stacks, terminals, terminals[0], flat, mean) == {}
+    assert dockside.yard_gear(mesh, stacks, terminals, Polygon(), flat, mean) == {"tractor": 1}
+    assert _winding_ok(mesh)
+    boxes = MeshBuilder()
+    harbour.container_mesh(boxes, stacks, flat, mean, detail="ultra")
+    assert _winding_ok(boxes)
+    assert min(boxes.arrays()[0][:, 2]) == 0
+
+
+@pytest.mark.parametrize("kind", boats.SHAPES)
+def test_boats(kind):
+    assert boats.boat(kind, 0, True)["props"].triangle_count > boats.boat(kind, 0)["props"].triangle_count
+
+
+def test_shared_geometry_keeps_independent_transforms(tmp_path):
+    from mapgen.gltf import Material, Node, write_glb
+
+    mesh = vehicles.build("hatch", 0, detail="high")["paint"]
+    rows = np.array([[0, 0, 0, 0, 1, 1], [1500, 0, 0, 1, 1, 1]])
+    path = tmp_path / "fleet.glb"
+    write_glb(str(path), [Node("Traffic_hatch", [(mesh, 0)], rows)], [Material("paint")])
+    doc = read_glb(path)
+    assert len(doc["meshes"]) == 2
+    assert doc["meshes"][0]["primitives"] == doc["meshes"][1]["primitives"]
+    attrs = [n["extensions"]["EXT_mesh_gpu_instancing"]["attributes"] for n in doc["nodes"] if "mesh" in n]
+    assert len({a["TRANSLATION"] for a in attrs}) == 2
+
+
+def test_berth_supports_and_rtg():
+    mean = np.array([210] * 3)
+    area = box(-60, -60, 60, 60)
+    water = box(-60, 0, 60, 60)
+    assert dockside.inside_map([((0, 0), (0, 1)), ((59, 0), (0, 1))], area, water) == [((0, 0), (0, 1))]
+    stacks = [((0, i * 2.79), (1, 0), (0.3, 0.6, 0.4), 3) for i in range(-3, 3)]
+    mesh = MeshBuilder()
+    assert dockside.yard_gantry(mesh, stacks, [area], Polygon(), lambda p: np.zeros(len(p)), mean) == 1
+    assert _winding_ok(mesh)
+
+
+@pytest.mark.parametrize(
+    "length,beam,rgb,kind",
+    [
+        (13, 4, (0.9, 0.9, 0.9), "yacht"),
+        (19, 7, (0.2, 0.3, 0.15), "tug"),
+        (24, 5, (0.2, 0.3, 0.15), "fishing"),
+        (190, 32, (0.98, 0.93, 0.92), "cruise"),
+        (140, 27, (0.7, 0.23, 0.15), "tanker"),
+    ],
+)
+def test_vessel_variants(length, beam, rgb, kind):
+    assert dockside.vessel_kind("small" if length < 30 else "bulk", length, beam, np.tile(rgb, (150, 1))) == kind
+    ship = harbour.Ship((0, 0), (1, 0), length, beam, rgb, [], kind)
+    mesh = MeshBuilder()
+    harbour.ship_mesh(mesh, MeshBuilder(), ship, 0, 3, np.array([210] * 3), None, detail="ultra")
+    assert _winding_ok(mesh)
+
+
+@pytest.mark.parametrize("country,side", [("GB", "left"), ("JP", "left"), ("AU", "left"), ("CL", "right"), ("US", "right")])
+def test_driver_follows_traffic(country, side):
+    from mapgen.rules import load_rules
+
+    fleet = vehicles.Fleet(load_rules(overrides={"country": country, "driving_side": side}))
+    for kind in ("taxi", "sedan"):
+        tone = fleet.taxi if kind == "taxi" else 0
+        pos = vehicles.build(kind, tone, detail="ultra", curb_side=fleet.curb_side)["rubber"].arrays()[0]
+        cowl = vehicles.CAR_SPECS[kind][7]
+        wheel = pos[np.abs(pos[:, 0] - (cowl - .39)) < .02]
+        assert len(wheel) and np.all(wheel[:, 1] * fleet.curb_side < 0)

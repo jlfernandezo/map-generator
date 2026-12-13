@@ -80,6 +80,20 @@
   </div>
   <label for="light_temperature">Color de los faroles: <span id="kelvinText">3000 K · cálido</span></label>
   <input id="light_temperature" type="range" min="1800" max="6500" step="100" value="3000">
+  <div class="checks">
+    <label><input type="checkbox" id="traffic"> Tráfico</label>
+    <label><input type="checkbox" id="parked_cars"> Autos estacionados</label>
+    <label><input type="checkbox" id="pedestrians"> Peatones</label>
+    <label><input type="checkbox" id="instancing"> Instancias GPU</label>
+  </div>
+  <label for="visual">Detalle de vehículos, agua y puertos</label>
+  <select id="visual">
+    <option value="">Según reglas</option>
+    <option value="low">Bajo</option>
+    <option value="medium">Medio</option>
+    <option value="high" selected>Alto</option>
+    <option value="ultra">Ultra</option>
+  </select>
   <label for="ground">Suelo</label>
   <select id="ground">
     <option value="tiled">Materiales con relieve (nítido de cerca)</option>
@@ -214,6 +228,18 @@ $('pathClear').onclick = e => { e.preventDefault(); pathText = null; $('pathFile
 ['corridorWidth', 'chunkAlong', 'skip', 'corridorOrigin'].forEach(id => $(id).addEventListener('change', () => { if (pathText !== null) previewCorridor(); }));
 
 // ---- vista 3D
+const movingWater = new Map();
+function animateWater(root) {
+  movingWater.clear();
+  root.traverse(o => {
+    const mat = o.material;
+    if (!o.isMesh || !mat.normalMap || !/^Water(Sea|Port|Coast|Lake|River|Canal)$/.test(mat.name)) return;
+    o.castShadow = false;
+    movingWater.set(mat.normalMap, { WaterSea: .009, WaterPort: .008, WaterCoast: .013,
+      WaterLake: .005, WaterRiver: .036, WaterCanal: .018 }[mat.name]);
+  });
+}
+let waterFrame = 0;
 const HQ = params.get('hq') !== '0';  // ?hq=0: sin oclusión ambiental ni posproceso, para equipos modestos
 const D2R = Math.PI / 180;
 let renderer, scene, camera, controls, current, composer, aoPass, bloomPass, sky, sun, ground, envTarget, dirty = true;
@@ -338,7 +364,13 @@ function initView() {
   };
   new ResizeObserver(resize).observe(el);
   resize();
-  renderer.setAnimationLoop(() => {
+  renderer.setAnimationLoop(ms => {
+    if (HQ && movingWater.size && ms - waterFrame >= 50 && $('view').offsetWidth &&
+        !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      movingWater.forEach((speed, map) => map.offset.set(ms * speed * .001, ms * speed * .00037));
+      waterFrame = ms;
+      redraw();
+    }
     controls.update();
     if (!dirty) return;
     dirty = false;
@@ -553,6 +585,7 @@ function discard(root) {
 function showModel(url, size, night) {
   initView();
   return new Promise((resolve, reject) => new GLTFLoader().load(url, gltf => {
+    movingWater.clear();
     discard(current);
     current = gltf.scene; hideHelpers(current);
     const emissive = new Set();  // un material se comparte entre mallas
@@ -560,6 +593,7 @@ function showModel(url, size, night) {
       o.material.vertexColors = true; o.material.needsUpdate = true;
       if (!night) o.material.emissiveIntensity = 0; else emissive.add(o.material); } });  // de día, las ventanas y los faroles encendidos no se notan
     emissive.forEach(m => { m.emissiveIntensity = Math.min(10, m.emissiveIntensity * 0.6); });
+    animateWater(current);
     scene.add(current);
     // De noche, solo las luces más cercanas al centro (el navegador no aguanta cientos).
     const lamps = [];
@@ -599,6 +633,7 @@ function showModel(url, size, night) {
 // Un corredor: cada tramo (su versión liviana si la línea es larga) en el lugar que dice el índice.
 async function showCorridor(index) {
   initView();
+  movingWater.clear();
   discard(current);
   current = new THREE.Group();
   scene.add(current);
@@ -614,6 +649,7 @@ async function showCorridor(index) {
     hideHelpers(gltf.scene); current.add(gltf.scene);
     resolve();
   }, undefined, resolve))));
+  animateWater(current);
   sun.castShadow = false;  // un corredor largo no cabe en un mapa de sombras útil
   lightScene(false);
   // El entorno va centrado en el medio del corredor, no en su origen (el primer punto de la línea), que puede quedar a kilómetros.
@@ -685,7 +721,8 @@ $('go').onclick = async () => {
   try {
     const body = { lat: +$('lat').value, lon: +$('lon').value, radius: +$('radius').value,
       resolution: +$('resolution').value, flat: !$('relief').checked, light_temperature: +$('light_temperature').value };
-    ['buildings', 'roads', 'water', 'trees', 'collision', 'furniture', 'barriers', 'rails', 'photos', 'night_lights'].forEach(k => body[k] = $(k).checked);
+    ['buildings', 'roads', 'water', 'trees', 'collision', 'furniture', 'barriers', 'rails', 'photos', 'night_lights', 'traffic', 'parked_cars', 'pedestrians', 'instancing'].forEach(k => body[k] = $(k).checked);
+    body.visual = $('visual').value;
     body.ground = $('ground').value;
     const token = $('token').value.trim();
     if (token) body.mapillary_token = token;

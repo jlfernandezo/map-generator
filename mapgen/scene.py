@@ -24,12 +24,12 @@ from . import barriers, climate, facade_types, facades, frontyards, ground, icon
 from . import wallcolour
 from . import luminaires
 from . import boats, brands, colliders, curbside, pedestrians, places, portals as tunnel_portals, roadgraph, stations, streetlife, traffic, trees, vehicle_boxes
-from . import vehicles
+from . import vehicles, waterscape
 from . import roofs as roof_styles
 from . import tiles as tile_export
 from . import airfield as airfield_marks
 from . import atmosphere
-from . import harbour_art
+from . import harbour_art, dockside
 from . import coast
 from . import harbour
 from . import quays as quay_walls
@@ -128,6 +128,7 @@ class Options:
     cache_dir: str = ".mapgen-cache"
     offline: bool = False  # no usar la red: solo lo que ya está en la caché
     seed: int = 1
+    visual: str | None = None
 
 
 Progress = Callable[[float, str], None]
@@ -172,6 +173,9 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
     if not 20.0 <= opts.radius <= MAX_RADIUS:
         raise ValueError(f"El radio debe estar entre 20 y {MAX_RADIUS:.0f} metros")
     rules = load_rules(opts.rules_path, opts.rules)
+    enhanced = opts.visual in ("high", "ultra")
+    if opts.visual is not None:
+        rules["vehicles"]["detail"] = "full" if opts.visual == "medium" else opts.visual
     started = time.time()
     say = progress or (lambda fraction, message: None)
     fetcher = Fetcher(opts.cache_dir or None, offline=opts.offline)
@@ -1865,26 +1869,35 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             shapes.append(layers.buffer_lines(streams, area))
         if shapes:
             water_geom = unary_union(shapes).intersection(area)
-            mesh = MeshBuilder()
+            sheets = {}
             if levels is not None:
                 # Agua a un solo nivel: un plano por cuerpo. Agua que baja: sigue el cauce ya emparejado,
                 # cortada con la misma grilla del terreno para que en pendiente fuerte no se asome el suelo.
-                for body in levels.bodies:
+                for name, body in waterscape.surfaces(levels.bodies, features, harbour.yards(features), enhanced):
+                    mesh = sheets.setdefault(name, MeshBuilder())
+                    scale = waterscape.SURFACES[name][2]
                     if "level" in body:
                         for sheet in layers.split_by_grid(body["geom"], bounds, max(drape_cell * 8, 64.0)):
                             verts, idx = layers.triangulate(sheet)
                             if len(idx):
-                                mesh.add(np.column_stack([verts, np.full(len(verts), body["level"] + 0.12)]), layers.UP, idx, verts / 8.0)
+                                mesh.add(np.column_stack([verts, np.full(len(verts), body["level"] + 0.12)]), layers.UP, idx, verts / scale)
                     else:
                         surface = quays.below if quays is not None else hf  # junto a un muelle, el agua sigue a su nivel
-                        layers.drape(mesh, body["geom"], surface, bounds, step if body["geom"].area < 40000.0 else drape_cell, 0.12, 8.0)
+                        layers.drape(mesh, body["geom"], surface, bounds, step if body["geom"].area < 40000.0 else drape_cell, 0.12, scale)
             else:
-                layers.drape(mesh, water_geom, hf, bounds, drape_cell, 0.12, 8.0)
-            if not mesh.empty:
+                sheets["Water"] = MeshBuilder()
+                layers.drape(sheets["Water"], water_geom, hf, bounds, drape_cell, 0.12, 8.0)
+            if sheets:
                 ripples = textures.water_ripples()
-                water_mat = material("Water", color=(0.03, 0.07, 0.075, 1.0), roughness=0.12, repeat=True,
-                                     normal_image=material_catalog.normal_from_height(ripples * 255.0, strength=0.45))  # fmt: skip
-                nodes.append(Node("Water", [(mesh, water_mat)]))
+                wet = []
+                for name, mesh in sheets.items():
+                    if mesh.empty:
+                        continue
+                    colour, rough, _, strength = waterscape.SURFACES[name]
+                    normal = material_catalog.normal_from_height(ripples * 255.0, strength=strength)
+                    wet.append((mesh, material(name, color=(*colour, 1.), roughness=rough, repeat=True, normal_image=normal)))
+                if wet:
+                    nodes.append(Node("Water", wet))
     if quays is not None:
         # Muro de muelle: del material que dice OSM; sin dato, ladrillo donde la ciudad es de ladrillo y sillería en las demás.
         brick = sum(rec.get("style") == "brick" for rec in records) >= 0.3 * max(1, len(records))
@@ -2169,8 +2182,13 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
 
     LAMP_COLOUR = props.kelvin_rgb(opts.light_temperature)
 
+    fleet_models = {}
+
     def model_prims(key: str, builtin) -> tuple[list, float]:
         """Primitivas de un modelo (propio si existe en ``models_dir``) y su altura."""
+        shared_vehicle = enhanced and key.startswith(("car_", "truck_", "bus_", "moto_")) and opts.instancing
+        if shared_vehicle and key in fleet_models:
+            return fleet_models[key]
         path = Path(opts.models_dir) / f"{key}.glb" if opts.models_dir else None
         if path and path.is_file():
             prims = []
@@ -2188,6 +2206,11 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                 "bark": lambda: material("Bark", image=textures.bark(), normal_image=textures.bark_relief(), repeat=True, roughness=0.95),
                 "props": lambda: material("Props", roughness=0.55, metallic=0.3),
                 "paint": lambda: material("CarPaint", roughness=0.35, metallic=0.35),
+                "rubber": lambda: material("Tyres", roughness=0.83),
+                "alloy": lambda: material("Alloy", roughness=0.28, metallic=0.7),
+                "tinted": lambda: material("CarTint", roughness=.12, metallic=.15, color=(1.,1.,1.,.53), double_sided=True),
+                "headlights": lambda: material("CarLights", roughness=.16, emissive=(1.,.88,.69) if opts.night_lights else None),
+                "taillights": lambda: material("TailLights", roughness=.16, emissive=(.8,.007,.002) if opts.night_lights else None),
                 "glass": lambda: material("CarGlass", roughness=0.08, metallic=0.55),
                 "people": lambda: material("People", roughness=0.85),
                 "hull": lambda: material("BoatHull", roughness=0.3, metallic=0.1),
@@ -2197,6 +2220,8 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             }
             prims = [(mesh, mat_index[name]()) for name, mesh in builtin().items() if not mesh.empty]
         top = max(float(mesh.arrays()[0][:, 2].max()) for mesh, _ in prims)
+        if shared_vehicle:
+            fleet_models[key] = prims, top
         return prims, top
 
     # ---- detalles de la ciudad: líneas de playas y canchas, juegos, tumbas, fuentes y monumentos
@@ -2881,7 +2906,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             for index, kind in enumerate(car_kind):
                 groups.setdefault(kind, []).append(index)
             for (shape, tone), members in sorted(groups.items()):
-                prims, _ = model_prims(vehicles.model_key(shape, tone), lambda: vehicles.build(shape, tone, detail=fleet.detail))
+                prims, _ = model_prims(vehicles.model_key(shape, tone), lambda: vehicles.build(shape, tone, detail=fleet.detail, curb_side=fleet.curb_side))
                 seat = seat_tilted(xy[members], np.array([kept[i][2] for i in members]), prims)
                 z[members] = seat[:, 0]
                 nodes.append(Node(f"ParkedCars_{vehicles.model_key(shape, tone).removeprefix('car_')}", prims,
@@ -3077,7 +3102,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                     tone = int(_hash(int(x * 7.0) * 100_003 + int(y * 7.0), 71) * len(boats.HULLS))
                     groups.setdefault((shape, tone), []).append(index)
             for (shape, tone), members in sorted(groups.items()):
-                prims, _ = model_prims(f"boat_{shape}_{tone + 1}", lambda: boats.boat(shape, tone))
+                prims, _ = model_prims(f"boat_{shape}_{tone + 1}", lambda: boats.boat(shape, tone, enhanced))
                 nodes.append(Node(f"Boats_{shape}_{tone + 1}", prims,
                                   np.array([[*placed_boats[i][:2], float(level[i]), placed_boats[i][2], 1.0, 1.0] for i in members])))
             kept = [i for members in groups.values() for i in members]
@@ -3102,13 +3127,13 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
         paint_mean = paint["mean"]
         box_atlas = None
         if sat_img is not None and port_rule["ships"]:
-            ships = harbour.find_ships(sat_img, sat_rect, ship_water, port_rule)
+            ships = harbour.find_ships(sat_img, sat_rect, ship_water, {**port_rule, "vessel_variants": enhanced})
             for index, ship in enumerate(ships):
                 level = levels.surface(np.array([ship.centre[0]]), np.array([ship.centre[1]]))[0]
                 if ship.kind == "container" and box_atlas is None:
                     box_atlas = harbour_art.container_atlas(library.get("container_steel"))
                 harbour.ship_mesh(metal_mesh, box_mesh, ship, float(level) if np.isfinite(level) else 0.0, index, paint_mean,
-                                  box_atlas["mean"] if box_atlas else None)  # fmt: skip
+                                  box_atlas["mean"] if box_atlas else None, detail=opts.visual)  # fmt: skip
             if ships:
                 stats["ships"] = len(ships)
                 stats["container_ships"] = sum(s.kind == "container" for s in ships)
@@ -3117,19 +3142,35 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             rail_lines = [f.geom for f in features if f.kind == "rail" and f.geom.geom_type in ("LineString", "MultiLineString")]
             port_blocked = unary_union([*footprints, *([streets.carriage] if streets else []), levels.geom.buffer(harbour.APRON, quad_segs=2),
                                         *([unary_union(rail_lines).buffer(2.5, quad_segs=2)] if rail_lines else [])])
-            stacks = harbour.find_containers(sat_img, sat_rect, yard_polys, port_blocked, port_rule)
+            stacks = harbour.find_containers(sat_img, sat_rect, yard_polys, port_blocked, port_rule, area=own_area)
             if stacks:
                 box_atlas = box_atlas or harbour_art.container_atlas(library.get("container_steel"))
-                harbour.container_mesh(box_mesh, stacks, ground_z, box_atlas["mean"])
+                harbour.container_mesh(box_mesh, stacks, ground_z, box_atlas["mean"], detail=opts.visual)
                 stats["container_stacks"] = len(stacks)
+                if enhanced:
+                    yards = [p.intersection(own_area) for p in yard_polys]
+                    reservations = []
+                    gear = dockside.yard_gear(metal_mesh, stacks, yards, port_blocked, ground_z, paint_mean, reservations)
+                    if port_rule["cranes"]:
+                        gantries = dockside.yard_gantry(metal_mesh, stacks, yards, unary_union([port_blocked, *reservations]), ground_z, paint_mean)
+                        if gantries:
+                            gear["rtg"] = gantries
+                    if gear:
+                        stats["yard_gear"] = gear
         if port_rule["cranes"]:
             terminals = [p for f in features if f.tags.get("man_made") == "container_terminal" and f.geom.geom_type in ("Polygon", "MultiPolygon")
                          for p in layers.polygons_of(f.geom)]  # fmt: skip
             cranes = harbour.berth_cranes(terminals, levels.geom, float(port_rule["crane_spacing"]), int(port_rule["max_cranes"]))
+            if enhanced:
+                cranes = dockside.refine_cranes(cranes, sat_img, own_area.bounds, levels.geom, terminals)
+            cranes = dockside.inside_map(cranes, own_area, levels.geom)
             crane_colour = harbour.crane_colour(cranes)
             for at, seaward in cranes:
-                harbour.crane_mesh(metal_mesh, at, seaward, float(ground_z(np.array([[at[0] - seaward[0] * 5, at[1] - seaward[1] * 5]]))[0]),
-                                   crane_colour, paint_mean)  # fmt: skip
+                edge, sea_dir = np.asarray(at), np.asarray(seaward)
+                crane_z = float(ground_z((edge-sea_dir*5)[None,:])[0])
+                harbour.crane_mesh(metal_mesh, at, seaward, crane_z, crane_colour, paint_mean, detail=opts.visual)
+                if enhanced:
+                    dockside.berth(metal_mesh, edge, sea_dir, crane_z, levels.geom, paint_mean, ground_z, own_area)
             if cranes:
                 stats["port_cranes"] = len(cranes)
         prims = []

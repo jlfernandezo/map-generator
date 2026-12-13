@@ -239,8 +239,11 @@ def car_profile(kind: str) -> list[tuple[float, float]]:
             (-h + 0.08, tail), (-h, tail - 0.18), (-h, bottom + 0.18)]  # fmt: skip
 
 
-def car(kind: str, paint, roof=None, sign=None, detail: str = "full") -> dict:
+def car(kind: str, paint, roof=None, sign=None, detail: str = "full", curb_side: int = -1) -> dict:
     """Auto de calle: carrocería con pasarruedas, cabina de vidrio oscuro con techo y pilares, faros y ruedas."""
+    if detail in ("high", "ultra"):
+        from . import coachwork
+        return coachwork.build(kind, paint, roof, sign, detail == "ultra", curb_side)
     length, width, bottom, radius, front, rear, hood, cowl_x, cowl_z, tail, top, roof_f, roof_r, glass_r = CAR_SPECS[kind]
     low = detail == "low"
     h, w = length / 2, width / 2
@@ -450,13 +453,13 @@ def build(kind: str, colour: int, livery: str | None = None, curb_side: int = -1
         return truck(PAINTS[colour % len(PAINTS)][1], BOX_COLOURS[(colour // len(PAINTS)) % len(BOX_COLOURS)], detail)
     if kind == "taxi":
         _, body, roof, sign = TAXI_STYLES[colour % len(TAXI_STYLES)]
-        return car("taxi", body, roof, sign, detail)
+        return car("taxi", body, roof, sign, detail, curb_side)
     paint = PAINTS[colour % len(PAINTS)][1]
     if kind == "van":
         return van(paint, detail)
     if kind == "moto":
         return moto(paint, colour % 2 == 0, detail)
-    return car(kind, paint, detail=detail)
+    return car(kind, paint, detail=detail, curb_side=curb_side)
 
 
 def model_key(kind: str, colour: int, livery: str | None = None, curb_side: int = -1) -> str:

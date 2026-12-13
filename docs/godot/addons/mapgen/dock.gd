@@ -21,6 +21,9 @@ var _name: LineEdit
 var _folder: LineEdit
 var _python: LineEdit
 var _ground: OptionButton
+var _visual: OptionButton
+var _traffic: CheckBox
+var _parked: CheckBox
 var _night: CheckBox
 var _instancing: CheckBox
 var _offline: CheckBox
@@ -69,6 +72,13 @@ func _ready() -> void:
 	for item in ["Materiales (liviano)", "Catálogo por baldosa", "Imagen satelital"]:
 		_ground.add_item(item)
 	_row("Suelo", _ground)
+	_visual = OptionButton.new()
+	for item in ["Bajo", "Medio", "Alto", "Ultra"]:
+		_visual.add_item(item)
+	_visual.select(2)
+	_row("Detalle visual", _visual)
+	_traffic = _check("Tráfico", false)
+	_parked = _check("Autos estacionados", false)
 	_night = _check("Luces de noche", false)
 	_kelvin = _spin("Color de faroles (K)", 1800, 6500, 3000, 100)
 	_instancing = _check("Copias como MultiMesh (archivo más liviano)", true)
@@ -186,6 +196,9 @@ func options() -> Dictionary:
 func _common() -> Dictionary:
 	return {
 		"ground": GROUNDS[_ground.selected],
+		"visual": ["low", "medium", "high", "ultra"][_visual.selected],
+		"traffic": _traffic.button_pressed,
+		"parked_cars": _parked.button_pressed,
 		"night_lights": _night.button_pressed,
 		"light_temperature": int(_kelvin.value),
 		"instancing": _instancing.button_pressed,

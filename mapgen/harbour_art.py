@@ -240,13 +240,13 @@ def _region_uv(region, flip: bool = False):
     return (x1, y1, x0, y0) if flip else (x0, y1, x1, y0)
 
 
-def container(mesh: MeshBuilder, centre, axis, z0: float, colour, doors_back: bool = True) -> None:
+def container(mesh: MeshBuilder, centre, axis, z0: float, colour, doors_back: bool = True, *, length=BOX_L, height=BOX_H) -> None:
     """Un contenedor de 40 pies con las caras del atlas: costados, techo, puertas en un extremo y frente en el otro."""
     ax = np.asarray(axis, np.float64)
     side = np.array([-ax[1], ax[0]])
     c = np.asarray(centre, np.float64)
-    hl, hw = BOX_L / 2, BOX_W / 2
-    z1 = z0 + BOX_H
+    hl, hw = length / 2, BOX_W / 2
+    z1 = z0 + height
     a0, a1 = c - ax * hl - side * hw, c + ax * hl - side * hw  # costado derecho
     b1, b0 = c + ax * hl + side * hw, c - ax * hl + side * hw  # costado izquierdo
     quad(mesh, a0, a1, z0, z1, colour, _region_uv(SIDE))
