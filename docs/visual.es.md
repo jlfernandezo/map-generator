@@ -49,7 +49,7 @@ Cada celda indica bytes del GLB y triángulos con copias, incluidos ambos nivele
 | Valparaíso | 37 779 408 / 594 950 | 37 656 140 / 590 286 |
 | Zermatt | 35 261 540 / 809 873 | 35 261 540 / 809 873 |
 
-La fila de El Cairo se midió con la corrección del terreno por plano de calles, que ahora viene apagada por omisión (`terrain.flatten.street_plane`): junto a cerros reales también los hundía. Apagada, El Cairo conserva su relieve anterior.
+La fila de El Cairo corresponde al ensayo anterior del plano global. La versión actual de `terrain.flatten.street_plane` compara cada manzana con sus calles cercanas y está activa por defecto. En la prueba con las mismas huellas de edificios, El Cairo pasó de 45 a 26 edificios escalonados. En el sector mixto de Valparaíso se conservaron los 621 edificios y las alturas media y máxima de 14,22 y 80,89 m.
 
 ## Agua en Godot
 

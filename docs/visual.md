@@ -49,7 +49,7 @@ Each cell gives GLB bytes and triangles including copies and both levels of deta
 | Valparaíso | 37 779 408 / 594 950 | 37 656 140 / 590 286 |
 | Zermatt | 35 261 540 / 809 873 | 35 261 540 / 809 873 |
 
-The Cairo row was measured with the street-plane terrain correction, which is now off by default (`terrain.flatten.street_plane`): next to real hills it also lowered the hills. With it off, Cairo keeps its previous relief.
+The Cairo row describes the earlier global plane experiment. The current `terrain.flatten.street_plane` compares each block with nearby streets and is enabled by default. Using identical footprints, Cairo went from 45 stepped buildings to 26. The mixed hillside and waterfront case in Valparaíso retained all 621 buildings, with unchanged mean and maximum heights of 14.22 and 80.89 m.
 
 ## Water in Godot
 

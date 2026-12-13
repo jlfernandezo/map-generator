@@ -37,6 +37,13 @@ def differences(got: dict, want: dict) -> list[str]:
     for key in set(want["surfaces"]) | set(got["surfaces"]):
         if not close(got["surfaces"].get(key, 0.0), want["surfaces"].get(key, 0.0), 0.0, 0.15):
             out.append(f"suelo {key}: {got['surfaces'].get(key, 0.0):.0%} en vez de {want['surfaces'].get(key, 0.0):.0%}")
+    if "mean_y" in want:
+        if abs(got["mean_y"] - want["mean_y"]) > 0.5:
+            out.append(f"altura media: {got['mean_y']} en vez de {want['mean_y']}")
+        if not close(got["stats"]["buildings"], want["stats"]["buildings"], 0.03, 2):
+            out.append("cambió el número de edificios en relieve mixto")
+    if "slope_buildings" in want and got["slope_buildings"] > 1.15 * want["slope_buildings"] + 1:
+        out.append(f"demasiados edificios escalonados: {got['slope_buildings']}")
     if "terminal" in want:
         old, new = want["terminal"], got["terminal"]
         for name, value in old.items():

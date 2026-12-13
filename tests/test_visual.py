@@ -222,3 +222,19 @@ def test_intermodal_terminal_is_not_a_perimeter_rail():
     assert len(harbour.yards(features)) == 1
     area = box(-100, -60, 100, 30)
     assert not dockside.inside_map([((0, 0), (0, 1))], area, box(-100, 0, 100, 30))
+
+
+def test_street_correction_preserves_adjoining_slope_and_open_edges():
+    from mapgen.terrain import street_ground
+
+    y, x = np.mgrid[:151, :221]
+    streets = (x % 10 == 0) | (y % 10 == 0)
+    built = ~streets
+    hill = np.maximum(x - 105, 0) * 0.75
+    mesa = (abs(x - 55) < 6) & (abs(y - 55) < 6)
+    z = hill + 17.0 * mesa
+    fixed = street_ground(z, 4, built, streets)
+    assert fixed[55, 55] < 2
+    np.testing.assert_array_equal(fixed[:, 105:], hill[:, 105:])
+    # Sin calles al este no hay evidencia suficiente para tocar el borde.
+    np.testing.assert_array_equal(street_ground(z, 4, built, streets & (x < 55)), z)
