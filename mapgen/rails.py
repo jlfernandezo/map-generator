@@ -692,7 +692,18 @@ def build(tracks: list[Track], features: list[Feature], hf: HeightField, area, r
         elevated = nearest is not None and (nearest.bridge or nearest.elevated)
         if not elevated and not carriage.is_empty:
             geom = geom.difference(carriage)
+        # Un polígono de estación puede incluir el par de vías. Reservar
+        # el mismo paso para la losa, las franjas, el techo y sus pilares.
+        metro = nearest is not None and nearest.kind in ("subway", "light_rail")
+        if metro and not geom.is_empty:
+            clearance = [t.line.buffer(t.gauge * 0.5 + 0.85, cap_style="flat") for t in usable
+                         if t.kind == nearest.kind and t.layer == nearest.layer and t.bridge == nearest.bridge
+                         and t.elevated == nearest.elevated and t.line.distance(geom) < 2.5]
+            if clearance:
+                geom = geom.difference(unary_union(clearance))
         for poly in layers.polygons_of(geom):
+            if metro and poly.buffer(-0.45).is_empty:
+                continue  # tira residual entre dos vías
             for piece in layers.split_by_grid(poly, bounds, cell):
                 verts, idx = layers.triangulate(piece)
                 if len(idx):

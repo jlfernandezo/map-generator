@@ -73,3 +73,19 @@ def test_ballast_is_repeatable_with_visible_grain():
     assert pattern == rails.ballast_texture()
     gray = np.asarray(Image.open(io.BytesIO(pattern)).convert("L"))
     assert 90 < gray.mean() < 170 and gray.std() > 15
+
+
+def test_viaduct_station_leaves_both_tracks_open():
+    from mapgen.osm import Feature
+    from mapgen.rules import load_rules
+
+    features = [Feature("rail", LineString([(-90, y), (90, y)]), {"railway": "subway", "bridge": "viaduct", "layer": "2"}, i)
+                for i, y in enumerate((-1.8, 1.8))]
+    features.append(Feature("platform", box(-50, -7, 50, 7), {"railway": "platform", "shelter": "yes"}))
+    rules = load_rules()
+    hf = terrain.flat_heightfield(-100, -100, 51, 51, 4, 4)
+    line = rails.build(rails.plan(features, rules), features, hf, box(-80, -20, 80, 20), rules, 8)
+    assert line.platforms == line.canopies == 2
+    for poly, _, _ in line.platform_spots:
+        for track in line.tracks:
+            assert poly.distance(track.line) > 1.5
