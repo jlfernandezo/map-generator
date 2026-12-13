@@ -1715,7 +1715,7 @@ tardar varios minutos; si una corrida se corta, repetir el mismo comando sigue d
 
 ### Prueba del entorno desde la cabina
 
-Con edificios emblemáticos y detalles de fachada activos, el generador busca frentes próximos y orientados hacia las vías de superficie o viaductos. En centros comerciales resalta los paños vidriados, en campus distingue celosías, marcos y arcos según el material y la arquitectura. El nombre abreviado de la institución se puede indicar con `operator:short_name` en el edificio que lo lleva. Las [vistas laterales desde el tren](docs/entorno.md) muestran los resultados y sus límites.
+Con edificios emblemáticos y detalles de fachada activos, el generador busca frentes próximos y orientados hacia las vías de superficie o viaductos. En centros comerciales resalta los paños vidriados, en campus distingue celosías, marcos y arcos según el material y la arquitectura. El nombre abreviado de la institución se puede indicar con `operator:short_name` en el edificio que lo lleva. Las [comparaciones de fachadas y calzadas desde el tren](docs/calzada-y-fachadas.md) muestran los resultados y sus límites.
 
 El ejemplo de Valparaíso añade materiales y estilo a la Casa Central. Para usar solo la cámara sin esas etiquetas, reemplaza el archivo de reglas por `docs/ejemplos/cabina.json`.
 

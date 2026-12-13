@@ -1,5 +1,7 @@
 # Edificios que se ven desde el tren
 
+La [revisión siguiente](calzada-y-fachadas.md) muestra los cambios en Avenida España, los centros comerciales y los campus. Las comparaciones de esta página corresponden a la primera etapa.
+
 En cada comparación, **arriba** se ve la primera versión del PR (árbol de `f93f4c8`) y **abajo** las fachadas nuevas. Las vistas se tomaron en Godot 4.7.2 Forward+ a 1.280 × 720 con la misma caché, cámara e iluminación en cada par. La cámara está 2,30 m sobre el perfil del riel generado. Se gira hacia el recinto con 43° de campo vertical para inspeccionar las fachadas. Las [tomas en el eje de marcha](cabina.md) complementan esta prueba lateral.
 
 ## L5 · Plaza Vespucio
