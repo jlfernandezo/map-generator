@@ -112,3 +112,10 @@ A la izquierda se ve la corrección apagada y a la derecha el ajuste local. Las 
 | Centro urbano | ![Manzanas de El Cairo](relieve-manzanas.jpg) | 37,58 → 37,17 | 509.894 → 500.997 |
 
 El puerto conserva 82 edificios escalonados. En El Cairo quedan 196 volúmenes en vez de 228 porque se dividieron menos plantas. El ajuste es conservador si las calles no cierran la manzana o faltan datos.
+
+Los otros dos controles conservan las mismas cotas en las dos versiones. Las cotas son relativas al origen de cada mapa.
+
+| Control | Antes y después | Mínima / media / máxima (m) | MB del GLB | Triángulos |
+|---|---|---:|---:|---:|
+| Valparaíso, cerros | ![Cerros](relieve-valparaiso-cerros.jpg) | −38,11 / −5,25 / 42,15 | 50,15 | 636.733 |
+| Alpes, Zermatt | ![Ladera alpina](relieve-alps.jpg) | −196,07 / 17,83 / 157,65 | 40,91 | 809.873 |
