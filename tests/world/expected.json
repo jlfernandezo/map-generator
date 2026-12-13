@@ -366,7 +366,7 @@
   "notes": [
    "Revisión automática: 0 errores y 1 avisos (1 agua que tapa demasiado); quality.findings dice dónde y edit_url abre el editor de OSM"
   ],
-  "relief_m": 89.9,
+  "relief_m": 23.9,
   "stats": {
    "barriers": 27,
    "bridges": 2,
