@@ -127,6 +127,10 @@ def plan(features: list[Feature], rules: dict) -> list[Track]:
     """Las vías que se dibujan. Una línea de OSM con ``tracks=2`` (o más) se abre en vías paralelas."""
     rule = rules["rails"]
     out = []
+    singles = [f for f in features if f.kind == "rail" and f.tags.get("railway") in ("subway", "light_rail")
+               and f.tags.get("tracks", "1") == "1" and f.tags.get("tunnel", "no") == "no"
+               and f.tags.get("location") != "underground" and f.tags.get("covered") != "yes"]
+    tree = shapely.STRtree([f.geom for f in singles])
     for f in features:
         tags = f.tags
         if f.kind != "rail" or tags.get("railway") not in TRACK_KINDS or not isinstance(f.geom, LineString) or f.geom.length < 1.0:
@@ -136,6 +140,20 @@ def plan(features: list[Feature], rules: dict) -> list[Track]:
         gauge = _gauge(tags, float(rule["gauge"]))
         count = int(min(6, max(1, _number(tags.get("tracks"), 1.0))))
         spacing = float(rule["track_spacing"])
+        # A veces una vía conserva tracks=2 después de dibujar su pareja.
+        # No abrir una tercera vía si coincide en todo el tramo y a la misma cota.
+        if count == 2 and tags["railway"] in ("subway", "light_rail") and f.geom.length > 40:
+            samples = shapely.line_interpolate_point(f.geom, np.linspace(0.04, 0.96, 15), normalized=True)
+            for i in tree.query(f.geom, predicate="dwithin", distance=spacing * 1.15):
+                other = singles[i]
+                if (other.tags.get("railway") != tags["railway"] or _number(other.tags.get("layer")) != _number(tags.get("layer"))
+                        or bridges.is_bridge(other.tags) != bridges.is_bridge(tags)
+                        or abs(_gauge(other.tags, float(rule["gauge"])) - gauge) > 0.01):
+                    continue
+                distances = shapely.distance(samples, other.geom)
+                if np.all((distances >= 2.5) & (distances <= spacing * 1.15)):
+                    count = 1
+                    break
         for k in range(count):
             shift = (k - (count - 1) / 2) * spacing
             lines = [f.geom] if abs(shift) < 1e-6 else [g for g in getattr(f.geom.offset_curve(shift), "geoms", [f.geom.offset_curve(shift)]) if isinstance(g, LineString)]
@@ -207,11 +225,27 @@ def _edge(xy: np.ndarray, left: np.ndarray, across, z: np.ndarray) -> np.ndarray
 
 
 def ballast_texture(size: int = 256) -> bytes:
-    """Piedra chancada clara (JPEG); el tono final lo da el color de la malla."""
+    """Áridos angulosos de 4–6 cm sobre un módulo de 3 m, sin más geometría."""
     rng = np.random.default_rng(57)
-    coarse = rng.normal(0, 1, (size // 4, size // 4))
-    stones = np.kron(coarse, np.ones((4, 4))) * 22 + rng.normal(0, 14, (size, size))
-    arr = np.clip(205 + stones, 0, 255).astype(np.uint8)
+    cells = 60
+    y, x = (np.indices((size, size)) + 0.5) * cells / size
+    seeds = rng.uniform(0.08, 0.92, (cells, cells, 2))
+    values = rng.normal(154, 21, (cells, cells))
+    nearest = np.full(x.shape, np.inf)
+    second = nearest.copy()
+    tone = np.zeros_like(x)
+    # Voronoi periódico. La diferencia de distancias oscurece las juntas.
+    for i in (-1, 0, 1):
+        for j in (-1, 0, 1):
+            row, col = y.astype(int) + i, x.astype(int) + j
+            offsets = seeds[row % cells, col % cells]
+            dx, dy = x - col - offsets[..., 0], y - row - offsets[..., 1]
+            dist = dx * dx + dy * dy
+            closer = dist < nearest
+            second = np.minimum(second, np.maximum(nearest, dist))
+            nearest = np.minimum(nearest, dist)
+            tone = np.where(closer, values[row % cells, col % cells] + 30 * (dy - dx), tone)
+    arr = np.clip(tone - 48 * np.exp(-12 * (second - nearest)), 0, 255).astype(np.uint8)
     out = io.BytesIO()
     Image.fromarray(np.dstack([arr, arr, arr]), "RGB").save(out, format="JPEG", quality=88)
     return out.getvalue()
@@ -342,6 +376,13 @@ CANOPY_POST_EVERY = 9.0
 def roofed(tags: dict) -> bool:
     """¿El andén tiene techo propio según OSM? (``covered``, ``shelter`` o ``roof``)."""
     return any(str(tags.get(key, "")).lower() in ("yes", "partial", "roof", "full") for key in ("covered", "shelter", "roof"))
+
+
+def elevated_platform(track, tags):
+    """Andén de metro en viaducto. Las declaraciones negativas prevalecen."""
+    return (track is not None and track.kind in ("subway", "light_rail") and (track.bridge or track.elevated)
+            and tags.get("railway") == "platform" and tags.get("location") != "surface"
+            and not any(tags.get(key) == "no" for key in ("covered", "shelter", "roof")))
 
 
 def canopy(mesh: MeshBuilder, poly: Polygon, top, cell: float, bounds, colour=(0.62, 0.64, 0.66)) -> int:
@@ -648,9 +689,21 @@ def build(tracks: list[Track], features: list[Feature], hf: HeightField, area, r
         else:
             top = lambda x, y, h=rise: hf.sample(x, y) + BASE + h
         bottom = lambda x, y, top=top: np.maximum(hf.sample(x, y) - 0.2, top(x, y) - 1.6)
-        if not carriage.is_empty:
+        elevated = nearest is not None and (nearest.bridge or nearest.elevated)
+        if not elevated and not carriage.is_empty:
             geom = geom.difference(carriage)
+        # Un polígono de estación puede incluir el par de vías. Reservar
+        # el mismo paso para la losa, las franjas, el techo y sus pilares.
+        metro = nearest is not None and nearest.kind in ("subway", "light_rail")
+        if metro and not geom.is_empty:
+            clearance = [t.line.buffer(t.gauge * 0.5 + 0.85, cap_style="flat") for t in usable
+                         if t.kind == nearest.kind and t.layer == nearest.layer and t.bridge == nearest.bridge
+                         and t.elevated == nearest.elevated and t.line.distance(geom) < 2.5]
+            if clearance:
+                geom = geom.difference(unary_union(clearance))
         for poly in layers.polygons_of(geom):
+            if metro and poly.buffer(-0.45).is_empty:
+                continue  # tira residual entre dos vías
             for piece in layers.split_by_grid(poly, bounds, cell):
                 verts, idx = layers.triangulate(piece)
                 if len(idx):
@@ -658,7 +711,7 @@ def build(tracks: list[Track], features: list[Feature], hf: HeightField, area, r
             _walls(platform_mesh, poly, top, bottom, cell, [0.74, 0.74, 0.74])
             drawn.append(poly)
             out.platform_spots.append((poly, top, tags))
-            if rule.get("platform_roofs", True) and roofed(tags) and not (roofs is not None and roofs.intersection(poly).area > 0.5 * poly.area):
+            if rule.get("platform_roofs", True) and (roofed(tags) or elevated_platform(nearest, tags)) and not (roofs is not None and roofs.intersection(poly).area > 0.5 * poly.area):
                 out.canopy_posts += canopy(canopy_mesh, poly, top, cell, bounds)
                 out.canopies += 1
             if edge_colour is None or nearest is None:
@@ -675,3 +728,37 @@ def build(tracks: list[Track], features: list[Feature], hf: HeightField, area, r
     shapes = [line.buffer(width / 2, cap_style="flat", quad_segs=2) for line, width in occupied] + drawn
     out.footprint = unary_union(shapes).intersection(area) if shapes else Polygon()
     return out
+
+
+def cab_views(tracks, area, eye_m=2.3, look_m=40.0):
+    """Cámaras locales de Godot sobre el perfil construido, en ambos sentidos.
+
+    Se elige la muestra de vía más cercana al centro con espacio para mirar
+    dentro de la pieza. No se supone que OSM esté orientado en el sentido
+    comercial del tren ni que el riel esté a la altura de la calle.
+    """
+    if not (0 < eye_m <= 10 and 0 < look_m <= 500):
+        raise ValueError("Altura o distancia inválida para la cámara de cabina")
+    centre = np.asarray(area.centroid.coords[0])
+    views = []
+    for track in tracks:
+        if track.rail_top is None or track.s is None or track.xy is None or len(track.s) < 2:
+            continue
+        xy, s = track.xy, track.s
+        inside = shapely.contains_xy(area, xy[:, 0], xy[:, 1])
+        if not inside.any():
+            continue
+        for direction in (1, -1):
+            target = s + direction * look_m
+            x, y = (np.interp(target, s, axis) for axis in xy.T)
+            valid = inside & (target >= s[0]) & (target <= s[-1]) & shapely.contains_xy(area, x, y)
+            if not valid.any():
+                continue
+            candidates = np.flatnonzero(valid)
+            i = candidates[np.argmin(np.linalg.norm(xy[candidates] - centre, axis=1))]
+            views.append({
+                "osm_id": track.osm_id, "direction": direction, "eye_m": eye_m,
+                "position": [float(xy[i, 0]), float(track.rail_top[i] + eye_m), float(-xy[i, 1])],
+                "target": [float(x[i]), float(np.interp(target[i], s, track.rail_top) + eye_m), float(-y[i])],
+            })
+    return views

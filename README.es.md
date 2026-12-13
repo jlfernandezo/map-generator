@@ -1699,8 +1699,8 @@ done
 
 | Línea | Largo | En superficie | Tramos de 400 m |
 |---|---|---|---|
-| 2 | 24,6 km | 4,9 km | 12 |
-| 4 | 23,9 km | 13,6 km | 34 |
+| 2 | 24,6 km | 4,9 km | 15 |
+| 4 | 23,9 km | 13,6 km | 36 |
 | 4A | 8,3 km | 8,2 km | 21 |
 | 5 | 29,1 km | 11,8 km | 33 |
 
@@ -1712,6 +1712,31 @@ por ejemplo el Estadio Monumental (`--radius 300 -- -33.5065 -70.6060`, a 540 m 
 Votivo de Maipú (`--radius 350 -- -33.5108 -70.7655`, sobre la parte subterránea de la L5). La primera
 corrida la manda la descarga de OpenStreetMap: con los servidores públicos saturados cada tramo puede
 tardar varios minutos; si una corrida se corta, repetir el mismo comando sigue desde el último tramo listo.
+
+### Prueba del entorno desde la cabina
+
+Con edificios emblemáticos y detalles de fachada activos, el generador busca frentes próximos y orientados hacia las vías de superficie o viaductos. En centros comerciales resalta los paños vidriados, en campus distingue celosías, marcos y arcos según el material y la arquitectura. El nombre abreviado de la institución se puede indicar con `operator:short_name` en el edificio que lo lleva. Las [comparaciones de fachadas y calzadas desde el tren](docs/calzada-y-fachadas.md) muestran los resultados y sus límites.
+
+El ejemplo de Valparaíso añade materiales y estilo a la Casa Central. Para usar solo la cámara sin esas etiquetas, reemplaza el archivo de reglas por `docs/ejemplos/cabina.json`.
+
+Para revisar el [tren Limache–Puerto](https://www.openstreetmap.org/relation/7114437) en dirección a Limache, el ejemplo incluye 43,21 km de trazado y excluye tres segmentos etiquetados como túnel. El plan deja 38,86 km en superficie, distribuidos en 98 piezas con estos parámetros.
+
+```bash
+ruta=docs/ejemplos/metro_valparaiso.geojson
+skip=$(python -c 'import json,sys;print(json.load(open(sys.argv[1]))["properties"]["skip"])' "$ruta")
+mapgen corridor --path "$ruta" --corridor-width 250 --chunk-along 400 --skip "$skip" \
+  --rules docs/ejemplos/valparaiso_etiquetas.json --traffic --parked-cars -o output/metro_valparaiso
+```
+
+La regla opcional `rails.cab_views` guarda en el JSON de cada pieza las posiciones y objetivos de la cámara en ejes locales de Godot. Por defecto se coloca a 2,30 m sobre la cabeza del riel generado, incluso en un viaducto. Ajusta `rails.cab_eye_m` a la altura de los ojos del modelo de tren. En cada sentido busca una muestra próxima al centro con 40 m de vía por delante en la pieza. Los sentidos +1 y −1 siguen el orden geométrico de OSM, que puede diferir del sentido de servicio. Para usar el mismo control en Santiago, agrega el bloque `rails` de `cabina.json` al archivo de etiquetas.
+
+Con el complemento copiado en un proyecto de Godot y una pantalla disponible, ejecuta desde la carpeta del proyecto lo siguiente. Sustituye la ruta por la del GLB que quieres revisar.
+
+```bash
+godot --resolution 800x450 --script res://addons/mapgen/cab_views.gd -- /ruta/parte_000.glb
+```
+
+Las capturas JPG quedan junto al GLB. Para limitar las vistas a una vía añade su ID de OSM después del GLB. Un tercer argumento opcional indica el JSON de referencia para repetir exactamente la cámara en otro GLB con el mismo origen. Los resultados de las pruebas están en [comparaciones desde la cabina](docs/cabina.md) y [arquitectura y costo por franja](docs/franjas.md).
 
 ## Complemento para Godot
 

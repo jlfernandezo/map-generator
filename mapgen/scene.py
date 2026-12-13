@@ -21,7 +21,7 @@ from shapely.ops import nearest_points, unary_union
 from . import extras as city_extras, footprints as ml_footprints
 from . import catalog as material_catalog
 from . import barriers, climate, facade_types, facades, frontyards, ground, iconic, landmarks, layers, lod, photos, props, textures
-from . import wallcolour
+from . import typology, wallcolour
 from . import luminaires
 from . import boats, brands, colliders, curbside, pedestrians, places, portals as tunnel_portals, roadgraph, stations, streetlife, traffic, trees, vehicle_boxes
 from . import vehicles, waterscape
@@ -36,6 +36,7 @@ from . import quays as quay_walls
 from . import rooftops
 from . import pavement
 from . import water as water_levels
+from . import frontages
 from . import rails as railways
 from . import earthworks, overhead, power, railgear, trackside
 from . import grime, weathering
@@ -224,6 +225,9 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
         rules["country"] = country  # estilos de pintura y señales del país
     features = parse_osm(osm, proj)
     sea = unary_union(sea_polygons(features, area))
+    # Una pieza puede ser dueña de un edificio que mira hacia los rieles de
+    # otra. Conservar solo el índice de ejes antes de recortar el contexto.
+    surface_routes = frontages.routes(features) if (opts.buildings and opts.facade_details and opts.landmarks) or (opts.roads and not opts.flat) else None
     if piece:
         # De un tramo solo importa su franja y un margen de contexto: el resto del cuadrado no se procesa.
         features = [f for f in features if piece.near(f.geom)]
@@ -267,7 +271,14 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
 
     # ---- lista de edificios: se necesita antes del relieve, para reconocer lomos falsos
     records = []
-    kept_features = layers.filter_building_parts(features)
+    icon_rules = rules["buildings"].get("iconic", {})
+    building_features, bowls = features, {}
+    if opts.buildings and opts.landmarks and icon_rules.get("enabled", True) and icon_rules.get("stadiums", True):
+        building_features, bowls = typology.stadiums(features)
+    kept_features = layers.filter_building_parts(building_features)
+    repeated = set()
+    if opts.buildings and opts.landmarks:
+        kept_features, repeated = typology.classify(kept_features, features)
     # Una parte chica (menos de 4 m²) se queda solo si sostiene otra: un pilar bajo el remate de un minarete.
     # Los pináculos sueltos de un techo gótico no sostienen nada y se descartan como antes.
     tiny = [f for f in kept_features if "building:part" in f.tags and f.geom.area < 4.0]
@@ -358,7 +369,6 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                     if records[int(i)]["poly"].area <= city_extras.PEDESTAL_MAX_AREA:
                         records[int(i)]["pedestal"] = f.osm_id
     # ---- edificios icónicos: qué son y, en las torres altas, sus retranqueos
-    icon_rules = rules["buildings"].get("iconic", {})
     if opts.buildings and opts.landmarks and icon_rules.get("enabled", True) and records:
         wanted = {"church": "temples", "orthodox": "temples", "mosque": "temples", "synagogue": "temples", "east_asian": "temples",
                   "pagoda": "temples", "hindu": "temples", "skyscraper": "skyscrapers", "mall": "malls", "market": "malls", "stadium": "stadiums", "arch": "arches"}  # fmt: skip
@@ -376,12 +386,14 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             k = iconic.kind(merged, lm.category if lm is not None else None, rec["height"], rec["poly"].area, country)
             if k is None or not icon_rules.get(wanted[k], True):
                 continue
-            if lm is not None:
+            if lm is not None and k != "stadium":
                 if id(lm) in seen_marks:
                     continue  # un edificio partido en varias plantas lleva sus torres una sola vez
                 seen_marks.add(id(lm))
             family = iconic.style_family(merged, lm.styles if lm is not None else (), lm.year if lm is not None else None)
             rec.update(iconic=k, family=family, total_height=lm.height if lm is not None else None)
+            if k == "church" and tags.get("tower:height"):
+                rec["total_height"] = layers.parse_length(tags["tower:height"]) or rec["total_height"]
             if part_tree is not None and k in ("church", "orthodox", "mosque"):
                 near = part_tree.query(rec["poly"].buffer(3.0))
                 rec["towers_in_osm"] = iconic.tall_parts_near(rec["poly"], rec["height"], [part_recs[int(i)] for i in near])
@@ -426,6 +438,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
 
     say(0.08, "Descargando elevación")
     levels = None  # nivel de cada cuerpo de agua (ver ``mapgen.water``)
+    road_mask = None
     coast_stats: dict = {}
     if opts.flat:
         hf = flat_heightfield(-r, -r, n_cells + 1, n_cells + 1, step, step)
@@ -457,6 +470,11 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
         elif not sea.is_empty:
             gx, gy = np.meshgrid(-r + np.arange(n_cells + 1) * step, -r + np.arange(n_cells + 1) * step)
             hf.heights[shapely.contains_xy(sea, gx, gy)] = 0.0
+        if opts.roads and flatten and flatten.get("enabled", True) and flatten.get("road_bench", True) and surface_routes is not None:
+            avoid = [f.geom for f in features if f.kind in ("building", "water") and f.geom.area > 0]
+            if levels is not None:
+                avoid.extend(body["geom"] for body in levels.bodies)
+            road_mask = earthworks.road_bench(hf, features, rules, surface_routes, [sea, *avoid])
         elevation = piece.datum if piece else float(hf.sample(0.0, 0.0))
         hf.heights -= elevation  # el punto elegido queda en altura 0
         if levels is not None:
@@ -1058,6 +1076,29 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             fronts = any(w[2] for w in walls)
             return groundfloor.ground_use(feat.tags, style, floors, feat.osm_id, fronts_major=fronts, commercial_zone=in_zone, rules=ground_rules) == "shop"
 
+        # Los detalles a escala del tren se concentran en las caras que dan al trazado.
+        rail_faces = {}
+        mall_parts = set()
+        if opts.facade_details and opts.landmarks and surface_routes is not None and icon_rules.get("enabled", True):
+            for i, rec in enumerate(records):
+                lm = rec.get("landmark")
+                poly = rec["poly"]
+                campus = lm is not None and lm.category == "education" and poly.area >= 750
+                tags = rec["feat"].tags
+                # Un ala alta del mall puede ser lo único visible sobre el zócalo.
+                part = ("building:part" in tags and lm is not None and lm.category == "mall"
+                        and lm.tags.get("shop") == "mall" and poly.area >= 1500 and rec["height"] >= 12
+                        and not tags.get("parking") and not tags.get("amenity") and icon_rules.get("malls", True))
+                if not (part or campus or (rec.get("iconic") == "mall" and poly.area >= 6000)):
+                    continue
+                if rec["min_height"] > 0 or rec.get("skip") or ("building:part" in tags and not part):
+                    continue
+                faces = frontages.facing(poly, surface_routes, party_walls(i, poly), retail=not campus)
+                if faces:
+                    rail_faces[i] = faces
+                    if part:
+                        mall_parts.add(i)
+
         # Letreros: un local con nombre (punto dentro del edificio, o el edificio mismo) lleva el suyo sobre la vitrina.
         shop_signs: dict[int, list] = {}
         sign_material = logo_material = None
@@ -1095,6 +1136,11 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             with_point = {w[0] for w in wanted if not w[4]}
             wanted += [(i, None, rec["feat"].tags, rec["feat"].osm_id, False) for i, rec in enumerate(records)
                        if (i not in with_point or rec.get("iconic") == "mall") and layers.is_retail(rec["feat"].tags)]  # fmt: skip
+            for i in sorted(mall_parts):
+                lm = records[i]["landmark"]
+                # Una tienda en el interior no sustituye al nombre del conjunto.
+                if lm.name and not layers.is_retail(records[i]["feat"].tags):
+                    wanted.append((i, None, lm.tags, records[i]["feat"].osm_id, False))
             # Un centro comercial dibujado como recinto (sus edificios aparte): su nombre va en el edificio más grande.
             biggest: dict[int, int] = {}
             for i, rec in enumerate(records):
@@ -1138,6 +1184,15 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                     inst_qids = brands.qids_of(inst_owner, ("brand:wikidata", "operator:wikidata", "wikidata")) or ([institution_qid[inst_key]] if inst_key in institution_qid else [])
                     if inst_qids:
                         wanted.append((i, None, {"name": inst_key, "brand:wikidata": ";".join(inst_qids)}, -(k + 1), False))
+            # Un nombre corto explícito en el propio edificio permite identificar la
+            # institución sin conexión. Nunca rotular todos los edificios del recinto.
+            if rules["shop_signs"].get("institutions", True):
+                assigned = {j for j, _, _, oid, _ in wanted if oid < 0}
+                for j in rail_faces:
+                    feat = records[j]["feat"]
+                    label = feat.tags.get("operator:short_name")
+                    if label and j not in assigned and j not in mall_parts and records[j].get("iconic") != "mall":
+                        wanted.append((j, None, {"name": label}, -(brands.MAX_INSTITUTIONS + j + 1), False))
             # Logos de marca (Wikidata P154): del local, o del centro comercial y su operador.
             logos: dict[str, brands.Logo] = {}
             if rules["shop_signs"].get("logos", True):
@@ -1168,7 +1223,9 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                 logo = logo_for(tags, records[j].get("landmark") if own else None,
                                 ("brand:wikidata", "operator:wikidata", "wikidata") if own else ("brand:wikidata",))  # fmt: skip
                 text = streetlife.sign_text(tags) or streetlife.sign_icon(tags)  # sin nombre: el dibujo de su rubro
-                if osm_id < 0 and logo is None:
+                if osm_id < 0 and logo is None and j in rail_faces:
+                    text = streetlife.sign_text({"name": records[j]["feat"].tags.get("operator:short_name")})
+                elif osm_id < 0 and logo is None:
                     continue  # una institución sin logo no lleva un letrero inventado
                 if (text is None and logo is None) or len(texts) >= int(rules["shop_signs"]["max"]):
                     continue
@@ -1433,7 +1490,9 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                     colour = weathering.fade(colour, wear)
             home = chunk_at(poly.centroid.x, poly.centroid.y)
             if rec.get("iconic") == "stadium":
-                pieces = iconic.stadium(poly, ref, top, (lm.tags if lm is not None and lm.tags else feat.tags), rec.get("pitch_edge"))
+                stadium_tags = {**(lm.tags if lm and lm.tags else {}), **feat.tags}
+                bowl = bowls.get(id(feat)) if poly.interiors else None
+                pieces = iconic.stadium(poly, ref, top, stadium_tags, rec.get("pitch_edge"), details=bowl)
                 if pieces.counts:  # las graderías reemplazan al techo; el muro de afuera es hormigón sin ventanas
                     style = "industrial"
                     _, bay_width, level_height, _, _ = textures.FACADE_STYLES[style]
@@ -1492,6 +1551,8 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             if opts.facade_details and not lm and style in facades.VARIANTS:
                 # Variante según tipo, pisos, año y fotos de calle (ver mapgen.facade_types).
                 variant = facade_types.pick_variant(style, feat.tags, height, floors_here, feat.osm_id, photo)
+                if id(feat) in repeated and style == "residential" and not photo:
+                    variant = facades.SOCIAL_VARIANT
                 if photo and photo.get("window_ratio") is not None and style == "residential":
                     details["windows_from_photos"] = details.get("windows_from_photos", 0) + 1
                 kinds = details.setdefault("facade_types", {})
@@ -1604,12 +1665,25 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                     layers.add_oriented_box(band, (a + b) / 2 + normal * 0.12, along, length / 2 + 0.12, 0.12,
                                             eave - band_h, eave + 0.05, brand_band[number])  # fmt: skip
                 details["brand_bands"] = details.get("brand_bands", 0) + 1
+            fronts = rail_faces.get(number, [])
+            mall_front = icon == "mall" or number in mall_parts
+            if fronts:
+                additions = frontages.decorate(fronts, feat.tags, style, ref, eave, mall_front)
+                add_icon_pieces(additions, home, "frontage")
             if number in shop_signs and min_height <= 0 and eave - ref >= streetlife.SIGN_BASE + 0.9:
                 taken: list = []
                 # Primero el nombre del centro comercial y sus anclas: se quedan con los mejores muros.
-                for point, cell, shop_id, trade, logo, anchor in sorted(shop_signs[number], key=lambda s: not (s[5] or s[2] == feat.osm_id or s[2] < 0)):
+                def sign_priority(sign):
+                    if number in mall_parts and sign[2] == feat.osm_id:
+                        return -1
+                    return int(not (sign[5] or sign[2] == feat.osm_id or sign[2] < 0))
+
+                for point, cell, shop_id, trade, logo, anchor in sorted(shop_signs[number], key=sign_priority):
                     own_name = point is None
-                    if point is None:  # el nombre es del edificio: el letrero va en el muro que da a la calle
+                    towards_train = bool(fronts) and own_name and (shop_id < 0 or (mall_front and shop_id == feat.osm_id))
+                    if towards_train:
+                        point = Point(fronts[0].centre)
+                    elif point is None:  # el nombre es del edificio: el letrero va en el muro que da a la calle
                         if road_lines is None or road_lines.is_empty:
                             continue
                         point = nearest_points(poly.exterior, road_lines)[0]
@@ -1618,12 +1692,22 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                     if not sign_area.contains(point):
                         continue
                     institution = shop_id < 0
-                    big = ((rec.get("iconic") == "mall" and shop_id == feat.osm_id) or anchor or institution) and eave - ref >= 6.0
-                    want = float(min(16.0 if shop_id == feat.osm_id else 10.0 if institution else 12.0, 0.3 * poly.exterior.length / 4)) if big \
+                    big = ((mall_front and shop_id == feat.osm_id) or anchor or institution) and eave - ref >= 6.0
+                    want = float(min(20.0 if towards_train else 16.0 if shop_id == feat.osm_id else 10.0 if institution else 12.0, 0.3 * poly.exterior.length / 4)) if big \
                         else streetlife.frontage_width(poly, len(shop_signs[number]))  # fmt: skip
                     if logo is not None:  # el letrero toma la proporción del logo, sin pasarse de alto
                         want = min(want, (min(3.5 if institution else 4.5, (0.3 if institution else 0.45) * (eave - ref)) if big else 1.1) * logo.aspect)
-                    found = streetlife.wall_spot(poly, point, want, clear_of_buildings(-1), taken, closed, 15.0 if big else 0.7,
+                    free = clear_of_buildings(-1)
+                    if towards_train and number in mall_parts:
+                        # Una parte alta se solapa en planta con el zócalo que la rodea.
+                        # Comprobar obstáculos a la cota inferior del cartel.
+                        sill = eave - band_h - (want / logo.aspect if logo else want * streetlife.SIGN_SIZE[1] / streetlife.SIGN_SIZE[0]) - 0.6
+
+                        def free(x, y):
+                            return all(j != number and records[j].get("top", hf.sample(x, y) + records[j]["height"]) < sill
+                                       for j in footprint_tree.query(Point(x, y), predicate="intersects"))
+
+                    found = streetlife.wall_spot(poly, point, want, free, taken, blind if towards_train else closed, 15.0 if big else 0.7,
                                                  anywhere=big and own_name)
                     if found is None:
                         continue
@@ -1632,7 +1716,14 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                     if big:  # el nombre del centro comercial o de un ancla, grande y arriba
                         high = (tall if tall is not None else wide * streetlife.SIGN_SIZE[1] / streetlife.SIGN_SIZE[0])
                         top_free = eave - band_h  # bajo la franja de la marca, si la hay
-                        z0 = min(max(ref + 3.5, top_free - high - 0.6), top_free - high - 0.3) if (anchor or institution) else min(top_free - high - 0.5, ref + 6.0)
+                        z0 = min(max(ref + 3.5, top_free - high - 0.6), top_free - high - 0.3) if (anchor or institution or towards_train) else min(top_free - high - 0.5, ref + 6.0)
+                        if fronts:
+                            # Sacar el letrero por delante de la celosía y del muro cortina.
+                            depth = 0.64 if institution else 1.15
+                            layers.add_oriented_box(trim(home, material("BuildingTrim", roughness=0.85)),
+                                                    centre + out * depth / 2, along, wide / 2, depth / 2,
+                                                    z0, z0 + high, iconic.DARK, bottom=True)
+                            centre = centre + out * depth
                         if logo is not None:
                             streetlife.add_sign(trim(home, logo_material), centre, along, out, wide, z0, logo.uv, tall=tall)
                             brand_row(logo, "institution" if institution else "anchor" if anchor else "mall", centre, out, z0, wide, tall, shop_id, sign_tags.get(shop_id, {}))
@@ -1980,7 +2071,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
         sign_nodes = road_signage.fetch_signs(fetcher, *geo_box, proj) if opts.furniture and rules["signs"]["enabled"] and rules["signs"].get("osm", True) else []
         streets = build_streets(features, hf, area, rules, footprints, water_geom, drape_cell, urban, looks_unpaved if sat_refs else None,
                                 reserved=railways.corridor(tracks), holes=portal_plan.hole if portal_plan is not None else None,
-                                sign_nodes=sign_nodes)  # fmt: skip
+                                sign_nodes=sign_nodes, road_mask=road_mask)  # fmt: skip
         if sign_nodes:
             stats["traffic_sign_nodes"] = len(sign_nodes)
         stats["roads"] = streets.count
@@ -2988,7 +3079,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                 seat[members] = seat_tilted(xy[members], np.array([moving[i]["yaw"] for i in members]), prims)
                 for i in members:
                     v = moving[i]
-                    if v["z"] > seat[i, 0] + 0.5:
+                    if v["z"] > seat[i, 0] + 0.5 and traffic.on_deck(v, streets.spans):
                         # Sobre un tablero o su rampa: la altura del grafo, que sigue al puente y no al suelo de abajo.
                         seat[i] = (v["z"], v["grade"] * v["dx"], v["grade"] * v["dy"])
                 nodes.append(Node(f"Traffic_{key}", prims,
@@ -3632,6 +3723,8 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
         "landmarks": landmark_rows,
         "photos": [{"source": p.source, "id": p.id, "url": p.page_url, "position": _godot(p.x, p.y, 0.0), "heading": p.heading} for p in used_photos],
     }
+    if opts.roads and opts.rails and rules["rails"].get("cab_views"):
+        meta["cab_views"] = railways.cab_views(tracks, piece.clip if piece else area, float(rules["rails"]["cab_eye_m"]))
     # ---- datos para el juego: grafo de calles (archivo aparte) y lugares con nombre
     if opts.graph:
         graph = road_graph or roadgraph.build(osm, proj, bounds, tunnel_portals.Field(hf, portal_plan) if portal_plan is not None else hf, rules, country, urban, streets, clip=piece.clip if piece else None)

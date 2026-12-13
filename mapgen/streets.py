@@ -705,6 +705,7 @@ def build_streets(
     reserved=None,
     holes=None,
     sign_nodes=None,
+    road_mask=None,
 ) -> Streets:
     """Calles completas. ``reserved`` es suelo que ocupa otra cosa (la faja del tranvía): ahí no va vereda ni bandejón.
     ``holes`` es suelo que se cava (la zanja de una boca de túnel): ahí no se pavimenta nada.
@@ -1038,10 +1039,12 @@ def build_streets(
     def drape(mesh, geom, *args, **kwargs):
         if holes is not None and not holes.is_empty and not geom.is_empty:
             geom = geom.difference(holes)
+        if road_mask is not None and mesh in (road_mesh, walk_mesh, median_mesh, gravel_mesh, colour_mesh):
+            kwargs["conform"] = road_mask
         layers.drape(mesh, geom, *args, **kwargs)
 
     road_mesh, walk_mesh, path_mesh, mark_mesh = MeshBuilder(), MeshBuilder(), MeshBuilder(), MeshBuilder()
-    colour_mesh, median_mesh = MeshBuilder(), MeshBuilder()
+    colour_mesh, median_mesh, gravel_mesh = MeshBuilder(), MeshBuilder(), MeshBuilder()
     solid = [w for w in roads if not w.unpaved]
     paved = layers.buffer_lines([(w.line, w.width) for w in solid], area)
     if widened(solid):
@@ -1052,7 +1055,6 @@ def build_streets(
             paved = paved.difference(zone)
             drape(colour_mesh, zone, hf, bounds, cell, ROAD_OFFSET, 4.0, list(colour))
     drape(road_mesh, paved, hf, bounds, cell, ROAD_OFFSET, 4.0, kind="paved")
-    gravel_mesh = MeshBuilder()
     gravel = layers.buffer_lines([(w.line, w.width) for w in roads if w.unpaved], area)
     if not gravel.is_empty:
         drape(gravel_mesh, gravel.difference(paved) if not paved.is_empty else gravel, hf, bounds, cell, ROAD_OFFSET - 0.02, 3.0)

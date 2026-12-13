@@ -142,6 +142,29 @@ class HeightField:
         return np.where(u >= v, lower, upper)
 
 
+def _repair_pits(mosaic):
+    """Corrige valores negativos aislados antes de que contaminen la interpolación.
+
+    Una depresión real o un fondo marino continuo no tiene un anillo de
+    muestras someras cientos de metros por encima en tan solo tres píxeles.
+    """
+    low = mosaic < -500
+    if not low.any():
+        return
+    # Solo inspeccionar el borde del agua profunda, no el océano completo.
+    candidates = low & (_slide(mosaic >= -500, 7, np.max))
+    y, x = np.nonzero(candidates)
+    if not len(y):
+        return
+    windows = np.lib.stride_tricks.sliding_window_view(np.pad(mosaic, 3, mode="edge"), (7, 7))
+    for start in range(0, len(y), 4096):
+        i, j = y[start:start + 4096], x[start:start + 4096]
+        values = windows[i, j].reshape(-1, 49)
+        q1, centre, q3 = np.percentile(values, [25, 50, 75], axis=1)
+        isolated = (q1 > -500) & (q3 - q1 < 120) & (centre - mosaic[i, j] > 450)
+        mosaic[i[isolated], j[isolated]] = centre[isolated]
+
+
 def _sample_tiles(fetcher: Fetcher, lat: np.ndarray, lon: np.ndarray, zoom: int) -> tuple[np.ndarray, int]:
     """Elevación bilineal (en centros de píxel) de las baldosas Terrarium en esos puntos, y cuántas baldosas faltaron."""
     tx, ty = lonlat_to_tile_frac(lat, lon, zoom)
@@ -164,6 +187,7 @@ def _sample_tiles(fetcher: Fetcher, lat: np.ndarray, lon: np.ndarray, zoom: int)
     for (x, y), png in zip(coords, tiles):
         if png is not None:
             mosaic[(y - ty_min) * 256 : (y - ty_min + 1) * 256, (x - tx_min) * 256 : (x - tx_min + 1) * 256] = _decode(png)
+    _repair_pits(mosaic)
     if missing:
         # Una baldosa que no llegó se rellena con la altura media del resto: un llano, no un precipicio.
         mosaic[np.isnan(mosaic)] = float(np.nanmean(mosaic))

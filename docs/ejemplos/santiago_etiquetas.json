@@ -1,5 +1,14 @@
 {
   "tags": {
-    "way/39611831": {"building:material": "brick"}
+    "way/39611831": {"building:material": "brick"},
+    "way/157450164": {"building:material": "concrete"},
+    "way/156380617": {"building:material": "brick", "building:colour": "#ad644a", "operator:short_name": "INACAP"},
+    "way/1017723124": {"building:facade:material": "metal", "building:facade:colour": "#b99146", "building:material": "concrete"},
+    "way/218199506": {"building:material": "concrete", "operator:short_name": "USM"},
+    "relation/8641055": {"floodlights:count": "4", "seats:colour": "#d1d3d3"},
+    "way/1152715018": {"covered": "yes"},
+    "way/36920839": {"building:colour": "#d2b87e", "building:facade:colour": "#398881", "roof:colour": "#aeaaa0"},
+    "way/25448975": {"building:colour": "#d8c7b2", "roof:colour": "#b1b2b4"},
+    "way/175940910": {"building": "church", "tower:height": "88.6", "entrance:direction": "90", "roof:shape": "flat", "building:architecture": "modern", "building:material": "concrete"}
   }
 }

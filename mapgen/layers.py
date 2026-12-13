@@ -48,14 +48,14 @@ def robust_union(geoms: list):
     return total
 
 
-def polygons_of(geom) -> list[Polygon]:
+def polygons_of(geom, min_area=0.05) -> list[Polygon]:
     if geom is None or geom.is_empty:
         return []
     if isinstance(geom, Polygon):
-        return [geom] if geom.area > 0.05 else []
+        return [geom] if geom.area > min_area else []
     out = []
     for g in getattr(geom, "geoms", []):
-        out.extend(polygons_of(g))
+        out.extend(polygons_of(g, min_area))
     return out
 
 
@@ -285,14 +285,52 @@ class FlatField:
         return np.full(np.broadcast(np.asarray(x), np.asarray(y)).shape, self.z)
 
 
-def drape(mesh: MeshBuilder, geom, hf: HeightField, bounds, cell: float, offset: float, uv_scale: float, color=None, kind: str | None = None):
+def _surface_parts(piece, hf, conform):
+    """En los taludes compartir los dos planos de cada celda con el terreno."""
+    if conform is None:
+        yield piece
+        return
+    x0, y0, x1, y1 = piece.bounds
+    i0 = max(0, math.floor((x0 - hf.x0) / hf.dx))
+    j0 = max(0, math.floor((y0 - hf.y0) / hf.dy))
+    i1 = min(hf.nx - 1, math.ceil((x1 - hf.x0) / hf.dx))
+    j1 = min(hf.ny - 1, math.ceil((y1 - hf.y0) / hf.dy))
+    if not conform[j0:j1 + 1, i0:i1 + 1].any():
+        yield piece
+        return
+    # Evitar cortes cuando la calzada ya es prácticamente plana.
+    grid = hf.heights[j0:j1 + 1, i0:i1 + 1]
+    if min(grid.shape) < 2:
+        yield piece
+        return
+    v, u = np.indices(grid.shape)
+    plane = grid[0, 0] + (grid[0, 1] - grid[0, 0]) * u + (grid[1, 0] - grid[0, 0]) * v
+    if np.ptp(grid - plane) <= 0.025:
+        yield piece
+        return
+    triangles = []
+    for j in range(j0, j1):
+        y = hf.y0 + j * hf.dy
+        for i in range(i0, i1):
+            x = hf.x0 + i * hf.dx
+            xx, yy = hf.x0 + (i + 1) * hf.dx, hf.y0 + (j + 1) * hf.dy
+            triangles.extend([[(x, y), (xx, y), (xx, yy)], [(x, y), (xx, yy), (x, yy)]])
+    if not piece.is_valid:
+        piece = shapely.make_valid(piece)
+    for cut in shapely.intersection(shapely.polygons(triangles), piece):
+        yield from polygons_of(cut, min_area=1e-8)
+
+
+def drape(mesh: MeshBuilder, geom, hf: HeightField, bounds, cell: float, offset: float, uv_scale: float, color=None,
+          kind: str | None = None, conform=None):
     """Apoya polígonos sobre el terreno, cortados para seguir su relieve. Con ``kind``, el color varía como ese suelo."""
-    for piece in split_by_grid(geom, bounds, cell):
-        verts, idx = triangulate(piece)
-        if not len(idx):
-            continue
-        z = hf.sample(verts[:, 0], verts[:, 1]) + offset
-        mesh.add(np.column_stack([verts, z]), UP, idx, verts / uv_scale, _vary(color, verts, kind))
+    for tile in split_by_grid(geom, bounds, cell):
+        for piece in _surface_parts(tile, hf, conform):
+            verts, idx = triangulate(piece)
+            if not len(idx):
+                continue
+            z = hf.sample(verts[:, 0], verts[:, 1]) + offset
+            mesh.add(np.column_stack([verts, z]), UP, idx, verts / uv_scale, _vary(color, verts, kind))
 
 
 def drape_soft(mesh: MeshBuilder, geom, hf: HeightField, bounds, cell: float, offset: float, uv_scale: float, color=None, kind: str | None = None,
@@ -321,7 +359,7 @@ def drape_soft(mesh: MeshBuilder, geom, hf: HeightField, bounds, cell: float, of
     for zone, core in zones:
         if avoid is not None and not avoid.is_empty:
             zone = zone.difference(avoid)
-        zone = shapely.clip_by_rect(zone, *bounds) if not zone.is_empty else zone
+        # split_by_grid ya recorta y repara las astillas degeneradas en el borde.
         for piece in split_by_grid(zone, bounds, cell):
             # Delaunay y no ``triangulate``: sus abanicos largos y finos se verían como cortes en el degradado.
             verts = shapely.get_coordinates([shapely.orient_polygons(t) for t in shapely.constrained_delaunay_triangles(shapely.segmentize(piece, spacing)).geoms]).reshape(-1, 4, 2)[:, :3].reshape(-1, 2)

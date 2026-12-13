@@ -126,3 +126,98 @@ def apply(hf: HeightField, features: list, rules: dict, keep_out=None) -> dict:
     hf.heights[:] = base - lowest + highest
     stats["max_change"] = float(max(lowest.max(), highest.max()))
     return stats
+
+
+def road_bench(hf: HeightField, features, rules, rail_index, protected=None):
+    """Atenúa el peralte espurio de avenidas sobre ladera cerca del tren.
+
+    El modelo de elevación mezcla calzada y talud. Difundir las alturas solo
+    dentro de la faja vial une los dos sentidos sin arrastrar la ladera.
+    La pendiente longitudinal por sí sola no activa la corrección.
+    """
+    from .streets import classify_way
+    from .terrain import _gaussian_blur, _slide
+
+    cell = max(hf.dx, hf.dy)
+    if rail_index is None or cell > 6 or min(hf.heights.shape) < 3:
+        return
+    roads = []
+    for f in features:
+        if f.kind != "road" or not isinstance(f.geom, LineString) or _skip(f.tags):
+            continue
+        if f.tags.get("highway") not in ("motorway", "trunk", "primary", "secondary"):
+            continue
+        if any(f.tags.get(k, "no") != "no" for k in ("cutting", "embankment", "incline")):
+            continue
+        way = classify_way(f, rules)
+        if way and way.width >= 6 and f.geom.length >= cell and len(rail_index.query(f.geom, predicate="dwithin", distance=220)):
+            roads.append((f.geom, way.width / 2))
+    if not roads:
+        return
+
+    lanes = np.zeros_like(hf.heights)
+    steep = np.zeros_like(lanes)
+    xs = hf.x0 + np.arange(hf.nx) * hf.dx
+    ys = hf.y0 + np.arange(hf.ny) * hf.dy
+    for line, half in roads:
+        x0, y0, x1, y1 = line.bounds
+        reach = half + cell * 2.5
+        i, end_i = np.searchsorted(xs, [x0 - reach, x1 + reach])
+        j, end_j = np.searchsorted(ys, [y0 - reach, y1 + reach])
+        if i == end_i or j == end_j:
+            continue
+        # Limitar la memoria para avenidas que cruzan todo un mapa en diagonal.
+        for start in range(j, end_j, 64):
+            gx, gy = np.meshgrid(xs[i:end_i], ys[start:min(start + 64, end_j)])
+            pts = shapely.points(gx, gy)
+            dist = shapely.distance(line, pts)
+            ix = np.where(dist < reach)
+            if not len(ix[0]):
+                continue
+            at = shapely.line_locate_point(line, pts[ix])
+            a = shapely.get_coordinates(shapely.line_interpolate_point(line, np.maximum(0, at - 3)))
+            b = shapely.get_coordinates(shapely.line_interpolate_point(line, at + 3))
+            dx, dy = ((b - a) / np.maximum(1e-6, np.linalg.norm(b - a, axis=1))[:, None]).T
+            x, y = shapely.get_coordinates(shapely.line_interpolate_point(line, at)).T
+            cross = abs(hf.sample(x - dy * half, y + dx * half) - hf.sample(x + dy * half, y - dx * half)) / (2 * half)
+            row, col = ix[0] + start, ix[1] + i
+            weight = np.clip((reach - dist[ix]) / (1.5 * cell), 0, 1)
+            lanes[row, col] = np.maximum(lanes[row, col], weight)
+            steep[row, col] = np.maximum(steep[row, col], np.clip((cross - 0.055) / 0.065, 0, 1))
+    if not steep.any():
+        return
+    y, x = np.where(lanes > 0)
+    points = shapely.points(xs[x], ys[y])
+    near = rail_index.query(points, predicate="dwithin", distance=220)[0]
+    keep = np.zeros(len(points), dtype=bool)
+    keep[near] = True
+    keep[rail_index.query(points, predicate="dwithin", distance=cell * 1.42)[0]] = False
+    if protected:
+        keep[shapely.STRtree(protected).query(points, predicate="intersects")[0]] = False
+    lanes[y[~keep], x[~keep]] = 0
+    # Promedio normalizado entre muestras de la misma faja. Un camino sin
+    # conexión al otro lado de una quebrada no participa en el promedio.
+    mask = (lanes >= 0.96).astype(float)
+    if not mask.any():
+        return
+    strength = _gaussian_blur(_slide(steep, 5, np.max), 1.3)
+    row, col = np.where(mask)
+    offsets = np.array([[0, 1], [1, 0], [-1, 0], [0, -1]])
+    yy = np.clip(row[:, None] + offsets[:, 0], 0, hf.ny - 1)
+    xx = np.clip(col[:, None] + offsets[:, 1], 0, hf.nx - 1)
+    ix = np.zeros(mask.shape, dtype=int)
+    ix[row, col] = np.arange(len(row))
+    adjacent = np.where(mask[yy, xx], ix[yy, xx], np.arange(len(row))[:, None])
+    source = hf.heights[row, col]
+    z = source
+    for _ in range(min(110, max(6, round(1100 / cell**2)))):
+        # En una ladera se prefiere desmontar la parte alta a elevar la carretera
+        # sobre el borde bajo. Acotar el relleno y el corte en ambas direcciones.
+        z = np.clip(z[adjacent].mean(axis=1), source - 8, source + 0.65)
+    delta = np.zeros_like(lanes)
+    delta[row, col] = z - source
+    # Desvanecer el desnivel hasta la primera fila fuera de la calzada.
+    border = (lanes > 0) & (mask == 0)
+    delta[border] = (_gaussian_blur(delta, 1) / np.maximum(0.05, _gaussian_blur(mask, 1)))[border]
+    hf.heights += lanes * strength * np.clip(delta, -8, 0.65)
+    return (strength > 0.12) & (lanes > 0)
