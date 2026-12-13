@@ -227,7 +227,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
     sea = unary_union(sea_polygons(features, area))
     # Una pieza puede ser dueña de un edificio que mira hacia los rieles de
     # otra. Conservar solo el índice de ejes antes de recortar el contexto.
-    facade_routes = frontages.routes(features) if opts.buildings and opts.facade_details and opts.landmarks else None
+    surface_routes = frontages.routes(features) if (opts.buildings and opts.facade_details and opts.landmarks) or (opts.roads and not opts.flat) else None
     if piece:
         # De un tramo solo importa su franja y un margen de contexto: el resto del cuadrado no se procesa.
         features = [f for f in features if piece.near(f.geom)]
@@ -438,6 +438,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
 
     say(0.08, "Descargando elevación")
     levels = None  # nivel de cada cuerpo de agua (ver ``mapgen.water``)
+    road_mask = None
     coast_stats: dict = {}
     if opts.flat:
         hf = flat_heightfield(-r, -r, n_cells + 1, n_cells + 1, step, step)
@@ -470,6 +471,11 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
         elif not sea.is_empty:
             gx, gy = np.meshgrid(-r + np.arange(n_cells + 1) * step, -r + np.arange(n_cells + 1) * step)
             hf.heights[shapely.contains_xy(sea, gx, gy)] = 0.0
+        if opts.roads and flatten and flatten.get("enabled", True) and flatten.get("road_bench", True) and surface_routes is not None:
+            avoid = [f.geom for f in features if f.kind in ("building", "water") and f.geom.area > 0]
+            if levels is not None:
+                avoid.extend(body["geom"] for body in levels.bodies)
+            road_mask = earthworks.road_bench(hf, features, rules, surface_routes, [sea, *avoid])
         elevation = piece.datum if piece else float(hf.sample(0.0, 0.0))
         hf.heights -= elevation  # el punto elegido queda en altura 0
         if levels is not None:
@@ -1074,7 +1080,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
         # Los detalles a escala del tren se concentran en las caras que dan al trazado.
         rail_faces = {}
         mall_parts = set()
-        if facade_routes is not None and icon_rules.get("enabled", True):
+        if opts.facade_details and opts.landmarks and surface_routes is not None and icon_rules.get("enabled", True):
             for i, rec in enumerate(records):
                 lm = rec.get("landmark")
                 poly = rec["poly"]
@@ -1088,7 +1094,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                     continue
                 if rec["min_height"] > 0 or rec.get("skip") or ("building:part" in tags and not part):
                     continue
-                faces = frontages.facing(poly, facade_routes, party_walls(i, poly))
+                faces = frontages.facing(poly, surface_routes, party_walls(i, poly), retail=not campus)
                 if faces:
                     rail_faces[i] = faces
                     if part:
@@ -2066,7 +2072,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
         sign_nodes = road_signage.fetch_signs(fetcher, *geo_box, proj) if opts.furniture and rules["signs"]["enabled"] and rules["signs"].get("osm", True) else []
         streets = build_streets(features, hf, area, rules, footprints, water_geom, drape_cell, urban, looks_unpaved if sat_refs else None,
                                 reserved=railways.corridor(tracks), holes=portal_plan.hole if portal_plan is not None else None,
-                                sign_nodes=sign_nodes)  # fmt: skip
+                                sign_nodes=sign_nodes, road_mask=road_mask)  # fmt: skip
         if sign_nodes:
             stats["traffic_sign_nodes"] = len(sign_nodes)
         stats["roads"] = streets.count
@@ -3074,7 +3080,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                 seat[members] = seat_tilted(xy[members], np.array([moving[i]["yaw"] for i in members]), prims)
                 for i in members:
                     v = moving[i]
-                    if v["z"] > seat[i, 0] + 0.5:
+                    if v["z"] > seat[i, 0] + 0.5 and traffic.on_deck(v, streets.spans):
                         # Sobre un tablero o su rampa: la altura del grafo, que sigue al puente y no al suelo de abajo.
                         seat[i] = (v["z"], v["grade"] * v["dx"], v["grade"] * v["dy"])
                 nodes.append(Node(f"Traffic_{key}", prims,

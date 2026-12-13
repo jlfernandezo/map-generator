@@ -1,7 +1,7 @@
 {
   "rails": {"cab_views": true, "cab_eye_m": 2.3},
   "tags": {
-    "way/128370180": {"building:architecture": "neo-gothic", "building:colour": "#baa889", "roof:shape": "hipped", "roof:colour": "#805a47"},
+    "way/128370180": {"tower:height": "23", "building:architecture": "neo-gothic", "building:colour": "#baa889", "roof:shape": "hipped", "roof:colour": "#805a47"},
     "way/1278343048": {"building:architecture": "neo-gothic", "roof:shape": "hipped", "roof:colour": "#805a47"},
     "relation/17542343": {"building:architecture": "neo-gothic", "roof:shape": "hipped", "roof:colour": "#805a47"}
   }

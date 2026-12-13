@@ -639,3 +639,14 @@ def cap(vehicles: list[dict], tile: float, per_tile: int, total: int) -> list[di
     if len(out) > total:
         out = sorted(out, key=rank)[: max(0, total)]
     return sorted(out, key=lambda v: (v["edge"], not v["forward"], v["lane"], v["s"]))
+
+
+def on_deck(vehicle, spans):
+    """La cota del eje puede superar a la de una pista en ladera sin que haya puente."""
+    if vehicle.get("bridge"):
+        return True
+    x, y = vehicle["x"], vehicle["y"]
+    for span in spans:
+        if span.kind == "road" and shapely.contains_xy(span.footprint(), x, y) and abs(span.height(x, y) - vehicle["z"]) < 0.5:
+            return True  # rampa sobre la prolongación de la calle a nivel
+    return False

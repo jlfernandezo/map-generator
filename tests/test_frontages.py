@@ -83,3 +83,24 @@ def test_two_storey_brick_screen_has_no_zero_area_triangles():
     points, _, _, _, indices = mesh.arrays()
     a, b, c = points[indices.reshape(-1, 3)].transpose(1, 0, 2)
     assert (np.linalg.norm(np.cross(b - a, c - a), axis=1) > 0).all()
+
+
+def test_tower_requires_explicit_height_and_only_one_face():
+    faces = frontages.facing(box(-30, 30, 30, 50), frontages.routes([track(0), track(80)]))
+    tags = {"building:architecture": "neo-gothic", "tower:height": "23"}
+    pieces = frontages.decorate(faces, tags, "institutional", 5, 19, False)
+    assert pieces.counts == {"campus_towers": 1, "campus_arcades": 2}
+    assert pieces.solid.arrays()[0][:, 2].max() == pytest.approx(28)
+    tags["tower:height"] = "200"
+    assert "campus_towers" not in frontages.decorate(faces, tags, "institutional", 5, 19, False).counts
+
+
+def test_segmented_retail_front_and_metal_screen():
+    tree = frontages.routes([track(0)])
+    poly = box(0, 30, 9, 60)
+    assert not frontages.facing(poly, tree)
+    bays = frontages.facing(poly, tree, retail=True)
+    assert frontages.decorate(bays, {}, "retail", 0, 10, True).counts == {"retail_bays": 1}
+    faces = frontages.facing(box(-30, 30, 30, 50), tree)
+    tags = {"building:facade:material": "metal", "building:facade:colour": "#cc9955"}
+    assert frontages.decorate(faces, tags, "concrete", 0, 18, False).counts == {"campus_louvres": 1}

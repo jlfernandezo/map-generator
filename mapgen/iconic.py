@@ -828,7 +828,7 @@ def helipad(mesh: MeshBuilder, centre, z: float, radius: float) -> None:
 # --------------------------------------------------------------------------------- centros comerciales
 
 
-def _mall_fronts(p, ring, ref, top):
+def _mall_fronts(p, ring, ref, top, tint):
     """Paneles ciegos sobre la vitrina, con juntas verticales y cornisa continua."""
     from .layers import add_oriented_box
 
@@ -844,18 +844,18 @@ def _mall_fronts(p, ring, ref, top):
         for i in range(n):
             c = a + axis * width * (i + 0.5) + out * 0.16
             add_oriented_box(p.solid, c, axis, width / 2 - 0.12, 0.22, ref + 5.2, top - 0.25,
-                             STEEL * (0.84 if i % 4 == 0 else 1.18), bottom=True)
+                             (STEEL if tint is None else tint) * (0.84 if i % 4 == 0 else 1.18), bottom=True)
         add_oriented_box(p.trim, mid + out * 0.38, axis, length / 2, 0.55, top - 0.35, top + 0.32, DARK * 1.7, bottom=True)
         add_oriented_box(p.trim, mid + out * 0.38, axis, length / 2, 0.55, ref + 4.8, ref + 5.15, STEEL, bottom=True)
         p.count("mall_fronts")
 
 
-def mall(poly: Polygon, ref: float, top: float, road_point, seed: int, skylights: bool = True) -> Pieces:
+def mall(poly: Polygon, ref: float, top: float, road_point, seed: int, skylights: bool = True, tint=None) -> Pieces:
     """Marquesina con acceso vidriado en el muro que da a la calle, claraboyas en el techo y bolardos."""
     p = Pieces()
     ring = np.asarray(shapely.geometry.polygon.orient(poly, 1.0).exterior.coords)
     if poly.area >= 6000 and 7 <= top - ref <= 32:
-        _mall_fronts(p, ring, ref, top)
+        _mall_fronts(p, ring, ref, top, tint)
     best = None
     target = np.asarray(road_point, dtype=float) if road_point is not None else None
     for a, b in zip(ring[:-1], ring[1:]):
@@ -1283,7 +1283,7 @@ def decorate(kind_: str, poly: Polygon, ref: float, eave: float, top: float, tag
         return skyscraper_crown(poly, ref, top, seed, family, total_height, night)
     if kind_ == "mall":
         parked = rooftop_parking(tags)
-        p = mall(poly, ref, top, road_point, seed, skylights=not parked)
+        p = mall(poly, ref, top, road_point, seed, skylights=not parked, tint=parse_colour(tags.get("building:colour")))
         if parked:
             roof_parking(p, poly, top)
         return p
