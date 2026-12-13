@@ -225,6 +225,9 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
         rules["country"] = country  # estilos de pintura y señales del país
     features = parse_osm(osm, proj)
     sea = unary_union(sea_polygons(features, area))
+    # Una pieza puede ser dueña de un edificio que mira hacia los rieles de
+    # otra. Conservar solo el índice de ejes antes de recortar el contexto.
+    facade_routes = frontages.routes(features) if opts.buildings and opts.facade_details and opts.landmarks else None
     if piece:
         # De un tramo solo importa su franja y un margen de contexto: el resto del cuadrado no se procesa.
         features = [f for f in features if piece.near(f.geom)]
@@ -1071,8 +1074,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
         # Los detalles a escala del tren se concentran en las caras que dan al trazado.
         rail_faces = {}
         mall_parts = set()
-        if track_tree is not None and opts.facade_details and opts.landmarks and icon_rules.get("enabled", True):
-            lines = frontages.routes(features)
+        if facade_routes is not None and icon_rules.get("enabled", True):
             for i, rec in enumerate(records):
                 lm = rec.get("landmark")
                 poly = rec["poly"]
@@ -1086,7 +1088,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                     continue
                 if rec["min_height"] > 0 or rec.get("skip") or ("building:part" in tags and not part):
                     continue
-                faces = frontages.facing(poly, lines, party_walls(i, poly))
+                faces = frontages.facing(poly, facade_routes, party_walls(i, poly))
                 if faces:
                     rail_faces[i] = faces
                     if part:

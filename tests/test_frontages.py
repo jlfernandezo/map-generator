@@ -65,6 +65,17 @@ def test_identify_buildings_on_both_sides_without_logos(tmp_path, monkeypatch):
     assert details["campus_screens"] == 1 and details["institution_signs"] == 1
     assert details["mall_glazing"] >= 2 and details["mall_signs"] >= 2
 
+    # El tramo norte se queda con el mall. Su vía está al sur del recorte.
+    from mapgen.corridor import Piece
+
+    region = box(-145, 12, 145, 145)
+    opts.piece = Piece(name="north", origin=(LAT, LON), offset=(0, 0), datum=0, clip=region,
+                       cell=region, strip=region, margin=1, lod=False)
+    partial = scene.generate(opts)["stats"]
+    assert partial["rail_m"] == 0
+    assert partial["building_details"]["mall_glazing"] == details["mall_glazing"]
+    assert partial["building_details"]["mall_signs"] == details["mall_signs"]
+
 
 def test_two_storey_brick_screen_has_no_zero_area_triangles():
     faces = frontages.facing(box(-30, 30, 30, 50), frontages.routes([track(0)]))
