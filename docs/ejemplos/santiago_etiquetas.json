@@ -2,7 +2,9 @@
   "tags": {
     "way/39611831": {"building:material": "brick"},
     "way/157450164": {"building:material": "concrete"},
-    "way/156380617": {"building:material": "brick", "building:colour": "#ad644a"},
+    "way/156380617": {"building:material": "brick", "building:colour": "#ad644a", "operator:short_name": "INACAP"},
+    "way/1017723124": {"building:material": "concrete"},
+    "way/218199506": {"building:material": "concrete", "operator:short_name": "USM"},
     "relation/8641055": {"floodlights:count": "4", "seats:colour": "#d1d3d3"},
     "way/1152715018": {"covered": "yes"},
     "way/36920839": {"building:colour": "#e3ded2", "roof:colour": "#aeaaa0"},
