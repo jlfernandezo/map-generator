@@ -75,7 +75,7 @@ func _ready() -> void:
 	_visual = OptionButton.new()
 	for item in ["Bajo", "Medio", "Alto", "Ultra"]:
 		_visual.add_item(item)
-	_visual.select(2)
+	_visual.select(1)
 	_row("Detalle visual", _visual)
 	_traffic = _check("Tráfico", false)
 	_parked = _check("Autos estacionados", false)

@@ -1,6 +1,6 @@
 # Vehículos, agua y puertos
 
-La web y el panel de Godot abren en **Alto**. Activa **Tráfico** o **Autos estacionados** para poblar las calles. La CLI conserva las reglas anteriores si se omite `--visual`. Los modelos de `--models` siguen teniendo prioridad.
+La web y el panel de Godot abren en **Medio**, que genera lo mismo que la CLI sin `--visual`. Alto y Ultra suman detalle y peso: en un puerto de 450 m de radio, el GLB crece cerca de un 12 % y un 17 %, y los autos tienen hasta siete veces más triángulos. Activa **Tráfico** o **Autos estacionados** para poblar las calles. La CLI conserva las reglas anteriores si se omite `--visual`. Los modelos de `--models` siguen teniendo prioridad.
 
 | Perfil | Autos | Agua y puerto |
 | --- | --- | --- |
