@@ -49,6 +49,8 @@ Cada celda indica bytes del GLB y triángulos con copias, incluidos ambos nivele
 | Valparaíso | 37 779 408 / 594 950 | 37 656 140 / 590 286 |
 | Zermatt | 35 261 540 / 809 873 | 35 261 540 / 809 873 |
 
+La fila de El Cairo se midió con la corrección del terreno por plano de calles, que ahora viene apagada por omisión (`terrain.flatten.street_plane`): junto a cerros reales también los hundía. Apagada, El Cairo conserva su relieve anterior.
+
 ## Agua en Godot
 
 Actualiza la carpeta completa `docs/godot/addons/mapgen`, activa el complemento y reimporta los GLB. Alto y Ultra usan franjas de 14 m con color por vértice y ondas sincronizadas entre tipos de agua quieta. Forward+ agrega Fresnel, opacidad por profundidad y espuma de contacto. Mobile y Compatibility usan opacidad fija de 0,9 sin leer la profundidad. El agua se dibuja con prioridad 0 y el suelo blando con −1. Sin niveles de agua (`--no-level-water`) se conserva el material estándar. El visor web pausa las ondas al ocultarse, con movimiento reducido o con `?hq=0`.

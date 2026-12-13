@@ -49,6 +49,8 @@ Each cell gives GLB bytes and triangles including copies and both levels of deta
 | Valparaíso | 37 779 408 / 594 950 | 37 656 140 / 590 286 |
 | Zermatt | 35 261 540 / 809 873 | 35 261 540 / 809 873 |
 
+The Cairo row was measured with the street-plane terrain correction, which is now off by default (`terrain.flatten.street_plane`): next to real hills it also lowered the hills. With it off, Cairo keeps its previous relief.
+
 ## Water in Godot
 
 Update the entire `docs/godot/addons/mapgen` directory, enable the plugin and reimport the GLBs. High and Ultra use 14 m bands of vertex colour and synchronised waves between types of level water. Forward+ adds Fresnel, depth-based opacity and contact foam. Mobile and Compatibility use fixed 0.9 opacity without sampling depth. Water renders at priority 0 and soft ground at −1. Disabling water levels (`--no-level-water`) keeps the standard material. The web viewer pauses waves when hidden, with reduced motion or with `?hq=0`.

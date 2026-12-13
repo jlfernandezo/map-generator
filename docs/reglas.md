@@ -118,6 +118,7 @@ dentro de 200 m. Una ladera sostenida no se toca, por empinada que sea, porque n
 | `max_slope_deg` | Pendiente máxima de un lomo falso | 5° |
 | `remove_dips` | Aplanar también los hoyos | sí |
 | `use_buildings` | Un lomo que no supera la altura de los edificios que tiene encima es falso, aunque pase la pendiente | sí |
+| `street_plane` | Ajustar un plano a las calles de pendiente estable y rebajar lo construido que sobresale de él. Experimental: donde un plan plano colinda con cerros, también hunde los cerros (en el puerto de Valparaíso bajaba la altura media de 14 m a 0 m) | no |
 
 Cada lomo se juzga entero, por su punto más alto: un cerro real no queda «mordido» en la base.
 Desde la línea de comandos: `--flatten-window`, `--flatten-slope` y `--no-flatten`.
