@@ -508,6 +508,31 @@ def _odd_plan_church(poly: Polygon, ref: float, top: float, family: str | None, 
     return p
 
 
+def _tapered_belfry(p, spot, along, normal, half, ref, top, total):
+    """Campanario moderno con aletas de hormigón y una vidriera vertical."""
+    cross_h = min(6.0, total * 0.07)
+    crown = ref + total - cross_h
+    for sign in (-1, 1):
+        # La base se abre sobre la nave y la sección se estrecha hasta la cruz.
+        last = None
+        for z, width in [(ref, 2.2), (top, 2.2), (top + 0.4 * (crown - top), 1.35), (crown, 0.75)]:
+            outer = spot + along * sign * width * half
+            inner = spot + along * sign * width * half * 0.52
+            layer = [[*(q + normal * d * half), z] for q, d in ((outer, 1), (inner, 1), (inner, -1), (outer, -1))]
+            if last:
+                for j in range(4):
+                    quad(p.solid, [last[j-1], last[j], layer[j], layer[j-1]], CONCRETE, both=True)
+                quad(p.glass, [last[1], layer[1], layer[2], last[2]], DARK, both=True)
+                for side in (-1, 1):
+                    inset = normal * half * 0.82 * side
+                    quad(p.glass, [[*(spot + inset), last[0][2]], [*(last_inner + inset), last[0][2]],
+                                   [*(inner + inset), z], [*(spot + inset), z]], [0.12, 0.24, 0.32], both=True)
+            last, last_inner = layer, inner
+        quad(p.solid, last, CONCRETE, both=True)
+    cross(p.metal, spot, crown, cross_h, DARK * 2.2, axis=along)
+    p.count("bell_towers")
+
+
 def church(poly: Polygon, ref: float, eave: float, top: float, family: str | None, tags: dict, colour, orthodox: bool,
            road_point=None, total_height: float | None = None, night_glass=None, towers_in_osm: bool = False) -> Pieces:  # fmt: skip
     """Campanario(s), cúpula del crucero, portal y rosetón de una iglesia sin partes en OSM.
@@ -521,6 +546,14 @@ def church(poly: Polygon, ref: float, eave: float, top: float, family: str | Non
     if round_ or poly.area / max(1.0, poly.minimum_rotated_rectangle.area) < 0.55:
         return _odd_plan_church(poly, ref, top, family, tags, road_point, total_height, towers_in_osm)
     front = front_sign(poly, road_point)
+    if family == "modern" and not towers_in_osm and total_height and total_height > 2.5 * (top - ref) and hs > 12:
+        direction = parse_length(tags.get("entrance:direction"))
+        if direction is not None:
+            angle = math.radians(direction)
+            front = 1 if np.dot(la, [math.sin(angle), math.cos(angle)]) >= 0 else -1
+        half = min(7.5, 0.23 * hs)
+        _tapered_belfry(p, c + la * front * (hl - half), sa, la * front, half, ref, top, total_height)
+        return p
     roof_colour = roof_tint(tags) if roof_tint(tags) is not None else parse_colour(tags.get("roof:colour") or tags.get("roof:color"))
     if roof_colour is None:
         roof_colour = COPPER if family == "baroque" else GOLD * 0.9 if orthodox else SLATE if family in ("gothic", None, "romanesque") else colour * 0.75
@@ -795,10 +828,34 @@ def helipad(mesh: MeshBuilder, centre, z: float, radius: float) -> None:
 # --------------------------------------------------------------------------------- centros comerciales
 
 
+def _mall_fronts(p, ring, ref, top):
+    """Paneles ciegos sobre la vitrina, con juntas verticales y cornisa continua."""
+    from .layers import add_oriented_box
+
+    for a, b in zip(ring[:-1], ring[1:]):
+        length = np.linalg.norm(b - a)
+        if length < 32:
+            continue
+        axis = (b - a) / length
+        out = np.array([axis[1], -axis[0]])
+        mid = (a + b) / 2
+        n = max(2, round(length / 14))
+        width = length / n
+        for i in range(n):
+            c = a + axis * width * (i + 0.5) + out * 0.16
+            add_oriented_box(p.solid, c, axis, width / 2 - 0.12, 0.22, ref + 5.2, top - 0.25,
+                             STEEL * (0.84 if i % 4 == 0 else 1.18), bottom=True)
+        add_oriented_box(p.trim, mid + out * 0.38, axis, length / 2, 0.55, top - 0.35, top + 0.32, DARK * 1.7, bottom=True)
+        add_oriented_box(p.trim, mid + out * 0.38, axis, length / 2, 0.55, ref + 4.8, ref + 5.15, STEEL, bottom=True)
+        p.count("mall_fronts")
+
+
 def mall(poly: Polygon, ref: float, top: float, road_point, seed: int, skylights: bool = True) -> Pieces:
     """Marquesina con acceso vidriado en el muro que da a la calle, claraboyas en el techo y bolardos."""
     p = Pieces()
     ring = np.asarray(shapely.geometry.polygon.orient(poly, 1.0).exterior.coords)
+    if poly.area >= 6000 and 7 <= top - ref <= 32:
+        _mall_fronts(p, ring, ref, top)
     best = None
     target = np.asarray(road_point, dtype=float) if road_point is not None else None
     for a, b in zip(ring[:-1], ring[1:]):
@@ -907,6 +964,9 @@ def stand_height(poly: Polygon) -> float:
 
 def floodlight_count(tags: dict, stands_area: float) -> int:
     """Cuántas torres de iluminación: según ``capacity`` si OSM la trae, si no por el tamaño de las graderías."""
+    count = str(tags.get("floodlights:count", ""))
+    if count in ("4", "6", "8"):
+        return int(count)
     try:
         capacity = float(str(tags.get("capacity", "")).replace(".", "").replace(",", "").split()[0])
     except (ValueError, IndexError):
@@ -916,7 +976,71 @@ def floodlight_count(tags: dict, stands_area: float) -> int:
     return 8 if stands_area >= 20000 else 6 if stands_area >= 9000 else 4
 
 
-def stadium(poly: Polygon, ref: float, top: float, tags: dict, pitch_edge=None, seats=None, lights: bool = True) -> Pieces:
+def _terraces(mesh, poly, z_low, rise, seat):
+    """Huellas y contrahuellas concéntricas si desde el centro se ven ambos bordes."""
+    if len(poly.interiors) != 1:
+        return False
+    field = Polygon(poly.interiors[0])
+    centre = np.array(field.centroid.coords[0])
+    if not field.contains(field.centroid):
+        return False
+    edges = (poly.interiors[0], poly.exterior)
+    # Conservar las esquinas: un muestreo angular uniforme recorta los vértices.
+    offsets = np.vstack([np.asarray(edge.coords)[:-1] for edge in edges]) - centre
+    angles = np.unique(np.r_[np.arctan2(offsets[:, 1], offsets[:, 0]), np.linspace(-np.pi, np.pi, 97)[:-1]])
+    if len(angles) > 360:
+        return False
+    ends = centre + poly.length * np.column_stack([np.cos(angles), np.sin(angles)])
+    rays = shapely.linestrings(np.stack([np.broadcast_to(centre, ends.shape), ends], axis=1))
+    hits = [shapely.intersection(rays, edge) for edge in edges]
+    if not all(np.all(shapely.get_type_id(h) == 0) and not shapely.is_empty(h).any() for h in hits):
+        return False
+    inner, outer = (shapely.get_coordinates(h) for h in hits)
+    rows = int(np.clip(rise / 0.55, 4, min(40, 6400 // len(angles))))
+    aisle = np.mod(angles + np.pi, np.pi / 8) < 0.035
+
+    def strip(a, b, colour):
+        points = np.stack([a, b, np.roll(b, -1, axis=0), np.roll(a, -1, axis=0)], axis=1)
+        normals = np.cross(b - a, points[:, 3] - a)
+        normals /= np.maximum(np.linalg.norm(normals, axis=1, keepdims=True), 1e-9)
+        idx = np.arange(len(a))[:, None] * 4 + [0, 1, 2, 0, 2, 3]
+        mesh.add(points, np.repeat(normals, 4, axis=0), idx, None, np.repeat(colour, 4, axis=0))
+
+    step = np.column_stack([inner, np.full(len(inner), z_low)])
+    for i in range(1, rows + 1):
+        at = inner + (outer - inner) * (i / rows)
+        tread = np.column_stack([at, step[:, 2]])
+        next_step = np.column_stack([at, np.full(len(inner), z_low + rise * i / rows)])
+        colour = np.where((aisle | (i % 10 == 0))[:, None], CONCRETE * 0.62, seat)
+        strip(step, tread, colour)
+        strip(tread, next_step, colour * 0.62)
+        step = next_step
+    return True
+
+
+def _stadium_gates(p, poly, ref, top):
+    """Marcos de acceso y costillas de hormigón en los paños exteriores largos."""
+    from .layers import add_oriented_box
+
+    ring = np.asarray(shapely.geometry.polygon.orient(poly, 1.0).exterior.coords)
+    for a, b in zip(ring[:-1], ring[1:]):
+        length = float(np.linalg.norm(b - a))
+        if length < 8:
+            continue
+        axis = (b - a) / length
+        normal = np.array([axis[1], -axis[0]])
+        count = max(1, round(length / 14))
+        for i in range(count):
+            front = a + axis * (i + 0.5) * length / count + normal * 0.12
+            for sign in (-1, 1):
+                add_oriented_box(p.solid, front + axis * 2.9 * sign, axis, 0.35, 0.48, ref - 0.3, top, CONCRETE)
+            left, right = front - axis * 2.6, front + axis * 2.6
+            z = min(top, ref + 3.8)
+            quad(p.solid, [[*left, ref], [*right, ref], [*right, z], [*left, z]], DARK)
+            add_oriented_box(p.solid, front, axis, 3.25, 0.75, z, z + 0.5, CONCRETE * 0.8, bottom=True)
+
+
+def stadium(poly: Polygon, ref: float, top: float, tags: dict, pitch_edge=None, seats=None, lights: bool = True, details=None) -> Pieces:
     """Graderías: el techo del edificio se reemplaza por peldaños que suben desde la cancha hasta el borde de afuera.
 
     El borde bajo es el hueco del anillo (la cancha) o, en una tribuna suelta, ``pitch_edge`` (el borde de la cancha
@@ -937,26 +1061,31 @@ def stadium(poly: Polygon, ref: float, top: float, tags: dict, pitch_edge=None, 
         far = max(low.distance(Point(c)) for c in outer.coords)
     rows = max(3, int(rise / 0.45))
     cell = float(np.clip(math.sqrt(poly.area) / 40.0, 1.0, 3.0))
-    for piece in split_by_grid(poly, poly.bounds, cell):
-        verts, idx = triangulate(piece)
-        if not len(idx):
-            continue
-        pts = shapely.points(verts)
-        d_in = shapely.distance(pts, low)
-        if poly.interiors:
-            t = d_in / np.maximum(d_in + shapely.distance(pts, outer), 1e-6)
-        else:
-            t = np.clip(d_in / max(far, 1e-6), 0.0, 1.0)
-        z = z_low + rise * t
-        pos = np.column_stack([verts, z])[np.asarray(idx).reshape(-1)]
-        tri = pos.reshape(-1, 3, 3)
-        normal = np.cross(tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0])
-        normal /= np.maximum(1e-9, np.linalg.norm(normal, axis=1, keepdims=True))
-        normal[normal[:, 2] < 0] *= -1
-        band = np.floor(np.clip((tri[:, :, 2].mean(axis=1) - z_low) / rise, 0, 0.999) * rows).astype(int)
-        tone = np.where((band % 2 == 0)[:, None], seat, seat * 0.72)
-        tone[band % 6 == 5] = CONCRETE * 0.9  # pasillo cada tantas filas
-        p.solid.add(pos, np.repeat(normal, 3, axis=0), np.arange(len(pos)), None, np.repeat(tone, 3, axis=0))
+    if poly.interiors:
+        _stadium_gates(p, poly, ref, top)
+    if _terraces(p.solid, poly, z_low, rise, seat):
+        p.count("stepped_rows")
+    else:
+        for piece in split_by_grid(poly, poly.bounds, cell):
+            verts, idx = triangulate(piece)
+            if not len(idx):
+                continue
+            pts = shapely.points(verts)
+            d_in = shapely.distance(pts, low)
+            if poly.interiors:
+                t = d_in / np.maximum(d_in + shapely.distance(pts, outer), 1e-6)
+            else:
+                t = np.clip(d_in / max(far, 1e-6), 0.0, 1.0)
+            z = z_low + rise * t
+            pos = np.column_stack([verts, z])[np.asarray(idx).reshape(-1)]
+            tri = pos.reshape(-1, 3, 3)
+            normal = np.cross(tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0])
+            normal /= np.maximum(1e-9, np.linalg.norm(normal, axis=1, keepdims=True))
+            normal[normal[:, 2] < 0] *= -1
+            band = np.floor(np.clip((tri[:, :, 2].mean(axis=1) - z_low) / rise, 0, 0.999) * rows).astype(int)
+            tone = np.where((band % 2 == 0)[:, None], seat, seat * 0.72)
+            tone[band % 6 == 5] = CONCRETE * 0.9  # pasillo cada tantas filas
+            p.solid.add(pos, np.repeat(normal, 3, axis=0), np.arange(len(pos)), None, np.repeat(tone, 3, axis=0))
     p.count("stands")
     # Muro bajo hacia la cancha.
     for line in getattr(low, "geoms", [low]):
@@ -974,13 +1103,25 @@ def stadium(poly: Polygon, ref: float, top: float, tags: dict, pitch_edge=None, 
             if np.dot(np.cross(np.subtract(corners[1], corners[0]), np.subtract(corners[3], corners[0]))[:2], normal) < 0:
                 corners = [corners[1], corners[0], corners[3], corners[2]]
             quad(p.solid, corners, CONCRETE * 0.85)
+    if details and details.apron is not None:
+        apron = details.apron
+        verts, idx = triangulate(apron)
+        if len(idx):
+            p.solid.add(np.column_stack([verts, np.full(len(verts), ref + 0.35)]), UP, idx, None, CONCRETE)
+            edge = np.asarray(apron.exterior.coords)
+            for a, b in zip(edge, edge[1:]):
+                quad(p.solid, [[*a, ref - 0.5], [*b, ref - 0.5], [*b, ref + 0.35], [*a, ref + 0.35]], CONCRETE, both=True)
+            p.count("aprons")
     # Techo sobre las graderías si OSM dice que están cubiertas (todas, o solo las de los costados largos).
     covered = str(tags.get("covered", "")).lower()
-    if covered in ("yes", "partial") and poly.interiors:
+    sector = details.canopy if details else None
+    if (covered in ("yes", "partial") or sector is not None) and poly.interiors:
         field_ = shapely.Polygon(poly.interiors[0])
         depth = poly.area / max(outer.length, 1e-6)
         canopy = poly.difference(field_.buffer(depth * 0.35))
-        if covered == "partial":
+        if sector is not None:
+            canopy = canopy.intersection(sector)
+        elif covered == "partial":
             rect = np.asarray(field_.minimum_rotated_rectangle.exterior.coords)[:4]
             sides = sorted(((rect[k], rect[(k + 1) % 4]) for k in range(4)), key=lambda e: -np.linalg.norm(e[1] - e[0]))
             a, b = sides[0]

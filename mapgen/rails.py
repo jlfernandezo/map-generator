@@ -344,6 +344,13 @@ def roofed(tags: dict) -> bool:
     return any(str(tags.get(key, "")).lower() in ("yes", "partial", "roof", "full") for key in ("covered", "shelter", "roof"))
 
 
+def elevated_platform(track, tags):
+    """Andén de metro en viaducto. Las declaraciones negativas prevalecen."""
+    return (track is not None and track.kind in ("subway", "light_rail") and (track.bridge or track.elevated)
+            and tags.get("railway") == "platform" and tags.get("location") != "surface"
+            and not any(tags.get(key) == "no" for key in ("covered", "shelter", "roof")))
+
+
 def canopy(mesh: MeshBuilder, poly: Polygon, top, cell: float, bounds, colour=(0.62, 0.64, 0.66)) -> int:
     """Techo plano sobre un andén, sobre postes por su eje largo. Devuelve los postes puestos."""
     roof = poly.buffer(-0.35, join_style="mitre")
@@ -648,7 +655,8 @@ def build(tracks: list[Track], features: list[Feature], hf: HeightField, area, r
         else:
             top = lambda x, y, h=rise: hf.sample(x, y) + BASE + h
         bottom = lambda x, y, top=top: np.maximum(hf.sample(x, y) - 0.2, top(x, y) - 1.6)
-        if not carriage.is_empty:
+        elevated = nearest is not None and (nearest.bridge or nearest.elevated)
+        if not elevated and not carriage.is_empty:
             geom = geom.difference(carriage)
         for poly in layers.polygons_of(geom):
             for piece in layers.split_by_grid(poly, bounds, cell):
@@ -658,7 +666,7 @@ def build(tracks: list[Track], features: list[Feature], hf: HeightField, area, r
             _walls(platform_mesh, poly, top, bottom, cell, [0.74, 0.74, 0.74])
             drawn.append(poly)
             out.platform_spots.append((poly, top, tags))
-            if rule.get("platform_roofs", True) and roofed(tags) and not (roofs is not None and roofs.intersection(poly).area > 0.5 * poly.area):
+            if rule.get("platform_roofs", True) and (roofed(tags) or elevated_platform(nearest, tags)) and not (roofs is not None and roofs.intersection(poly).area > 0.5 * poly.area):
                 out.canopy_posts += canopy(canopy_mesh, poly, top, cell, bounds)
                 out.canopies += 1
             if edge_colour is None or nearest is None:

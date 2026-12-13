@@ -21,7 +21,7 @@ from shapely.ops import nearest_points, unary_union
 from . import extras as city_extras, footprints as ml_footprints
 from . import catalog as material_catalog
 from . import barriers, climate, facade_types, facades, frontyards, ground, iconic, landmarks, layers, lod, photos, props, textures
-from . import wallcolour
+from . import typology, wallcolour
 from . import luminaires
 from . import boats, brands, colliders, curbside, pedestrians, places, portals as tunnel_portals, roadgraph, stations, streetlife, traffic, trees, vehicle_boxes
 from . import vehicles, waterscape
@@ -267,7 +267,14 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
 
     # ---- lista de edificios: se necesita antes del relieve, para reconocer lomos falsos
     records = []
-    kept_features = layers.filter_building_parts(features)
+    icon_rules = rules["buildings"].get("iconic", {})
+    building_features, bowls = features, {}
+    if opts.buildings and opts.landmarks and icon_rules.get("enabled", True) and icon_rules.get("stadiums", True):
+        building_features, bowls = typology.stadiums(features)
+    kept_features = layers.filter_building_parts(building_features)
+    repeated = set()
+    if opts.buildings and opts.landmarks:
+        kept_features, repeated = typology.classify(kept_features, features)
     # Una parte chica (menos de 4 m²) se queda solo si sostiene otra: un pilar bajo el remate de un minarete.
     # Los pináculos sueltos de un techo gótico no sostienen nada y se descartan como antes.
     tiny = [f for f in kept_features if "building:part" in f.tags and f.geom.area < 4.0]
@@ -358,7 +365,6 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                     if records[int(i)]["poly"].area <= city_extras.PEDESTAL_MAX_AREA:
                         records[int(i)]["pedestal"] = f.osm_id
     # ---- edificios icónicos: qué son y, en las torres altas, sus retranqueos
-    icon_rules = rules["buildings"].get("iconic", {})
     if opts.buildings and opts.landmarks and icon_rules.get("enabled", True) and records:
         wanted = {"church": "temples", "orthodox": "temples", "mosque": "temples", "synagogue": "temples", "east_asian": "temples",
                   "pagoda": "temples", "hindu": "temples", "skyscraper": "skyscrapers", "mall": "malls", "market": "malls", "stadium": "stadiums", "arch": "arches"}  # fmt: skip
@@ -376,12 +382,14 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             k = iconic.kind(merged, lm.category if lm is not None else None, rec["height"], rec["poly"].area, country)
             if k is None or not icon_rules.get(wanted[k], True):
                 continue
-            if lm is not None:
+            if lm is not None and k != "stadium":
                 if id(lm) in seen_marks:
                     continue  # un edificio partido en varias plantas lleva sus torres una sola vez
                 seen_marks.add(id(lm))
             family = iconic.style_family(merged, lm.styles if lm is not None else (), lm.year if lm is not None else None)
             rec.update(iconic=k, family=family, total_height=lm.height if lm is not None else None)
+            if k == "church" and tags.get("tower:height"):
+                rec["total_height"] = layers.parse_length(tags["tower:height"]) or rec["total_height"]
             if part_tree is not None and k in ("church", "orthodox", "mosque"):
                 near = part_tree.query(rec["poly"].buffer(3.0))
                 rec["towers_in_osm"] = iconic.tall_parts_near(rec["poly"], rec["height"], [part_recs[int(i)] for i in near])
@@ -1434,7 +1442,9 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                     colour = weathering.fade(colour, wear)
             home = chunk_at(poly.centroid.x, poly.centroid.y)
             if rec.get("iconic") == "stadium":
-                pieces = iconic.stadium(poly, ref, top, (lm.tags if lm is not None and lm.tags else feat.tags), rec.get("pitch_edge"))
+                stadium_tags = {**(lm.tags if lm and lm.tags else {}), **feat.tags}
+                bowl = bowls.get(id(feat)) if poly.interiors else None
+                pieces = iconic.stadium(poly, ref, top, stadium_tags, rec.get("pitch_edge"), details=bowl)
                 if pieces.counts:  # las graderías reemplazan al techo; el muro de afuera es hormigón sin ventanas
                     style = "industrial"
                     _, bay_width, level_height, _, _ = textures.FACADE_STYLES[style]
@@ -1493,6 +1503,8 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             if opts.facade_details and not lm and style in facades.VARIANTS:
                 # Variante según tipo, pisos, año y fotos de calle (ver mapgen.facade_types).
                 variant = facade_types.pick_variant(style, feat.tags, height, floors_here, feat.osm_id, photo)
+                if id(feat) in repeated and style == "residential" and not photo:
+                    variant = facades.SOCIAL_VARIANT
                 if photo and photo.get("window_ratio") is not None and style == "residential":
                     details["windows_from_photos"] = details.get("windows_from_photos", 0) + 1
                 kinds = details.setdefault("facade_types", {})
