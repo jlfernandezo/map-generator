@@ -52,6 +52,11 @@ func _import_node(_state: GLTFState, _gltf_node: GLTFNode, json: Dictionary, nod
 func _import_post(state: GLTFState, root: Node) -> Error:
 	var pending := _pending.duplicate()
 	_pending.clear()
+	# Los suelos que se funden se dibujan antes que las sombras de contacto y los charcos de luz, que van encima: entre
+	# transparentes Godot ordena por distancia al centro de cada nodo, y al mover la cámara el suelo los taparía a ratos.
+	for material in state.get_materials():
+		if material is BaseMaterial3D and material.resource_name.begins_with("Ground_") and material.resource_name.ends_with("_soft"):
+			material.render_priority = -1
 	var by_name := {}
 	for found in root.find_children("*", "", true, false):
 		if found is ImporterMeshInstance3D or found is MeshInstance3D:

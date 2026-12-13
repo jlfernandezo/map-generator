@@ -263,7 +263,8 @@ def tree_broadleaf(seed: int, height: float = 9.0, form: str = "round") -> Model
     for _ in range(shell):  # la cáscara de la copa
         d = _unit(rng.normal(0, 1, 3))
         d[2] = d[2] * 0.9 + 0.1
-        leaf_cluster(cards, crown_c + d * crown_r * rng.uniform(0.72, 0.98), size * rng.uniform(0.8, 1.2), crown_c, crown_r, rng, tint * rng.uniform(0.9, 1.1))
+        leaf_cluster(cards, crown_c + d * crown_r * rng.uniform(0.72, 0.98), size * rng.uniform(0.8, 1.2), crown_c, crown_r, rng,
+                     tint * rng.uniform(0.78, 1.1) * np.array([rng.uniform(0.9, 1.15), 1.0, rng.uniform(0.85, 1.05)]))  # unas ramas más amarillas, otras más oscuras
     return {"leaves": leaves, "bark": bark, "cards": cards}
 
 

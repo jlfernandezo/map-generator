@@ -4,8 +4,8 @@
 deja manchas planas de un solo tono con bordes rectos. Este módulo agrega, con reglas que valen en cualquier lugar
 y sin texturas nuevas (solo los materiales ``Ground_*`` que ya existen, color por vértice y máscaras de ruido):
 
-* **Bordes graduales e irregulares** entre suelos naturales: cerca del borde de un parche aparecen manchones sueltos
-  del suelo vecino (más tupidos junto al borde, más ralos a un par de metros) y el contorno entero se deforma con un
+* **Bordes graduales e irregulares** entre suelos naturales: cada parche se desvanece sobre el vecino en un par de
+  metros, más ralo o más tupido según un ruido (``layers.drape_soft``), y el contorno entero se deforma con un
   ruido del mundo, el mismo a ambos lados del borde y entre baldosas, así que dos parches vecinos siguen calzando.
   El pavimento y el hormigón conservan su borde recto.
 * **Pasto verde o seco según el clima y la estación** (``mapgen.climate`` y el mes de ``atmosphere``): en un clima
@@ -177,46 +177,6 @@ def noise_patches(zone, coverage: float, scale: float, salt: int, cell: float = 
     return found.intersection(zone) if not found.is_empty else found
 
 
-def fringe(patch, cell_box=None, width: float = 2.4, salt: int = 41, cell: float = 0.6):
-    """Borde gradual: manchones del parche afuera y huecos adentro, más tupidos junto al borde.
-
-    El borde de la baldosa (``cell_box``) no cuenta como borde: ahí sigue el parche de la baldosa de al lado."""
-    if patch is None or patch.is_empty or width <= 0:
-        return patch
-    edge = patch.boundary
-    if cell_box is not None:
-        edge = edge.difference(cell_box.exterior.buffer(0.05))
-    if edge.is_empty:
-        return patch
-    near, far = edge.buffer(width * 0.45, quad_segs=2), edge.buffer(width, quad_segs=2)
-    bx0, by0, bx1, by1 = far.bounds
-    if cell_box is not None:
-        cx0, cy0, cx1, cy1 = cell_box.bounds
-        bx0, by0, bx1, by1 = max(bx0, cx0), max(by0, cy0), min(bx1, cx1), min(by1, cy1)
-        if bx1 <= bx0 or by1 <= by0:
-            return patch
-    gx, gy, x0, y1, cell = _grid(bx0, by0, bx1, by1, cell)
-    flat_x, flat_y = gx.ravel(), gy.ravel()
-    band = shapely.contains_xy(far, flat_x, flat_y)
-    px, py = flat_x[band], flat_y[band]
-    inside = shapely.contains_xy(patch, px, py)
-    close = shapely.contains_xy(near, px, py)
-    grow = ~inside & (fbm(px, py, 1.8, salt) > np.where(close, threshold(0.38), threshold(0.12)))
-    bite = inside & (fbm(px, py, 1.8, salt + 7) > np.where(close, threshold(0.3), threshold(0.08)))
-    out = patch
-    for picked, add in ((grow, True), (bite, False)):
-        if not picked.any():
-            continue
-        mask = np.zeros(flat_x.shape, dtype=bool)
-        mask[np.flatnonzero(band)[picked]] = True
-        shapes = mask_polygons(mask.reshape(gx.shape), x0, y1, cell, 0.25)
-        if not shapes.is_empty:
-            out = out.union(shapes) if add else out.difference(shapes)
-    if cell_box is not None:
-        out = out.intersection(cell_box)
-    return unary_union(polygons_of(out)) if not out.is_empty else out
-
-
 def warp(geom, amp: float = 0.55, scale: float = 4.5, salt: int = 61, spacing: float = 0.9):
     """Deforma el plano con un ruido del mundo: los bordes rectos ondulan y dos parches vecinos siguen calzando."""
     if geom is None or geom.is_empty or amp <= 0:
@@ -234,8 +194,8 @@ def warp(geom, amp: float = 0.55, scale: float = 4.5, salt: int = 61, spacing: f
     return unary_union(parts) if parts else Polygon()
 
 
-def soften(patches: dict[int, list], names: list[str], cell_box, width: float = 2.4, amp: float = 0.55, seen: dict | None = None) -> dict[int, object]:
-    """Bordes graduales e irregulares para los parches de suelo natural de una baldosa. Siguen sin pisarse entre sí:
+def soften(patches: dict[int, list], names: list[str], amp: float = 0.55, seen: dict | None = None) -> dict[int, object]:
+    """Bordes irregulares para los parches de suelo natural de una baldosa. Siguen sin pisarse entre sí:
     donde dos se cruzan gana el pavimento y, entre suelos naturales, el de menos superficie (como en OSM, lo chico
     va encima).
 
@@ -245,13 +205,14 @@ def soften(patches: dict[int, list], names: list[str], cell_box, width: float = 
     out = {}
     for index, geom in merged.items():
         if names[index] in SOFT and not geom.is_empty:
-            geom = warp(fringe(geom, cell_box, width, 41 + index), amp)
+            # Cerrar: una rendija de centímetros entre dos parches deja ver una astilla del suelo de abajo.
+            geom = warp(geom, amp).buffer(0.4, quad_segs=2).buffer(-0.4, quad_segs=2).simplify(0.12)
         elif seen and index in seen and not seen[index].is_empty:
             loose = geom.intersection(seen[index])
             geom = unary_union([geom.difference(seen[index]), warp(loose, amp * 0.5)])
         out[index] = geom
     taken = []
-    for index in sorted(out, key=lambda i: (names[i] in SOFT, merged[i].area)):  # el borde neto del pavimento manda
+    for index in stacking(merged, names):
         geom = out[index]
         if taken and not geom.is_empty:
             geom = geom.difference(unary_union(taken))
@@ -259,6 +220,11 @@ def soften(patches: dict[int, list], names: list[str], cell_box, width: float = 
         if not geom.is_empty:
             taken.append(geom)
     return {index: geom for index, geom in out.items() if not geom.is_empty}
+
+
+def stacking(patches: dict[int, object], names: list[str]) -> list[int]:
+    """De arriba a abajo: el pavimento, de borde neto, y después los suelos naturales del más chico al más grande."""
+    return sorted(patches, key=lambda i: (names[i] in SOFT, patches[i].area, i))
 
 
 # ---------------------------------------------------------------- color por vértice
@@ -298,11 +264,13 @@ class Tone:
 # ---------------------------------------------------------------- manchones encima del suelo
 
 
+OVERLAY_FADE = 1.2  # metros en que se pierde el borde de un manchón de pasto
+
+
 def overlays(grass, irrigated_zone, dirt, vacant_zone, dry: float, urban: bool, grass_dry: float | None = None) -> dict[str, object]:
     """Manchones que van encima del suelo de una baldosa: {"scrub": pasto seco y maleza, "grass": pasto verde}.
 
-    ``grass``: pasto de la baldosa; ``irrigated_zone``: la parte regada (parques, jardines, canchas); ``dirt``: tierra
-    y arena; ``vacant_zone``: sitios eriazos. ``grass_dry``: sequedad del pasto si se la vio en la imagen (si no,
+    ``grass``: pasto de la baldosa; ``irrigated_zone``: la parte regada (parques, jardines, canchas); ``dirt``: tierra; ``vacant_zone``: sitios eriazos. ``grass_dry``: sequedad del pasto si se la vio en la imagen (si no,
     la del clima)."""
     dry_parts, green_parts = [], []
     if grass is not None and not grass.is_empty:
@@ -331,7 +299,7 @@ def overlays(grass, irrigated_zone, dirt, vacant_zone, dry: float, urban: bool, 
 
 def weed_colour(dry: float) -> np.ndarray:
     """Tono (lineal) de las matas de maleza: verde con poca sequedad, paja con mucha."""
-    green, straw = np.array([0.5, 0.62, 0.5]), np.array([0.95, 0.6, 0.7])  # la lámina ya es verde amarillenta
+    green, straw = np.array([0.36, 0.34, 0.36]), np.array([0.95, 0.6, 0.7])  # la lámina ya es verde amarillenta y clara
     return np.clip(green + (straw - green) * float(np.clip(dry, 0, 1)), 0, 1).astype(np.float32)
 
 
@@ -375,7 +343,7 @@ def chunk_zones(patches: dict, names: list, base: str, cell_box, seen: dict, irr
             parts.append(rest)
         return unary_union(parts) if parts else Polygon()
 
-    grass, dirt = of("grass"), of("dirt", "sand")
+    grass, dirt = of("grass"), of("dirt")  # la arena (playa, cancha, caja de juegos) no cría pasto
     empty = []
     if vacant_zone is not None and not vacant_zone.is_empty:
         empty.append(vacant_zone.intersection(cell_box))

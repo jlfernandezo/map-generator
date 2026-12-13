@@ -160,18 +160,19 @@ class Sheet:
         strength = float(rng.uniform(0.55, 0.7)) if panel else float(rng.uniform(0.2, 0.75))
         sky_colour = base * 0.5 + np.array([92.0, 112.0, 138.0], dtype=np.float32) * float(rng.uniform(0.9, 1.15))
         city = base * 0.75 + sky_colour * 0.25
-        sky = v < horizon
-        mix = strength * np.where(sky, 1.0 - 0.45 * v / horizon, 0.35 * (1.0 - v) ** 1.5)
+        # El borde del reflejo, difuso en el muro cortina: los paños no son espejos ni quedan a plomo.
+        sky = np.clip((horizon - v) / 0.16 + 0.5, 0.0, 1.0) if panel else (v < horizon).astype(np.float32)
+        mix = strength * (sky * (1.0 - 0.45 * v / horizon) + (1.0 - sky) * 0.35 * (1.0 - v) ** 1.5)
         if not panel and rng.random() < 0.5:  # brillo en diagonal sobre el vidrio
             k = float(rng.uniform(0.3, 0.9))
             mix = mix + 0.16 * np.exp(-(((u - v * 0.6 - k + 0.3) / 0.07) ** 2))
         mix = np.clip(mix, 0.0, 0.9)[..., None]
-        reflected = np.where(sky[..., None], sky_colour, city)
+        reflected = sky[..., None] * sky_colour + (1.0 - sky[..., None]) * city
         street = np.linspace(0.0, 10.0, h, dtype=np.float32)[:, None, None]  # algo de calle abajo
         self.color[a:b, c:d] = inside * (1.0 - mix) + reflected * mix + street
         self.relief[a:b, c:d] = depth
         self.rough[a:b, c:d] = (0.06 if panel else float(rng.uniform(0.07, 0.16))) + 0.06 * (1.0 - mix[..., 0])
-        self.metal[a:b, c:d] = 0.5 if panel else float(rng.uniform(0.3, 0.48))
+        self.metal[a:b, c:d] = 0.3 if panel else float(rng.uniform(0.3, 0.48))
         self.light[a:b, c:d] = 0.0 if style == "shop" else light
         self.plain[a:b, c:d] = False
 
@@ -314,14 +315,14 @@ def office(variant: int = 0, size: int = 1024) -> FacadeImages:
         thin = max(2.0, cell / 60)
         if variant == 0:
             top, bottom = y + cell * 0.04, y + cell * 0.74
-            sheet.glass(x, top, x + cell, bottom, tone, depth=0.3, tint=(0.0, 30.0, 58.0), style="panel")
+            sheet.glass(x, top, x + cell, bottom, tone, depth=0.3, tint=(0.0, 17.0, 27.0), style="panel")
             sheet.rect(x, bottom, x + cell, y + cell, color=(84.0 + tone * 0.1, 96.0 + tone * 0.1, 110.0 + tone * 0.1), relief=0.34, rough=0.22, metal=0.4)  # antepecho opaco
             for a in (x, x + cell / 2):
                 sheet.rect(a - thin, y, a + thin, y + cell, color=(52.0, 56.0, 62.0), relief=0.62, rough=0.35, metal=0.7)  # montantes
             sheet.rect(x, y, x + cell, y + thin * 1.5, color=(52.0, 56.0, 62.0), relief=0.55, rough=0.35, metal=0.7)
         elif variant == 1:
             top, bottom = y + cell * 0.2, y + cell * 0.7
-            sheet.glass(x, top, x + cell, bottom, tone - 26, depth=0.2, tint=(0.0, 18.0, 36.0), style="panel")
+            sheet.glass(x, top, x + cell, bottom, tone - 26, depth=0.2, tint=(0.0, 12.0, 20.0), style="panel")
             for a in (x, x + cell / 3, x + 2 * cell / 3):
                 sheet.rect(a - thin / 2, top, a + thin / 2, bottom, color=(40.0, 42.0, 46.0), relief=0.3, rough=0.4, metal=0.6)
             sheet.rect(x, top - thin, x + cell, top, color=(150.0, 154.0, 158.0), relief=0.6)

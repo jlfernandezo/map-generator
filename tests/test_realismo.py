@@ -777,6 +777,30 @@ def test_flat_roof_has_dirty_rim():
     assert np.allclose(pos[:, 2], 12.0) and len(pos) > 12  # cortado en grilla y franja
     on_edge = (pos[:, 0] < 0.01) | (pos[:, 0] > 29.99) | (pos[:, 1] < 0.01) | (pos[:, 1] > 19.99)
     assert col[on_edge, 0].mean() < col[~on_edge, 0].mean()
+    # Charcos y mugre a escala de pocos metros, y parda: un techo plano no es una losa de un solo tono.
+    inner = col[~on_edge]
+    assert inner[:, 0].std() > 0.03 and (inner[:, 2] / inner[:, 0]).min() < 0.97
+
+
+def test_white_roofs_are_weathered():
+    from mapgen import ground
+
+    level = lambda kind: float(ground.roof_tint(np.array([250.0, 250.0, 250.0]), kind).mean()) * 0.76
+    assert level("cool") < 0.62 and level("concrete") < level("cool")  # reflectancia lineal, no blanco puro
+
+
+def test_leaves_are_olive_and_glass_is_not_navy():
+    import io
+
+    from PIL import Image
+
+    from mapgen import facades, textures
+
+    img = np.asarray(Image.open(io.BytesIO(textures.leaf_cards(128))).convert("RGBA"), dtype=float)
+    r, g, b = img[img[..., 3] > 200][:, :3].mean(axis=0)
+    assert 0.68 < r / g < 0.9 and b < r  # hoja al sol, no verde esmeralda
+    r, _, b = np.asarray(Image.open(io.BytesIO(facades.office(0, 256).color)).convert("RGB"), dtype=float).reshape(-1, 3).mean(axis=0)
+    assert b / r < 1.35  # vidrio azulado, no azul marino
 
 
 def test_pitched_roof_eaves_and_ridges():
@@ -800,14 +824,14 @@ def test_pitched_roof_eaves_and_ridges():
     assert pos[:, 2].max() == pytest.approx(6.0 + rise + 0.09, abs=0.02)
 
 
-def test_godot_import_turns_off_lod_for_foliage_only(tmp_path):
+def test_godot_import_turns_off_lod_for_foliage_and_soft_ground_only(tmp_path):
     from mapgen import gltf
 
     glb = tmp_path / "mapa.glb"
-    gltf.write_godot_import(str(glb), ["Terrain_0_0-col", "Buildings_0_0-col", "Trees_palm_1", "Grass_lawn_1"])
+    gltf.write_godot_import(str(glb), ["Terrain_0_0-col", "Buildings_0_0-col", "Trees_palm_1", "Grass_lawn_1", "Ground_0_0"])
     text = (tmp_path / "mapa.glb.import").read_text()
-    assert '"Map_Trees_palm_1"' in text and '"Map_Grass_lawn_1"' in text and "Buildings" not in text
-    assert text.count('"generate/lods": 2') == 2
+    assert '"Map_Trees_palm_1"' in text and '"Map_Grass_lawn_1"' in text and '"Map_Ground_0_0"' in text and "Buildings" not in text
+    assert text.count('"generate/lods": 2') == 3
     # Uno que Godot ya escribió (con su uid) solo se completa; uno con ajustes propios no se toca.
     (tmp_path / "otro.glb.import").write_text('[remap]\nuid="uid://abc"\n[params]\n_subresources={}\n')
     gltf.write_godot_import(str(tmp_path / "otro.glb"), ["Trees_palm_1"])

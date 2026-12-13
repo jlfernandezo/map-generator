@@ -640,8 +640,8 @@ en `ambient_occlusion` (`objects`, `seam`, `inner_corners`; 0 apaga cada parte).
   `area=yes`) se pavimenta completa, no solo la franja de su contorno. Los prados, jardineras y piletas
   dibujados adentro conservan su suelo. El pavimento lleva una guarda más oscura a lo largo del borde
   y, en las plazas de más de 500 m², una cuadrícula de juntas cada 7 m alineada con la plaza.
-- **Suelo sin manchas planas** (`mapgen/soil.py`). Entre suelos naturales el paso es gradual: junto al
-  borde aparecen manchones sueltos del vecino (más tupidos al borde, más ralos a 2,4 m) y el contorno
+- **Suelo sin manchas planas** (`mapgen/soil.py`). Entre suelos naturales el paso es gradual: cada
+  parche se desvanece sobre el vecino en 1,6 m (opacidad por vértice, materiales `Ground_*_soft`) y el contorno
   ondula con un ruido del mundo, igual a ambos lados y entre baldosas; el pavimento de OSM conserva su
   borde neto y el que solo vio la imagen ondula un poco. El pasto sin riego se llena de manchones secos
   según el clima (`mapgen.climate`) y el mes de `atmosphere` (Santiago: seco en enero, verde en julio);
@@ -1735,7 +1735,8 @@ línea de comandos.
 
 El complemento trae además:
 
-- `gpu_instancing.gd`: hace que Godot lea los árboles y el mobiliario de `--instancing` como `MultiMeshInstance3D`.
+- `gpu_instancing.gd`: hace que Godot lea los árboles y el mobiliario de `--instancing` como `MultiMeshInstance3D`,
+  y dibuja los materiales `Ground_*_soft` antes que las sombras de contacto que van encima.
 - `view_ranges.gd`: al importar, da a pasto, alcorques y mobiliario su distancia de dibujo y les quita
   la sombra donde no aporta (ver [Rendimiento en Godot](#rendimiento-en-godot)).
 - `mapgen_night.gd` y `mapgen_traffic.gd`: los scripts de noche y de semáforos. Como hijos del mapa
@@ -1784,8 +1785,8 @@ Detalles de cómo viene el modelo:
   `Leaves`, `Bark` y `Props`. El color de cada edificio, árbol y mueble va en el color por vértice.
 - **El `.glb.import` que va al lado:** al importar, Godot simplifica cada malla para verla de lejos (LOD).
   Con las copas y el pasto, hechos de láminas caladas, esa simplificación las borra: a 150 m las palmeras
-  quedan en palos. mapgen deja junto a cada `.glb` un `.glb.import` que apaga el LOD solo en `Trees_*` y
-  `Grass_*`; edificios, terreno y calles lo conservan. Si el `.import` ya existe (Godot lo escribe al
+  quedan en palos. Tampoco ve la opacidad por vértice y rompe el paso de un suelo a otro. mapgen deja junto a cada
+  `.glb` un `.glb.import` que apaga el LOD solo en el follaje (`Trees_*`, `Grass_*`…) y en `Ground_*`; edificios, terreno y calles lo conservan. Si el `.import` ya existe (Godot lo escribe al
   importar), solo se completa cuando no tiene ajustes por malla, y no se toca si tú ya los cambiaste. Si
   copiaste el `.glb` sin él, en la pestaña *Import* pon *Generate LODs* en *Disable* para esas mallas.
 - **Texturas grandes:** para mapas extensos, en la pestaña *Import* del `.glb` conviene dejar las texturas

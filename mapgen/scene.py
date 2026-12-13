@@ -491,6 +491,14 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
 
         return pbr("Ground_" + name.capitalize(), name, generated)
 
+    def soft_ground(name: str) -> int:
+        """El mismo suelo, con opacidad por vértice: para lo que se desvanece sobre el vecino (``layers.drape_soft``)."""
+        solid, label = ground_material(name)[0], "Ground_" + name.capitalize() + "_soft"
+        if label not in named:
+            materials.append(replace(materials[solid], name=label, blend=True))
+            named[label] = len(materials) - 1
+        return named[label]
+
     seen_trees: list[np.ndarray] = []  # árboles vistos en la imagen
     sat_refs: dict[int, tuple] = {}  # imagen de referencia por baldosa, para leer el color de los techos
     # ¿Ciudad o campo? Cuenta lo construido y las calles sobre la tierra firme del área.
@@ -713,13 +721,16 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                         seen_parts.setdefault(int(index), []).append(found)
                 if soil_on and soil_rule.get("edges", True) and patches:
                     # Bordes graduales e irregulares entre suelos naturales (ver ``mapgen.soil``).
-                    patches = {i: [g] for i, g in soil.soften(patches, ground.CLASSES, cell_box, float(soil_rule.get("fringe_m", 2.4)),
-                                                              float(soil_rule.get("warp_m", 0.55)),
+                    patches = {i: [g] for i, g in soil.soften(patches, ground.CLASSES, float(soil_rule.get("warp_m", 0.55)),
                                                               {i: unary_union(p) for i, p in seen_parts.items()}).items()}  # fmt: skip
                 for index, parts in patches.items():
                     ground_cover.setdefault(ground.CLASSES[index], []).extend(parts)
                 ground_cover.setdefault("base", [ground.CLASSES[base_class]])
                 prims = []
+                fringe_m = float(soil_rule.get("fringe_m", 1.6)) if soil_on and soil_rule.get("edges", True) else 0.0
+                whole = {i: unary_union(p) for i, p in patches.items()}
+                order = soil.stacking(whole, ground.CLASSES)
+                no_soil = [g for g in (quays.water if quays is not None else None, portal_plan.hole if portal_plan is not None else None) if g is not None]
                 for index, parts in sorted(patches.items()):
                     mat, size_m, mean = ground_material(ground.CLASSES[index])
                     patch_mesh = MeshBuilder()
@@ -731,6 +742,14 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                     layers.drape(patch_mesh, patch, bed, bounds, overlay_cell, 0.025, size_m, ground_tint(index, mean), ground.CLASSES[index])
                     if not patch_mesh.empty:
                         prims.append((patch_mesh, mat))
+                    if fringe_m > 0 and ground.CLASSES[index] in soil.SOFT:
+                        # Se desvanece sobre lo que tiene debajo; lo de más arriba (el pavimento, un parche más chico) no se pisa.
+                        edge_mesh = MeshBuilder()
+                        above = unary_union([whole[i] for i in order[: order.index(index)]] + no_soil)
+                        layers.drape_soft(edge_mesh, patch, bed, cell_box.bounds, overlay_cell, 0.035, size_m, ground_tint(index, mean),
+                                          ground.CLASSES[index], fringe_m, above)  # fmt: skip
+                        if not edge_mesh.empty:
+                            prims.append((edge_mesh, soft_ground(ground.CLASSES[index])))
                 if soil_on:
                     # Pasto seco, matas sobre la tierra y maleza en los sitios eriazos: manchones encima del suelo.
                     merged = {i: unary_union(p) for i, p in patches.items()}
@@ -747,9 +766,11 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                         mat, size_m, mean = ground_material(name)
                         over_mesh = MeshBuilder()
                         tint = soil.dry_tint(mean) if name == "scrub" else ground_tint(ground.INDEX[name], mean)
-                        layers.drape(over_mesh, geom, bed, bounds, overlay_cell, 0.035, size_m, tint, name)
+                        # Ralos: se ve el suelo entre las matas, y el borde se pierde.
+                        hard = unary_union([g for i, g in whole.items() if ground.CLASSES[i] not in soil.SOFT] + no_soil)
+                        layers.drape_soft(over_mesh, geom, bed, cell_box.bounds, overlay_cell, 0.04, size_m, tint, name, soil.OVERLAY_FADE, hard, alpha=0.8)
                         if not over_mesh.empty:
-                            prims.append((over_mesh, mat))
+                            prims.append((over_mesh, soft_ground(name)))
                     if not empty_z.is_empty:
                         soil_zones["vacant"].append(empty_z)
                     if "scrub" in extra:
