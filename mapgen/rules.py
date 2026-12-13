@@ -276,6 +276,8 @@ DEFAULT_RULES: dict = {
     # Ferrocarril: cama de balasto, durmientes y dos rieles por vía, a la trocha de ``gauge`` (milímetros).
     # El tranvía va a ras: sobre la calzada solo se ven los rieles; fuera de ella, sobre una losa.
     "rails": {
+        "cab_views": False,       # exportar cámaras de revisión a la altura de los rieles
+        "cab_eye_m": 2.3,         # altura sobre la cabeza del riel
         "gauge": 1.435,            # trocha en metros si OSM no trae ``gauge``
         "ballast_height": 0.3,
         "ballast_shoulder": 0.8,   # balasto a cada lado de los durmientes

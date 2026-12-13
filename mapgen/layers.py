@@ -321,7 +321,7 @@ def drape_soft(mesh: MeshBuilder, geom, hf: HeightField, bounds, cell: float, of
     for zone, core in zones:
         if avoid is not None and not avoid.is_empty:
             zone = zone.difference(avoid)
-        zone = shapely.clip_by_rect(zone, *bounds) if not zone.is_empty else zone
+        # split_by_grid ya recorta y repara las astillas degeneradas en el borde.
         for piece in split_by_grid(zone, bounds, cell):
             # Delaunay y no ``triangulate``: sus abanicos largos y finos se verían como cortes en el degradado.
             verts = shapely.get_coordinates([shapely.orient_polygons(t) for t in shapely.constrained_delaunay_triangles(shapely.segmentize(piece, spacing)).geoms]).reshape(-1, 4, 2)[:, :3].reshape(-1, 2)

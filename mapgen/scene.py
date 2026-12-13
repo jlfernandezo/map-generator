@@ -3645,6 +3645,8 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
         "landmarks": landmark_rows,
         "photos": [{"source": p.source, "id": p.id, "url": p.page_url, "position": _godot(p.x, p.y, 0.0), "heading": p.heading} for p in used_photos],
     }
+    if opts.roads and opts.rails and rules["rails"].get("cab_views"):
+        meta["cab_views"] = railways.cab_views(tracks, piece.clip if piece else area, float(rules["rails"]["cab_eye_m"]))
     # ---- datos para el juego: grafo de calles (archivo aparte) y lugares con nombre
     if opts.graph:
         graph = road_graph or roadgraph.build(osm, proj, bounds, tunnel_portals.Field(hf, portal_plan) if portal_plan is not None else hf, rules, country, urban, streets, clip=piece.clip if piece else None)
