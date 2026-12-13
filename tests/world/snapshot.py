@@ -23,7 +23,8 @@ STATS = ("buildings", "buildings_from_ml", "roads", "trees", "furniture", "bridg
 def summarise(place: dict, cache_dir: str, out_dir: str) -> dict:
     """Los datos de un lugar que la batería vigila."""
     opts = scene.Options(lat=place["lat"], lon=place["lon"], radius=place["radius"], output=str(Path(out_dir) / (place["name"] + ".glb")),
-                         cache_dir=cache_dir, photos=False, landmarks=False, visual=place.get("visual"))  # fmt: skip
+                         cache_dir=cache_dir, photos=False, landmarks=False, visual=place.get("visual"),
+                         traffic=place.get("traffic", False), parked_cars=place.get("parked_cars", False), instancing=place.get("instancing", False))  # fmt: skip
     last = None
     for attempt in range(3):  # los servidores públicos fallan de a ratos
         try:
@@ -47,6 +48,10 @@ def summarise(place: dict, cache_dir: str, out_dir: str) -> dict:
         "surfaces": {key: round(float(value), 3) for key, value in surfaces.items()},
         "notes": meta.get("notes", []),
     }
+    if place.get("mixed_relief"):
+        row["mean_y"] = meta["terrain"]["mean_y"]
+    if place.get("check_steps"):
+        row["slope_buildings"] = meta["stats"]["slope_buildings"]
     if place.get("terminal"):
         row["terminal"] = {k: meta["stats"].get(k, 0) for k in ("ships", "container_stacks", "port_cranes")}
         for k in ("ship_kinds", "yard_gear", "water_m2"):

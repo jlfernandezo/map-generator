@@ -51,24 +51,25 @@
   "context": "urban",
   "country": "EG",
   "driving_side": "right",
-  "file_mb": 37.58,
+  "file_mb": 37.17,
   "notes": [
-   "Revisión automática: 6 errores y 42 avisos (30 calles tapadas por edificios, 18 veredas tapadas por edificios); quality.findings dice dónde y edit_url abre el editor de OSM"
+   "Revisión automática: 6 errores y 42 avisos (29 calles tapadas por edificios, 19 veredas tapadas por edificios); quality.findings dice dónde y edit_url abre el editor de OSM"
   ],
   "relief_m": 47.2,
+  "slope_buildings": 26,
   "stats": {
    "barriers": 0,
    "bridges": 0,
-   "buildings": 228,
+   "buildings": 196,
    "buildings_from_ml": 25,
    "furniture": 117,
    "roads": 115,
    "trees": 189,
-   "triangles": 509900
+   "triangles": 500997
   },
   "surfaces": {
    "dirt": 0.017,
-   "grass": 0.411,
+   "grass": 0.41,
    "paved": 0.573
   }
  },
@@ -507,6 +508,33 @@
    "grass": 0.081,
    "paved": 0.823,
    "scrub": 0.01
+  }
+ },
+ "valparaiso-mixto": {
+  "context": "urban",
+  "country": "CL",
+  "driving_side": "right",
+  "file_mb": 50.81,
+  "mean_y": 14.22,
+  "notes": [
+   "Revisión automática: 16 errores y 97 avisos (61 calles tapadas por edificios, 46 veredas tapadas por edificios, 4 vehículos dentro de edificios, 2 objetos flotando); quality.findings dice dónde y edit_url abre el editor de OSM"
+  ],
+  "relief_m": 107.5,
+  "stats": {
+   "barriers": 3,
+   "bridges": 3,
+   "buildings": 621,
+   "buildings_from_ml": 167,
+   "furniture": 229,
+   "roads": 164,
+   "trees": 107,
+   "triangles": 1435095
+  },
+  "surfaces": {
+   "dirt": 0.01,
+   "grass": 0.191,
+   "paved": 0.781,
+   "sand": 0.018
   }
  }
 }

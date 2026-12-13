@@ -442,8 +442,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             notes.append(f"No se pudo descargar la elevación y el terreno salió plano ({exc})")
             hf = flat_heightfield(-r, -r, n_cells + 1, n_cells + 1, step, step)
         flatten = rules["terrain"]["flatten"]
-        # Apagado por omisión: un plano de calles para todo el mapa confunde cerros reales con mesetas de edificios.
-        if flatten and flatten.get("enabled", True) and flatten.get("street_plane", False):
+        if flatten and flatten.get("enabled", True) and flatten.get("street_plane", True):
             correct_blocks(hf, [f.geom for f in features if f.kind == "building" and f.tags.get("source") != "ml"],
                            [f.geom for f in features if f.kind == "road" and not f.tags.get("bridge") and not f.tags.get("tunnel")])
         if opts.level_water:

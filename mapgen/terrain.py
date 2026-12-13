@@ -243,40 +243,48 @@ def flat_heightfield(x0: float, y0: float, nx: int, ny: int, dx: float, dy: floa
 
 
 def street_ground(z, cell, built, streets):
-    """Estima el plano de calles de una zona urbana baja. Solo recorta excesos cerca de edificios.
-
-    El DSM también contamina calles angostas. Ajustamos el plano sobre los tramos
-    de pendiente estable y descartamos iterativamente los residuos altos. Exigimos
-    respaldo de calles, contraste con las huellas y poca pendiente regional.
-    """
+    """Rebaja solo crestas urbanas rodeadas por calles más bajas en las cuatro direcciones."""
     roads = streets & ~built
     if roads.sum() < 20 or built.sum() < 4:
         return z
-    y, x = np.indices(z.shape) * cell
-    grade = np.hypot(*np.gradient(z, cell))
-    anchors = roads & (grade < 0.09)
-    if anchors.sum() < max(12, roads.sum() * 0.3):
+    # Dos perfiles ortogonales. Un lado del cerro que sigue subiendo, o una
+    # ventana sin calles al otro lado, impide recortar la pendiente.
+    along = max(2, round(105 / cell))
+    across = max(1, round(40 / cell))
+    inset = max(1, round(20 / cell))
+    anchors = np.where(roads, z, np.inf)
+
+    def minima(a, before, after, axis):
+        pad = [(0, 0), (0, 0)]
+        pad[axis] = (before, after)
+        data = np.pad(a, pad, constant_values=np.inf)
+        return np.lib.stride_tricks.sliding_window_view(data, before + after + 1, axis=axis).min(axis=-1)
+
+    sides = []
+    for axis in (0, 1):
+        band = minima(anchors, across, across, 1 - axis)
+        for sign in (-1, 1):
+            line = band if sign > 0 else np.flip(band, axis)
+            low = minima(line, 0, along - inset, axis)
+            low = np.roll(low, -inset, axis=axis)
+            low.swapaxes(0, axis)[-inset:] = np.inf
+            sides.append(low if sign > 0 else np.flip(low, axis))
+    high, low = np.maximum.reduce(sides), np.minimum.reduce(sides)
+    valid = built & (high < z - 8.0) & (high < low + 12)
+    ridge = _slide(np.where(roads, z, -np.inf), 2 * along + 1, np.max)
+    valid &= ridge < z + 18
+    # Exigir una mancha continua de evidencia, no dos píxeles de una cima.
+    valid &= _gaussian_blur(valid.astype(float), 12 / cell) >= 0.08
+    if not valid.any():
         return z
-    design = np.column_stack((x[anchors], y[anchors], np.ones(anchors.sum())))
-    heights = z[anchors]
-    keep = np.ones(len(heights), dtype=bool)
-    for _ in range(4):
-        fit, _, rank, _ = np.linalg.lstsq(design[keep], heights[keep], rcond=None)
-        if rank < 3:
-            return z
-        error = heights - design @ fit
-        keep = error <= np.median(error) + 1.0
-    if np.hypot(*fit[:2]) > 0.055 or np.mean(np.abs(error) < 2.5) < 0.55:
-        return z
-    excess = z - (fit[0] * x + fit[1] * y + fit[2])
-    if np.median(excess[built]) < np.median(excess[roads]) + 2.0:
-        return z
-    # Un píxel Terrarium ocupa unos 30 m. Extender la corrección a su halo
-    # y atenuarla hacia el terreno sin edificaciones, sin levantar las depresiones.
-    peaks = built & (excess > 2.0)
-    support = _slide(peaks, 2 * round(55 / cell) + 1, np.max)
-    weight = _gaussian_blur(support.astype(float), 14 / cell)
-    return z - weight * np.maximum(0.0, excess - 1.0)
+    # La elevación se difumina hasta las calles contiguas. Solo extender
+    # el ajuste una celda Terrarium y atenuarlo al salir de esa manzana.
+    radius = max(1, round(36 / cell))
+    ceiling = _slide(np.where(valid, high, np.inf), radius * 2 + 1, np.min)
+    support = np.isfinite(ceiling)
+    weight = _gaussian_blur(support.astype(float), 12 / cell)
+    target = _gaussian_blur(np.where(support, ceiling, 0.0), 12 / cell)
+    return z - np.maximum(0.0, weight * (z - 0.3) - target)
 
 
 def correct_blocks(hf, buildings, roads):

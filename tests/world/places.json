@@ -1,5 +1,6 @@
 [
   {"name": "santiago-plaza-de-armas", "lat": -33.4376, "lon": -70.6512, "radius": 200},
+  {"name": "valparaiso-mixto", "lat": -33.0305, "lon": -71.6290, "radius": 450, "visual": "high", "traffic": true, "parked_cars": true, "instancing": true, "mixed_relief": true},
   {"name": "valparaiso-cerros", "lat": -33.0412, "lon": -71.6275, "radius": 300},
   {"name": "chiloe-rural", "lat": -42.263917, "lon": -73.681167, "radius": 300},
   {"name": "london-westminster", "lat": 51.5007, "lon": -0.1246, "radius": 250},
@@ -7,7 +8,7 @@
   {"name": "los-angeles-interchange", "lat": 34.0622, "lon": -118.2485, "radius": 300},
   {"name": "tokyo-station", "lat": 35.6812, "lon": 139.7671, "radius": 250},
   {"name": "paris-pont-neuf", "lat": 48.8572, "lon": 2.3412, "radius": 300},
-  {"name": "cairo-downtown", "lat": 30.0444, "lon": 31.2357, "radius": 250},
+  {"name": "cairo-downtown", "check_steps": true, "lat": 30.0444, "lon": 31.2357, "radius": 250},
   {"name": "sydney-opera", "lat": -33.8568, "lon": 151.2153, "radius": 300},
   {"name": "mumbai-fort", "lat": 18.9322, "lon": 72.8347, "radius": 250},
   {"name": "lagos-island", "lat": 6.4541, "lon": 3.3947, "radius": 250},

@@ -379,9 +379,8 @@ DEFAULT_RULES: dict = {
             "max_slope_deg": 5.0,
             "remove_dips": True,   # aplanar también los hoyos, no solo los lomos
             "use_buildings": True, # un lomo no más alto que los edificios que tiene encima es falso
-            # Rebajar lo construido que sobresale de un plano ajustado a las calles (``terrain.correct_blocks``).
-            # Apagado: donde un plan plano colinda con cerros, también hunde los cerros. Ver el issue #4.
-            "street_plane": False,
+            # Solo mesetas con calles más bajas en los cuatro costados.
+            "street_plane": True,
         },
     },
     # Cielo y bruma (ver ``mapgen.atmosphere``): datos que el complemento de Godot y el visor web usan para las

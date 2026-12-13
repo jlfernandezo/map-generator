@@ -49,7 +49,7 @@ Cada celda indica bytes del GLB y triángulos con copias, incluidos ambos nivele
 | Valparaíso | 37 779 408 / 594 950 | 37 656 140 / 590 286 |
 | Zermatt | 35 261 540 / 809 873 | 35 261 540 / 809 873 |
 
-La fila de El Cairo se midió con la corrección del terreno por plano de calles, que ahora viene apagada por omisión (`terrain.flatten.street_plane`): junto a cerros reales también los hundía. Apagada, El Cairo conserva su relieve anterior.
+La fila de El Cairo corresponde al ensayo anterior del plano global. La versión actual de `terrain.flatten.street_plane` compara cada manzana con sus calles cercanas y está activa por defecto. En la prueba con las mismas huellas de edificios, El Cairo pasó de 45 a 26 edificios escalonados. En el sector mixto de Valparaíso se conservaron los 621 edificios y las alturas media y máxima de 14,22 y 80,89 m.
 
 ## Agua en Godot
 
@@ -101,3 +101,21 @@ Base a la izquierda y cambios a la derecha, con la misma cámara en cada par. Ca
 - Los patios alternan contenedores de 20 y 40 pies y de altura estándar o alta. La maquinaria se ubica en espacios disponibles. La distribución, la altura del terreno y los amarres dependen de las fuentes disponibles.
 
 Datos cartográficos de [OpenStreetMap y sus colaboradores](https://www.openstreetmap.org/copyright).
+
+## Relieve local
+
+A la izquierda se ve la corrección apagada y a la derecha el ajuste local. Las dos versiones usan la misma cámara en Godot 4.7.2 Forward+, la misma caché y las opciones de la batería mundial. El conteo de edificios incluye los fragmentos generados al escalonar una planta.
+
+| Vista | Antes y después | MB del GLB | Triángulos |
+|---|---|---:|---:|
+| Plan y cerros | ![Puerto y cerros](relieve-mixto.jpg) | 50,81 → 50,81 | 1.435.095 → 1.435.095 |
+| Centro urbano | ![Manzanas de El Cairo](relieve-manzanas.jpg) | 37,58 → 37,17 | 509.894 → 500.997 |
+
+El puerto conserva 82 edificios escalonados. En El Cairo quedan 196 volúmenes en vez de 228 porque se dividieron menos plantas. El ajuste es conservador si las calles no cierran la manzana o faltan datos.
+
+Los otros dos controles conservan las mismas cotas en las dos versiones. Las cotas son relativas al origen de cada mapa.
+
+| Control | Antes y después | Mínima / media / máxima (m) | MB del GLB | Triángulos |
+|---|---|---:|---:|---:|
+| Valparaíso, cerros | ![Cerros](relieve-valparaiso-cerros.jpg) | −38,11 / −5,25 / 42,15 | 50,15 | 636.733 |
+| Alpes, Zermatt | ![Ladera alpina](relieve-alps.jpg) | −196,07 / 17,83 / 157,65 | 40,91 | 809.873 |
