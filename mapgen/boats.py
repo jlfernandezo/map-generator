@@ -98,13 +98,13 @@ def _box(mesh: MeshBuilder, lo, hi, colour) -> None:
     box_mesh(mesh, lo, hi, colour)
 
 
-def boat(shape: str, tone: int) -> dict:
+def boat(shape: str, tone: int, enhanced: bool = False) -> dict:
     """Bote liviano mirando hacia +x, con el centro en el origen y la línea de flotación en z = 0."""
     length, beam, freeboard, draft = SHAPES[shape]
     hull, fittings = MeshBuilder(), MeshBuilder()
     colour = HULLS[tone % len(HULLS)]
     half = length / 2
-    xs = np.linspace(-half, half, 9)
+    xs = np.linspace(-half, half, 25 if enhanced else 9)
     stations = []
     for x in xs:
         t = (x + half) / length  # 0 popa, 1 proa
@@ -134,6 +134,29 @@ def boat(shape: str, tone: int) -> dict:
         _box(fittings, (half * 0.3, -0.07, freeboard), (half * 0.3 + 0.14, 0.07, freeboard + mast), METAL)
         _box(fittings, (-half * 0.55, -0.05, freeboard + 1.3), (half * 0.3, 0.05, freeboard + 1.42), METAL)  # botavara
         _box(fittings, (-half * 0.55, -0.2, freeboard + 1.42), (half * 0.3, 0.2, freeboard + 1.75), (0.15, 0.25, 0.45))  # vela recogida
+    if enhanced:
+        from .harbour_art import beam as rod
+        for side in (-1, 1):
+            last = None
+            for x, ring in stations[::2]:
+                y, z = ring[0]
+                point = [x, side*y*.97, z]
+                rail = [x, point[1], z+.48]
+                rod(fittings, point, rail, .032, METAL)
+                if last is not None:
+                    rod(fittings, last, rail, .035, METAL)
+                last = rail
+            if shape != "barge":
+                y = side*beam*(.32 if shape == "motor" else .28)
+                for a in (-.24, -.02):
+                    _box(fittings, (a*half,y-.012,freeboard+.18),
+                         ((a+.175)*half,y+.012,freeboard+(.92 if shape == "motor" else .48)), GLASS)
+                if shape == "sail":
+                    rod(fittings, (0,side*beam*.44,freeboard), (half*.3,0,freeboard+mast-.2), .018, METAL)
+        if shape == "motor":
+            _box(fittings, (-half,-.24,freeboard*.25), (-half+.46,.24,freeboard+.31), GLASS)
+        elif shape == "sail":
+            rod(fittings, (half*.3,0,freeboard+mast-.12), (half*.98,0,stations[-1][1][0][1]), .02, METAL)
     return {"hull": hull, "props": fittings}
 
 

@@ -58,6 +58,8 @@ class Jobs:
         for key in BOOL_OPTIONS:
             if key in payload:
                 setattr(opts, key, bool(payload[key]))
+        if payload.get("visual") in ("low", "medium", "high", "ultra"):
+            opts.visual = payload["visual"]
         if payload.get("ground") in GROUND_MODES:
             opts.ground = payload["ground"]
         elif payload.get("satellite"):  # versiones anteriores de la interfaz

@@ -1,5 +1,7 @@
 # mapgen
 
+[Perfiles visuales, comparaciones de vehículos y puertos, y agua en Godot](docs/visual.md)
+
 *[English](README.md) · Español*
 
 Eliges un punto del mapa y un radio, y mapgen arma un modelo 3D de ese lugar listo para Godot:

@@ -40,6 +40,7 @@ const NEGATED := {
 }
 const VALUES := {
 	"ground": "--ground",
+	"visual": "--visual",
 	"light_temperature": "--light-temperature",
 	"light_intensity": "--light-intensity",
 	"max_lights": "--max-lights",

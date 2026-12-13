@@ -32,7 +32,7 @@ from PIL import Image, ImageDraw, ImageFilter
 from shapely.geometry import LineString, MultiPoint, Polygon
 from shapely.ops import unary_union
 
-from . import harbour_art as art
+from . import harbour_art as art, dockside
 from .gltf import MeshBuilder
 from .harbour_art import BOX_H, BOX_L, BOX_W, PALETTE
 from .layers import polygons_of
@@ -248,6 +248,8 @@ def find_ships(img: np.ndarray, rect, water, rule: dict) -> list[Ship]:
                 near = np.abs(t - at) < BOX_L / 2
                 stacks.append(tuple(float(v) for v in (np.median(colours[near], axis=0) if near.any() else deck)))
         kind = ship_kind(length, beam, float(np.median(sat)), bool(stacks))
+        if rule.get("vessel_variants"):
+            kind = dockside.vessel_kind(kind,length,beam,colours)
         ships.append(Ship((float(centre[0]), float(centre[1])), (float(axis[0]), float(axis[1])), length, beam, deck, stacks, kind))
         if len(ships) >= int(rule["max_ships"]):
             break
@@ -319,7 +321,7 @@ def _house(mesh, centre, ax, half_len, half_w, z, floors, colour, paint, bridge=
     return top
 
 
-def ship_mesh(metal: MeshBuilder, boxes: MeshBuilder, ship: Ship, level: float, seed: int, paint, box_mean) -> None:
+def ship_mesh(metal: MeshBuilder, boxes: MeshBuilder, ship: Ship, level: float, seed: int, paint, box_mean, detail=None) -> None:
     """Casco con obra viva, borda y arrufo; cubierta; y la carga y la superestructura de cada tipo de barco."""
     L, B = ship.length, ship.beam
     kind = ship.kind
@@ -330,6 +332,11 @@ def ship_mesh(metal: MeshBuilder, boxes: MeshBuilder, ship: Ship, level: float, 
     sheer = freeboard * 0.35
     wall = 1.1 if L >= 40 else 0.5  # borda
     us, half = _hull_profile(L, B)
+    enhanced = detail in ("high", "ultra")
+    if enhanced and kind != "naval":
+        stations = np.linspace(0, 1, 48 if detail == "ultra" else 28)
+        half = np.interp(stations, us, half)
+        us = stations
     x = -L / 2 + us * L
     deck_z = level + freeboard + sheer * np.clip((us - 0.7) / 0.3, 0.0, 1.0) ** 2
 
@@ -356,8 +363,17 @@ def ship_mesh(metal: MeshBuilder, boxes: MeshBuilder, ship: Ship, level: float, 
         if length < 1e-3:
             continue
         u0, u1 = run / scale, (run + length) / scale
-        art.quad(metal, p0, p1, level - 1.0, water_line, t_boot, (u0, (level - 1.0) / scale, u1, water_line / scale))
-        art.quad(metal, p0, p1, water_line, deck_z[i0] + wall, t_hull, (u0, water_line / scale, u1, (deck_z[i0] + wall) / scale), deck_z[i1] + wall)
+        if enhanced:
+            def section(i, sign):
+                return c+ax*x[i], side*half[i]*sign, deck_z[i]+wall, us[i]
+            dockside.shell(metal, section(i0,s0), section(i1,s1), level, t_boot, t_hull, u0, u1, detail == "ultra")
+            if L > 30:
+                a, b = deck_z[i0]+wall, deck_z[i1]+wall
+                art.beam(metal, [*p0,a+.42], [*p1,b+.42], .065, t_deck)
+                art.beam(metal, [*p0,a], [*p0,a+.42], .072, t_deck)
+        else:
+            art.quad(metal, p0, p1, level - 1.0, water_line, t_boot, (u0, (level - 1.0) / scale, u1, water_line / scale))
+            art.quad(metal, p0, p1, water_line, deck_z[i0] + wall, t_hull, (u0, water_line / scale, u1, (deck_z[i0] + wall) / scale), deck_z[i1] + wall)
         art.quad(metal, p1, p0, deck_z[i1], deck_z[i1] + wall, t_hull, (u1, deck_z[i1] / scale, u0, (deck_z[i1] + wall) / scale), deck_z[i0] + wall)  # cara interior de la borda
         run += length
     for i in range(n - 1):  # cubierta, en franjas: sube hacia la proa
@@ -366,6 +382,22 @@ def ship_mesh(metal: MeshBuilder, boxes: MeshBuilder, ship: Ship, level: float, 
         verts = [[*a0, z0], [*a1, z1], [*b1, z1], [*b0, z0]]
         metal.add(verts, np.array([0.0, 0.0, 1.0], np.float32), [0, 1, 2, 0, 2, 3], [[v[0] / scale, v[1] / scale] for v in verts], t_deck)
     z = level + freeboard
+    if kind in ("yacht","cruise"):
+        dockside.passenger(metal,c,ax,L,B,z,paint,kind=="cruise")
+        return
+    if kind in ("tug","fishing"):
+        mid = c + ax*L*.11
+        top = _house(metal,mid,ax,L*.125,B*.33,z,1,house,paint,bridge=kind=="tug")
+        if kind=="tug":
+            for s in (-1,1):
+                for t in np.linspace(-.35,.19,8):
+                    art.box(metal,c+ax*(L*t)+side*s*B*.5,ax,.32,.14,z-.42,z+.34,art.tint((.08,.08,.09),paint))
+        else:
+            for s in (-1,1):
+                foot = c-ax*L*.32+side*s*B*.34
+                art.beam(metal,[*foot,z],[*foot,top+1.5],.15,t_hull)
+            art.box(metal,c-ax*L*.32,ax,.14,B*.36,top+1.35,top+1.59,t_hull)
+        return
     if kind == "small":
         _house(metal, c + ax * L * 0.05, ax, L * 0.14, B * 0.36, z, 1, house, paint, bridge=False)
         art.box(metal, c + ax * L * 0.05, ax, 0.15, 0.15, z + 2.8, z + 2.8 + max(3.0, L * 0.2), art.tint((0.3, 0.3, 0.3), paint))
@@ -387,6 +419,8 @@ def ship_mesh(metal: MeshBuilder, boxes: MeshBuilder, ship: Ship, level: float, 
     floors = int(np.clip(round(L / 40.0), 2, 7))
     hc = c + ax * (-L / 2 + L * 0.05 + house_len / 2)
     _house(metal, hc, ax, house_len / 2, B * 0.42, z, floors, house, paint)
+    if enhanced:
+        dockside.bridge_windows(metal, hc, ax, house_len/2, B*.42, z, floors, art.tint(house,paint))
     funnel = (0.12, 0.12, 0.13) if seed % 3 else (0.62, 0.12, 0.1)
     fz = z + floors * 2.8
     art.box(metal, hc - ax * house_len * 0.62, ax, house_len * 0.18, B * 0.12, z, fz + 4.0, art.tint(house, paint))
@@ -395,11 +429,19 @@ def ship_mesh(metal: MeshBuilder, boxes: MeshBuilder, ship: Ship, level: float, 
         for s in (-1, 1):
             art.box(metal, hc - ax * house_len * 0.1 + side * s * (B * 0.42 + 1.2), ax, 3.8, 1.2, z + 3.2, z + 5.0, art.tint(LIFEBOAT, paint))
     cargo_from, cargo_to = -L / 2 + L * 0.05 + house_len + 3.0, L / 2 - L * 0.12
+    if kind=="tanker":
+        dockside.pipes(metal,c,ax,cargo_from,cargo_to,z,B,paint)
+        return
     if kind == "container":
         across = max(1, int((B * 0.92) // (BOX_W + 0.08)))
         bays = max(1, int((cargo_to - cargo_from) // (BOX_L + 1.2)))
         for i in range(bays):
             along = cargo_from + (i + 0.5) * (BOX_L + 1.2)
+            if enhanced:
+                available = 2*np.interp((along+BOX_L/2)/L+.5,us,half) - .4
+                across = int(available // (BOX_W+.08))
+                if across < 1 or along+BOX_L/2 > L*.35:
+                    continue
             seen = ship.containers[min(i, len(ship.containers) - 1)] if ship.containers else None
             tiers = 3 + int(_hash01(seed, i) * 4)
             for j in range(across):
@@ -417,6 +459,9 @@ def ship_mesh(metal: MeshBuilder, boxes: MeshBuilder, ship: Ship, level: float, 
             centre = c + ax * (cargo_from + (i + 0.5) * pitch)
             art.box(metal, centre, ax, pitch / 2 - 2.0, B * 0.31, z, z + 1.8, art.tint(hatch, paint))  # tapa de escotilla
             art.box(metal, centre, ax, pitch / 2 - 1.6, B * 0.33, z, z + 1.0, art.tint(deck, paint))  # brazola
+            if enhanced and pitch > 5:
+                for offset in np.linspace(-pitch/2+2.25, pitch/2-2.25, 6):
+                    art.box(metal, centre+ax*offset, ax, .075, B*.31, z+1.8, z+1.92, t_deck)
             if geared and 0 < i < holds and i <= 4:  # grúa de cubierta entre dos bodegas
                 post = c + ax * (cargo_from + i * pitch)
                 art.box(metal, post, ax, 1.0, 1.0, z, z + 9.0, art.tint(house, paint))
@@ -443,14 +488,19 @@ def _box_colour(key: int, seen) -> tuple:
     return tuple(v / 255.0 for v in PALETTE[int(_hash01(key, 5) * len(PALETTE)) % len(PALETTE)])
 
 
-def container_mesh(boxes: MeshBuilder, stacks: list[tuple], ground, box_mean) -> None:
+def container_mesh(boxes: MeshBuilder, stacks: list[tuple], ground, box_mean, detail=None) -> None:
     """Cada pila, caja por caja: la de arriba del color visto en la imagen, las de abajo de colores de flota."""
     for (x, y), axis, colour, tiers in stacks:
         z = float(ground(np.array([[x, y]]))[0])
         key = int(x * 10) * 100_003 + int(y * 10)
+        split = detail in ("high", "ultra") and _hash01(key, 23) < .24
+        height = 2.896 if detail in ("high", "ultra") and not split and _hash01(key, 41) < .26 else BOX_H
         for k in range(tiers):
             box_colour = _box_colour(key * 7 + k, colour) if k < tiers - 1 else tuple(colour)
-            art.container(boxes, (x, y), axis, z + k * (BOX_H + 0.02), art.tint(box_colour, box_mean), doors_back=_hash01(key, k) < 0.5)
+            for sign in (-1,1) if split else (0,):
+                center = np.asarray((x,y)) + np.asarray(axis)*(sign*3.05)
+                art.container(boxes, center, axis, z+k*(height+.02), art.tint(box_colour,box_mean),
+                              doors_back=sign < 0 if split else _hash01(key,k)<.5, length=6.058 if split else BOX_L, height=height)
 
 
 
@@ -471,7 +521,7 @@ def _orientation(poly: Polygon) -> np.ndarray:
     return long_side / max(np.linalg.norm(long_side), 1e-9)
 
 
-def find_containers(img: np.ndarray, rect, yard_polys: list[Polygon], blocked, rule: dict) -> list[tuple]:
+def find_containers(img: np.ndarray, rect, yard_polys: list[Polygon], blocked, rule: dict, area=None) -> list[tuple]:
     """Pilas de contenedores: (centro, eje, color, pisos)."""
     out = []
     if not yard_polys:
@@ -497,6 +547,13 @@ def find_containers(img: np.ndarray, rect, yard_polys: list[Polygon], blocked, r
         inside = shapely.contains_xy(poly.buffer(-3.0), cx, cy)
         if blocked is not None:
             inside &= ~shapely.contains_xy(blocked, cx, cy)
+        if area is not None:
+            # Evaluar las cuatro esquinas. Los píxeles recortados al borde de la imagen
+            # se repetirían sobre toda la parte externa del terminal.
+            for a in (-BOX_L/2, BOX_L/2):
+                for b in (-BOX_W/2, BOX_W/2):
+                    dx,dy = axis*a + side*b
+                    inside &= shapely.contains_xy(area, cx+dx, cy+dy)
         # El pavimento de este patio (no el de toda la imagen, que lleva mar y cerros).
         yard_px = inside & shapely.contains_xy(poly, cx, cy)
         ys_px = np.clip(((y1 - cy[yard_px]) * sy).astype(int), 0, h - 1)
@@ -563,7 +620,7 @@ def crane_colour(cranes: list[tuple]) -> tuple:
     return CRANE_COLOURS[int(_hash01(int(x), int(y)) * len(CRANE_COLOURS)) % len(CRANE_COLOURS)]
 
 
-def crane_mesh(metal: MeshBuilder, at, seaward, z: float, colour, paint) -> None:
+def crane_mesh(metal: MeshBuilder, at, seaward, z: float, colour, paint, detail=None) -> None:
     """Grúa pórtico de muelle (STS): pórtico de 30 m de trocha y 40 m de alto, pluma doble de 50 m sobre el agua
     con su contrapluma, torre en A con tirantes, carro con cabina y sala de máquinas atrás."""
     sea = np.asarray(seaward, np.float64)
@@ -607,6 +664,8 @@ def crane_mesh(metal: MeshBuilder, at, seaward, z: float, colour, paint) -> None
     art.box(metal, trolley - along * 2.0, sea, 1.6, 1.4, boom_z - 4.2, boom_z - 1.0, white)
     art.box(metal, trolley - along * 2.0, sea, 1.66, 1.46, boom_z - 3.3, boom_z - 1.9, glass)
     art.box(metal, back + sea * 6.0, sea, 6.0, 4.0, boom_z + 2.0, boom_z + 6.0, white)
+    if detail in ("high","ultra"):
+        dockside.crane(metal,p,sea,along,gauge,span,z,boom_z,trolley,dark,white,art.tint((1.,.65,.08),paint),detail=="ultra")
 
 
 

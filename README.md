@@ -1,5 +1,7 @@
 # mapgen
 
+[Visual profiles, vehicle and harbour comparisons, and Godot water setup (Spanish)](docs/visual.md)
+
 *English · [Español](README.es.md)*
 
 Pick a point on the map and a radius, and mapgen builds a 3D model of that place, ready for Godot:

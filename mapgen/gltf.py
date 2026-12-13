@@ -406,6 +406,9 @@ def write_glb(
     light_defs: list[dict] = []
     used_instancing = False
     mesh_cache: dict[tuple, int] = {}
+    # Los grupos espaciales conservan nombres, límites y transformaciones propios,
+    # pero pueden compartir los mismos accesores de geometría en el binario.
+    instance_prims: dict[tuple[MeshBuilder, int], dict] = {}
 
     def emit(node: Node) -> int | None:
         nonlocal used_instancing
@@ -449,6 +452,10 @@ def write_glb(
         for mesh, mat_index in node.primitives:
             if mesh.empty:
                 continue
+            reusable = instances is not None and instancing
+            if reusable and (mesh, mat_index) in instance_prims:
+                prims.append(instance_prims[mesh, mat_index])
+                continue
             if instances is not None and not instancing:
                 mesh = bake_instances(mesh, instances)
             pos, nrm, uv, col, idx = mesh.arrays()
@@ -477,6 +484,8 @@ def write_glb(
             else:
                 indices = add_accessor(idx.astype(np.uint32), 5125, "SCALAR", 34963)
             prims.append({"attributes": attributes, "indices": indices, "material": material_map[mat_index], "mode": 4})
+            if reusable:
+                instance_prims[mesh, mat_index] = prims[-1]
         if not prims:
             data_only = node.extras and not node.primitives and node.instances is None  # nodo vacío que solo lleva datos
             return finish(node, None, kids) if kids or data_only else None

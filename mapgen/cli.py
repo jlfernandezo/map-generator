@@ -75,6 +75,7 @@ def _add_extend(sub) -> None:
 
 def _add_options(p) -> None:
     p.add_argument("--resolution", type=float, default=0.3, help="Metros por píxel de la textura del suelo (0.3)")
+    p.add_argument("--visual", choices=("low", "medium", "high", "ultra"), help="Detalle de vehículos, agua y puertos")
     p.add_argument("--ground", choices=("tiled", "catalog", "satellite"), default="tiled",
                    help="Suelo: tiled = materiales repetidos a tamaño real (por omisión); catalog = una imagen pintada por baldosa; satellite = la foto satelital")
     p.add_argument("--textures", help="Carpeta con texturas propias (grass.jpg, grass_normal.jpg, grass_orm.jpg…)")
@@ -243,7 +244,7 @@ def options_from_args(args) -> Options:
         radius=args.radius,
         output=args.output,
         resolution=args.resolution,
-        ground=args.ground,
+        ground=args.ground, visual=args.visual,
         textures_dir=args.textures,
         texture_size=args.texture_size,
         download_textures=not args.no_download_textures,
