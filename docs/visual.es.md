@@ -45,9 +45,9 @@ Cada celda indica bytes del GLB y triángulos con copias, incluidos ambos nivele
 | High | 54 528 132 / 2 231 925 | 48 970 884 / 2 386 829 |
 | Ultra | 57 142 572 / 2 525 105 | 50 527 532 / 2 680 009 |
 | Dubai | 14 758 232 / 428 357 | 9 036 472 / 211 203 |
-| Cairo | 28 522 504 / 505 632 | 27 288 216 / 479 277 |
-| Valparaíso | 37 300 388 / 584 166 | 37 177 120 / 579 502 |
-| Zermatt | 35 261 540 / 809 873 | 35 261 388 / 809 873 |
+| Cairo | 28 522 504 / 505 632 | 27 121 832 / 472 949 |
+| Valparaíso | 37 779 408 / 594 950 | 37 656 140 / 590 286 |
+| Zermatt | 35 261 540 / 809 873 | 35 261 540 / 809 873 |
 
 ## Agua en Godot
 
@@ -74,13 +74,23 @@ En Alto se comparó el mismo GLB con el material estándar y con el shader del c
 
 ## Comparaciones en Godot
 
-Base a la izquierda y cambios a la derecha, con la misma cámara en cada par. Las tres vistas usan Alto.
+Base a la izquierda y cambios a la derecha, con la misma cámara en cada par. Calle, puerto y costa usan Alto.
 
 ![Calle](visual/street.jpg)
 
 ![Puerto](visual/port.jpg)
 
 ![Costa](visual/coast.jpg)
+
+![Dubái desde arriba](visual/dubai-air.jpg)
+
+![Dubái desde el suelo](visual/dubai-ground.jpg)
+
+![El Cairo](visual/cairo.jpg)
+
+![Valparaíso](visual/valparaiso.jpg)
+
+![Zermatt](visual/alps.jpg)
 
 ## Alcance
 

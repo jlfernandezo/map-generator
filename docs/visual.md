@@ -45,9 +45,9 @@ Each cell gives GLB bytes and triangles including copies and both levels of deta
 | High | 54 528 132 / 2 231 925 | 48 970 884 / 2 386 829 |
 | Ultra | 57 142 572 / 2 525 105 | 50 527 532 / 2 680 009 |
 | Dubai | 14 758 232 / 428 357 | 9 036 472 / 211 203 |
-| Cairo | 28 522 504 / 505 632 | 27 288 216 / 479 277 |
-| Valparaíso | 37 300 388 / 584 166 | 37 177 120 / 579 502 |
-| Zermatt | 35 261 540 / 809 873 | 35 261 388 / 809 873 |
+| Cairo | 28 522 504 / 505 632 | 27 121 832 / 472 949 |
+| Valparaíso | 37 779 408 / 594 950 | 37 656 140 / 590 286 |
+| Zermatt | 35 261 540 / 809 873 | 35 261 540 / 809 873 |
 
 ## Water in Godot
 
@@ -74,13 +74,23 @@ The High comparison uses the same GLB with the standard material and the plugin 
 
 ## Godot comparisons
 
-Baseline on the left and changes on the right, with the same camera for each pair. All three views use High.
+Baseline on the left and changes on the right, with the same camera for each pair. Street, harbour and coast use High.
 
 ![Street](visual/street.jpg)
 
 ![Harbour](visual/port.jpg)
 
 ![Coast](visual/coast.jpg)
+
+![Dubai from above](visual/dubai-air.jpg)
+
+![Dubai at ground level](visual/dubai-ground.jpg)
+
+![Cairo](visual/cairo.jpg)
+
+![Valparaíso](visual/valparaiso.jpg)
+
+![Zermatt](visual/alps.jpg)
 
 ## Scope
 
