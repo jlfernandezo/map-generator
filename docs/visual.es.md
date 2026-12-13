@@ -101,3 +101,14 @@ Base a la izquierda y cambios a la derecha, con la misma cámara en cada par. Ca
 - Los patios alternan contenedores de 20 y 40 pies y de altura estándar o alta. La maquinaria se ubica en espacios disponibles. La distribución, la altura del terreno y los amarres dependen de las fuentes disponibles.
 
 Datos cartográficos de [OpenStreetMap y sus colaboradores](https://www.openstreetmap.org/copyright).
+
+## Relieve local
+
+A la izquierda se ve la corrección apagada y a la derecha el ajuste local. Las dos versiones usan la misma cámara en Godot 4.7.2 Forward+, la misma caché y las opciones de la batería mundial. El conteo de edificios incluye los fragmentos generados al escalonar una planta.
+
+| Vista | Antes y después | MB del GLB | Triángulos |
+|---|---|---:|---:|
+| Plan y cerros | ![Puerto y cerros](relieve-mixto.jpg) | 50,81 → 50,81 | 1.435.095 → 1.435.095 |
+| Centro urbano | ![Manzanas de El Cairo](relieve-manzanas.jpg) | 37,58 → 37,17 | 509.894 → 500.997 |
+
+El puerto conserva 82 edificios escalonados. En El Cairo quedan 196 volúmenes en vez de 228 porque se dividieron menos plantas. El ajuste es conservador si las calles no cierran la manzana o faltan datos.
