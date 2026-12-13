@@ -233,9 +233,9 @@ function animateWater(root) {
   movingWater.clear();
   root.traverse(o => {
     const mat = o.material;
-    if (!o.isMesh || !mat.normalMap || !/^Water(Sea|Port|Coast|Lake|River|Canal)$/.test(mat.name)) return;
+    if (!o.isMesh || !mat.normalMap || !/^Water(Sea|Port|Coast|Lake|River|Canal)(Blend)?$/.test(mat.name)) return;
     o.castShadow = false;
-    movingWater.set(mat.normalMap, { WaterSea: .009, WaterPort: .008, WaterCoast: .013,
+    movingWater.set(mat.normalMap, mat.name.endsWith("Blend") ? .009 : { WaterSea: .009, WaterPort: .008, WaterCoast: .013,
       WaterLake: .005, WaterRiver: .036, WaterCanal: .018 }[mat.name]);
   });
 }
@@ -568,7 +568,7 @@ function tintLamps() {
   redraw();
 }
 // Mallas auxiliares de Godot (oclusores y colisiones): el importador de Godot las esconde, aquí también.
-const hideHelpers = root => root.traverse(o => { if (/-(occonly|colonly)(_\d+)?$/.test(o.name)) o.visible = false; });
+const hideHelpers = root => root.traverse(o => { if (o.userData.mapgen_range_begin || /-(occonly|colonly)(_\d+)?$/.test(o.name)) o.visible = false; });
 
 // Saca un modelo de la escena y libera su memoria de video: si no, cada mapa nuevo se suma al anterior.
 function discard(root) {

@@ -215,16 +215,26 @@ def yard_gear(mesh, stacks, terminals, blocked, ground, paint, reservations=None
     return counts
 
 
+def footprint(centre, axis, length, width):
+    """Rectángulo orientado con dimensiones completas en metros."""
+    along = np.asarray(axis) * (length / 2)
+    across = np.array([-axis[1], axis[0]]) * (width / 2)
+    return shapely.Polygon([np.asarray(centre) + i * along + j * across
+                            for i, j in ((1, 1), (-1, 1), (-1, -1), (1, -1))])
+
+
+def crane_supports(at, seaward):
+    sea = np.asarray(seaward)
+    along = np.array([-sea[1], sea[0]])
+    return [footprint(np.asarray(at) - d * sea + b * along, along, 6.4, 2.0)
+            for d in (3, 33) for b in (-9, 9)]
+
+
 def inside_map(cranes, area, water):
-    """Los cuatro apoyos deben estar en tierra y dentro del recorte."""
-    result = []
-    for at, seaward in cranes:
-        sea = np.asarray(seaward)
-        tangent = np.asarray([-sea[1], sea[0]])
-        feet = np.asarray([np.asarray(at) - d * sea + b * tangent for d in (3, 33) for b in (-9, 9)])
-        if shapely.contains_xy(area, *feet.T).all() and not shapely.contains_xy(water, *feet.T).any():
-            result.append((at, seaward))
-    return result
+    """La pluma puede volar sobre el agua. Los cuatro carros deben quedar en tierra."""
+    return [(p, u) for p, u in cranes
+            if area.covers(footprint(p, u, 98, 25))
+            and all(water.disjoint(g) for g in crane_supports(p, u))]
 
 
 def vessel_kind(kind, length, beam, colours):

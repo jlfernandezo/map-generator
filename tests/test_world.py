@@ -37,6 +37,15 @@ def differences(got: dict, want: dict) -> list[str]:
     for key in set(want["surfaces"]) | set(got["surfaces"]):
         if not close(got["surfaces"].get(key, 0.0), want["surfaces"].get(key, 0.0), 0.0, 0.15):
             out.append(f"suelo {key}: {got['surfaces'].get(key, 0.0):.0%} en vez de {want['surfaces'].get(key, 0.0):.0%}")
+    if "terminal" in want:
+        old, new = want["terminal"], got["terminal"]
+        for name, value in old.items():
+            if isinstance(value, dict):
+                for key in value.keys() | new[name].keys():
+                    if not close(new[name].get(key, 0), value.get(key, 0), 0.35, 0):
+                        out.append(f"{name}.{key}: {new[name].get(key, 0)} en vez de {value.get(key, 0)}")
+            elif not close(new[name], value, 0.35, 0):
+                out.append(f"{name}: {new[name]} en vez de {value}")
     return out
 
 
@@ -49,14 +58,57 @@ def test_differences_tolerate_small_changes_only():
 
 
 @pytest.mark.parametrize("place", PLACES, ids=[p["name"] for p in PLACES])
-def test_place_matches_reference(place, tmp_path):
+def test_place_matches_reference(place, tmp_path, monkeypatch):
     from tests.world.snapshot import summarise
 
     want = EXPECTED.get(place["name"])
     if want is None:
         pytest.skip("sin referencia: corre tests/world/snapshot.py --update")
     cache = os.environ.get("MAPGEN_WORLD_CACHE") or str(Path(tempfile.gettempdir()) / "mapgen-world-cache")
+    if place.get("terminal"):
+        check_terminal(monkeypatch, place["radius"])
     got = summarise(place, cache, str(tmp_path))
+    if place.get("terminal"):
+        assert all(got["terminal"].values())
+        assert "WaterPort" in got["terminal"]["water_m2"]
     assert got["stats"]["triangles"] > 0
     problems = differences(got, want)
     assert not problems, "; ".join(problems)
+
+
+def check_terminal(monkeypatch, radius):
+    """Inspecciona las piezas que se entregan al modelador, después de todos los filtros."""
+    import numpy as np
+    import shapely
+    from mapgen import dockside, harbour, water
+
+    area = shapely.box(-radius, -radius, radius, radius)
+    level = water.level_water
+    wet = None
+
+    def levels(*args, **kwargs):
+        nonlocal wet
+        result = level(*args, **kwargs)
+        wet = result.geom
+        return result
+
+    def audit(build, kind):
+        def checked(mesh, *args, **kwargs):
+            if kind == "crane":
+                assert all(wet.disjoint(g) for g in dockside.crane_supports(*args[:2]))
+            elif kind == "stacks":
+                for centre, axis, *_ in args[0]:
+                    assert wet.disjoint(dockside.footprint(centre, axis, harbour.BOX_L, harbour.BOX_W))
+            meshes = [mesh, args[0]] if kind == "ship" else [mesh]
+            start = [len(m._pos) for m in meshes]
+            result = build(mesh, *args, **kwargs)
+            for m, first in zip(meshes, start):
+                if len(m._pos) > first:
+                    xy = np.concatenate(m._pos[first:])[:, :2]
+                    assert shapely.intersects_xy(area, *xy.T).all(), kind
+            return result
+        return checked
+
+    monkeypatch.setattr(water, "level_water", levels)
+    for name, kind in (("ship_mesh", "ship"), ("container_mesh", "stacks"), ("crane_mesh", "crane")):
+        monkeypatch.setattr(harbour, name, audit(getattr(harbour, name), kind))

@@ -292,3 +292,15 @@ def test_scene_draws_trails_weeds_and_litter_and_can_switch_them_off(tmp_path, m
     off = scene.generate(scene.Options(**opts, rules={"context": "urban", "soil": {"enabled": False, "trails": False}}))
     assert "trails_m2" not in off["stats"] and "weed_tufts" not in off["stats"]
     assert not any(n["name"] in ("Trails",) or n["name"].startswith(("Weeds_", "Litter_")) for n in read_glb(out)["nodes"])
+
+
+def test_sparse_overlay_keeps_core_and_fades_without_dense_rings():
+    patch = shapely.union_all([box(i, 2, i + 1, 4) for i in range(2, 50, 5)])
+    mesh = layers.MeshBuilder()
+    layers.drape_soft(mesh, patch, layers.FlatField(1.0), (0, 0, 55, 8), 8, .04, 2, width=1.2, alpha=.8)
+    pos, _, _, col, idx = mesh.arrays()
+    cover = shapely.union_all(shapely.polygons(pos[idx].reshape(-1, 3, 3)[:, :, :2]))
+    assert patch.difference(cover).area < 1e-5
+    assert np.allclose(pos[:, 2], 1.04)
+    assert np.isclose(col[:, 3].max(), .8) and np.isclose(col[:, 3].min(), 0)
+    assert mesh.triangle_count < 350

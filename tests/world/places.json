@@ -16,5 +16,6 @@
   {"name": "dubai-desert", "lat": 24.85, "lon": 55.4, "radius": 300},
   {"name": "alps-zermatt-slope", "lat": 45.99, "lon": 7.72, "radius": 300},
   {"name": "tuscany-farmland", "lat": 43.35, "lon": 11.35, "radius": 300},
-  {"name": "amsterdam-canals", "lat": 52.3702, "lon": 4.8896, "radius": 250}
+  {"name": "amsterdam-canals", "lat": 52.3702, "lon": 4.8896, "radius": 250},
+  {"name": "tauranga-terminal", "lat": -37.665, "lon": 176.173, "radius": 420, "visual": "high", "terminal": true}
 ]

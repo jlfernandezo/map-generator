@@ -32,15 +32,17 @@ static func apply_water(node: MeshInstance3D) -> void:
 		return
 	for i in node.mesh.get_surface_count():
 		var base := node.mesh.surface_get_material(i) as StandardMaterial3D
-		if not base or not base.normal_texture or not WATER_TYPES.has(base.resource_name):
+		if not base or not base.normal_texture or not WATER_TYPES.has(base.resource_name.trim_suffix("Blend")):
 			continue
-		var motion: Vector3 = WATER_TYPES[base.resource_name]
+		var blended := base.resource_name.ends_with("Blend")
+		var motion: Vector3 = Vector3(0.009, 0.004, 0.7) if blended else WATER_TYPES[base.resource_name]
 		var water := ShaderMaterial.new()
 		water.shader = WATER_SHADER
+		water.render_priority = 0  # suelo blando en -1
 		water.set_shader_parameter("waves", base.normal_texture)
 		water.set_shader_parameter("tint", base.albedo_color)
 		water.set_shader_parameter("roughness", base.roughness)
 		water.set_shader_parameter("drift", Vector2(motion.x, motion.y))
 		water.set_shader_parameter("chop", motion.z)
-		water.set_shader_parameter("depth_scale", 2.0 if base.resource_name == "WaterPort" else 0.8)
+		water.set_shader_parameter("depth_scale", 2.0 if not blended and base.resource_name == "WaterPort" else 0.8)
 		node.set_surface_override_material(i, water)

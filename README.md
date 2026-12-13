@@ -1,7 +1,5 @@
 # mapgen
 
-[Visual profiles, vehicle and harbour comparisons, and Godot water setup (Spanish)](docs/visual.md)
-
 *English · [Español](README.es.md)*
 
 Pick a point on the map and a radius, and mapgen builds a 3D model of that place, ready for Godot:
@@ -224,8 +222,11 @@ Coordinates are decimal degrees, latitude first (as you copy them from any map: 
 and west of Greenwich they are negative). The map is a square `2 × radius` on each side, centered on the
 point. Most used options:
 
+[Visual profiles, comparisons and water in Godot](docs/visual.md)
+
 | Option | What it does | Default |
 |---|---|---|
+| `--visual` | Vehicle, water and harbour detail (`low`, `medium`, `high`, `ultra`) | Medium in the web app and Godot. The CLI keeps configured rules when omitted |
 | `--radius` | Radius in meters (20 to 5000) | 300 |
 | `--resolution` | Meters per pixel of the ground texture | 0.3 |
 | `--no-facade-details` | Flat facades: no relief, no distinct ground floor, cornices or balconies (lighter files) | with detail |

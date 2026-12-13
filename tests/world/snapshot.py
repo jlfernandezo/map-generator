@@ -23,19 +23,21 @@ STATS = ("buildings", "buildings_from_ml", "roads", "trees", "furniture", "bridg
 def summarise(place: dict, cache_dir: str, out_dir: str) -> dict:
     """Los datos de un lugar que la batería vigila."""
     opts = scene.Options(lat=place["lat"], lon=place["lon"], radius=place["radius"], output=str(Path(out_dir) / (place["name"] + ".glb")),
-                         cache_dir=cache_dir, photos=False, landmarks=False)  # fmt: skip
+                         cache_dir=cache_dir, photos=False, landmarks=False, visual=place.get("visual"))  # fmt: skip
     last = None
     for attempt in range(3):  # los servidores públicos fallan de a ratos
         try:
             meta = scene.generate(opts)
             break
+        except AssertionError:
+            raise
         except Exception as exc:  # noqa: BLE001
             last = exc
             time.sleep(15 * (attempt + 1))
     else:
         raise last
     surfaces = meta["ground"].get("surfaces", {})
-    return {
+    row = {
         "country": meta["country"],
         "driving_side": meta["driving_side"],
         "context": meta["context"],
@@ -45,6 +47,11 @@ def summarise(place: dict, cache_dir: str, out_dir: str) -> dict:
         "surfaces": {key: round(float(value), 3) for key, value in surfaces.items()},
         "notes": meta.get("notes", []),
     }
+    if place.get("terminal"):
+        row["terminal"] = {k: meta["stats"].get(k, 0) for k in ("ships", "container_stacks", "port_cranes")}
+        for k in ("ship_kinds", "yard_gear", "water_m2"):
+            row["terminal"][k] = meta["stats"].get(k, {})
+    return row
 
 
 def main() -> None:
@@ -68,6 +75,8 @@ def main() -> None:
             for note in row["notes"]:
                 print("    aviso:", note)
     if "--update" in sys.argv:
+        if len(result) != len(places):
+            raise SystemExit("Referencia sin cambios: faltan lugares")
         (HERE / "expected.json").write_text(json.dumps(result, indent=1, ensure_ascii=False, sort_keys=True) + "\n")
         print("Referencia guardada en", HERE / "expected.json")
 

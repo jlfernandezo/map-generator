@@ -303,12 +303,19 @@ def drape_soft(mesh: MeshBuilder, geom, hf: HeightField, bounds, cell: float, of
     ``avoid``: lo que la franja no puede pisar. Con ``alpha`` < 1 también va ``geom``, con esa opacidad."""
     if geom is None or geom.is_empty or width <= 0:
         return
-    shape = shapely.segmentize(geom, 1.2)
+    # En manchas angostas, el ancho del fundido es del orden de la propia
+    # mancha. Interpolar directamente entre el núcleo y el borde transparente.
+    sparse = alpha < 1 and geom.area < width * geom.length
+    spacing = 2.8 if sparse else 1.2
+    if isinstance(hf, FlatField) or (isinstance(hf, HeightField) and np.ptp(hf.heights) < 0.01):
+        # El núcleo de opacidad uniforme no necesita cortes para seguir la altura.
+        cell *= 2.0
+    shape = shapely.segmentize(geom.simplify(0.2) if sparse else geom, spacing)
     shapely.prepare(shape)
     inner = shape
     zones = [(shape, True)] if alpha < 1.0 else []
-    for reach in (0.35 * width, width):
-        outer = shapely.segmentize(shape.buffer(reach, quad_segs=2).simplify(0.04), 1.2)
+    for reach in ((width,) if sparse else (0.35 * width, width)):
+        outer = shapely.segmentize(shape.buffer(reach, quad_segs=2).simplify(0.17 if sparse else 0.04), spacing)
         zones.append((outer.difference(inner), False))
         inner = outer
     for zone, core in zones:
@@ -317,7 +324,7 @@ def drape_soft(mesh: MeshBuilder, geom, hf: HeightField, bounds, cell: float, of
         zone = shapely.clip_by_rect(zone, *bounds) if not zone.is_empty else zone
         for piece in split_by_grid(zone, bounds, cell):
             # Delaunay y no ``triangulate``: sus abanicos largos y finos se verían como cortes en el degradado.
-            verts = shapely.get_coordinates([shapely.orient_polygons(t) for t in shapely.constrained_delaunay_triangles(shapely.segmentize(piece, 1.2)).geoms]).reshape(-1, 4, 2)[:, :3].reshape(-1, 2)
+            verts = shapely.get_coordinates([shapely.orient_polygons(t) for t in shapely.constrained_delaunay_triangles(shapely.segmentize(piece, spacing)).geoms]).reshape(-1, 4, 2)[:, :3].reshape(-1, 2)
             if not len(verts):
                 continue
             idx = np.arange(len(verts))

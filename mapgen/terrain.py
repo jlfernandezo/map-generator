@@ -240,3 +240,52 @@ def sample_points(fetcher: Fetcher, proj: Projection, x, y, step: float = 4.0) -
 
 def flat_heightfield(x0: float, y0: float, nx: int, ny: int, dx: float, dy: float) -> HeightField:
     return HeightField(x0, y0, dx, dy, np.zeros((ny, nx)))
+
+
+def street_ground(z, cell, built, streets):
+    """Estima el plano de calles de una zona urbana baja. Solo recorta excesos cerca de edificios.
+
+    El DSM también contamina calles angostas. Ajustamos el plano sobre los tramos
+    de pendiente estable y descartamos iterativamente los residuos altos. Exigimos
+    respaldo de calles, contraste con las huellas y poca pendiente regional.
+    """
+    roads = streets & ~built
+    if roads.sum() < 20 or built.sum() < 4:
+        return z
+    y, x = np.indices(z.shape) * cell
+    grade = np.hypot(*np.gradient(z, cell))
+    anchors = roads & (grade < 0.09)
+    if anchors.sum() < max(12, roads.sum() * 0.3):
+        return z
+    design = np.column_stack((x[anchors], y[anchors], np.ones(anchors.sum())))
+    heights = z[anchors]
+    keep = np.ones(len(heights), dtype=bool)
+    for _ in range(4):
+        fit, _, rank, _ = np.linalg.lstsq(design[keep], heights[keep], rcond=None)
+        if rank < 3:
+            return z
+        error = heights - design @ fit
+        keep = error <= np.median(error) + 1.0
+    if np.hypot(*fit[:2]) > 0.055 or np.mean(np.abs(error) < 2.5) < 0.55:
+        return z
+    excess = z - (fit[0] * x + fit[1] * y + fit[2])
+    if np.median(excess[built]) < np.median(excess[roads]) + 2.0:
+        return z
+    # Un píxel Terrarium ocupa unos 30 m. Extender la corrección a su halo
+    # y atenuarla hacia el terreno sin edificaciones, sin levantar las depresiones.
+    peaks = built & (excess > 2.0)
+    support = _slide(peaks, 2 * round(55 / cell) + 1, np.max)
+    weight = _gaussian_blur(support.astype(float), 14 / cell)
+    return z - weight * np.maximum(0.0, excess - 1.0)
+
+
+def correct_blocks(hf, buildings, roads):
+    import shapely
+
+    if not buildings or not roads:
+        return
+    y, x = np.indices(hf.heights.shape)
+    x, y = hf.x0 + x * hf.dx, hf.y0 + y * hf.dy
+    blocks = shapely.union_all(buildings)
+    lanes = shapely.union_all(roads).buffer(max(3.5, hf.dx * 0.6))
+    hf.heights = street_ground(hf.heights, hf.dx, shapely.contains_xy(blocks, x, y), shapely.contains_xy(lanes, x, y))

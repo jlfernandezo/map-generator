@@ -210,7 +210,7 @@ def spatial_groups(instances: np.ndarray, size: int, span: float = GROUP_SPAN) -
         return [instances]
     order = np.argsort(instances[:, int(np.argmax(spans))], kind="stable")
     half = len(order) // 2
-    return spatial_groups(instances[order[:half]], size) + spatial_groups(instances[order[half:]], size)
+    return spatial_groups(instances[order[:half]], size, span) + spatial_groups(instances[order[half:]], size, span)
 
 
 def split_by_tiles(mesh: MeshBuilder, tile: float) -> dict[tuple[int, int], MeshBuilder]:
@@ -314,9 +314,18 @@ def write_glb(
         views.append(view)
         return len(views) - 1
 
+    # Los colores de la flota cambian sin cambiar posiciones, normales ni índices.
+    shared_arrays = {}
+
     def add_accessor(arr: np.ndarray, ctype: int, kind: str, target: int | None, minmax: bool = False, normalized: bool = False) -> int:
+        data = arr.tobytes()
+        if instancing and len(data) <= 131072:
+            key = (ctype, kind, target, minmax, normalized, hashlib.sha256(data).digest())
+            if key in shared_arrays:
+                return shared_arrays[key]
+            shared_arrays[key] = len(accessors)
         acc = {
-            "bufferView": add_view(arr.tobytes(), target),
+            "bufferView": add_view(data, target),
             "componentType": ctype,
             "count": int(len(arr)),
             "type": kind,
@@ -447,7 +456,7 @@ def write_glb(
             if len(groups) > 1:
                 # Un bosque fundido en una sola malla se dibujaría entero siempre: va en grupos bajo un nodo con el nombre de siempre.
                 for number, group in enumerate(groups):
-                    kids.append(emit(Node(f"{node.name}_{number:02d}", node.primitives, group)))
+                    kids.append(emit(Node(f"{node.name}_{number:02d}", node.primitives, group, extras=node.extras)))
                 return finish(Node(node.name, extras=node.extras), None, kids)
         for mesh, mat_index in node.primitives:
             if mesh.empty:

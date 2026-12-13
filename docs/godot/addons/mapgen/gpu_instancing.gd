@@ -18,9 +18,13 @@ func _get_supported_extensions() -> PackedStringArray:
 static func apply_view_range(node: Node, extras: Dictionary) -> void:
 	if not (node is GeometryInstance3D or node is ImporterMeshInstance3D):
 		return
+	var margin := float(extras.get("mapgen_margin", 10.0))
+	if extras.has("mapgen_range_begin"):
+		node.set("visibility_range_begin", float(extras["mapgen_range_begin"]))
+		node.set("visibility_range_begin_margin", margin)
 	if extras.has("mapgen_range"):
 		node.set("visibility_range_end", float(extras["mapgen_range"]))
-		node.set("visibility_range_end_margin", 10.0)
+		node.set("visibility_range_end_margin", margin)
 	if extras.has("mapgen_shadow") and not bool(extras["mapgen_shadow"]):
 		node.set("cast_shadow", GeometryInstance3D.SHADOW_CASTING_SETTING_OFF)
 

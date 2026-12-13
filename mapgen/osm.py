@@ -174,6 +174,33 @@ def fetch_rail_items(fetcher: Fetcher, south: float, west: float, north: float, 
     return out
 
 
+def fetch_shelter(fetcher, bbox, proj):
+    """Datos náuticos opcionales para el acabado. Mantiene la caché de la consulta principal."""
+    bounds = ",".join(f"{v:.6f}" for v in bbox)
+    query = f"""[out:json][timeout:25][bbox:{bounds}];
+    (way["man_made"="breakwater"];way["harbour"="yes"];way["leisure"="marina"];
+     way["seamark:type"~"^(harbour|harbour_basin|marina|breakwater)$"];
+     relation["type"="multipolygon"]["harbour"="yes"];relation["type"="multipolygon"]["leisure"="marina"];
+     relation["type"="multipolygon"]["seamark:type"~"^(harbour|harbour_basin|marina)$"];);
+    out geom;"""
+    try:
+        data = json.loads(fetcher.post_form(OVERPASS_URLS, {"data": query}, cache_key="overpass:" + query,
+                                           rounds=1, timeout=30, check=_complete))
+    except (FetchError, ValueError, AttributeError):
+        return []
+    result = []
+    for el in data.get("elements", []):
+        if el["type"] == "relation":
+            shapes = _relation_polygons(el, proj)
+        else:
+            pts = _coords(el.get("geometry", []), proj)
+            if len(pts) < 2:
+                continue
+            shapes = _valid_polygons(Polygon(pts)) if len(pts) >= 4 and pts[0] == pts[-1] else [LineString(pts)]
+        result.extend(Feature("shelter", g, el.get("tags", {}), el.get("id", 0)) for g in shapes)
+    return result
+
+
 MOORINGS_QUERY = """[out:json][timeout:40][bbox:{s},{w},{n},{e}];
 (
   way["leisure"="marina"];
@@ -379,6 +406,8 @@ def _classify(tags: dict, is_node: bool) -> str | None:
         return "platform"  # andén: área cerrada o línea a lo largo del borde
     if "highway" in tags:
         return "ground" if tags.get("area") == "yes" else "road"
+    if tags.get("man_made") == "container_terminal" and tags.get("railway") == "container_terminal":
+        return "landuse"  # terminal intermodal cerrado, no un riel perimetral
     if "railway" in tags:
         return "rail"
     natural = tags.get("natural")
