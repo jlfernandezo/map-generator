@@ -51,25 +51,25 @@
   "context": "urban",
   "country": "EG",
   "driving_side": "right",
-  "file_mb": 37.68,
+  "file_mb": 36.26,
   "notes": [
-   "Revisión automática: 6 errores y 42 avisos (30 calles tapadas por edificios, 18 veredas tapadas por edificios); quality.findings dice dónde y edit_url abre el editor de OSM"
+   "Revisión automática: 5 errores y 36 avisos (26 calles tapadas por edificios, 15 veredas tapadas por edificios); quality.findings dice dónde y edit_url abre el editor de OSM"
   ],
-  "relief_m": 47.2,
+  "relief_m": 14.8,
   "stats": {
    "barriers": 0,
    "bridges": 0,
-   "buildings": 228,
+   "buildings": 147,
    "buildings_from_ml": 25,
    "furniture": 117,
    "roads": 115,
    "trees": 189,
-   "triangles": 513693
+   "triangles": 481754
   },
   "surfaces": {
    "dirt": 0.017,
    "grass": 0.411,
-   "paved": 0.573
+   "paved": 0.572
   }
  },
  "chiloe-rural": {
@@ -103,7 +103,7 @@
   "context": "rural",
   "country": "AE",
   "driving_side": "right",
-  "file_mb": 19.04,
+  "file_mb": 13.31,
   "notes": [],
   "relief_m": 41.7,
   "stats": {
@@ -114,7 +114,7 @@
    "furniture": 0,
    "roads": 1,
    "trees": 0,
-   "triangles": 428357
+   "triangles": 211203
   },
   "surfaces": {
    "dirt": 0.442,
@@ -281,29 +281,29 @@
   "context": "urban",
   "country": "FR",
   "driving_side": "right",
-  "file_mb": 69.37,
+  "file_mb": 67.24,
   "notes": [
-   "Muchas copias de árboles o mobiliario: sus modelos se simplificaron (533039 -> 495673 triángulos) para que el archivo no pese de más. Con --instancing se conservan completos.",
-   "Revisión automática: 1 errores y 18 avisos (15 calles tapadas por edificios, 3 objetos flotando, 1 etiqueta imposible en OSM); quality.findings dice dónde y edit_url abre el editor de OSM"
+   "Muchas copias de árboles o mobiliario: sus modelos se simplificaron (521909 -> 500703 triángulos) para que el archivo no pese de más. Con --instancing se conservan completos.",
+   "Revisión automática: 1 errores y 17 avisos (14 calles tapadas por edificios, 3 objetos flotando, 1 etiqueta imposible en OSM); quality.findings dice dónde y edit_url abre el editor de OSM"
   ],
-  "relief_m": 24.7,
+  "relief_m": 5.3,
   "stats": {
    "barriers": 58,
    "bridges": 7,
-   "buildings": 568,
+   "buildings": 468,
    "buildings_from_ml": 1,
    "furniture": 701,
    "roads": 261,
-   "trees": 596,
-   "triangles": 1064662
+   "trees": 591,
+   "triangles": 1011747
   },
   "surfaces": {
-   "concrete": 0.001,
-   "dirt": 0.025,
-   "grass": 0.393,
-   "gravel": 0.135,
-   "paved": 0.44,
-   "scrub": 0.005
+   "concrete": 0.002,
+   "dirt": 0.024,
+   "grass": 0.395,
+   "gravel": 0.142,
+   "paved": 0.433,
+   "scrub": 0.006
   }
  },
  "reykjavik-centre": {
@@ -383,6 +383,50 @@
    "paved": 0.429,
    "rock": 0.005,
    "scrub": 0.007
+  }
+ },
+ "tauranga-terminal": {
+  "context": "urban",
+  "country": "NZ",
+  "driving_side": "left",
+  "file_mb": 29.55,
+  "notes": [],
+  "relief_m": 4.7,
+  "stats": {
+   "barriers": 0,
+   "bridges": 0,
+   "buildings": 16,
+   "buildings_from_ml": 0,
+   "furniture": 1,
+   "roads": 25,
+   "trees": 112,
+   "triangles": 328722
+  },
+  "surfaces": {
+   "forest": 0.015,
+   "grass": 0.009,
+   "paved": 0.968,
+   "rock": 0.001,
+   "sand": 0.007
+  },
+  "terminal": {
+   "container_stacks": 883,
+   "port_cranes": 6,
+   "ship_kinds": {
+    "cargo": 1,
+    "tug": 3,
+    "yacht": 1
+   },
+   "ships": 5,
+   "water_m2": {
+    "WaterPort": 266714.58
+   },
+   "yard_gear": {
+    "forklift": 6,
+    "rtg": 8,
+    "tower": 6,
+    "tractor": 6
+   }
   }
  },
  "tokyo-station": {
