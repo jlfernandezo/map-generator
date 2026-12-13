@@ -152,3 +152,73 @@ def test_driver_follows_traffic(country, side):
         cowl = vehicles.CAR_SPECS[kind][7]
         wheel = pos[np.abs(pos[:, 0] - (cowl - .39)) < .02]
         assert len(wheel) and np.all(wheel[:, 1] * fleet.curb_side < 0)
+
+
+@pytest.mark.parametrize("prefix", ["Traffic_car", "ParkedCars"])
+@pytest.mark.parametrize("detail", ["high", "ultra"])
+def test_paired_ranges_share_standard_model(tmp_path, prefix, detail):
+    from mapgen.gltf import Material, Node, write_glb
+
+    near = vehicles.build("sedan", 0, detail=detail)["paint"]
+    far = vehicles.build("sedan", 0, detail="full")["paint"]
+    rows = np.array([[x, 0, 0, 0, 1, 1] for x in (0, 20, 40, 65, 95, 140)])
+    levels = list(scene.vehicle_levels(Node(prefix + "_sedan_1", [(near, 0)], rows), [(far, 0)], True))
+    path = tmp_path / "lod.glb"
+    write_glb(str(path), levels, [Material("paint")])
+    doc = read_glb(path)
+    nodes = doc["nodes"]
+    assert len(nodes) >= 4
+    for a, b in zip(nodes[::2], nodes[1::2]):
+        assert a["extras"]["mapgen_range"] == b["extras"]["mapgen_range_begin"] == 38
+        assert a["extras"]["mapgen_margin"] == b["extras"]["mapgen_margin"] > 0
+        assert a["extensions"] == b["extensions"]
+        assert doc["meshes"][b["mesh"]]["primitives"] == doc["meshes"][nodes[1]["mesh"]]["primitives"]
+    assert all(np.ptp(n.instances[:, 0]) <= 36 for n in levels)
+
+
+def test_street_plane_removes_building_but_keeps_hills():
+    from mapgen.terrain import street_ground
+
+    y, x = np.mgrid[:101, :101]
+    streets = (x % 20 == 0) | (y % 20 == 0)
+    built = (abs(x - 50) < 9) & (abs(y - 50) < 9)
+    flat = x * 0.03
+    raised = flat + 16 * built
+    fixed = street_ground(raised, 2, built, streets)
+    assert np.max(fixed - flat) <= 1.01
+    assert np.all(fixed <= raised)
+    hill = 0.3 * x + 0.15 * y
+    assert np.array_equal(street_ground(hill, 2, built, streets), hill)
+    assert np.array_equal(street_ground(raised, 2, built, np.zeros_like(streets)), raised)
+
+
+def test_water_scale_and_common_edge():
+    sea = [{"kind": "sea", "geom": box(-1000, 0, 1000, 900), "level": 0}]
+
+    def port(size):
+        yard = box(-size, -size, size, 0)
+        return dict(waterscape.surfaces(sea, [], [yard], True))
+
+    small, large = port(20), port(200)
+    assert large["WaterPort"]["geom"].area == pytest.approx(small["WaterPort"]["geom"].area * 100)
+    edge = large["WaterPort"]["geom"].intersection(large["WaterSea"]["geom"]).representative_point()
+    colors = [waterscape.gradient(k, v, np.asarray(edge.coords)) for k, v in large.items()]
+    assert np.allclose(*colors)
+    dock = SimpleNamespace(tags={"harbour": "yes"}, geom=box(-60, 0, 60, 30))
+    wall = SimpleNamespace(tags={"man_made": "breakwater"}, geom=box(-500, 40, 500, 42))
+    parts = dict(waterscape.surfaces(sea, [dock], [box(-100, -100, 100, 0)], True))
+    assert parts["WaterPort"]["geom"].equals(dock.geom)
+    parts = dict(waterscape.surfaces(sea, [wall], [box(-100, -100, 100, 0)], True))
+    assert parts["WaterPort"]["geom"].bounds[3] <= 40
+
+
+def test_intermodal_terminal_is_not_a_perimeter_rail():
+    from mapgen.geo import Projection
+    from mapgen.osm import parse_osm
+
+    element = {"type": "way", "tags": {"railway": "container_terminal", "man_made": "container_terminal"},
+               "geometry": [{"lat": y, "lon": x} for x, y in [(0, 0), (0, .001), (.001, .001), (0, 0)]]}
+    features = parse_osm({"elements": [element]}, Projection(0, 0))
+    assert len(harbour.yards(features)) == 1
+    area = box(-100, -60, 100, 30)
+    assert not dockside.inside_map([((0, 0), (0, 1))], area, box(-100, 0, 100, 30))

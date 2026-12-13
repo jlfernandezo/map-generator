@@ -46,12 +46,12 @@ from . import signage as road_signage
 from . import groundfloor
 from .fetch import FetchError, Fetcher
 from .geo import Projection, meters_per_pixel
-from .gltf import Material, MeshBuilder, Node, bake_instances, load_glb, split_node, write_glb
+from .gltf import Material, MeshBuilder, Node, bake_instances, load_glb, spatial_groups, split_node, write_glb
 from .imagery import PROVIDERS, Imagery
-from .osm import Feature, LEFT_HAND_TRAFFIC, country_of, fetch_moorings, fetch_stadiums, fetch_osm, fetch_power, fetch_rail_items, fetch_street_items, ground_class, parse_osm, sea_polygons
+from .osm import Feature, LEFT_HAND_TRAFFIC, country_of, fetch_shelter, fetch_moorings, fetch_stadiums, fetch_osm, fetch_power, fetch_rail_items, fetch_street_items, ground_class, parse_osm, sea_polygons
 from .rules import apply_tags, load_rules
 from .streets import classify_way, signal_phases, _add_curb, _add_flat, build_streets
-from .terrain import HeightField, _gaussian_blur, fetch_heightfield, flat_heightfield, sample_points
+from .terrain import HeightField, correct_blocks, _gaussian_blur, fetch_heightfield, flat_heightfield, sample_points
 
 MAX_RADIUS = 5000.0
 WATER_BED = 1.5  # metros que se hunde el fondo bajo el agua abierta
@@ -164,6 +164,16 @@ TOTEM_STREETS = {"motorway", "trunk", "primary", "secondary", "tertiary", "uncla
 
 def _hash(value: int, salt: int) -> float:
     return (zlib.crc32(f"{value}:{salt}".encode()) & 0xFFFFFF) / 0xFFFFFF
+
+
+def vehicle_levels(node, standard, instancing):
+    """Misma partición espacial en ambos niveles, incluso al hornear copias en índices de 16 bits."""
+    width = max(len(m.arrays()[0]) for m, _ in [*node.primitives, *standard])
+    limit = len(node.instances) if instancing else max(1, 65535 // width)
+    for index, copies in enumerate(spatial_groups(node.instances, limit, span=36.0)):
+        name = f"{node.name}_{index:03d}"
+        yield Node(name + "_near", node.primitives, copies, extras={"mapgen_range": 38, "mapgen_margin": 2})
+        yield Node(name + "_far", standard, copies, extras={"mapgen_range_begin": 38, "mapgen_margin": 2})
 
 
 def generate(opts: Options, progress: Progress | None = None) -> dict:
@@ -431,6 +441,10 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             # Sin relieve el mapa igual sirve: sale plano y se avisa.
             notes.append(f"No se pudo descargar la elevación y el terreno salió plano ({exc})")
             hf = flat_heightfield(-r, -r, n_cells + 1, n_cells + 1, step, step)
+        flatten = rules["terrain"]["flatten"]
+        if flatten and flatten.get("enabled", True) and flatten.get("use_buildings", True):
+            correct_blocks(hf, [f.geom for f in features if f.kind == "building" and f.tags.get("source") != "ml"],
+                           [f.geom for f in features if f.kind == "road" and not f.tags.get("bridge") and not f.tags.get("tunnel")])
         if opts.level_water:
             # La elevación abierta trae ruido sobre el agua (barcos, grúas) y en las orillas:
             # cada cuerpo de agua queda a su nivel, y el terreno que lo toca, también.
@@ -527,6 +541,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
     # El cerro bajo cada edificio se mide en el relieve suavizado: los saltos del tamaño de un edificio que traen
     # los datos de elevación en algunas ciudades no lo escalonan ni lo suben sobre una base alta.
     hills = HeightField(hf.x0, hf.y0, hf.dx, hf.dy, _gaussian_blur(hf.heights, layers.HILL_SCALE / max(hf.dx, hf.dy)))
+    slope_buildings = 0
     if opts.buildings and not opts.flat and rules["buildings"].get("step_on_slopes", True):
         stepped = []
         for rec in records:
@@ -534,6 +549,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                 and "building:part" not in rec["feat"].tags and not rec.get("landmark") and not rec.get("iconic") \
                 and not rec.get("total_height")  # fmt: skip
             steps = layers.step_on_slope(rec["poly"], hills.sample) if plain else [rec["poly"]]
+            slope_buildings += len(steps) > 1
             rec["poly"] = steps[0]
             stepped += [{**rec, "poly": extra} for extra in steps[1:]]
         records += stepped
@@ -861,7 +877,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
         cy = min(n_chunks - 1, max(0, int((y + r) / chunk_len)))
         return cy * n_chunks + cx
 
-    stats = {"buildings": 0, "landmarks": 0, "landmarks_with_reference_colour": 0, "buildings_with_photo_colour": 0,
+    stats = {"slope_buildings": slope_buildings, "buildings": 0, "landmarks": 0, "landmarks_with_reference_colour": 0, "buildings_with_photo_colour": 0,
              "buildings_from_ml": 0, "photos": 0, "roads": 0, "trees": 0, "trees_from_imagery": 0, "furniture": 0, "bridges": 0, "barriers": 0, "lights": 0}  # fmt: skip
     if dug["cuttings"] or dug["embankments"]:
         stats.update(cuttings=dug["cuttings"], embankments=dug["embankments"])
@@ -1873,29 +1889,38 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             if levels is not None:
                 # Agua a un solo nivel: un plano por cuerpo. Agua que baja: sigue el cauce ya emparejado,
                 # cortada con la misma grilla del terreno para que en pendiente fuerte no se asome el suelo.
-                for name, body in waterscape.surfaces(levels.bodies, features, harbour.yards(features), enhanced):
-                    mesh = sheets.setdefault(name, MeshBuilder())
+                shelter = fetch_shelter(fetcher, geo_box, proj) if enhanced and levels.bodies else []
+                areas = stats.setdefault("water_m2", {})
+                for name, body in waterscape.surfaces(levels.bodies, features + shelter, harbour.yards(features), enhanced):
+                    areas[name] = round(areas.get(name, 0) + body["geom"].area, 2)
+                    blend = "others" in body
+                    mesh = sheets.setdefault((name, blend), MeshBuilder())
                     scale = waterscape.SURFACES[name][2]
                     if "level" in body:
-                        for sheet in layers.split_by_grid(body["geom"], bounds, max(drape_cell * 8, 64.0)):
-                            verts, idx = layers.triangulate(sheet)
-                            if len(idx):
-                                mesh.add(np.column_stack([verts, np.full(len(verts), body["level"] + 0.12)]), layers.UP, idx, verts / scale)
+                        for strip in waterscape.strips(body):
+                            for sheet in layers.split_by_grid(strip, bounds, max(drape_cell * 8, 64.0)):
+                                verts, idx = layers.triangulate(sheet)
+                                if len(idx):
+                                    colours = waterscape.gradient(name, body, verts) if blend else None
+                                    positions = np.column_stack([verts, np.full(len(verts), body["level"] + 0.12)])
+                                    mesh.add(positions, layers.UP, idx, verts / (18.0 if blend else scale), colours)
                     else:
                         surface = quays.below if quays is not None else hf  # junto a un muelle, el agua sigue a su nivel
                         layers.drape(mesh, body["geom"], surface, bounds, step if body["geom"].area < 40000.0 else drape_cell, 0.12, scale)
             else:
-                sheets["Water"] = MeshBuilder()
-                layers.drape(sheets["Water"], water_geom, hf, bounds, drape_cell, 0.12, 8.0)
+                sheets["Water", False] = MeshBuilder()
+                layers.drape(sheets["Water", False], water_geom, hf, bounds, drape_cell, 0.12, 8.0)
             if sheets:
                 ripples = textures.water_ripples()
                 wet = []
-                for name, mesh in sheets.items():
+                for (name, blend), mesh in sheets.items():
                     if mesh.empty:
                         continue
                     colour, rough, _, strength = waterscape.SURFACES[name]
+                    if blend:
+                        colour, rough, strength = waterscape.TINT, 0.17, 0.65
                     normal = material_catalog.normal_from_height(ripples * 255.0, strength=strength)
-                    wet.append((mesh, material(name, color=(*colour, 1.), roughness=rough, repeat=True, normal_image=normal)))
+                    wet.append((mesh, material(name + ("Blend" if blend else ""), color=(*colour, 1.), roughness=rough, repeat=True, normal_image=normal)))
                 if wet:
                     nodes.append(Node("Water", wet))
     if quays is not None:
@@ -2183,10 +2208,22 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
     LAMP_COLOUR = props.kelvin_rgb(opts.light_temperature)
 
     fleet_models = {}
+    distant = {}
+
+    def register_vehicle(fleet, key, kind, tone, livery=None):
+        # Los modelos propios y la flota sin carrocería detallada conservan su geometría.
+        if not enhanced or key in distant:
+            return
+        if kind in vehicles.CAR_SPECS and not (opts.models_dir and (Path(opts.models_dir) / f"{key}.glb").is_file()):
+            distant[key] = model_prims(key + "_far", lambda: vehicles.build(
+                kind, tone, livery, fleet.curb_side, "full", fleet.liveries))[0]
+        else:
+            distant[key] = fleet_models[key][0]
+
 
     def model_prims(key: str, builtin) -> tuple[list, float]:
         """Primitivas de un modelo (propio si existe en ``models_dir``) y su altura."""
-        shared_vehicle = enhanced and key.startswith(("car_", "truck_", "bus_", "moto_")) and opts.instancing
+        shared_vehicle = enhanced and key.startswith(("car_", "truck_", "bus_", "moto_"))
         if shared_vehicle and key in fleet_models:
             return fleet_models[key]
         path = Path(opts.models_dir) / f"{key}.glb" if opts.models_dir else None
@@ -2907,6 +2944,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                 groups.setdefault(kind, []).append(index)
             for (shape, tone), members in sorted(groups.items()):
                 prims, _ = model_prims(vehicles.model_key(shape, tone), lambda: vehicles.build(shape, tone, detail=fleet.detail, curb_side=fleet.curb_side))
+                register_vehicle(fleet, vehicles.model_key(shape, tone), shape, tone)
                 seat = seat_tilted(xy[members], np.array([kept[i][2] for i in members]), prims)
                 z[members] = seat[:, 0]
                 nodes.append(Node(f"ParkedCars_{vehicles.model_key(shape, tone).removeprefix('car_')}", prims,
@@ -2946,6 +2984,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             for (kind, tone, livery), members in sorted(groups.items()):
                 key = traffic.model_key(kind, tone, livery or None, fleet.curb_side)
                 prims, _ = model_prims(key, lambda: traffic.model(kind, tone, livery or None, fleet.curb_side, fleet.detail, fleet.liveries))
+                register_vehicle(fleet, key, kind, tone, livery or None)
                 seat[members] = seat_tilted(xy[members], np.array([moving[i]["yaw"] for i in members]), prims)
                 for i in members:
                     v = moving[i]
@@ -3128,6 +3167,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
         box_atlas = None
         if sat_img is not None and port_rule["ships"]:
             ships = harbour.find_ships(sat_img, sat_rect, ship_water, {**port_rule, "vessel_variants": enhanced})
+            ships = [s for s in ships if own_area.covers(dockside.footprint(s.centre, s.axis, s.length, s.beam))]
             for index, ship in enumerate(ships):
                 level = levels.surface(np.array([ship.centre[0]]), np.array([ship.centre[1]]))[0]
                 if ship.kind == "container" and box_atlas is None:
@@ -3143,6 +3183,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             port_blocked = unary_union([*footprints, *([streets.carriage] if streets else []), levels.geom.buffer(harbour.APRON, quad_segs=2),
                                         *([unary_union(rail_lines).buffer(2.5, quad_segs=2)] if rail_lines else [])])
             stacks = harbour.find_containers(sat_img, sat_rect, yard_polys, port_blocked, port_rule, area=own_area)
+            stacks = [s for s in stacks if levels.geom.disjoint(dockside.footprint(s[0], s[1], harbour.BOX_L, harbour.BOX_W))]
             if stacks:
                 box_atlas = box_atlas or harbour_art.container_atlas(library.get("container_steel"))
                 harbour.container_mesh(box_mesh, stacks, ground_z, box_atlas["mean"], detail=opts.visual)
@@ -3443,6 +3484,17 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             nodes.append(solid)
             stats["prop_colliders"] = int(solid.primitives[0][0].arrays()[0].shape[0] // 8)
 
+    # Después de sombras y colisiones: el nivel lejano no es otro vehículo físico.
+    if distant:
+        paired = []
+        for node in nodes:
+            if node.name.startswith(("ParkedCars_", "Traffic_")) and node.instances is not None:
+                key = node.name.replace("ParkedCars_", "car_", 1).removeprefix("Traffic_")
+                paired.extend(vehicle_levels(node, distant[key], opts.instancing))
+            else:
+                paired.append(node)
+        nodes = paired
+
     def light_pieces(group: list[Node]) -> list[Node]:
         if not (stats.get("lights") and opts.light_tile > 0):
             return group
@@ -3531,7 +3583,8 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
         "origin": {"lat": opts.lat, "lon": opts.lon, "elevation_m": round(elevation, 2)},
         "size_m": side,
         "axes": "X = este, Y = arriba, -Z = norte; 1 unidad = 1 metro; origen en el punto elegido",
-        "terrain": {"cell_m": round(step, 3), "chunks": n_chunks**2, "min_y": round(float(hf.heights.min()), 2), "max_y": round(float(hf.heights.max()), 2)},
+        "terrain": {"cell_m": round(step, 3), "chunks": n_chunks**2, "mean_y": round(float(hf.heights.mean()), 2),
+                    "min_y": round(float(hf.heights.min()), 2), "max_y": round(float(hf.heights.max()), 2)},
         "country": country,
         "driving_side": rules["driving_side"],
         "context": "urban" if urban else "rural",
