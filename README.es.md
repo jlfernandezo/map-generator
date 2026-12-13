@@ -1715,13 +1715,17 @@ tardar varios minutos; si una corrida se corta, repetir el mismo comando sigue d
 
 ### Prueba del entorno desde la cabina
 
+Con edificios emblemáticos y detalles de fachada activos, el generador busca frentes próximos y orientados hacia las vías de superficie o viaductos. En centros comerciales resalta los paños vidriados, en campus distingue celosías, marcos y arcos según el material y la arquitectura. El nombre abreviado de la institución se puede indicar con `operator:short_name` en el edificio que lo lleva. Las [vistas laterales desde el tren](docs/entorno.md) muestran los resultados y sus límites.
+
+El ejemplo de Valparaíso añade materiales y estilo a la Casa Central. Para usar solo la cámara sin esas etiquetas, reemplaza el archivo de reglas por `docs/ejemplos/cabina.json`.
+
 Para revisar el [tren Limache–Puerto](https://www.openstreetmap.org/relation/7114437) en dirección a Limache, el ejemplo incluye 43,21 km de trazado y excluye tres segmentos etiquetados como túnel. El plan deja 38,86 km en superficie, distribuidos en 98 piezas con estos parámetros.
 
 ```bash
 ruta=docs/ejemplos/metro_valparaiso.geojson
 skip=$(python -c 'import json,sys;print(json.load(open(sys.argv[1]))["properties"]["skip"])' "$ruta")
 mapgen corridor --path "$ruta" --corridor-width 250 --chunk-along 400 --skip "$skip" \
-  --rules docs/ejemplos/cabina.json --traffic --parked-cars -o output/metro_valparaiso
+  --rules docs/ejemplos/valparaiso_etiquetas.json --traffic --parked-cars -o output/metro_valparaiso
 ```
 
 La regla opcional `rails.cab_views` guarda en el JSON de cada pieza las posiciones y objetivos de la cámara en ejes locales de Godot. Por defecto se coloca a 2,30 m sobre la cabeza del riel generado, incluso en un viaducto. Ajusta `rails.cab_eye_m` a la altura de los ojos del modelo de tren. En cada sentido busca una muestra próxima al centro con 40 m de vía por delante en la pieza. Los sentidos +1 y −1 siguen el orden geométrico de OSM, que puede diferir del sentido de servicio. Para usar el mismo control en Santiago, agrega el bloque `rails` de `cabina.json` al archivo de etiquetas.

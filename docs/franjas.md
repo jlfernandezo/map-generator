@@ -41,6 +41,8 @@ Old Trafford reúne cuatro edificios contiguos con cubierta de metal y volúmene
 
 ## Costo de geometría
 
+Esta tabla registra la primera versión del PR. Consulta el [costo actualizado de las fachadas visibles desde el tren](entorno.md#costo-adicional) para los totales finales de Santiago.
+
 MB decimales del GLB y triángulos del resumen de MapGen. Para las franjas se suman los GLB individuales con sus texturas incrustadas. El paquete final con texturas compartidas puede ocupar menos. USM e Inacap comparten un mapa y se cuentan una vez.
 
 | Escena | Partes | MB antes | Triángulos antes | MB después | Triángulos después |
