@@ -1505,6 +1505,20 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                     rec["top"], rec["rise"], rec["ref"] = top, 0.0, ref
                     stats["buildings"] += 1
                     continue
+            form = feat.tags.get("mapgen:form")
+            if form == "concrete_volume" or (form == "recessed_tower" and not min_height):
+                pieces = (iconic.concrete_volume(poly, base, top) if form == "concrete_volume"
+                          else iconic.recessed_tower(poly, base, ref, top, feat.tags))
+                if pieces is not None:
+                    add_icon_pieces(pieces, home, form)
+                    if form == "recessed_tower":
+                        rec["occluder_inset"] = max(poly.minimum_rotated_rectangle.length * .08, 1.0)
+                    icon_rows.append({"kind": form, "style": rec.get("family"), "name": feat.tags.get("name", ""), "osm_id": feat.osm_id,
+                                      "x": round(float(poly.centroid.x), 1), "y": round(float(poly.centroid.y), 1), "ground": round(float(ref), 1),
+                                      "height": round(float(top - ref), 1), "parts": list(pieces.counts)})  # fmt: skip
+                    rec["top"], rec["rise"], rec["ref"] = top, 0.0, ref
+                    stats["buildings"] += 1
+                    continue
             if rec.get("iconic") == "arch":
                 pieces = iconic.arch(poly, ref, top, colour)
                 if not pieces.solid.empty:  # el arco, con su vano, reemplaza al bloque

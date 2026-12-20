@@ -1299,3 +1299,91 @@ def decorate(kind_: str, poly: Polygon, ref: float, eave: float, top: float, tag
     if kind_ == "arch":
         return arch(poly, ref, top, colour)
     return Pieces()
+
+
+def recessed_tower(poly: Polygon, base: float, ground: float, top: float, tags: dict) -> Pieces | None:
+    """Torre de hormigón con terrazas profundas. Se activa solo con una regla local explícita.
+
+    El rectángulo orientado de la parte central fija los ejes. Se conservan
+    los anexos y voladizos cartografiados como partes independientes.
+    """
+    if tags.get("mapgen:form") != "recessed_tower" or poly.interiors or top - ground < 18:
+        return None
+    rect = poly.minimum_rotated_rectangle
+    if rect.area < 1 or poly.area < .97 * rect.area:
+        return None
+    edges = np.diff(np.array(rect.exterior.coords), axis=0)
+    u = max(edges, key=lambda edge: edge[0])
+    width = np.linalg.norm(u)
+    depth = rect.area / width
+    if min(width, depth) < 16 or max(width, depth) > 80:
+        return None
+    x, y = u / width
+    rot = np.array([[x, y, 0], [-y, x, 0], [0, 0, 1]])
+    origin = np.array([rect.centroid.x, rect.centroid.y, ground])
+    pieces = Pieces()
+    concrete = np.array([0.47, 0.435, 0.39])
+    r = width / 2
+    h = top - ground
+    shell, glass = MeshBuilder(), MeshBuilder()
+    d = width * .144
+    inner = r - d
+    props.box_mesh(shell, (-inner, -inner, base - ground), (inner, inner, h), concrete)
+    # Cuatro machones de esquina. Las franjas entre ellos dejan un vano por terraza.
+    for x in (-r, inner):
+        for y in (-r, inner):
+            props.box_mesh(shell, (x, y, base - ground), (x + d, y + d, h), concrete)
+    for side in range(4):
+        wall, windows = MeshBuilder(), MeshBuilder()
+        # Coordenadas en el plano local de la cara, de abajo hacia arriba.
+        spans = [(-.60, -.06), (.11, .66), (-.48, -.20)]
+        if side % 2:
+            spans = [(-.29, .15), (-.66, -.27), (.30, .55)]
+        if side >= 2:
+            spans = [(-b, -a) for a, b in spans]
+        bottom = base - ground
+        for (left, right), (lo, hi) in zip(spans, ((.09, .32), (.38, .65), (.67, 1.0))):
+            x0, x1, z0, z1 = left * r, right * r, lo * h, hi * h
+            props.box_mesh(wall, (-inner, -r, bottom), (inner, -inner, z0), concrete * .94)
+            props.box_mesh(wall, (-inner, -r, z0), (x0, -inner, z1), concrete)
+            props.box_mesh(wall, (x1, -r, z0), (inner, -inner, z1), concrete)
+            bottom = z1
+            # Paño acristalado al fondo, losas y pasamanos visibles a contraluz.
+            props.box_mesh(windows, (x0, -inner-.08, z0), (x1, -inner, z1), [.044, .075, .10])
+            for j in range(1, 5):
+                x = x0 + (x1 - x0) * j / 5
+                props.box_mesh(wall, (x-.045, -inner-.16, z0), (x+.045, -inner-.08, z1), [.10]*3)
+            for j in (1, 2):
+                z = z0 + (z1-z0)*j/3
+                props.box_mesh(wall, (x0, -inner-.27, z), (x1, -inner-.08, z+.22), concrete*.52)
+            props.box_mesh(wall, (x0, -r+.20, z0+.98), (x1, -r+.30, z0+1.06), [.095]*3)
+            for x in np.linspace(x0+.1, x1-.1, 5):
+                props.box_mesh(wall, (x-.03, -r+.22, z0), (x+.03, -r+.28, z0+.98), [.095]*3)
+        turn = np.linalg.matrix_power(np.array([[0, 1, 0], [-1, 0, 0], [0, 0, 1]]), side)
+        for src, dst in ((wall, shell), (windows, glass)):
+            pos, normals, uv, colours, idx = src.arrays()
+            dst.add(pos @ turn, normals @ turn, idx, uv, colours)
+    for src, dst in ((shell, pieces.solid), (glass, pieces.glass)):
+        pos, normals, uv, colours, idx = src.arrays()
+        pos[:, 1] *= depth / width
+        dst.add(pos @ rot + origin, normals @ rot, idx, uv, colours)
+    pieces.counts["recessed_terraces"] = 12
+    return pieces
+
+
+def concrete_volume(poly: Polygon, base: float, top: float) -> Pieces:
+    """Anexo o voladizo macizo. El intradós también se ve desde la vía."""
+    from .layers import add_blind_wall
+
+    pieces = Pieces()
+    colour = np.array([0.47, 0.435, 0.39])
+    outline = shapely.orient_polygons(poly)
+    xy, idx = triangulate(outline)
+    pieces.solid.add(np.column_stack([xy, np.full(len(xy), top)]), UP, idx, None, colour)
+    pieces.solid.add(np.column_stack([xy, np.full(len(xy), base)]), -UP, idx.reshape(-1, 3)[:, ::-1], None, colour)
+    for ring in [outline.exterior, *outline.interiors]:
+        points = np.array(ring.coords)
+        for p, q in zip(points, points[1:]):
+            add_blind_wall(pieces.solid, p, q, base, top, colour)
+    pieces.counts["concrete_volumes"] = 1
+    return pieces
