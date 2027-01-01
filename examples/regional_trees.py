@@ -39,8 +39,8 @@ def census(folder):
     return path
 
 
-def run(folder, out, country, lat, lon, bbox, extra):
-    root = ET.parse(download(folder / (country + ".xml"), "https://api.openstreetmap.org/api/0.6/map?bbox=" + bbox))
+def run(folder, out, country, lat, lon, bbox, extra, radius=105, snapshot=None):
+    root = ET.parse(download(folder / ((snapshot or country) + ".xml"), "https://api.openstreetmap.org/api/0.6/map?bbox=" + bbox))
     points = {p.get("id"): dict(lat=float(p.get("lat")), lon=float(p.get("lon"))) for p in root.findall("node")}
     elements = [dict(type="area", tags={"ISO3166-1": country.upper()})]
     for item in root.getroot():
@@ -50,7 +50,7 @@ def run(folder, out, country, lat, lon, bbox, extra):
         coords = points[item.get("id")] if item.tag == "node" else dict(geometry=[points[n.get("ref")] for n in item.findall("nd")])
         elements.append(dict(type=item.tag, id=int(item.get("id")), tags=tags, **coords))
     projection = Projection(lat, lon)
-    radius = 105
+
     s, w = projection.to_geo(-radius, -radius)
     n, e = projection.to_geo(radius, radius)
     query = QUERY.format(s=f"{s:.6f}", w=f"{w:.6f}", n=f"{n:.6f}", e=f"{e:.6f}", lat=f"{lat:.6f}", lon=f"{lon:.6f}")

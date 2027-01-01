@@ -119,3 +119,61 @@ def test_inventory_clearance_in_scene(tmp_path, monkeypatch, visible):
     inventory = [t for t, p in zip(meta["trees"], meta["tree_evidence"]) if p["position"] == "inventory"]
     assert len(inventory) == 1 and inventory[0][2:] == [-40, 12, "palm"]
     assert str(path) not in json.dumps(meta)
+
+
+def test_prune_whole_crown_to_clear_curved_track():
+    import shapely
+    from mapgen.gltf import bake_instances
+    line = shapely.LineString([(-40, 0), (0, 0), (15, 15), (30, 15)])
+    index = shapely.STRtree([line])
+    for model in [props.tree_palm(4, stout=True), props.tree_broadleaf(1, form="umbrella")]:
+        prims = [(mesh, 0) for mesh in model.values()]
+        inst = np.array([[-15, 4.5, 2, 1.8, 2, 2], [0, 6, 0, 0.3, 1, 1], [10, 45, 0, 0.1, 1, 1]])
+        assert regional.protect_crowns(index, prims, inst) == 2
+        assert inst[-1, 4] == 1 and list(inst[:, 5]) == [2, 1, 1]
+        near = Node("Trees_broadleaf_1", prims, inst)
+        far = regional.distant_grove([near], [Material("Test")])
+        for mesh in [bake_instances(m, inst) for m, _ in prims] + [far[0].primitives[0][0]]:
+            pos, _, _, _, idx = mesh.arrays()
+            tris = shapely.polygons(pos[idx.reshape(-1, 3), :2])
+            assert shapely.distance(line, tris).min() >= 3.5
+
+
+def test_width_only_for_repeated_evidence_without_measured_width():
+    import shapely
+    from mapgen.streets import classify_way
+    from mapgen.rules import load_rules
+    points = [Feature("tree", Point(x, 6), {}, x) for x in (10, 17, 24)]
+    for extra, fit in [({}, True), ({"width": "14"}, False), ({"maxspeed": "50"}, False)]:
+        tags = {"highway": "primary", "lanes": "4", "oneway": "yes", "maxspeed": "30", **extra}
+        road = classify_way(Feature("road", shapely.LineString([(0, 0), (50, 0)]), tags, 1), load_rules())
+        original = road.width
+        regional.fit_estimated_widths([road], points[:1])
+        assert road.width == original
+        regional.fit_estimated_widths([road], points)
+        assert road.width == (11.3 if fit else original)
+
+
+def test_dense_inventory_overlaps_are_audited(tmp_path):
+    path = tmp_path / "survey.csv"
+    path.write_text("id,lat,lon,genus,source,license\n" + "".join(
+        f"{i},0,{lon},Acer,Fixture,CC0-1.0\n" for i, lon in enumerate([0, 0.00002, -0.00002])))
+    points = [Feature("tree", Point(0, 2.5), {}, 1), Feature("tree", Point(0, -2.5), {"genus": "Pinus"}, 2)]
+    audit = []
+    result = regional.observations(path, Projection(0, 0), box(-10, -10, 10, 10), points, audit)
+    assert len(result) == 4 and result[-1].osm_id == 2
+    assert [e["decision"] for e in audit] == ["overlap", "retain"]
+
+
+def test_orchard_observed_has_priority_over_both_crop_lods():
+    crops = [Node("Crop_orchard" + suffix, instances=np.array([[1., 1., 0., 0., 1., 1.], [20., 0., 0., 0., 1., 1.]]))
+             for suffix in ("", "_far")]
+    trees = [(0, 0, {}, "tree", None), (21, 0, {}, "imagery", None)]
+    result, omitted = regional.reconcile_orchards(crops, trees)
+    assert omitted == 2 and result == trees[:1] and all(len(n.instances) == 1 for n in crops)
+
+
+def test_measured_genera_override_biome():
+    for genus, family in [("Taxodium", "conifer"), ("Chamaerops", "palm"), ("Samanea", "broadleaf")]:
+        assert regional.resolve({"genus": genus}, 0, -37, {"shrub": 1})[0] == family
+    assert trees.look("broadleaf", {"species": "Samanea saman"}, 1, "tropical_wet")[0] == "umbrella"

@@ -1,5 +1,7 @@
 # Arbolado regional
 
+[Revisión actual, comparativas y comprobación del gálibo](regional-trees-review.md)
+
 ```sh
 mapgen generate 48.8565 2.3505 -r 105 --tree-inventory trees.csv --instancing -o plaza.glb
 ```
@@ -39,12 +41,12 @@ recortar primero el fichero porque se lee una vez por tramo.
    recto, corteza aclarada, frondas exteriores arqueadas e interiores erguidas. Las palmas de género desconocido
    conservan el modelo fino. Quillaja y Peumus conservan hoja y difieren en copa. Los caducos responden a
    `--date` según hemisferio. La selección de los demás modelos sigue las familias existentes.
-5. Se descartan bases en superficies ocupadas, dentro de 3,5 m del eje ferroviario en superficie y sobre
-   agua, edificios y calzadas, incluso al ocultar esas capas. Las copas pueden sobresalir. La comprobación
-   es en planta y no certifica gálibos 3D. Se reservan los puntos individuales antes de distribuir relleno.
+5. Se descartan bases en superficies ocupadas, dentro de 3,6 m del eje ferroviario en superficie y sobre
+   agua, edificios y calzadas, incluso al ocultar esas capas. Se limita la copa completa ante vías férreas.
+   Puede sobresalir sobre otras superficies. Se reservan los puntos individuales antes de distribuir relleno.
    En `orchard`, `vineyard`, `farmland` y `greenhouse_horticulture` se suprimen copias inferidas si la
-   parcela está en las entidades recibidas. Los frutales inventariados quedan en `trees`. El generador agrícola
-   puede excluir sus bases al disponer filas de cultivo. Aquí no se generan hileras agrícolas ni invernaderos.
+   parcela está en las entidades recibidas. Los frutales inventariados quedan en `trees`. Se retiran las instancias agrícolas
+   Crop_orchard y Crop_orchard_far a menos de 3 m de cada árbol puntual. Aquí no se generan hileras agrícolas ni invernaderos.
 
 ### Configurar distribución
 
@@ -71,7 +73,7 @@ con `shrub` reservado al monte. Ejemplo de formato con valores ficticios, sin at
   [ficha de Jubaea chilensis](https://clasificacionespecies.mma.gob.cl/wp-content/uploads/2019/10/Jubaea_chilensis_14RCE_FINAL.pdf)
   y la [ficha de Peumus boldus](https://simbio.mma.gob.cl/Especies/VistaImpresion/7523).
 
-## Revisión reproducible
+## Medidas históricas de la primera versión (efe6ba3)
 
 Comparación con `c0a1646`. Se usa la misma caché de nodos y vías OSM, sin relaciones multipolígono,
 satélite, desnivel ni fotos de fachadas. Cada muestra abarca 210 × 210 m. El script de ejemplo prepara

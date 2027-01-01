@@ -55,6 +55,7 @@ VARIANTS = {"round": 3, "oval": 2, "spreading": 2}  # modelos distintos por form
 # Género -> (forma, tono). Solo árboles comunes en calles y parques de todo el mundo; lo que no está aquí sigue la
 # regla del clima. Las palmeras, coníferas, cipreses y acacias ya los reconoce ``props.tagged_species``.
 GENERA = {
+    "samanea": ("umbrella", "dark"), "libidibia": ("spreading", "mid"),
     "acer": ("round", "mid"), "tilia": ("oval", "mid"), "quercus": ("round", "dark"), "fraxinus": ("oval", "mid"),
     "platanus": ("spreading", "light"), "ulmus": ("spreading", "mid"), "celtis": ("round", "mid"), "morus": ("round", "mid"),
     "ficus": ("spreading", "dark"), "magnolia": ("oval", "dark"), "liquidambar": ("oval", "mid"), "liriodendron": ("oval", "mid"),

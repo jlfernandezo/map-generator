@@ -1,0 +1,40 @@
+Godot Engine v4.5.1.stable.official.f62fdbde1 - https://godotengine.org
+Vulkan 1.4.305 - Forward+ - Using Device #0: Unknown - llvmpipe (LLVM 19.1.7, 256 bits)
+
+new/cl.glb MultiMesh=72 trees=94
+cab ms=312.6 draws=184 triangles=108094 bytes=171472850
+air ms=333.2 draws=206 triangles=113192 bytes=171472850
+new/fr.glb MultiMesh=88 trees=236
+cab ms=502.6 draws=221 triangles=240278 bytes=152716646
+air ms=644.2 draws=259 triangles=259373 bytes=152716646
+newblind/SG.glb MultiMesh=49 trees=44
+cab ms=297.6 draws=72 triangles=75665 bytes=87115252
+air ms=294.2 draws=120 triangles=60086 bytes=87115252
+new/SG.glb MultiMesh=55 trees=60
+cab ms=255.4 draws=90 triangles=92409 bytes=87320572
+air ms=240.8 draws=138 triangles=76018 bytes=87320572
+Godot Engine v4.5.1.stable.official.f62fdbde1 - https://godotengine.org
+Vulkan 1.4.305 - Forward+ - Using Device #0: Unknown - llvmpipe (LLVM 19.1.7, 256 bits)
+
+newblind/AU.glb MultiMesh=172 trees=345
+cab ms=320.6 draws=248 triangles=204183 bytes=194619582
+air ms=254.2 draws=371 triangles=253821 bytes=194619582
+new/AU.glb MultiMesh=206 trees=392
+cab ms=170.6 draws=249 triangles=209056 bytes=195401470
+air ms=285.8 draws=442 triangles=295468 bytes=195401470
+tram ways 21 length 1756.89
+newblind/AU.glb.triangles faces 112407 min_m 3.5593 violations 0
+new/AU.glb.triangles faces 155303 min_m 4.3186 violations 0
+newblind/fr.json 146 stems 33.11 /ha Counter({'osm': 146, 'estimated': 12}) species 81 MB 8.67
+coverage 103 / 212 mean m 0.497 class 103 / 103 species 81 / 81
+newblind/SG.json 36 stems 8.16 /ha Counter({'osm': 35, 'estimated': 9}) species 3 MB 5.28
+coverage 0 / 16 mean m None class 0 / 0 species 0 / 0
+newblind/AU.json 93 stems 8.54 /ha Counter({'estimated': 286, 'osm': 59}) species 1 MB 13.88
+coverage 20 / 115 mean m 0.8623 class 13 / 20 species 0 / 0
+new/cl.json 81 stems 18.37 /ha Counter({'osm': 81, 'estimated': 13}) species 27 MB 8.68
+new/fr.json 224 stems 50.79 /ha Counter({'inventory': 212, 'osm': 12, 'estimated': 12}) species 196 MB 8.87
+coverage 212 / 212 mean m 0.0038 class 205 / 205 species 196 / 196
+new/SG.json 52 stems 11.79 /ha Counter({'osm': 35, 'inventory': 16, 'estimated': 9}) species 19 MB 5.39
+coverage 16 / 16 mean m 0.0043 class 16 / 16 species 16 / 16
+new/AU.json 140 stems 12.86 /ha Counter({'estimated': 284, 'inventory': 68, 'osm': 40}) species 65 MB 14.06
+coverage 68 / 115 mean m 0.0042 class 68 / 68 species 64 / 64

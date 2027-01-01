@@ -13,7 +13,7 @@ import shapely
 from . import climate, props, trees
 from .osm import Feature
 
-LICENSES = ("CC0-1.0", "CC-BY-4.0", "ODbL-1.0", "OGL-UK-3.0")
+LICENSES = ("CC0-1.0", "CC-BY-4.0", "ODbL-1.0", "OGL-UK-3.0", "Singapore-Open-Data-Licence")
 
 # Beck et al. 2023, CC BY 4.0. Índices de legend.txt, véase docs/regional-trees.md.
 PROFILES = {
@@ -44,7 +44,7 @@ def habitat(base, lat, lon):
     return result
 
 
-def observations(path, proj, area, osm):
+def observations(path, proj, area, osm, audit=None):
     """CSV normalizado. El catastro sustituye el punto OSM más cercano solo dentro de 2 m."""
     known = [f for f in osm if f.kind == "tree" and area.contains(f.geom)]
     if not path:
@@ -85,6 +85,27 @@ def observations(path, proj, area, osm):
             if not trees.genus_of(tags):
                 tags.update({k: v for k, v in known[j].tags.items() if k in ("genus", "species", "taxon")})
                 tags["_record"]["osm_taxon_node"] = known[j].osm_id
+        # Segundo pase para masas densas. Un punto OSM aislado sin coincidencia
+        # sigue siendo una observación, aunque haya un árbol municipal cerca.
+        census = shapely.STRtree([f.geom for f in inventory])
+        for j, f in enumerate(known):
+            if j in removed:
+                continue
+            nearest = int(census.nearest(f.geom))
+            record = inventory[nearest]
+            gap = record.geom.distance(f.geom)
+            if gap > 10:
+                continue
+            dense = len(census.query(f.geom, predicate="dwithin", distance=6)) >= 3
+            family = props.tagged_species(f.tags)
+            other = props.tagged_species(record.tags)
+            ambiguous = (gap <= 3 and dense and not trees.genus_of(f.tags)
+                         and (not family or family == other))
+            if ambiguous:
+                removed.add(j)
+            if audit is not None:
+                audit.append(dict(node=f.osm_id, nearest=record.tags["_record"]["id"], distance_m=round(gap, 3),
+                                  decision="overlap" if ambiguous else "retain"))
         known = [f for j, f in enumerate(known) if j not in removed]
     return inventory + known
 
@@ -228,3 +249,101 @@ def region(rules, profile, lat, lon):
         return replace(profile, mix=item.get("wild", profile.mix), planted=item.get("planted", profile.planted),
                        reasons=[*profile.reasons, f"{item['source']} ({item['license']})"])
     return profile
+
+
+def protect_crowns(index, primitives, instances):
+    """Cota de toda la malla rotada, incluidos extremos de láminas y lados de los triángulos.
+
+    Un disco convexo por árbol cubre también la copa lejana (radio 0,44 × diámetro).
+    El corredor es un prisma vertical ilimitado. La distancia se mide a segmentos completos.
+    """
+    if index is None or not len(instances):
+        return 0
+    import numpy as np
+    radius = max((np.linalg.norm(mesh.arrays()[0][:, :2], axis=1).max()
+                  for mesh, _ in primitives if not mesh.empty), default=0)
+    if not radius:
+        return 0
+    points = shapely.points(instances[:, :2])
+    distance = shapely.distance(points, index.geometries[index.nearest(points)])
+    # clear_sites ya reservó 3,60 m. Margen adicional para la cuantización del GLB.
+    limit = (distance - 3.55) / float(radius)
+    if np.any(limit <= 0):
+        raise ValueError("Tronco dentro del gálibo")
+    count = int(np.count_nonzero(instances[:, 4] > limit))
+    instances[:, 4] = np.minimum(instances[:, 4], limit)
+    return count
+
+
+def fit_estimated_widths(roads, features):
+    """Ajusta solo estimaciones de calles lentas con una hilera OSM junto al borde.
+
+    La calzada dibujada y su máscara se calculan después con el mismo ancho. Nunca
+    se abre un agujero para plantar, ni se recorta un ancho medido o una ciclovía.
+    """
+    points = [f.geom for f in features if f.kind == "tree"]
+    if len(points) < 2:
+        return
+    index = shapely.STRtree(points)
+    candidates, rows = [], set()
+    for road in roads:
+        tags = road.feature.tags
+        if (not road.oneway or road.lanes < 2 or "lanes" not in tags or "width" in tags
+                or any(k.startswith("width:") for k in tags)
+                or tags.get("bridge") not in (None, "no") or road.highway not in ("primary", "secondary", "tertiary", "residential")
+                or tags.get("maxspeed") not in ("10", "20", "30")):
+            continue
+        half = road.width / 2
+        minimum = 2.75 * road.lanes / 2
+        if half <= minimum:
+            continue
+        nearby = index.query(road.line, predicate="dwithin", distance=half + 2)
+        sides = {-1: [], 1: []}
+        for i in nearby:
+            p = points[i]
+            distance = road.line.distance(p)
+            if distance < minimum + 0.35:
+                continue
+            at = road.line.project(p)
+            a = road.line.interpolate(max(0, at - 0.1))
+            b = road.line.interpolate(min(road.line.length, at + 0.1))
+            sign = (b.x-a.x)*(p.y-a.y) - (b.y-a.y)*(p.x-a.x)
+            sides[1 if sign > 0 else -1].append((at, distance, i))
+            candidates.append((road, distance, i))
+        for row in sides.values():
+            row.sort()
+            for (a, da, i), (b, db, j) in zip(row, row[1:]):
+                if 2 <= b - a <= 18 and abs(da - db) <= 1:
+                    rows.update((k, tags.get("name"), road.lanes) for k in (i, j))
+                    road.width = min(road.width, 2 * (min(da, db) - 0.35))
+    # El mismo árbol puede bordear el extremo de dos segmentos de la misma vía.
+    for road, distance, i in candidates:
+        name = road.feature.tags.get("name")
+        if name and (i, name, road.lanes) in rows:
+            road.width = min(road.width, 2 * (distance - 0.35))
+
+
+def reconcile_orchards(nodes, planted):
+    """Contrato de Crop_orchard de agricultura: observado > cultivo > relleno."""
+    crops = [n for n in nodes if n.name in ("Crop_orchard", "Crop_orchard_far") and n.instances is not None]
+    if not crops or not planted:
+        return planted, 0
+    import numpy as np
+    observed = [p[:2] for p in planted if p[3] == "tree"]
+    known = shapely.STRtree(shapely.points(observed)) if observed else None
+    omitted, remaining = 0, []
+    for node in crops:
+        if known is not None:
+            pts = shapely.points(node.instances[:, :2])
+            keep = shapely.distance(pts, known.geometries[known.nearest(pts)]) >= 3
+            omitted += int((~keep).sum())
+            node.instances = node.instances[keep]
+        if len(node.instances):
+            remaining.append(node.instances[:, :2])
+    if remaining:
+        index = shapely.STRtree(shapely.points(np.vstack(remaining)))
+        points = shapely.points([p[:2] for p in planted])
+        gap = shapely.distance(points, index.geometries[index.nearest(points)])
+        planted = [p for p, d in zip(planted, gap) if p[3] == "tree" or d >= 3]
+    nodes[:] = [n for n in nodes if not any(n is crop and not len(crop.instances) for crop in crops)]
+    return planted, omitted

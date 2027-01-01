@@ -27,9 +27,19 @@ func run():
         root.add_child(scene)
         var instances = scene.find_children("*","MultiMeshInstance3D",true,false)
         var trees = 0
+        var triangles_file = FileAccess.open(path + ".triangles", FileAccess.WRITE) if path.ends_with("/AU.glb") else null
         for node in instances:
             if node.name.begins_with("Trees_"):
                 trees += node.multimesh.instance_count
+                if triangles_file:
+                    var mesh = node.multimesh.mesh
+                    var faces = mesh.get_faces()
+                    for i in node.multimesh.instance_count:
+                        var pose = node.global_transform * node.multimesh.get_instance_transform(i)
+                        var world: PackedVector3Array = pose * faces
+                        triangles_file.store_buffer(world.to_byte_array())
+        if triangles_file:
+            triangles_file.close()
         if not trees:
             push_error("Missing tree MultiMesh")
             quit(1)
@@ -41,6 +51,12 @@ func run():
             if path.ends_with("/sg.glb") and view == "cab":
                 camera.position = Vector3(-20,3.1,82)
                 focus = Vector3(-34,6,56)
+            if path.ends_with("/SG.glb") and view == "cab":
+                camera.position = Vector3(10,3.1,92)
+                focus = Vector3(-44,9,46)
+            if path.ends_with("/AU.glb"):
+                camera.position = Vector3(-42,3.1,35) if view == "cab" else Vector3(0,200,98)
+                focus = Vector3(-66,5,-30) if view == "cab" else Vector3.ZERO
             camera.look_at(focus)
             for i in 3:
                 await RenderingServer.frame_post_draw

@@ -3098,6 +3098,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
 
     tree_points = []
     tree_evidence = []
+    tree_conflicts = []
     habitat = veg
     planted_mix = veg.planted_mix()
     trunk_xy = np.zeros((0, 2))  # dónde quedó cada árbol: al pie crece pasto que la cortadora no alcanza
@@ -3114,7 +3115,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
         tree_day = season_day or trees.REFERENCE_DAY  # para la edad de árboles y calles
         # Cada entrada: (x, y, etiquetas, origen, clave). Árboles de una misma hilera comparten clave, y con ella especie.
         # Un sexto campo opcional es la semilla propia del árbol (su ``osm_id``); sin él, su posición en la lista.
-        observed = regional_trees.observations(opts.tree_inventory, proj, own_area, features)
+        observed = regional_trees.observations(opts.tree_inventory, proj, own_area, features, tree_conflicts)
         local = climate.classify(opts.lat, opts.lon, elevation) if piece and piece.local_tree_climate else veg
         habitat = regional_trees.habitat(local, opts.lat, opts.lon)
         habitat = regional_trees.region(rules.get("tree_regions", []), habitat, opts.lat, opts.lon)
@@ -3206,10 +3207,17 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
         if not opts.roads:
             ways = (classify_way(f, rules) for f in street_roads)
             hidden_surfaces.extend(w.line.buffer(w.width / 2) for w in ways if w and w.kind == "road")
-        clearance = unary_union([blocked.buffer(0.3), *hidden_surfaces, *(line.buffer(3.5) for line in rail_axes)])
+        axes = list(rail_axes)
+        if streets is not None:
+            axes.extend(LineString(track.xy) for track in tracks if track.xy is not None and len(track.xy) >= 2)
+        rail_index = shapely.STRtree(axes) if axes else None
+        clearance = unary_union([blocked.buffer(0.3), *hidden_surfaces, *(line.buffer(3.60) for line in axes)])
         parcels = unary_union([f.geom for f in features if f.tags.get("landuse") in
                                ("orchard", "vineyard", "farmland", "greenhouse_horticulture")])
         planted = regional_trees.clear_sites(planted, clearance, parcels, opts.max_trees)
+        planted, omitted = regional_trees.reconcile_orchards(nodes, planted)
+        if omitted:
+            stats["orchard_instances_replaced"] = omitted
         if planted:
             xy = np.array([[p[0], p[1]] for p in planted])
             trunk_xy = xy
@@ -3239,11 +3247,15 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                 young = trees.is_young(species, origin, tags, key, tree_day, key in new_streets)
                 stout = species == "palm" and trees.genus_of(tags) == "jubaea"
                 low, high = (10.0, 17.0) if stout else habitat.heights(species)
+                if species == "broadleaf" and trees.genus_of(tags) == "samanea":
+                    low, high = 12.0, 24.0
                 height, width, crown = trees.size(species, tags, low, high, key, seed, use_tags=origin not in ("scrub", "border"), young=young)
                 measured = origin == "tree" and trees._metres(tags.get("height"))
                 height = min(max(height, 0.6 if measured or species == "shrub" else 2.5), 45.0)
                 count = trees.VARIANTS.get(form, 3) if species == "broadleaf" else props.TREE_SPECIES[species][2]
-                variant = int(_hash(seed, 9) * count)
+                if stout:
+                    count = 4
+                variant = min(count - 1, int(_hash(seed, 9) * count))
                 base = "shrub" if species == "shrub" else f"tree_{species}"
                 if opts.models_dir and (Path(opts.models_dir) / (f"{base}_{variant + 1}.glb" if variant else f"{base}.glb")).is_file():
                     form, tone = species, "mid"  # modelo propio: se usa tal cual para todas las formas y tonos
@@ -3270,12 +3282,17 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                 scale = inst[:, 5] / model_height
                 inst[:, 4] = [trees.crown_scale(s, w, None if np.isnan(c) else c, wide) for s, w, c in zip(scale, inst[:, 4], inst[:, 6])]
                 inst[:, 5] = scale
+                adjusted = regional_trees.protect_crowns(rail_index, prims, inst)
+                if adjusted:
+                    stats["rail_crowns_trimmed"] = stats.get("rail_crowns_trimmed", 0) + adjusted
                 label = "_".join([species, *([form] if species == "broadleaf" and form != "round" else []), *([tone] if tone != "mid" else []), str(variant + 1)])
                 nodes.append(Node(f"Trees_{label}" + ("_stout" if stout else ""), prims, inst[:, :6]))
             stats["trees"] = len(planted)
             if stakes:
                 prims, _ = model_prims("tree_stake", trees.stake)
-                nodes.append(Node("TreeStakes", prims, np.array(stakes)))
+                stake_instances = np.array(stakes)
+                regional_trees.protect_crowns(rail_index, prims, stake_instances)
+                nodes.append(Node("TreeStakes", prims, stake_instances))
                 stats["tree_stakes"] = len(stakes)
             season = {} if season_day is None else {"season": {"date": season_day.isoformat(), "hemisphere": "sur" if opts.lat < 0 else "norte",
                                  "name": trees.season_name(tree_day, opts.lat), "foliage": dict(sorted(states.items()))}}
@@ -4410,6 +4427,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
         "roads": streets.lines if streets else [],
         "trees": tree_points,
         "tree_evidence": tree_evidence,
+        "tree_conflicts": tree_conflicts,
         "furniture": furniture,
         "traffic_signals": signal_rows,
         # Todas las luces de farol, estén o no dentro del modelo: sirven para crearlas en Godot solo cerca del jugador.
