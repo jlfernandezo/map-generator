@@ -51,3 +51,44 @@ def test_real_replay(tmp_path, mode):
         flags = review(scenario(), state, base)["problems"]
         assert all(any(k in p for p in flags) for k in ("draws", "cpu_ms"))
     assert not run(mode, tmp_path / "clean", "--baseline", base)["problems"]
+
+
+def test_city_plan_on_grade(tmp_path):
+    from replay import route
+
+    track = tmp_path / "track.csv"
+    track.write_text("0,0,0,-100\n100,0,1,0\n200,0,2,100\n")
+    plan = route(track, "scl")
+    views = [v for v in plan["views"] if "kmh" in v]
+    assert [v["kmh"] for v in views] == [0, 30, 60]
+    assert [v["eye"][2] for v in views] == [-50, -25, 50]
+    assert [v["eye"][1] for v in views] == pytest.approx([2.8, 3.05, 3.8])
+    assert len(plan["probes"]) == 93
+
+
+def test_unmasked_controls(tmp_path):
+    """Optional negative controls on real, already rendered frames."""
+    import shutil
+    from PIL import Image, ImageOps
+    from run import pixels
+
+    if not os.getenv("QA_CITIES"):
+        pytest.skip("set QA_CITIES to compare_cities.sh output")
+    for name in ("1accaee-val", "3f16788-scl"):
+        base = Path(os.environ["QA_CITIES"]) / name / "first"
+        out = tmp_path / name
+        shutil.copytree(base, out)
+        plan = read(out / "plan.json")
+        state = read(out / "state.json")
+        assert not review(plan, state, out, base)["problems"]
+        path = out / "control0.png"
+        if name.endswith("scl"):
+            # A desynchronised clock would be a false visual regression.
+            shutil.copyfile(out / "control12.png", path)
+            assert "control0 image review" in review(plan, state, out, base)["problems"]
+        image = Image.fromarray(pixels(base / path.name).astype("uint8"))
+        # Cover the moving sea or road with a local defect, only in the temporary copy.
+        box = (0, 145, 110, 210) if name.endswith("val") else (170, 145, 280, 210)
+        image.paste(ImageOps.invert(image.crop(box)), box)
+        image.save(path)
+        assert "control0 image review" in review(plan, state, out, base)["problems"]

@@ -100,3 +100,9 @@ capturas documentan la prueba. Genera la referencia en tu máquina.
    Registra fuente, licencia, fecha, variante, proporciones, puertas, ventanas,
    señalética, materiales y decisión del revisor. La similitud entre renders
    no certifica identidad ni seguridad ferroviaria.
+
+## Prueba con datos reales
+
+[Reproducir y revisar Valparaíso y Santiago](sites/README.md). Incluye replay
+con tráfico, agua animada, comparaciones entre revisiones, falsos positivos y
+resultados de control sobre los PR #45 y #46.

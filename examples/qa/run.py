@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import tempfile
 
@@ -44,13 +45,24 @@ def save(path, value):
     path.write_text(json.dumps(value, indent=2, ensure_ascii=False), encoding="utf8")
 
 
-def inspect(godot, model, out, plan, mode):
+def inspect(godot, model, out, plan, mode, addon=None):
+    if "site" in plan and not addon:
+        raise ValueError("City replays require --addon")
     version = subprocess.check_output([godot, "--version"], text=True, timeout=15).strip()
     if not version.startswith("4.5.1.stable"):
         raise ValueError(f"Expected Godot 4.5.1 stable, got {version}")
     save(out / "plan.json", plan)
     with tempfile.TemporaryDirectory() as tmp:
         (Path(tmp) / "project.godot").write_text("config_version=5\n")
+        if addon:
+            local = Path(tmp) / "addons/mapgen"
+            shutil.copytree(addon, local)
+            # Give legacy shaders the same controllable clock as Gerstner.
+            path = local / "water.gdshader"
+            source = path.read_text()
+            if "TIME * drift" in source:
+                source = source.replace("uniform float chop", "uniform float wave_time;\nuniform float chop")
+                path.write_text(source.replace("TIME * drift", "wave_time * drift"))
         flags = ["--headless"] if mode == "check" else ["--rendering-method", "forward_plus",
                                                       "--resolution", "480x270", "--disable-vsync"]
         subprocess.run([godot, "--path", tmp, "--audio-driver", "Dummy", "--fixed-fps", "60", *flags,
@@ -94,6 +106,15 @@ def review(plan, state, out, baseline=None):
             problems.append("Forward+ required")
         if [f["id"] for f in state["frames"]] != [v["id"] for v in plan["views"]]:
             problems.append("incomplete replay")
+        if "site" in plan:
+            frames = state["frames"]
+            if not state.get("cars") or frames[0]["traffic"] == frames[-1]["traffic"]:
+                problems.append("inactive traffic")
+            if plan["site"] == "val" and not state.get("water"):
+                problems.append("missing water shader")
+            for frame, view in zip(frames, plan["views"]):
+                if frame["tick"] != round(view["seconds"] * 60):
+                    problems.append(f"{frame['id']} clock drift")
     old = {}
     if baseline:
         if read(baseline / "review.json")["problems"]:
@@ -109,6 +130,8 @@ def review(plan, state, out, baseline=None):
             problems.append(f"lost textures {sorted(missing)}")
     for frame in state["frames"]:
         name = frame["id"]
+        if baseline and frame.get("traffic") != old[name].get("traffic"):
+            problems.append(f"{name} traffic drift")
         rgb = pixels(out / (name + ".png"))
         if rgb.std(axis=(0, 1)).max() < 3:
             problems.append(f"{name} blank")
@@ -135,6 +158,7 @@ def main():
     parser.add_argument("out", type=Path)
     parser.add_argument("--baseline", type=Path)
     parser.add_argument("--plan", type=Path)
+    parser.add_argument("--addon", type=Path, help="Trusted docs/godot/addons/mapgen checkout")
     parser.add_argument("--glb", type=Path)
     parser.add_argument("--godot", default=os.getenv("GODOT", "godot"))
     args = parser.parse_args()
@@ -149,7 +173,7 @@ def main():
     model = args.glb.resolve() if args.glb else out / "map.glb"
     if not args.glb:
         generate(model)
-    state = inspect(args.godot, model, out, plan, args.mode)
+    state = inspect(args.godot, model, out, plan, args.mode, args.addon)
     result = review(plan, state, out, args.baseline)
     save(out / "review.json", result)
     print(json.dumps(result, indent=2))

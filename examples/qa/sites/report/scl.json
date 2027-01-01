@@ -1,0 +1,191 @@
+{
+  "site": "scl",
+  "samples": [
+    {
+      "build": "c0a1646-scl",
+      "pbr": 12,
+      "triangles": 175254,
+      "cars": 14,
+      "water": 0,
+      "control": {
+        "mae": 2.8863220164609054,
+        "changed": 0.03128858024691358,
+        "any_change": 0.0375
+      },
+      "draws": [
+        122,
+        126,
+        121,
+        65,
+        110
+      ],
+      "cpu_ms": [
+        0.022,
+        0.016,
+        0.018,
+        0.018,
+        0.014
+      ],
+      "repeat": {
+        "cab0": {
+          "mae": 0.0,
+          "changed": 0.0
+        },
+        "control0": {
+          "mae": 0.0,
+          "changed": 0.0
+        },
+        "cab6": {
+          "mae": 0.0,
+          "changed": 0.0
+        },
+        "cab12": {
+          "mae": 0.0,
+          "changed": 0.0
+        },
+        "control12": {
+          "mae": 0.0,
+          "changed": 0.0
+        }
+      },
+      "quality": [
+        {
+          "type": "edificio_sobre_via",
+          "severity": "error",
+          "position": [
+            -119.85,
+            -0.35,
+            -144.1
+          ],
+          "osm_id": 701978262,
+          "osm_type": "way",
+          "osm_url": "https://www.openstreetmap.org/way/701978262",
+          "edit_url": "https://www.openstreetmap.org/edit?way=701978262",
+          "message": "El tren pasaría por dentro de un edificio (de -1.0 a +12.1 m sobre el riel)",
+          "clash_m": 4.0
+        },
+        {
+          "type": "calle_tapada",
+          "severity": "aviso",
+          "position": [
+            114.29,
+            1.42,
+            120.98
+          ],
+          "osm_id": 599062645,
+          "osm_type": "way",
+          "osm_url": "https://www.openstreetmap.org/way/599062645",
+          "edit_url": "https://www.openstreetmap.org/edit?way=599062645",
+          "message": "Un edificio tapa 13 m² de la calzada (¿pasaje o calle más angosta que su ancho estimado?)",
+          "road_osm_id": 1356403290,
+          "covered_m2": 13.3
+        }
+      ]
+    },
+    {
+      "build": "3f16788-scl",
+      "pbr": 26,
+      "triangles": 175254,
+      "cars": 14,
+      "water": 0,
+      "control": {
+        "mae": 2.8868106995884775,
+        "changed": 0.031280864197530865,
+        "any_change": 0.03750771604938272
+      },
+      "draws": [
+        122,
+        126,
+        121,
+        65,
+        110
+      ],
+      "cpu_ms": [
+        0.019,
+        0.016,
+        0.018,
+        0.016,
+        0.017
+      ],
+      "repeat": {
+        "cab0": {
+          "mae": 0.0,
+          "changed": 0.0
+        },
+        "control0": {
+          "mae": 0.0,
+          "changed": 0.0
+        },
+        "cab6": {
+          "mae": 0.0,
+          "changed": 0.0
+        },
+        "cab12": {
+          "mae": 0.0,
+          "changed": 0.0
+        },
+        "control12": {
+          "mae": 0.0,
+          "changed": 0.0
+        }
+      },
+      "quality": [
+        {
+          "type": "edificio_sobre_via",
+          "severity": "error",
+          "position": [
+            -119.85,
+            -0.35,
+            -144.1
+          ],
+          "osm_id": 701978262,
+          "osm_type": "way",
+          "osm_url": "https://www.openstreetmap.org/way/701978262",
+          "edit_url": "https://www.openstreetmap.org/edit?way=701978262",
+          "message": "El tren pasaría por dentro de un edificio (de -1.0 a +12.1 m sobre el riel)",
+          "clash_m": 4.0
+        },
+        {
+          "type": "calle_tapada",
+          "severity": "aviso",
+          "position": [
+            114.29,
+            1.42,
+            120.98
+          ],
+          "osm_id": 599062645,
+          "osm_type": "way",
+          "osm_url": "https://www.openstreetmap.org/way/599062645",
+          "edit_url": "https://www.openstreetmap.org/edit?way=599062645",
+          "message": "Un edificio tapa 13 m² de la calzada (¿pasaje o calle más angosta que su ancho estimado?)",
+          "road_osm_id": 1356403290,
+          "covered_m2": 13.3
+        }
+      ]
+    }
+  ],
+  "changed_meshes": [],
+  "differences": {
+    "cab0": {
+      "mae": 0.7950102880658436,
+      "changed": 3.8580246913580246e-05
+    },
+    "control0": {
+      "mae": 0.062191358024691355,
+      "changed": 0.0
+    },
+    "cab6": {
+      "mae": 0.7525308641975309,
+      "changed": 6.17283950617284e-05
+    },
+    "cab12": {
+      "mae": 0.6825488683127572,
+      "changed": 2.3148148148148147e-05
+    },
+    "control12": {
+      "mae": 0.06172839506172839,
+      "changed": 0.0
+    }
+  },
+  "problems": []
+}

@@ -41,6 +41,9 @@ func run():
     var dir = args[1]
     var plan = JSON.parse_string(FileAccess.get_file_as_string(dir + "/plan.json"))
     seed(int(plan.seed))
+    var replay = plan.has("site")
+    if replay:
+        GLTFDocument.register_gltf_document_extension(load("res://addons/mapgen/gpu_instancing.gd").new())
     var doc = GLTFDocument.new()
     var state = GLTFState.new()
     if doc.append_from_file(args[0], state) != OK:
@@ -73,7 +76,35 @@ func run():
         var camera = Camera3D.new()
         root.add_child(camera)
         camera.fov = 60
+        var traffic
+        var water = []
+        var tick = 0
+        if replay:
+            var waves = FileAccess.file_exists("res://addons/mapgen/water_material.gd")
+            var adapter = load("res://addons/mapgen/water_material.gd" if waves else "res://addons/mapgen/view_ranges.gd")
+            for node in model.find_children("Water*", "MeshInstance3D", true, false):
+                if waves:
+                    adapter.apply_water(node, 1.0, false)
+                else:
+                    adapter.apply_water(node)
+                for index in node.mesh.get_surface_count():
+                    var mat = node.get_surface_override_material(index)
+                    if mat is ShaderMaterial:
+                        water.append(mat)
+            traffic = load("res://addons/mapgen/mapgen_traffic.gd").new()
+            traffic.map = model
+            traffic.metadata_path = args[0].get_basename() + ".json"
+            model.add_child(traffic)
+            traffic.set_process(false)
+            report.cars = traffic.flow.cars.size()
+            report.water = water.size()
         for view in plan.views:
+            if replay:
+                while tick < roundi(view.seconds * 60):
+                    traffic._process(1.0 / 60.0)
+                    tick += 1
+                for mat in water:
+                    mat.set_shader_parameter("wave_time", tick / 60.0)
             camera.look_at_from_position(vec(view.eye), vec(view.target))
             var cpu = []
             var calls = []
@@ -85,6 +116,12 @@ func run():
             cpu.sort()
             calls.sort()
             report.frames.append({"id": view.id, "cpu_ms": cpu[2], "draws": calls[2]})
+            if replay:
+                var positions = []
+                for car in traffic.flow.cars:
+                    positions.append(str(traffic.flow.pose(car).origin))
+                report.frames.back().traffic = positions
+                report.frames.back().tick = tick
             var image = root.get_texture().get_image()
             if image.save_png(dir + "/" + view.id + ".png") != OK:
                 quit(1)
