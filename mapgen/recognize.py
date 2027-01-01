@@ -269,6 +269,13 @@ def process(path, segment, output, rectified=False, features=None):
         }
         view.save(folder / (name + ".png"))
     compare(folder, path)
+    from . import corner
+
+    walls = corner.export(path, obs, folder)
+    if walls:
+        report["corner"] = walls
+        report["reason"] = "Oblique view, partial walls only"
+        return report, None
     for measurement in (obs, side):
         if measurement is None:
             continue

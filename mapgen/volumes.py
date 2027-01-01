@@ -204,6 +204,23 @@ def build(poly, base, top, spec):
     return structure, glazing
 
 
+def _breakpoints(widths, tolerance):
+    """Keep both axis profiles within tolerance of piecewise linear segments."""
+    keep = {0, len(widths) - 1}
+    stack = [(0, len(widths) - 1)]
+    while stack:
+        a, b = stack.pop()
+        if b - a < 2:
+            continue
+        interpolated = np.linspace(widths[a], widths[b], b - a + 1)
+        error = np.abs(widths[a : b + 1] - interpolated).max(axis=1)
+        k = int(error.argmax())
+        if error[k] > tolerance:
+            keep.add(a + k)
+            stack.extend([(a, a + k), (a + k, b)])
+    return sorted(keep)
+
+
 def envelope(poly, base, top, spec):
     """Centred visual hull from elevation widths. UV samples only observed sides."""
     origin, axes, size = frame(poly)
@@ -225,8 +242,9 @@ def envelope(poly, base, top, spec):
         raise ValueError("Secciones fotográficas inválidas")
     mesh = MeshBuilder()
     corners = np.array([[-1, -1], [1, -1], [1, 1], [-1, 1]])
-    rings = (corners * widths[:, None, :] * size / 2) @ axes + origin
-    levels = np.linspace(base, top, len(rings))
+    knots = _breakpoints(widths, 0.005)
+    rings = (corners * widths[knots, None, :] * size / 2) @ axes + origin
+    levels = np.linspace(base, top, len(widths))[knots]
 
     def add(points, uv=None):
         a, b, c, _ = points
@@ -242,8 +260,8 @@ def envelope(poly, base, top, spec):
     add(rings[0, ::-1])
     add(rings[-1])
     for i, (low, high) in enumerate(pairwise(rings)):
-        v = 1 - i / (len(rings) - 1)
-        t = 1 - (i + 1) / (len(rings) - 1)
+        v = 1 - knots[i] / (len(widths) - 1)
+        t = 1 - knots[i + 1] / (len(widths) - 1)
         for j in range(4):
             k = (j + 1) % 4
             uv = None

@@ -8,9 +8,14 @@ from PIL import Image
 from .gltf import load_glb
 
 
-def render(path, report, size):
-    # Only for the isolated, convex-in-plan, axis-aligned preview. From -Y,
-    # each scan line sees exactly one front face. No hidden-surface sorting.
+def render(path, report, size, *, azimuth=0):
+    # Orthographic orbit about Z for the axis-aligned convex preview.
+    # The visible faces have disjoint interiors along every scan line.
+    if not 0 <= azimuth <= 90:
+        raise ValueError("Only the two observed sides are supported")
+    angle = np.deg2rad(azimuth)
+    right = np.array([np.cos(angle), np.sin(angle)])
+    toward_camera = np.array([np.sin(angle), -np.cos(angle)])
     w, h = size
     pixels = np.zeros((h, w, 4), dtype=np.uint8)
     pieces = load_glb(str(path))
@@ -18,7 +23,11 @@ def render(path, report, size):
     for mesh, mat in pieces:
         pos, normals, uv, _, idx = mesh.arrays()
         triangles += mesh.triangle_count
-        coords = pos[:, [0, 2]] * (report["height"] * h / 320) * [1, -1]
+        coords = (
+            np.column_stack([pos[:, :2] @ right, pos[:, 2]])
+            * (report["height"] * h / 320)
+            * [1, -1]
+        )
         coords += [
             report["centre"] * w / 320,
             (report["top"] + report["height"]) * h / 320,
@@ -27,7 +36,7 @@ def render(path, report, size):
         if texture:
             tex = np.asarray(texture)
         for face in idx.reshape(-1, 3):
-            if normals[face[0], 1] >= -1e-6:
+            if normals[face[0], :2] @ toward_camera <= 1e-6:
                 continue
             a, b, c = coords[face]
             x, y = np.maximum(np.floor(coords[face].min(0)).astype(int), 0)

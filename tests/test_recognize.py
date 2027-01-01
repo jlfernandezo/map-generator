@@ -43,7 +43,7 @@ def test_two_axes():
     p, n, _, _, _idx = mesh.arrays()
     assert np.allclose(np.linalg.norm(n, axis=1), 1)
     assert p[:, 2].min() == 10 and p[:, 2].max() == 85
-    assert mesh.triangle_count == 772
+    assert 12 < mesh.triangle_count < 100
     with pytest.raises(ValueError):
         volumes.envelope(box(0, 0, 40, 30), 10, 85, dict(spec, ratios=[2, None]))
 
@@ -98,3 +98,64 @@ def test_rhythm_from_elevation():
     tile[:] = np.where(np.arange(256) % 16 < 8, 60, 200)[:, None, None]
     assert rec.rhythm(tile, 51)["level_height"] == pytest.approx(3.2, abs=0.11)
     assert not rec.rhythm(tile, 500)
+
+
+def test_preserve_setbacks_and_texture_heights():
+    w = np.ones((97, 2))
+    w[24:, 0] = 0.65
+    w[70:, 1] = 0.8
+    mesh = volumes.envelope(box(0, 0, 40, 30), 2, 98, {"envelope": w})
+    p, n, uv, _, _ = mesh.arrays()
+    assert mesh.triangle_count == 44
+    assert set(p[:, 2]) == {2, 25, 26, 71, 72, 98}
+    front = n[:, 1] < 0
+    assert np.allclose(uv[front, 1], (98 - p[front, 2]) / 96, atol=1e-6)
+    rng = np.random.default_rng(2)
+    w = rng.random((97, 2))
+    knots = volumes._breakpoints(w, 0.005)
+    for axis in (0, 1):
+        assert (
+            np.max(abs(np.interp(np.arange(97), knots, w[knots, axis]) - w[:, axis]))
+            <= 0.005
+        )
+
+
+def test_projective_pitch_and_blank():
+    from mapgen import corner
+
+    t = np.arange(15) / 14
+    y = 180 * t / (1 - 0.18 * t)
+    x = np.arange(960) / 4
+    curve = np.sum(np.exp(-(((x[:, None] - y) / 1.3) ** 2)), axis=1)
+    stops, ratio, _ = corner.intervals([curve, curve], 240)
+    assert len(stops) == 15
+    assert ratio == pytest.approx(0.82, abs=0.01)
+    assert corner.intervals([curve * 0, curve * 0], 240) is None
+    assert corner.repeats(np.zeros((768, 512, 3))) is None
+
+
+def test_oblique_corner_does_not_replace_map(tmp_path):
+    from mapgen.elevation_review import render
+
+    y, x = np.indices((320, 320))
+    distance = abs(x - 160)
+    roof = 30 + 0.5 * distance
+    m = (distance <= 90) & (y >= roof) & (y <= 270)
+    a = (y - roof) / (270 - roof)
+    gray = np.where(
+        m, 40 + 100 * (x % 10 < 2) + 110 * (abs(a * 12 - np.round(a * 12)) < 0.11), 0
+    ).astype("uint8")
+    path = tmp_path / "way_5.png"
+    Image.fromarray(gray).convert("RGB").save(path)
+    report, result = rec.process(path, lambda _: m, tmp_path, True)
+    assert result is None
+    assert report["corner"]["intervals"] == 12
+    assert report["corner"]["base_to_roof"] == pytest.approx(1, abs=0.025)
+    for angle in (0, 45, 90):
+        view, count, _ = render(
+            tmp_path / "way_5/walls.glb",
+            {"height": 250, "top": 35, "centre": 160},
+            (320, 320),
+            azimuth=angle,
+        )
+        assert count == 48 and view.getbbox()
