@@ -1,0 +1,138 @@
+[
+  {
+    "area": "lyon",
+    "mapped_hosts": 40,
+    "available_images": 90,
+    "candidate_walls": 4,
+    "accepted": [],
+    "leave_one_out": [],
+    "rendered": [],
+    "cli": {
+      "sampled_ratios": 18,
+      "facades": {
+        "street_sample": 20,
+        "estimated": 17
+      },
+      "photos": 74,
+      "warnings": {
+        "calle_tapada": 1
+      }
+    }
+  },
+  {
+    "area": "paris",
+    "mapped_hosts": 2,
+    "available_images": 72,
+    "candidate_walls": 0,
+    "accepted": [],
+    "leave_one_out": [],
+    "rendered": [],
+    "cli": {
+      "sampled_ratios": 0,
+      "facades": {
+        "estimated": 1
+      },
+      "photos": 17,
+      "warnings": {
+        "calle_tapada": 1,
+        "etiqueta_imposible": 3,
+        "objeto_flotando": 12
+      }
+    }
+  },
+  {
+    "area": "strasbourg",
+    "mapped_hosts": 19,
+    "available_images": 90,
+    "candidate_walls": 11,
+    "accepted": [
+      {
+        "osm_id": 40243105,
+        "edge": 17,
+        "pitch_m": 3.1,
+        "opening_share": 0.48,
+        "agreement": 1.0,
+        "views": 2,
+        "confidence": "low"
+      },
+      {
+        "osm_id": 40243105,
+        "edge": 15,
+        "pitch_m": 3.1,
+        "opening_share": 0.42,
+        "agreement": 1.0,
+        "views": 2,
+        "confidence": "low"
+      },
+      {
+        "osm_id": 40243112,
+        "edge": 4,
+        "pitch_m": 2.7,
+        "opening_share": 0.38,
+        "agreement": 1.0,
+        "views": 4,
+        "confidence": "medium"
+      }
+    ],
+    "leave_one_out": [
+      {
+        "frame": "b453558c-3259-48ac-aa24-5f644e1e6a7c",
+        "estimate": 2.8,
+        "observed": 2.6,
+        "error_m": 0.2
+      },
+      {
+        "frame": "dbea055b-657b-4561-963e-a9e4f7ac66b9",
+        "estimate": 2.8,
+        "observed": 2.6,
+        "error_m": 0.2
+      },
+      {
+        "frame": "5c02b23d-65a2-442e-93a0-7c6baa4dab5e",
+        "estimate": 2.6,
+        "observed": 2.8,
+        "error_m": 0.2
+      },
+      {
+        "frame": "542507bb-4590-4a68-8397-6ca73ae7adc1",
+        "estimate": 2.6,
+        "observed": 2.8,
+        "error_m": 0.2
+      }
+    ],
+    "rendered": [
+      {
+        "osm_id": 40243112,
+        "height": "estimated",
+        "facade": "multiview",
+        "confidence": "low",
+        "sampled_ratio": 0.49,
+        "walls": [
+          {
+            "edge": 5,
+            "pitch_m": 2.7,
+            "opening_share": 0.38,
+            "agreement": 1.0,
+            "views": 4,
+            "confidence": "medium",
+            "rendered_bays": 9
+          }
+        ],
+        "public_nodes": 1,
+        "mapped_covers": 0
+      }
+    ],
+    "cli": {
+      "sampled_ratios": 10,
+      "facades": {
+        "street_sample": 9,
+        "multiview": 1,
+        "estimated": 8
+      },
+      "photos": 66,
+      "warnings": {
+        "vereda_tapada": 7
+      }
+    }
+  }
+]

@@ -1,0 +1,86 @@
+{
+ "copyright": "© OpenStreetMap contributors, ODbL 1.0 https://www.openstreetmap.org/copyright",
+ "elements": [
+  {
+   "id": 116629214,
+   "tags": {
+    "amenity": "hospital",
+    "building": "hospital",
+    "building:levels": "7",
+    "healthcare": "hospital",
+    "healthcare:for": "child",
+    "healthcare:speciality": "paediatrics",
+    "name": "Evelina London Children's Hospital"
+   },
+   "version": 13,
+   "timestamp": "2023-05-06T09:19:09Z",
+   "type": "way",
+   "geometry": [
+    {
+     "lat": 51.4984817,
+     "lon": -0.119055
+    },
+    {
+     "lat": 51.4984807,
+     "lon": -0.1190014
+    },
+    {
+     "lat": 51.4985202,
+     "lon": -0.1189845
+    },
+    {
+     "lat": 51.4985003,
+     "lon": -0.1187318
+    },
+    {
+     "lat": 51.4985294,
+     "lon": -0.1187243
+    },
+    {
+     "lat": 51.498518,
+     "lon": -0.1186156
+    },
+    {
+     "lat": 51.4984924,
+     "lon": -0.1186196
+    },
+    {
+     "lat": 51.4984658,
+     "lon": -0.1183188
+    },
+    {
+     "lat": 51.4984922,
+     "lon": -0.1183144
+    },
+    {
+     "lat": 51.4984832,
+     "lon": -0.1182089
+    },
+    {
+     "lat": 51.4984564,
+     "lon": -0.1182129
+    },
+    {
+     "lat": 51.4984166,
+     "lon": -0.1177008
+    },
+    {
+     "lat": 51.4981176,
+     "lon": -0.1181055
+    },
+    {
+     "lat": 51.4982008,
+     "lon": -0.1190879
+    },
+    {
+     "lat": 51.4984048,
+     "lon": -0.1190546
+    },
+    {
+     "lat": 51.4984817,
+     "lon": -0.119055
+    }
+   ]
+  }
+ ]
+}
