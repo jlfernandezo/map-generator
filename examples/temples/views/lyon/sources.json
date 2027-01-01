@@ -1,0 +1,579 @@
+{
+  "features": [
+    {
+      "id": "430f3d55-a5f8-45ab-8a8a-6297cfb7552c",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          4.82766,
+          45.75325
+        ]
+      },
+      "properties": {
+        "view:azimuth": 285,
+        "quality:horizontal_accuracy": 2.0,
+        "license": "etalab-2.0",
+        "datetime": "2022-12-01T10:08:45.248000+00:00",
+        "geovisio:producer": "grand lyon",
+        "pers:interior_orientation": {
+          "field_of_view": 360
+        }
+      },
+      "assets": {
+        "sd": {
+          "href": "https://panoramax-storage-public-fast.s3.gra.perf.cloud.ovh.net/derivates/43/0f/3d/55/a5f8-45ab-8a8a-6297cfb7552c/sd.jpg"
+        }
+      }
+    },
+    {
+      "id": "6736d1e7-420d-467c-8794-2651492668db",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          4.82763,
+          45.75325
+        ]
+      },
+      "properties": {
+        "view:azimuth": 286,
+        "quality:horizontal_accuracy": 2.0,
+        "license": "etalab-2.0",
+        "datetime": "2022-12-01T10:08:44.915000+00:00",
+        "geovisio:producer": "grand lyon",
+        "pers:interior_orientation": {
+          "field_of_view": 360
+        }
+      },
+      "assets": {
+        "sd": {
+          "href": "https://panoramax-storage-public-fast.s3.gra.perf.cloud.ovh.net/derivates/67/36/d1/e7/420d-467c-8794-2651492668db/sd.jpg"
+        }
+      }
+    },
+    {
+      "id": "ed8751ac-a512-4c6e-8eb9-b9a714eb408d",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          4.8276,
+          45.75326
+        ]
+      },
+      "properties": {
+        "view:azimuth": 286,
+        "quality:horizontal_accuracy": 2.0,
+        "license": "etalab-2.0",
+        "datetime": "2022-12-01T10:08:44.582000+00:00",
+        "geovisio:producer": "grand lyon",
+        "pers:interior_orientation": {
+          "field_of_view": 360
+        }
+      },
+      "assets": {
+        "sd": {
+          "href": "https://panoramax-storage-public-fast.s3.gra.perf.cloud.ovh.net/derivates/ed/87/51/ac/a512-4c6e-8eb9-b9a714eb408d/sd.jpg"
+        }
+      }
+    },
+    {
+      "id": "d2567305-12c6-43c4-81f7-4846cffa402d",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          4.8280737,
+          45.7536883
+        ]
+      },
+      "properties": {
+        "view:azimuth": 288,
+        "quality:horizontal_accuracy": 4.0,
+        "license": "etalab-2.0",
+        "datetime": "2026-03-05T11:03:17+00:00",
+        "geovisio:producer": "ecartip",
+        "pers:interior_orientation": {
+          "field_of_view": 360
+        }
+      },
+      "assets": {
+        "sd": {
+          "href": "https://panoramax-storage-public-fast.s3.gra.perf.cloud.ovh.net/derivates/d2/56/73/05/12c6-43c4-81f7-4846cffa402d/sd.jpg"
+        }
+      }
+    },
+    {
+      "id": "86803c4e-de17-4ddf-a254-a1f3e15b3fc8",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          4.82757,
+          45.75327
+        ]
+      },
+      "properties": {
+        "view:azimuth": 287,
+        "quality:horizontal_accuracy": 2.0,
+        "license": "etalab-2.0",
+        "datetime": "2022-12-01T10:08:44.249000+00:00",
+        "geovisio:producer": "grand lyon",
+        "pers:interior_orientation": {
+          "field_of_view": 360
+        }
+      },
+      "assets": {
+        "sd": {
+          "href": "https://panoramax-storage-public-fast.s3.gra.perf.cloud.ovh.net/derivates/86/80/3c/4e/de17-4ddf-a254-a1f3e15b3fc8/sd.jpg"
+        }
+      }
+    },
+    {
+      "id": "1204aef2-c5d1-427b-9a2d-765d66647d37",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          4.82798,
+          45.75368
+        ]
+      },
+      "properties": {
+        "view:azimuth": 118,
+        "quality:horizontal_accuracy": 2.0,
+        "license": "etalab-2.0",
+        "datetime": "2022-12-01T09:42:49.556000+00:00",
+        "geovisio:producer": "grand lyon",
+        "pers:interior_orientation": {
+          "field_of_view": 360
+        }
+      },
+      "assets": {
+        "sd": {
+          "href": "https://panoramax-storage-public-fast.s3.gra.perf.cloud.ovh.net/derivates/12/04/ae/f2/c5d1-427b-9a2d-765d66647d37/sd.jpg"
+        }
+      }
+    },
+    {
+      "id": "a629a433-7cad-461d-a48c-e2f35d341f60",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          4.82795,
+          45.75369
+        ]
+      },
+      "properties": {
+        "view:azimuth": 119,
+        "quality:horizontal_accuracy": 2.0,
+        "license": "etalab-2.0",
+        "datetime": "2022-12-01T09:42:50.557000+00:00",
+        "geovisio:producer": "grand lyon",
+        "pers:interior_orientation": {
+          "field_of_view": 360
+        }
+      },
+      "assets": {
+        "sd": {
+          "href": "https://panoramax-storage-public-fast.s3.gra.perf.cloud.ovh.net/derivates/a6/29/a4/33/7cad-461d-a48c-e2f35d341f60/sd.jpg"
+        }
+      }
+    },
+    {
+      "id": "5aad4351-685b-4e3a-bb0c-4656a2eca327",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          4.8275503,
+          45.7533015
+        ]
+      },
+      "properties": {
+        "view:azimuth": 106,
+        "quality:horizontal_accuracy": 4.0,
+        "license": "etalab-2.0",
+        "datetime": "2026-03-05T11:09:13+00:00",
+        "geovisio:producer": "ecartip",
+        "pers:interior_orientation": {
+          "field_of_view": 360
+        }
+      },
+      "assets": {
+        "sd": {
+          "href": "https://panoramax-storage-public-fast.s3.gra.perf.cloud.ovh.net/derivates/5a/ad/43/51/685b-4e3a-bb0c-4656a2eca327/sd.jpg"
+        }
+      }
+    },
+    {
+      "id": "b7db1612-a968-4be5-b199-0938767339e5",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          4.8279937,
+          45.7537157
+        ]
+      },
+      "properties": {
+        "view:azimuth": 294,
+        "quality:horizontal_accuracy": 4.0,
+        "license": "etalab-2.0",
+        "datetime": "2026-03-05T11:03:19+00:00",
+        "geovisio:producer": "ecartip",
+        "pers:interior_orientation": {
+          "field_of_view": 360
+        }
+      },
+      "assets": {
+        "sd": {
+          "href": "https://panoramax-storage-public-fast.s3.gra.perf.cloud.ovh.net/derivates/b7/db/16/12/a968-4be5-b199-0938767339e5/sd.jpg"
+        }
+      }
+    },
+    {
+      "id": "6ce9695e-4619-40b5-a684-11f98da41d30",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          4.82792,
+          45.7537
+        ]
+      },
+      "properties": {
+        "view:azimuth": 120,
+        "quality:horizontal_accuracy": 2.0,
+        "license": "etalab-2.0",
+        "datetime": "2022-12-01T09:42:51.557000+00:00",
+        "geovisio:producer": "grand lyon",
+        "pers:interior_orientation": {
+          "field_of_view": 360
+        }
+      },
+      "assets": {
+        "sd": {
+          "href": "https://panoramax-storage-public-fast.s3.gra.perf.cloud.ovh.net/derivates/6c/e9/69/5e/4619-40b5-a684-11f98da41d30/sd.jpg"
+        }
+      }
+    },
+    {
+      "id": "34e8a038-07e2-4985-b7d2-6e4d15b28d34",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          4.827555,
+          45.7533788
+        ]
+      },
+      "properties": {
+        "view:azimuth": 36,
+        "quality:horizontal_accuracy": 4.0,
+        "license": "etalab-2.0",
+        "datetime": "2026-03-05T11:07:29+00:00",
+        "geovisio:producer": "ecartip",
+        "pers:interior_orientation": {
+          "field_of_view": 360
+        }
+      },
+      "assets": {
+        "sd": {
+          "href": "https://panoramax-storage-public-fast.s3.gra.perf.cloud.ovh.net/derivates/34/e8/a0/38/07e2-4985-b7d2-6e4d15b28d34/sd.jpg"
+        }
+      }
+    },
+    {
+      "id": "df7417a1-a576-40f2-800c-f3f81d576c50",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          4.82788,
+          45.75372
+        ]
+      },
+      "properties": {
+        "view:azimuth": 121,
+        "quality:horizontal_accuracy": 2.0,
+        "license": "etalab-2.0",
+        "datetime": "2022-12-01T09:42:52.558000+00:00",
+        "geovisio:producer": "grand lyon",
+        "pers:interior_orientation": {
+          "field_of_view": 360
+        }
+      },
+      "assets": {
+        "sd": {
+          "href": "https://panoramax-storage-public-fast.s3.gra.perf.cloud.ovh.net/derivates/df/74/17/a1/a576-40f2-800c-f3f81d576c50/sd.jpg"
+        }
+      }
+    },
+    {
+      "id": "63743cdb-4608-4ec1-9d60-1afea8ce8066",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          4.827932,
+          45.7538543
+        ]
+      },
+      "properties": {
+        "view:azimuth": 13,
+        "quality:horizontal_accuracy": 4.0,
+        "license": "etalab-2.0",
+        "datetime": "2026-03-05T11:04:55+00:00",
+        "geovisio:producer": "ecartip",
+        "pers:interior_orientation": {
+          "field_of_view": 360
+        }
+      },
+      "assets": {
+        "sd": {
+          "href": "https://panoramax-storage-public-fast.s3.gra.perf.cloud.ovh.net/derivates/63/74/3c/db/4608-4ec1-9d60-1afea8ce8066/sd.jpg"
+        }
+      }
+    },
+    {
+      "id": "954b9758-74b1-4e55-baf0-2d4b204d55b8",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          4.8277449,
+          45.753812
+        ]
+      },
+      "properties": {
+        "view:azimuth": 297,
+        "quality:horizontal_accuracy": 4.0,
+        "license": "etalab-2.0",
+        "datetime": "2026-03-05T11:03:25+00:00",
+        "geovisio:producer": "ecartip",
+        "pers:interior_orientation": {
+          "field_of_view": 360
+        }
+      },
+      "assets": {
+        "sd": {
+          "href": "https://panoramax-storage-public-fast.s3.gra.perf.cloud.ovh.net/derivates/95/4b/97/58/74b1-4e55-baf0-2d4b204d55b8/sd.jpg"
+        }
+      }
+    },
+    {
+      "id": "1c63cddf-d66f-4cb1-b869-997a83d3263b",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          4.8279788,
+          45.7539167
+        ]
+      },
+      "properties": {
+        "view:azimuth": 147,
+        "quality:horizontal_accuracy": 4.0,
+        "license": "etalab-2.0",
+        "datetime": "2026-03-05T11:07:45+00:00",
+        "geovisio:producer": "ecartip",
+        "pers:interior_orientation": {
+          "field_of_view": 360
+        }
+      },
+      "assets": {
+        "sd": {
+          "href": "https://panoramax-storage-public-fast.s3.gra.perf.cloud.ovh.net/derivates/1c/63/cd/df/d66f-4cb1-b869-997a83d3263b/sd.jpg"
+        }
+      }
+    },
+    {
+      "id": "f4808a86-3251-4d77-abfa-b637e6a38e17",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          4.8279464,
+          45.7539153
+        ]
+      },
+      "properties": {
+        "view:azimuth": 35,
+        "quality:horizontal_accuracy": 4.0,
+        "license": "etalab-2.0",
+        "datetime": "2026-03-05T11:04:57+00:00",
+        "geovisio:producer": "ecartip",
+        "pers:interior_orientation": {
+          "field_of_view": 360
+        }
+      },
+      "assets": {
+        "sd": {
+          "href": "https://panoramax-storage-public-fast.s3.gra.perf.cloud.ovh.net/derivates/f4/80/8a/86/3251-4d77-abfa-b637e6a38e17/sd.jpg"
+        }
+      }
+    },
+    {
+      "id": "7a676e3b-93f8-4fe0-add1-ee5468917bfc",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          4.82733,
+          45.75333
+        ]
+      },
+      "properties": {
+        "view:azimuth": 289,
+        "quality:horizontal_accuracy": 2.0,
+        "license": "etalab-2.0",
+        "datetime": "2022-12-01T10:08:41.248000+00:00",
+        "geovisio:producer": "grand lyon",
+        "pers:interior_orientation": {
+          "field_of_view": 360
+        }
+      },
+      "assets": {
+        "sd": {
+          "href": "https://panoramax-storage-public-fast.s3.gra.perf.cloud.ovh.net/derivates/7a/67/6e/3b/93f8-4fe0-add1-ee5468917bfc/sd.jpg"
+        }
+      }
+    },
+    {
+      "id": "98b578c1-32d1-43c6-97d8-3e63446f7c6b",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          4.82729,
+          45.75334
+        ]
+      },
+      "properties": {
+        "view:azimuth": 291,
+        "quality:horizontal_accuracy": 2.0,
+        "license": "etalab-2.0",
+        "datetime": "2022-12-01T10:08:40.582000+00:00",
+        "geovisio:producer": "grand lyon",
+        "pers:interior_orientation": {
+          "field_of_view": 360
+        }
+      },
+      "assets": {
+        "sd": {
+          "href": "https://panoramax-storage-public-fast.s3.gra.perf.cloud.ovh.net/derivates/98/b5/78/c1/32d1-43c6-97d8-3e63446f7c6b/sd.jpg"
+        }
+      }
+    },
+    {
+      "id": "c096ac66-0a63-498a-bd2b-183f7a9a5679",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          4.8279875,
+          45.7539729
+        ]
+      },
+      "properties": {
+        "view:azimuth": 43,
+        "quality:horizontal_accuracy": 4.0,
+        "license": "etalab-2.0",
+        "datetime": "2026-03-05T11:04:59+00:00",
+        "geovisio:producer": "ecartip",
+        "pers:interior_orientation": {
+          "field_of_view": 360
+        }
+      },
+      "assets": {
+        "sd": {
+          "href": "https://panoramax-storage-public-fast.s3.gra.perf.cloud.ovh.net/derivates/c0/96/ac/66/0a63-498a-bd2b-183f7a9a5679/sd.jpg"
+        }
+      }
+    },
+    {
+      "id": "add4a0c7-38a7-44db-8aa2-270370635932",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          4.8276448,
+          45.753865
+        ]
+      },
+      "properties": {
+        "view:azimuth": 280,
+        "quality:horizontal_accuracy": 4.0,
+        "license": "etalab-2.0",
+        "datetime": "2026-03-05T11:03:27+00:00",
+        "geovisio:producer": "ecartip",
+        "pers:interior_orientation": {
+          "field_of_view": 360
+        }
+      },
+      "assets": {
+        "sd": {
+          "href": "https://panoramax-storage-public-fast.s3.gra.perf.cloud.ovh.net/derivates/ad/d4/a0/c7/38a7-44db-8aa2-270370635932/sd.jpg"
+        }
+      }
+    },
+    {
+      "id": "717a7018-75d8-4e0e-b4ed-b6562b34b156",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          4.82726,
+          45.75334
+        ]
+      },
+      "properties": {
+        "view:azimuth": 287,
+        "quality:horizontal_accuracy": 2.0,
+        "license": "etalab-2.0",
+        "datetime": "2022-12-01T10:08:39.915000+00:00",
+        "geovisio:producer": "grand lyon",
+        "pers:interior_orientation": {
+          "field_of_view": 360
+        }
+      },
+      "assets": {
+        "sd": {
+          "href": "https://panoramax-storage-public-fast.s3.gra.perf.cloud.ovh.net/derivates/71/7a/70/18/75d8-4e0e-b4ed-b6562b34b156/sd.jpg"
+        }
+      }
+    },
+    {
+      "id": "e7aaaf2e-b80e-42bf-82cd-a97eece3562e",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          4.82723,
+          45.75335
+        ]
+      },
+      "properties": {
+        "view:azimuth": 275,
+        "quality:horizontal_accuracy": 2.0,
+        "license": "etalab-2.0",
+        "datetime": "2022-12-01T10:08:39.248000+00:00",
+        "geovisio:producer": "grand lyon",
+        "pers:interior_orientation": {
+          "field_of_view": 360
+        }
+      },
+      "assets": {
+        "sd": {
+          "href": "https://panoramax-storage-public-fast.s3.gra.perf.cloud.ovh.net/derivates/e7/aa/af/2e/b80e-42bf-82cd-a97eece3562e/sd.jpg"
+        }
+      }
+    },
+    {
+      "id": "70a6dcb7-eb80-49b6-9a06-58d316b51e78",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          4.82718,
+          45.75333
+        ]
+      },
+      "properties": {
+        "view:azimuth": 219,
+        "quality:horizontal_accuracy": 2.0,
+        "license": "etalab-2.0",
+        "datetime": "2022-12-01T10:08:37.248000+00:00",
+        "geovisio:producer": "grand lyon",
+        "pers:interior_orientation": {
+          "field_of_view": 360
+        }
+      },
+      "assets": {
+        "sd": {
+          "href": "https://panoramax-storage-public-fast.s3.gra.perf.cloud.ovh.net/derivates/70/a6/dc/b7/eb80-49b6-9a06-58d316b51e78/sd.jpg"
+        }
+      }
+    }
+  ]
+}

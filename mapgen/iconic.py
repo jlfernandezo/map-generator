@@ -339,7 +339,7 @@ def arch_opening(mesh: MeshBuilder, centre, normal, along, z0: float, width: flo
     pts = [(-half, z0), (half, z0), (half, spring)]
     for t in np.linspace(0.0, math.pi, 9)[1:-1]:
         x = half * math.cos(t)
-        y = spring + (half * math.sin(t) if not pointed else (height - spring) * (1 - abs(math.cos(t))) ** 0.7)
+        y = spring + (half * math.sin(t) if not pointed else (z0 + height - spring) * (1 - abs(math.cos(t))) ** 0.7)
         pts.append((x, y))
     pts.append((-half, spring))
     verts = [[*(c + a * x), y] for x, y in pts]

@@ -20,7 +20,7 @@ from shapely.ops import nearest_points, unary_union
 
 from . import extras as city_extras, footprints as ml_footprints
 from . import catalog as material_catalog
-from . import architecture, barriers, civic, climate, facade_types, facades, frontyards, ground, iconic, landmarks, layers, lod, photos, props, textures
+from . import architecture, barriers, civic, climate, facade_types, facades, frontyards, ground, iconic, landmarks, layers, lod, photos, props, temples, textures
 from . import typology, volumes, wallcolour
 from . import luminaires
 from . import boats, brands, colliders, curbside, pedestrians, places, portals as tunnel_portals, roadgraph, stations, streetlife, traffic, trees, vehicle_boxes
@@ -287,6 +287,13 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
         tree_o = shapely.STRtree([f.geom for f in others]) if others else None
         bases = [layers.building_heights(f.tags, f.osm_id, f.geom.area)[1] for f in others]
         drop = set()
+        # Una pieza pequeña puede ser el único muro de un acceso cartografiado.
+        if opts.facade_details and opts.landmarks and icon_rules.get("temples", True):
+            from . import temple_access
+            tiny_records = [{"feat": f, "poly": f.geom, "min_height": layers.building_heights(
+                f.tags, f.osm_id, f.geom.area)[1]} for f in tiny]
+            protected = temple_access.part_nodes(features, tiny_records, proj)
+            tiny = [f for i, f in enumerate(tiny) if i not in protected]
         for f in tiny:
             top = layers.building_heights(f.tags, f.osm_id, f.geom.area)[0]
             hits = tree_o.query(f.geom.buffer(1.0)) if tree_o is not None else []
@@ -1319,6 +1326,11 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
         def trim(chunk_index: int, mat: int) -> MeshBuilder:
             return trims.setdefault((chunk_index, mat), MeshBuilder())
 
+        temple_context = None
+        temple_part_doors = {}
+        if opts.facade_details and opts.landmarks and icon_rules.get("temples", True):
+            from . import temple_access
+            temple_part_doors = temple_access.part_nodes(features, records, proj)
         roads_for_icons: list = []
         icon_rows: list = []
         brand_rows: list = []  # letreros con logo: dónde quedaron y hacia dónde miran
@@ -1635,6 +1647,31 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             rec["facade_variant"] = variant + 1
             twin = facade_types.twin_night(style, variant) or variant == 0
             walls = builder(home, facade_material(style, lit, variant, int(twin and _hash(feat.osm_id, 37) < 0.5)))
+            temple_tags = (lm.tags if lm is not None and lm.tags else feat.tags)
+            temple = temples.applies(icon, temple_tags, rec.get("family"))
+            surveyed_temple = False
+            if temple and temple_tags.get("mapgen:survey"):
+                from .temple_survey import read as read_temple_survey
+                surveyed_temple = bool(read_temple_survey(temple_tags))
+            accesses = []
+            views = []
+            if icon in temples.KINDS:
+                from . import temple_access
+                if temple_context is None:
+                    from .temple_grounds import Context
+                    temple_context = Context(features, rules, hf, area)
+                if opts.facade_details and not surveyed_temple and temple_tags.get("mapgen:temple_views"):
+                    views = temple_access.bind_views(temple_tags, proj, temples.faces(poly, None, None))
+                    if views:
+                        temple = True
+                if opts.facade_details and not surveyed_temple and not temple_tags.get("entrance:direction"):
+                    approaches = temples.faces(poly, None, None)
+                    accesses = temple_access.detect(poly, approaches, temple_context)
+                    if temple_tags.get("mapgen:temple_nodes"):
+                        accesses = temple_access.bind_nodes(temple_tags, proj, approaches, accesses)
+                    # No desplazar una silueta respaldada por un estilo o torres documentadas.
+                    if accesses and not rec.get("family") and icon == "church" and not rec.get("total_height"):
+                        temple = True
             if icon == "church" and (iconic.nave_windows(poly, rec.get("family"), eave - ref)
                                      or (rec.get("family") == "modern" and feat.tags.get("tower") == "no"
                                          and poly.area >= .98 * poly.minimum_rotated_rectangle.area and eave - ref > 4)):
@@ -1659,10 +1696,16 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             reference = photo or (lm and (lm.colour is not None or lm.photo_glass)) or any(
                 feat.tags.get(key) for key in ("mapgen:facade", "mapgen:bay_width", "mapgen:floor_height")
             )
+            measured_front = surveyed_temple or bool(views) or bool(temple and accesses)
+            if temple and not observed_walls and (not reference or measured_front) and opts.facade_details and eave-ref >= 2.5:
+                walls = builder(home, blind_material(style))
+                if surveyed_temple:
+                    # El mapa de ladrillos ciegos repite cada cuatro metros.
+                    bay_width, level_height = 4/layers.FACADE_BAYS, 4/layers.FACADE_FLOORS
             fallback = public and opts.facade_details and not (observed_walls or reference or (lm and lm.styles))
             if fallback and route.kind in ("school", "hospital") and style in ("institutional", "brick", "concrete") and number not in with_shop:
-                levels = layers.parse_length(feat.tags.get("building:levels"))
-                floors = int(levels) if levels and 1 <= levels <= 100 else floors_here
+                civic_levels = layers.parse_length(feat.tags.get("building:levels"))
+                floors = int(civic_levels) if civic_levels and 1 <= civic_levels <= 100 else floors_here
                 bays = civic.bays(route.kind, poly, ref, eave, floors, blind, feat.osm_id)
                 if bays.counts:
                     walls = builder(home, blind_material(style))
@@ -1735,12 +1778,19 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                 add_icon_pieces(extra, home, route.kind)
             pieces = None
             if (icon and not observed_walls and icon != "arch" and (icon != "skyscraper" or rec.get("crown", True))
-                    and not (icon == "church" and reference and not rec.get("family") and not feat.tags.get("tower:height"))):
+                    and not (icon == "church" and reference and not rec.get("family") and not feat.tags.get("tower:height") and not measured_front)):
                 # Lo que distingue al edificio: torres, cúpulas, minaretes, aleros, remate, accesos (ver mapgen.iconic).
-                pieces = iconic.decorate(icon, poly, ref, eave, top, (lm.tags if lm is not None and lm.tags else feat.tags), colour,
-                                         family=rec.get("family"), country=country, seed=feat.osm_id, road_point=road_point(poly),
-                                         total_height=rec.get("total_height"), night=opts.night_lights,
-                                         towers_in_osm=bool(rec.get("towers_in_osm")))  # fmt: skip
+                if temple:
+                    pieces = temples.decorate(icon, poly, ref, eave, top, temple_tags, colour, rec.get("family"),
+                                              road_point(poly), rec.get("towers_in_osm"), opts.facade_details and (not reference or measured_front),
+                                              country, temple_context, accesses, photo, views)
+                else:
+                    pieces = iconic.decorate(icon, poly, ref, eave, top, (lm.tags if lm is not None and lm.tags else feat.tags), colour,
+                                             family=rec.get("family"), country=country, seed=feat.osm_id, road_point=road_point(poly),
+                                             total_height=rec.get("total_height"), night=opts.night_lights,
+                                             towers_in_osm=bool(rec.get("towers_in_osm")))  # fmt: skip
+                if icon in temples.KINDS and "surveyed_temples" not in pieces.counts:
+                    pieces.count("procedural_temple")
                 for tower_poly, z0, z1 in pieces.towers:
                     # Muro liso de la misma piedra: los vanos del campanario van arriba, aparte.
                     layers.add_walls(walls, tower_poly, z0, z1, ref, colour, feat.osm_id, style, bay_width, level_height,
@@ -1749,6 +1799,11 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                 icon_rows.append({"kind": icon, "style": rec.get("family"), "name": (lm.name if lm is not None else feat.tags.get("name", "")),
                                   "osm_id": feat.osm_id, "x": round(float(poly.centroid.x), 1), "y": round(float(poly.centroid.y), 1),
                                   "ground": round(float(ref), 1), "height": round(float(top - ref), 1), "parts": sorted(pieces.counts)})  # fmt: skip
+                if icon in temples.KINDS:
+                    icon_rows[-1]["evidence"] = temple_access.source_info(temple_tags, accesses, photo, surveyed_temple)
+                    if views:
+                        n = pieces.counts.get("multiview_recesses", 0)
+                        icon_rows[-1]["evidence"].update(facade="partial_multiview" if n else "abstain", openings=n)
             elif rec.get("belfry") and icon_rules.get("temples", True):
                 # Torre de templo dibujada por partes en OSM: vanos de campanario y remate según el estilo.
                 owner_kind, owner_family = rec["belfry"]
@@ -1759,6 +1814,13 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                     icon_rows.append({"kind": "belfry", "style": owner_family, "name": (lm.name if lm is not None else feat.tags.get("name", "")),
                                       "osm_id": feat.osm_id, "x": round(float(poly.centroid.x), 1), "y": round(float(poly.centroid.y), 1),
                                       "ground": round(float(ref), 1), "height": round(float(top - ref), 1), "parts": sorted(pieces.counts)})  # fmt: skip
+            if number in temple_part_doors and not observed_walls:
+                if temple_context is None:
+                    from .temple_grounds import Context
+                    temple_context = Context(features, rules, hf, area)
+                door_pieces = iconic.Pieces()
+                temple_access.decorate(door_pieces, temple_part_doors[number], ref, eave, None, temple_context)
+                add_icon_pieces(door_pieces, home, "church")
             band_h = min(1.4, 0.18 * (eave - ref)) if number in brand_band and min_height <= 0 and eave - ref >= 4.0 else 0.0
             if band_h > 0:
                 band = trim(home, material("BrandBands", roughness=0.55))
