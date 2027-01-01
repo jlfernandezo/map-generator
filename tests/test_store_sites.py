@@ -19,8 +19,8 @@ ROOT = Path(__file__).parents[1] / "examples" / "supermarkets" / "sites"
 DATA = {
     "elements": [e for p in ROOT.glob("*.json.gz") for e in json.loads(gzip.decompress(p.read_bytes()))["elements"]]
 }
-SOURCES = json.loads((ROOT / "sources.json").read_text())
-RULES = json.loads((ROOT / "observations.json").read_text())["tags"]
+SOURCES = json.loads((ROOT / "sources.json").read_text(encoding="utf8"))
+RULES = json.loads((ROOT / "observations.json").read_text(encoding="utf8"))["tags"]
 
 
 @pytest.mark.parametrize("source,way", list(zip(SOURCES, [1078932563, 43945102, 23081461], strict=True)))
