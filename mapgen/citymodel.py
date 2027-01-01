@@ -29,13 +29,19 @@ class Solid:
     lod: str
 
 
-def _projection(crs, proj):
-    from pyproj import CRS, Transformer
+def source_crs(crs):
+    from pyproj import CRS
 
     # AdV identifier for ETRS89 UTM and DHHN2016 heights in metres.
     if crs == "urn:adv:crs:ETRS89_UTM32*DE_DHHN2016_NH":
-        crs = "EPSG:25832"
-    source = CRS.from_user_input(crs)
+        crs = "EPSG:25832+7837"
+    return CRS.from_user_input(crs)
+
+
+def _projection(crs, proj):
+    from pyproj import Transformer
+
+    source = source_crs(crs)
     if not source.is_projected or any(axis.unit_conversion_factor != 1 for axis in source.axis_info):
         raise ValueError("metric_projected_crs_required")
     xy = source.to_2d()

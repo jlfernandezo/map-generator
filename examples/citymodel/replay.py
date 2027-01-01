@@ -58,7 +58,7 @@ def inspect_glb(path, expected):
     assert count == expected
 
 
-def extract_sample(archive, model, lat, lon):
+def extract_sample(archive, model, lat, lon, *, radius=135):
     """Stream the Swiss fixture by whole XML members to avoid expanding 2.5 GB on disk."""
     from pyproj import Transformer
     x, y = Transformer.from_crs(4326, 2056, always_xy=True).transform(lon, lat)
@@ -76,7 +76,7 @@ def extract_sample(archive, model, lat, lon):
                         out.write(head)
                         part = start + part
                     first = re.search(rb"<gml:posList>([0-9.]+) ([0-9.]+)", part)
-                    if first and abs(float(first[1])-round(x)) < 135 and abs(float(first[2])-round(y)) < 135:
+                    if first and abs(float(first[1])-round(x)) < radius and abs(float(first[2])-round(y)) < radius:
                         out.write(part + end)
             out.write(b"</core:CityModel>")
 

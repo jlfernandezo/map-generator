@@ -178,6 +178,10 @@ def test_dtm_grid_rejects_datum_partial_and_missing_data(tmp_path):
         Terrain(path, proj, 25832, 5728)
     with pytest.raises(ValueError, match="unsupported_terrain_grid"):
         Terrain(path, proj, 25833, 7837)
+    adv = "urn:adv:crs:ETRS89_UTM32*DE_DHHN2016_NH"
+    assert Terrain(path, proj, adv, 7837).level(block().footprint) == 10
+    with pytest.raises(ValueError, match="vertical_crs_mismatch"):
+        Terrain(path, proj, adv, 5728)
     terrain = Terrain(path, proj, 25832, 7837)
     assert terrain.level(block().footprint) == 10
     with pytest.raises(ValueError, match="incomplete_terrain"):

@@ -1,5 +1,7 @@
 # Sólidos georreferenciados por edificio
 
+[Control externo en Múnich, escala e integración con casas y volúmenes](transfer.md)
+
 [Control de desnivel y migración de manifiestos](relief.md)
 
 [Auditoría de volumen y corte opcional de base con terreno independiente](volume.md)

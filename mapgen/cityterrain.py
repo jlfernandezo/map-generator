@@ -16,7 +16,8 @@ class Terrain:
         if (not vertical.is_vertical or len(vertical.axis_info) != 1 or vertical.axis_info[0].direction != "up"
                 or vertical.axis_info[0].unit_conversion_factor != 1):
             raise ValueError("invalid_vertical_crs")
-        source = CRS.from_user_input(source_crs)
+        from . import citymodel
+        source = citymodel.source_crs(source_crs)
         if source.is_compound and vertical not in source.sub_crs_list:
             raise ValueError("vertical_crs_mismatch")
         with Image.open(path) as image:
