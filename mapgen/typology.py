@@ -140,7 +140,7 @@ def classify(buildings, features):
             t["building"] = t["amenity"]
         elif kind == "yes" and t.get("amenity") == "fuel" and 70 <= poly.area <= 750 and poly.area > 0.9 * poly.minimum_rotated_rectangle.area:
             if t.get("covered") == "yes" and not any(k in t for k in ("building:levels", "shop", "height", "building:height")):
-                t.update({"building": "roof", "height": "5.5"})
+                t["building"] = "roof"
         elif kind == "yes" and t.get("shop") in ("mall", "supermarket", "department_store"):
             t["building"] = "retail"
         elif kind in ("yes", "commercial") and poly.area >= 450 and not any(k in t for k in ("amenity", "office", "shop", "tourism")):

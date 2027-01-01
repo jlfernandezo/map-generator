@@ -25,6 +25,8 @@ is_in({lat},{lon})->.here;
 area.here["ISO3166-1"];
 out tags;
 (
+  nwr["amenity"="fuel"];
+  node["man_made"~"^(fuel_pump|fuel_column|column|pillar)$"];
   way["building"];
   relation["building"]["type"="multipolygon"];
   way["building:part"];
@@ -82,7 +84,7 @@ out tags;
 );
 out geom;
 (
-  way["name"]["amenity"][!"building"];
+  way["name"]["amenity"]["amenity"!="fuel"][!"building"];
   way["name"]["shop"][!"building"];
   way["name"]["tourism"][!"building"];
   way["name"]["office"][!"building"];
