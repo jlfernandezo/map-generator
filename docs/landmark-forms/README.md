@@ -1,5 +1,6 @@
 # Estadios y monumentos por partes
 
+[Comparativa actual de distritos con terreno, vecinos, seis fotos de referencia y pruebas sin anotaciones](districts/README.md). Los ejemplos de abajo documentan la primera iteración.
 Comparación de modelos generados con datos reales de [OpenStreetMap © sus colaboradores, ODbL](https://www.openstreetmap.org/copyright). Son recortes aislados sobre terreno plano. La cámara ortográfica, la luz, las anotaciones locales y los datos de cada par son iguales. Las fotos enlazadas sirven para contrastar las formas y no se distribuyen con los modelos.
 
 ## Ñuñoa · Estadio Nacional Julio Martínez Prádanos
