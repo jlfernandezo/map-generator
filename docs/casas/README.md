@@ -1,5 +1,7 @@
 # Casas bajas y medianeras
 
+[Segunda revisión con fotos por huella, accesos y vistas desde la calle](barrio/README.md).
+
 Las imágenes son renders de Map Generator con huellas reales de [OpenStreetMap](https://www.openstreetmap.org/copyright) © sus colaboradores, ODbL. Cada pareja usa la misma cámara ortográfica, luz, resolución (768 × 512) y recorte. La columna izquierda corresponde a `4f2475f`. Las fotos públicas enlazadas sirven de contexto barrial. No se incorporaron fotos al modelo ni se estableció una correspondencia fotográfica por dirección.
 
 | Antes | Después |

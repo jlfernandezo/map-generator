@@ -105,3 +105,20 @@ def test_drawn_walkway_keeps_fences_on_private_side_of_street():
     assert len(lots) == 1 and 2.9 < lots[0].setback < 3.2
     assert all(line.bounds[1] > 7.9 for line in lots[0].front)
     assert barrio.separate_walks([path], records, area) is None
+
+
+def test_verge_only_uses_nonuniform_green_between_walk_and_road():
+    yard = box(0, 7, 12, 12)
+    home = box(0, 12, 12, 21)
+    lot = frontyards.Lot(15, home, yard, yard, yard, 5)
+    sidewalk, street = box(0, 5, 12, 7), box(0, -6, 12, 0)
+    image = np.full((40, 40, 3), [25, 95, 30], dtype=np.uint8)
+
+    def reference(x, y):
+        return image, (-4, -6, 16, 14)
+
+    assert not evidence.verge(sidewalk, street, None, [lot], reference)
+    image[::2, :, 1] = 145
+    points = evidence.verge(sidewalk, street, None, [lot], reference)
+    assert len(points) == 1 and 0 < points[0][1] < 5
+    assert not evidence.verge(sidewalk, street, box(-4, 0, 16, 5), [lot], reference)

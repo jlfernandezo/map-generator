@@ -3,6 +3,7 @@ from collections import defaultdict
 
 import numpy as np
 import shapely
+from shapely import affinity
 
 from . import roofs
 
@@ -120,3 +121,45 @@ def garden(ref, lot):
         if len(candidates):
             result["vegetation_xy"] = candidates[np.argmin(np.linalg.norm(candidates-spots.mean(axis=0), axis=1))].round(2).tolist()
     return result
+
+
+def verge(footpath, carriage, paths, lots, reference):
+    """Copas probables en la franja exterior de veredas separadas.
+
+    Solo reservar puntos entre calzada y vereda. No tomar un césped uniforme
+    como arbolado. El filtro de árboles de la escena descarta duplicados.
+    """
+    if footpath is None or footpath.is_empty or carriage is None or carriage.is_empty:
+        return []
+    candidates = []
+    for lot in lots:
+        if not footpath.intersects(lot.yard.buffer(1)):
+            continue
+        p = lot.house.centroid
+        ref = reference(p.x, p.y)
+        if ref is None:
+            continue
+        strip = footpath.intersection(lot.yard.buffer(3))
+        if strip.is_empty:
+            continue
+        a = shapely.shortest_line(strip, carriage)
+        if not 1.7 < a.length < 6:
+            continue
+        xy = np.array(a.coords)
+        # Examinar toda la franja del lote: el punto más próximo puede ser una esquina.
+        band = affinity.translate(strip, *((xy[1]-xy[0])*.5)).difference(footpath.buffer(.45))
+        if paths is not None:
+            band = band.difference(paths.buffer(.55))
+        sample = pixels(ref, band.difference(carriage.buffer(.7)))
+        if sample is None:
+            continue
+        centres, rgb = sample
+        foliage = green(rgb) & (rgb.mean(axis=1) < 100)
+        if foliage.sum() < 5 or foliage.mean() < .33 or rgb.std(axis=0).max() < 7:
+            continue
+        spots = centres[foliage]
+        x, y = spots[np.argmin(np.linalg.norm(spots - spots.mean(axis=0), axis=1))]
+        if not any((px-x)**2 + (py-y)**2 < 36 for px, py, *_ in candidates):
+            candidates.append((float(x), float(y), {"height": "6.8", "leaf_type": "broadleaved"},
+                               "street", None, lot.osm_id))
+    return candidates
