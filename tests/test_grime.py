@@ -338,3 +338,12 @@ def test_compact_groups_keep_every_triangle_and_limit_culling_extent():
         assert np.ptp(part.arrays()[0][:, :2], axis=0).max() <= 128
         out.extend(triangles(part))
     assert sorted(out) == sorted(triangles(mesh))
+
+
+def test_grime_keeps_dense_or_distant_groups_separate():
+    for span, count in ((40, 1), (4, 65)):
+        mesh = grime.MeshBuilder()
+        for x in (-span, span):
+            for y in range(count):
+                mesh.add([[x, y, 0], [x + 1, y, 0], [x, y, 2]], [0, -1, 0], [0, 1, 2])
+        assert len(grime.nodes(mesh, 7)) == 2

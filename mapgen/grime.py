@@ -381,7 +381,14 @@ def nodes(mesh: MeshBuilder, material: int) -> list[Node]:
         for i in range(x - 1, x + 2):
             for j in range(y - 1, y + 2):
                 for group in groups.get((i, j), ()):
-                    lo, hi = np.minimum(group[1], low), np.maximum(group[2], high)
+                    other, lower, upper = group
+                    # Evitar que un lote denso o separado obligue a dibujar demasiadas
+                    # caras ocultas. El presupuesto solo se aplica al juntar piezas.
+                    if other.primitives[0][0].triangle_count + piece.triangle_count > 128:
+                        continue
+                    if np.maximum(low - upper, lower - high).max() > tile / 4:
+                        continue
+                    lo, hi = np.minimum(lower, low), np.maximum(upper, high)
                     size = hi - lo
                     if size.max() <= tile:
                         score = float(size @ size)
@@ -390,7 +397,8 @@ def nodes(mesh: MeshBuilder, material: int) -> list[Node]:
         if best is None:
             groups.setdefault((x, y), []).append([node, low, high])
         else:
-            _, group, group[1], group[2] = best
+            _, group, lo, hi = best
+            group[1:] = lo, hi
             target = group[0].primitives[0][0]
             target.add(pos, normal, indices, uv, colour, piece.attributes())
     return [group[0] for cell in groups.values() for group in cell]
