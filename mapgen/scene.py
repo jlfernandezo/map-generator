@@ -111,6 +111,7 @@ class Options:
     landmarks: bool = True  # edificios emblemáticos: tipo, foto de referencia y datos de Wikidata
     save_references: bool = False  # guardar las fotos de referencia junto al modelo
     mapillary_token: str | None = None  # si falta, se usa la variable MAPILLARY_TOKEN
+    city_model: str | None = None
     photo_coverage: bool = False
     max_photos: int = 400
     rules_path: str | None = None  # archivo JSON con reglas de calles
@@ -927,6 +928,16 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
     if not opts.buildings:
         records = []
     footprints = [rec["poly"] for rec in records]
+    solids, city_report = {}, None
+    if opts.city_model and records:
+        from . import citymodel
+
+        solids, city_report = citymodel.load(opts.city_model, records, proj, area, hf)
+        if not solids:
+            notes.append("Modelo 3D externo sin coincidencias válidas. Se conserva la generación habitual.")
+        for index, solid in solids.items():
+            records[index]["height"] = solid.height
+
     used_photos: list = []
     photo_audit = []
     used_logos: list = []
@@ -1550,6 +1561,15 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             route = rec.get("architecture") or architecture.classify(feat.tags, poly)
             routes = stats.setdefault("architecture", {})
             routes[route.kind] = routes.get(route.kind, 0) + 1
+            if number in solids:
+                solid = solids[number]
+                solid_ring = np.asarray(solid.footprint.exterior.coords)
+                floor = float(hf.sample(solid_ring[:, 0], solid_ring[:, 1]).min())
+                citymodel.emit(solid, floor, builder(home, material("CityModelWalls")),
+                               builder(home, material("CityModelRoofs")), colour)
+                rec.update(top=floor + solid.height, rise=0., ref=floor, roof="lod2")
+                stats["buildings"] += 1
+                continue
             volume = feat.tags.get("mapgen:volume")
             if volume:
                 spec = rules["buildings"]["volumes"].get(volume)
@@ -3698,6 +3718,9 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
     stats["buildings_from_ml"] = added_buildings
     if used_logos:
         sources.append(brands.attribution(used_logos))
+    if solids:
+        sources.append(f"LoD2 © {city_report['source']} ({city_report['license']}) {city_report['url']} · "
+                       "Geometría reproyectada, triangulada y situada sobre el terreno local")
     if used_photos:
         sources.append("Colores de fachada a partir de fotos de " + " y ".join(sorted({p.source.capitalize() for p in used_photos})) + " (licencias por captura en photos)")
     out = Path(opts.output)
@@ -3821,7 +3844,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                      "landmarks[].missing dice qué falta y edit_url abre el editor ahí")  # fmt: skip
     if any(row["reference_photo"] for row in landmark_rows):
         sources.append("Fotos de referencia de Wikimedia Commons (licencia de cada foto en su página)")
-    hidden = ("cache_dir", "output", "mapillary_token")
+    hidden = ("city_model", "cache_dir", "output", "mapillary_token")
     summary = {
         "glb": str(out) if tile_manifest is None else None,
         "origin": {"lat": opts.lat, "lon": opts.lon, "elevation_m": round(elevation, 2)},
@@ -3874,6 +3897,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             "styles": [l["style"] for l in lamp_lights],  # estilo de cada luz (ver ``mapgen.luminaires``), en el mismo orden
         },
         "landmarks": landmark_rows,
+        **({"city_model": city_report} if city_report is not None else {}),
         "photo_evidence": {"version": 1, "frames": photo_audit,
                            "footprints": [{"osm_id": rec["feat"].osm_id,
                                            "colour_support": "photo_estimate" if (rec.get("photo") or {}).get("colour") is not None else "no_photo",

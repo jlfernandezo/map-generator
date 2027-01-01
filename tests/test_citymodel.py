@@ -1,0 +1,108 @@
+import json
+from types import SimpleNamespace
+
+import numpy as np
+import pytest
+import shapely
+
+from mapgen import citymodel as cm
+from mapgen.geo import Projection
+from mapgen.gltf import MeshBuilder
+
+XYZ = np.array([(0, 0, 0), (10, 0, 0), (10, 8, 0), (0, 8, 0), (0, 0, 4), (10, 0, 4),
+                (10, 8, 4), (0, 8, 4), (0, 4, 6), (10, 4, 6)], float) - [0, 0, 3]
+RINGS = [[0, 3, 2, 1], [0, 1, 5, 4], [1, 2, 6, 9, 5], [2, 3, 7, 6], [3, 0, 4, 8, 7],
+         [4, 5, 9, 8], [8, 9, 6, 7]]
+KINDS = ["GroundSurface"] + ["WallSurface"] * 4 + ["RoofSurface"] * 2
+AREA = shapely.box(-20, -20, 20, 20)
+FLAT = SimpleNamespace(sample=lambda x, y: x * 0)
+
+
+def block(rings=RINGS, xyz=XYZ):
+    return cm._solid("a", "2", [(k, [xyz[r]]) for k, r in zip(KINDS, rings)], lambda p: p, AREA)
+
+
+def record(**tags):
+    p = shapely.box(0, 0, 10, 8)
+    return dict(poly=p, feat=SimpleNamespace(geom=p, osm_id=1, kind="building", tags=tags), height=9, min_height=0)
+
+
+def test_gable():
+    b = block()
+    assert (b.height, b.volume, b.ground) == (6, 400, -3)
+    walls, roofs = MeshBuilder(), MeshBuilder()
+    cm.emit(b, 2, walls, roofs, [1, 1, 1])
+    assert roofs.triangle_count == 4 and walls.triangle_count == 12
+    assert walls.arrays()[0][:, 2].min() == 2
+    assert set(roofs.arrays()[0][:, 2]) == {6, 8}
+    assert np.all(roofs.arrays()[1][:, 2] > 0)
+
+
+def test_invalid_geometry(monkeypatch):
+    with pytest.raises(ValueError, match="open_or_nonmanifold"):
+        block(RINGS[:-1])
+    with pytest.raises(ValueError, match="invalid_volume"):
+        block([r[::-1] for r in RINGS])
+    with pytest.raises(ValueError, match="invalid_ground_level"):
+        block(xyz=XYZ * [1, 1, -1])
+    monkeypatch.setattr(cm, "MAX_TRIANGLES", 15)
+    with pytest.raises(ValueError, match="triangle_budget"):
+        block()
+
+
+@pytest.mark.parametrize("reason", ["scene_budget", "ambiguous", "height_conflict", "terrain_variation", "protected_or_clipped"])
+def test_abstain(monkeypatch, reason):
+    records = [record()]
+    hf = FLAT
+    report = {"objects": []}
+    if reason == "scene_budget":
+        monkeypatch.setattr(cm, "SCENE_BUDGET", 15)
+    if reason == "ambiguous":
+        records.append(record())
+    if reason == "height_conflict":
+        records = [record(height="12")]
+    if reason == "terrain_variation":
+        hf = SimpleNamespace(sample=lambda x, y: x * .06)
+    if reason == "protected_or_clipped":
+        records[0]["min_height"] = 1
+    assert not cm.match([block()], records, AREA, hf, report)
+    assert report["objects"][0]["reason"] == reason
+    assert records[0]["height"] == 9
+
+
+@pytest.mark.parametrize("crs", ["EPSG:4326", "EPSG:2263"])
+def test_reject_degrees_and_feet(crs):
+    pytest.importorskip("pyproj")
+    with pytest.raises(ValueError, match="metric_projected"):
+        cm._projection(crs, Projection(0, 9))
+
+
+@pytest.mark.parametrize("ext", ["json", "gml"])
+def test_read_and_match(tmp_path, ext):
+    pytest.importorskip("pyproj")
+    path = tmp_path / ("block." + ext)
+    spec = tmp_path / "manifest.json"
+    params = dict(file=path.name, url="https://example.org", source="test")
+    spec.write_text(json.dumps(params))
+    args = (spec, [record()], Projection(0, 9), AREA, FLAT)
+    assert cm.load(*args)[1]["error"] == "missing_provenance"
+    spec.write_text(json.dumps(dict(params, license="CC0-1.0")))
+    if ext == "json":
+        geom = dict(type="Solid", lod="2.2", boundaries=[[[r] for r in RINGS]],
+                    semantics=dict(surfaces=[dict(type=k) for k in KINDS], values=[list(range(7))]))
+        path.write_text(json.dumps(dict(type="CityJSON", metadata=dict(referenceSystem="EPSG:25832"),
+                                        vertices=(XYZ * 10).astype(int).tolist(),
+                                        transform=dict(scale=[.1]*3, translate=[500000, 0, 0]),
+                                        CityObjects={"a": dict(type="Building", geometry=[geom])})))
+    else:
+        pytest.importorskip("defusedxml")
+        rows = ['<CityModel xmlns:gml="http://www.opengis.net/gml"><Envelope srsName="EPSG:25832"/><Building gml:id="a">']
+        for kind, ring in zip(KINDS, RINGS):
+            coords = " ".join(map(str, (XYZ[ring + ring[:1]] + [500000, 0, 0]).ravel()))
+            rows.append(f"<{kind}><lod2MultiSurface><Polygon><exterior><LinearRing><posList>{coords}</posList>"
+                        f"</LinearRing></exterior></Polygon></lod2MultiSurface></{kind}>")
+        path.write_text("".join(rows) + "</Building></CityModel>")
+    solids, report = cm.load(*args)
+    assert report["matched"] == 1, report
+    assert report["objects"][0]["iou"] > .98
+    assert solids[0].height == 6 and abs(solids[0].volume - 400) < 5
