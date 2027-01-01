@@ -10,7 +10,7 @@ import shapely
 from shapely.geometry import LineString, Point, Polygon
 from shapely.ops import substring, unary_union
 
-from . import bridges, curbside, layers, luminaires, pavement, roadmarks, signage, soil, street_curves
+from . import bridges, curbside, layers, luminaires, pavement, roadmarks, signage, soil, street_curves, street_finish
 from .gltf import MeshBuilder
 from .osm import Feature, parse_length
 from .rules import country_style, road_rule
@@ -815,6 +815,7 @@ def build_streets(
             mapped_walks.append(Way(f, f.geom, "path", "footway", min(6., max(.8, width)), 0, False, 0., 0., {}))
     if mapped_walks:
         street_curves.smooth(mapped_walks, features, float(rules.get("curve_limit", .8)))
+        strips.extend(street_finish.cycle_refuges(roads, paths, mapped_walks, urban))
         strips.extend(w.line.buffer(w.width / 2, quad_segs=6) for w in mapped_walks)
     for w in roads:
         if w.sidewalk_left > 0:
@@ -1103,13 +1104,14 @@ def build_streets(
     def drape(mesh, geom, *args, **kwargs):
         if holes is not None and not holes.is_empty and not geom.is_empty:
             geom = geom.difference(holes)
-        if mesh in (road_mesh, walk_mesh, median_mesh, gravel_mesh, colour_mesh, path_mesh):
+        if mesh in (road_mesh, stone_mesh, slab_mesh, walk_mesh, median_mesh, gravel_mesh, colour_mesh, path_mesh):
             kwargs["conform"] = surface_mask
             kwargs["street"] = True
         layers.drape(mesh, geom, *args, **kwargs)
 
     road_mesh, walk_mesh, path_mesh, mark_mesh = MeshBuilder(), MeshBuilder(), MeshBuilder(), MeshBuilder()
     colour_mesh, median_mesh, gravel_mesh = MeshBuilder(), MeshBuilder(), MeshBuilder()
+    stone_mesh, slab_mesh = MeshBuilder(), MeshBuilder()
     solid = [w for w in roads if not w.unpaved]
     paved = layers.buffer_lines([(w.line, w.width) for w in solid], area)
     extensions = transitions + widened(solid)
@@ -1121,12 +1123,19 @@ def build_streets(
         if not zone.is_empty:
             paved = paved.difference(zone)
             drape(colour_mesh, zone, hf, bounds, cell, ROAD_OFFSET, 4.0, list(colour))
+    stone, slabs, paved = street_finish.partitions(solid, paved, urban)
+    drape(stone_mesh, stone, hf, bounds, cell, ROAD_OFFSET, 1.8, kind="paved")
+    drape(slab_mesh, slabs, hf, bounds, cell, ROAD_OFFSET, 6., kind="paved")
     drape(road_mesh, paved, hf, bounds, cell, ROAD_OFFSET, 4.0, kind="paved")
     gravel = layers.buffer_lines([(w.line, w.width) for w in roads if w.unpaved], area)
     if not gravel.is_empty:
         drape(gravel_mesh, gravel.difference(asphalt) if not asphalt.is_empty else gravel, hf, bounds, cell, ROAD_OFFSET - 0.02, 3.0)
     if not sidewalks.is_empty:
-        drape(walk_mesh, sidewalks, hf, bounds, cell, sidewalk_top, 2.0, kind="paved")
+        # Coping stones follow only the carriage-facing edge. Partition
+        # the surface so the border does not fight the sidewalk for depth.
+        coping = sidewalks.intersection(carriage.buffer(.19, quad_segs=2))
+        drape(walk_mesh, sidewalks.difference(coping), hf, bounds, cell, sidewalk_top, 2.0, kind="paved")
+        drape(walk_mesh, coping, hf, bounds, cell, sidewalk_top, 4., [.58, .56, .53], kind="paved")
         _add_curb(walk_mesh, sidewalks, hf, sidewalk_top, -0.15, cell)
     for _, inner, outer in notches:
         # Rebaje de solera: una rampa desde la calzada hasta la vereda.
@@ -1157,7 +1166,17 @@ def build_streets(
         path_paint: list = []
         cycle_geom = layers.buffer_lines([(w.line, w.width) for w in riding], area).difference(unary_union([taken, paths_geom]))
         paths_geom = unary_union([paths_geom, cycle_geom])
-        drape(colour_mesh, cycle_geom, hf, bounds, cell, 0.09, 4.0, list(cycle_colour))
+        # A mapped asphalt path need not be painted the country's default
+        # colour. Explicit user colour overrides still win.
+        plain = [(w.line, w.width) for w in riding if w.feature.tags.get("surface") == "asphalt"
+                 and not w.feature.tags.get("colour") and cycle_rule["colour"] == "auto"]
+        if plain:
+            dark = cycle_geom.intersection(layers.buffer_lines(plain, area))
+            drape(road_mesh, dark, hf, bounds, cell, .09, 4., kind="paved")
+            coloured = cycle_geom.difference(dark)
+        else:
+            coloured = cycle_geom
+        drape(colour_mesh, coloured, hf, bounds, cell, 0.09, 4.0, list(cycle_colour))
         for w in riding:
             # Eje segmentado en las ciclovías de doble sentido y un símbolo de bicicleta cada tanto.
             visible = _lines(w.line.intersection(area).difference(taken))
@@ -1207,6 +1226,7 @@ def build_streets(
 
     result.meshes = {
         "Decals": decal_mesh,
+        "RoadsSetts": stone_mesh, "RoadsSlabs": slab_mesh,
         "Roads": road_mesh, "RoadsUnpaved": gravel_mesh, "Sidewalks": walk_mesh, "Paths": path_mesh, "PlazaBands": plaza_mesh, "Markings": mark_mesh,
         "ColouredLanes": colour_mesh, "Medians": median_mesh, "Bridges": bridge_mesh, "RampEmbankments": ramp_earth,
     }  # fmt: skip
