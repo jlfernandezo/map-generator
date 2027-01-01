@@ -245,10 +245,29 @@ def _direction(line: LineString, at: float) -> tuple[float, float]:
     return dx / norm, dy / norm
 
 
+def paint_surface(shapes, pavement, holes):
+    """Clip at tile and pavement boundaries, including tunnel mouths."""
+    if not shapes or pavement.is_empty:
+        return Polygon()
+    # Keep only nearby strokes before the more expensive polygon overlay.
+    shapely.prepare(pavement)
+    nearby = np.asarray(shapes, dtype=object)
+    nearby = nearby[shapely.intersects(pavement, nearby)]
+    paint = unary_union(nearby).intersection(pavement)
+    return paint.difference(holes) if holes is not None and not holes.is_empty else paint
+
+
 def _add_flat(mesh: MeshBuilder, polys, hf: HeightField, offset: float, colour=None, height=None, conform=None):
     """Polígonos pequeños (trazos de pintura): se apoyan vértice a vértice, en el terreno o en ``height(x, y)``."""
     for poly in polys:
         parts = layers.polygons_of(poly)
+        # Joined strokes can span a whole corridor. Bound terrain work by
+        # tiling long polygons before enumerating underlying height cells.
+        if conform is not None:
+            parts = [tile for part in parts for tile in (
+                layers.split_by_grid(part, part.bounds, 16., street=True)
+                if part.length > 64. else [part]
+            )]
         for piece in (cut for part in parts for cut in layers._surface_parts(part, hf, conform)):
             verts, idx = layers.triangulate(piece)
             if len(idx):
@@ -746,7 +765,14 @@ def build_streets(
 
     carriage = layers.buffer_lines([(w.line, w.width) for w in roads], area)
     ramps = [span.footprint(approaches_only=True) for span in spans if span.kind == "road"]
-    more = [r for r in ramps if not r.is_empty] + widened(roads)
+    transitions, walk_transitions = street_curves.tapers(roads, features)
+    if transitions:
+        # Only the new fill must respect these exclusions. The tagged road
+        # itself can legitimately run across a rail reservation or a ford.
+        excluded = unary_union([g for g in (built_geom, water, reserved) if g is not None])
+        if not excluded.is_empty:
+            transitions = [p.difference(excluded) for p in transitions]
+    more = transitions + [r for r in ramps if not r.is_empty] + widened(roads)
     if more:
         carriage = unary_union([carriage, *more]).intersection(area)
     result.carriage = carriage
@@ -778,7 +804,7 @@ def build_streets(
     tracks = unary_union(tracks).intersection(area).difference(blocked) if tracks else Polygon()
     # Explicit OSM sidewalks coexist with rule-based sidewalks. Union once
     # before clipping so mapped paths aren't lost when sidewalk=separate.
-    strips = []
+    strips = walk_transitions
     mapped_walks = []
     for f in features:
         if (f.kind == "road" and f.tags.get("highway") == "footway" and f.tags.get("footway") == "sidewalk"
@@ -967,9 +993,27 @@ def build_streets(
         length = w.line.length
         if bus_colour and w.highway == "busway":
             tinted.setdefault(bus_colour, []).append(w.line.buffer(w.width / 2, cap_style="flat", quad_segs=3))
+        # Reserve each bus boundary once, even between adjacent designated
+        # lanes. A continuous separator replaces the ordinary dashed stroke.
+        bus_slots = []
+        borders = set()
+        for direction in (1,) if w.oneway else (1, -1):
+            layout = lane_layout(w, direction, driving_right, lane)
+            for index in sorted(set(roadmarks.bus_lanes(w.feature.tags, direction, w.oneway, len(layout), driving_right))):
+                offset, wide = layout[index]
+                bus_slots.append((direction, offset, wide))
+                for border in (offset - wide / 2, offset + wide / 2):
+                    if abs(abs(border) - w.width / 2) > 0.3 + 1e-6:
+                        borders.add(round(border, 6))
         for distance, solid, centre in paint_lines(w, marks, lane):
+            if round(distance, 6) in borders:
+                if not centre:
+                    continue
+                borders.discard(round(distance, 6))
             into = yellow if centre_yellow and centre and not w.oneway else white
             stroke(into, w, distance, float(marks["dash"]), 0.0 if solid else float(marks["gap"]), line_width)
+        for border in sorted(borders):
+            stroke(white, w, border, 3.0, 0.0, float(bus_rule["line_width"]))
         for name, sign in (("left", 1.0), ("right", -1.0)):
             inner = w.width / 2
             direction = 1 if w.oneway or sign == right_side else -1
@@ -1004,22 +1048,15 @@ def build_streets(
                     if kind != "parallel":
                         yaw += sign * direction * (np.pi / 2 if kind == "perpendicular" else np.pi / 3)
                     result.parking_spots.append((float(cx), float(cy), yaw))
-        for direction in (1,) if w.oneway else (1, -1):
-            layout = lane_layout(w, direction, driving_right, lane)
-            for index in roadmarks.bus_lanes(w.feature.tags, direction, w.oneway, len(layout), driving_right):
-                offset, wide = layout[index]
-                for border in (offset - wide / 2, offset + wide / 2):
-                    if abs(abs(border) - w.width / 2) > 0.3:
-                        stroke(white, w, border, 3.0, 0.0, float(bus_rule["line_width"]))
-                if bus_colour:
-                    band = _band(w.line, offset - wide / 2 + 0.1, offset + wide / 2 - 0.1)
-                    tinted.setdefault(bus_colour, []).append(band)
-                if not bus_text.is_empty:
-                    for at in np.arange(10.0, length - 6.0, float(bus_rule["text_every"])):
-                        x, y, tx, ty = spot(w, float(at) if direction > 0 else length - float(at), offset, direction)
-                        if paintable(x, y) and paintable(x + tx * 3.0, y + ty * 3.0):
-                            white.append(roadmarks.place(bus_text, x, y, tx, ty))
-
+        for direction, offset, wide in bus_slots:
+            if bus_colour:
+                band = _band(w.line, offset - wide / 2 + 0.1, offset + wide / 2 - 0.1)
+                tinted.setdefault(bus_colour, []).append(band)
+            if not bus_text.is_empty:
+                for at in np.arange(10.0, length - 6.0, float(bus_rule["text_every"])):
+                    x, y, tx, ty = spot(w, float(at) if direction > 0 else length - float(at), offset, direction)
+                    if paintable(x, y) and paintable(x + tx * 3.0, y + ty * 3.0):
+                        white.append(roadmarks.place(bus_text, x, y, tx, ty))
     # ---- flechas de viraje, antes de la línea de detención o del cruce
     if marks["arrows"]:
         arrow_length, arrow_back = float(marks["arrow_length"]), float(marks["arrow_setback"])
@@ -1075,8 +1112,9 @@ def build_streets(
     colour_mesh, median_mesh, gravel_mesh = MeshBuilder(), MeshBuilder(), MeshBuilder()
     solid = [w for w in roads if not w.unpaved]
     paved = layers.buffer_lines([(w.line, w.width) for w in solid], area)
-    if widened(solid):
-        paved = unary_union([paved, *widened(solid)]).intersection(area)
+    extensions = transitions + widened(solid)
+    if extensions:
+        paved = unary_union([paved, *extensions]).intersection(area)
     asphalt = paved
     for colour, bands in tinted.items():
         zone = unary_union(bands).intersection(paved)
@@ -1106,7 +1144,6 @@ def build_streets(
     # Senderos de tierra (ver ``mapgen.soil``): no van como baldosa; los dibuja ``scene`` con el suelo de tierra.
     earthen = [w for w in walkable if soil.is_trail(w.feature.tags, w.highway)] if rules.get("soil", {}).get("trails", True) else []
     trail_geom = layers.buffer_lines([(w.line, w.width * 0.8) for w in earthen], area).difference(taken) if earthen else Polygon()
-    result.trails = trail_geom
     paths_geom = layers.buffer_lines([(w.line, w.width) for w in walkable if w not in earthen], area).difference(taken)
     plaza_mesh = MeshBuilder()
     plaza = plaza_areas(features, area).difference(unary_union([taken, built_geom]))
@@ -1115,11 +1152,11 @@ def build_streets(
         paths_geom = unary_union([paths_geom, plaza])
         drape(plaza_mesh, plaza_bands(plaza), hf, bounds, cell, 0.095, 2.0, [0.62, 0.6, 0.57], kind="paved")
     drape(path_mesh, paths_geom, hf, bounds, cell, 0.09, 2.0, kind="paved")
-    result.paths = unary_union([paths_geom, trail_geom]) if not trail_geom.is_empty else paths_geom
     if len(walkable) < len(paths):
         riding = [w for w in paths if w not in walkable]
         path_paint: list = []
         cycle_geom = layers.buffer_lines([(w.line, w.width) for w in riding], area).difference(unary_union([taken, paths_geom]))
+        paths_geom = unary_union([paths_geom, cycle_geom])
         drape(colour_mesh, cycle_geom, hf, bounds, cell, 0.09, 4.0, list(cycle_colour))
         for w in riding:
             # Eje segmentado en las ciclovías de doble sentido y un símbolo de bicicleta cada tanto.
@@ -1131,10 +1168,15 @@ def build_streets(
                 x, y, tx, ty = spot(w, float(at), right_side * w.width / 4 if w.width >= 2.0 else 0.0, 1)
                 if area.contains(Point(x, y)) and not taken.contains(Point(x, y)):
                     path_paint.append(roadmarks.place(roadmarks.bicycle(min(1.0, w.width / 2 - 0.1)), x, y, tx, ty))
-        _add_flat(mark_mesh, [p for p in path_paint if area.contains(p)], hf, 0.09 + 0.02, conform=surface_mask)
-    _add_flat(mark_mesh, [p for p in white if area.contains(p)], hf, ROAD_OFFSET + 0.02, conform=surface_mask)
-    _add_flat(mark_mesh, [p for p in yellow if area.contains(p)], hf, ROAD_OFFSET + 0.02, paint_yellow, conform=surface_mask)
-
+        _add_flat(mark_mesh, [paint_surface(path_paint, cycle_geom, holes)], hf, 0.11, conform=surface_mask)
+    result.trails = trail_geom.difference(paths_geom) if not trail_geom.is_empty else trail_geom
+    result.paths = unary_union([paths_geom, result.trails]) if not result.trails.is_empty else paths_geom
+    yellow_geom = paint_surface(yellow, asphalt, holes)
+    white_geom = paint_surface(white, asphalt, holes)
+    if not yellow_geom.is_empty:
+        white_geom = white_geom.difference(yellow_geom)
+    _add_flat(mark_mesh, [white_geom], hf, ROAD_OFFSET + 0.02, conform=surface_mask)
+    _add_flat(mark_mesh, [yellow_geom], hf, ROAD_OFFSET + 0.02, paint_yellow, conform=surface_mask)
 
     # ---- puentes: tablero, veredas, barandas, pilares y su pintura
     bridge_mesh = MeshBuilder()
