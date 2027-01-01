@@ -184,3 +184,58 @@ def test_shared_parcel_and_interurban_spacing():
     fuel_site._equipment(a, recs[0]["fuel"])
     assert len(a.columns) == 3
     assert fuel_site._dimension({"mapgen:screen_low": "1.15"}, "screen_low", 1.12) == pytest.approx(1.01)
+
+
+def test_geotagged_views_require_two_cameras_and_clear_line_of_sight():
+    import shapely
+
+    from mapgen import fuel_evidence, photos
+
+    roof = box(-10, 10, 10, 20)
+    rec = record(
+        osm.Feature("building", roof, {"building": "roof", "amenity": "fuel", "height": "5.5", "min_height": "4.8"})
+    )
+    forecourts.associate([rec], {}, Projection(0, 0), AREA)
+    fuel_site.prepare([rec], [], {}, Projection(0, 0), AREA, load_rules())
+    image = np.zeros((600, 1000, 3), dtype=np.uint8)
+    image[135:155] = (245, 180, 20)
+    image[155:170] = (195, 25, 20)
+    cameras = [photos.Photo("test", str(i), x, 0, 0, 90, "") for i, x in enumerate((-3, 3))]
+    visible = fuel_evidence.collectors([rec])
+    for cam in cameras:
+        blocked = [roof, box(-10, 2, 10, 4)]
+        photos.sample_photo(cam, image, blocked, [5.5, 8], shapely.STRtree(blocked), visible=visible)
+    assert not visible[0].views
+    for cam in cameras:
+        photos.sample_photo(cam, image, [roof], [5.5], shapely.STRtree([roof]), visible=visible)
+        visible[0].apply()
+        if cam is cameras[0]:
+            assert "fuel_views" not in rec
+    assert fuel_evidence.report(rec)["fascia"] == "street_consensus"
+    assert len(forecourts._profile(rec["fuel"].tags)[2]) == 2
+    assert not fuel_evidence.collectors([rec])
+
+
+def test_pump_proves_use_without_stealing_nearby_brand():
+    rec = record(osm.Feature("building", box(-6, -6, 6, 6), {"building": "roof"}))
+    data = {
+        "elements": [
+            {"type": "node", "lat": 0, "lon": 0, "tags": {"man_made": "fuel_pump", "amenity": "vending_machine"}},
+            {"type": "node", "lat": 0, "lon": 0.00014, "tags": {"amenity": "fuel", "brand": "Other"}},
+        ]
+    }
+    forecourts.associate([rec], data, Projection(0, 0), AREA)
+    assert rec["fuel"].source == "equipment"
+    assert not forecourts._brand(rec["fuel"].tags)
+    assert draw(rec).counts["fuel_pumps_mapped"] == 1
+
+
+def test_independent_masked_surveys():
+    from examples.forecourts.validate import evaluate
+
+    for path in (FIXTURES / "holdout").glob("*.json"):
+        blind = evaluate(path)
+        assert set(blind["confidence"]) <= {"low"}
+        full = evaluate(path, False)
+        assert full["exact"] == full["covered"]
+        assert full["survey"] >= full["covered"] >= blind["covered"]

@@ -43,9 +43,31 @@ En las vistas aéreas, el primer panel proyecta los datos OSM sobre el suelo usa
 ## Qué procesa el motor
 
 1. [Asociación](../../mapgen/forecourts.py). Identifica la estación por etiqueta directa, punto interior único o recinto que contiene la cubierta. Descarta coincidencias ambiguas y marcas incompatibles. Un techo auxiliar sin uso identificado dentro de un recinto todavía puede clasificarse mal. Conserva huecos, entrantes, altura y gálibo. Sin datos verticales se usan 5,5 m y una losa de 0,4 m salvo restricciones de despeje.
-2. [Calibración opcional](../../examples/forecourts/calibrate.py). Una persona identifica la foto y registra [controles](../../examples/forecourts/photo/controls.json) por ID de estación, cubierta y, si existe, tienda. El script comprueba el vínculo espacial, resuelve la homografía del intradós con al menos cuatro vértices OSM y sus píxeles y rechaza residuos mayores de ocho píxeles o cabezas de pilares fuera del techo. Se extraen las medianas RGB por fila de una franja seleccionada, se agrupan por color y se estima el espesor relativo con la altura aparente de los pilares. La perspectiva y la exposición introducen error. No se conoce la precisión métrica. Las reglas se aplican por ID con `--rules`. No hay búsqueda automática de fotos ni uso de estas imágenes como texturas.
+2. [Calibración opcional](../../examples/forecourts/calibrate.py). Una persona identifica la foto y registra [controles](../../examples/forecourts/photo/controls.json) por ID de estación, cubierta y, si existe, tienda. El script comprueba el vínculo espacial, resuelve la homografía del intradós con al menos cuatro vértices OSM y sus píxeles y rechaza residuos mayores de ocho píxeles o cabezas de pilares fuera del techo. Se extraen las medianas RGB por fila de una franja seleccionada, se agrupan por color y se estima el espesor relativo con la altura aparente de los pilares. La perspectiva y la exposición introducen error. No se conoce la precisión métrica. Las reglas se aplican por ID con `--rules`. Esta calibración usa originales aportados localmente. No se usan como texturas.
 3. [Conjunto](../../mapgen/fuel_site.py). Prioridad a equipos OSM y después a soportes fotográficos. Si hay un grupo parcial de surtidores se conserva tal cual. En ausencia de equipos se usa el espacio libre bajo cubierta solo con anclajes o contexto vial. Se amplía el espaciamiento en entornos de pocos vecinos y cubiertas grandes o con indicación de carga pesada. Esa heurística interurbana solo tiene prueba sintética. El pavimento excluye calles, vegetación cartografiada, vecinos y vías ferroviarias. Se conservan los accesos dibujados, sin añadir rutas ni deducir sentidos. Las plazas pintadas representan posiciones de repostaje estimadas. Los rótulos son texto de OSM o reglas verificadas en tipografía de sistema, con posición estimada y sin logos ni precios.
 4. El JSON en `stats.building_details` separa origen, alturas etiquetadas, ausencias, surtidores cartografiados, posiciones y franjas estimadas por foto, equipamiento estimado y autos ilustrativos. Las luminarias son geometría sin luces dinámicas. La consulta Overpass cambia la clave de caché y requiere renovar extractos antiguos.
+
+## Automatización sin fichas por edificio
+
+Cuando hay fotos activadas, el [lector de franjas](../../mapgen/fuel_evidence.py) comparte el buscador Panoramax/Mapillary y los rayos de visibilidad de `photos.sample_photo`. El rayo debe tocar primero la cubierta. Se proyecta el intervalo vertical del borde en la imagen y se exigen seis píxeles de alto, al menos cinco perfiles sobre el mismo lado y dos cámaras separadas al menos tres metros con perfiles de color compatibles. Se conservan proporciones, colores e identificadores. El mecanismo se abstiene si la franja es monocroma, la vista es rasante, falta resolución o los perfiles discrepan. Los colores explícitos y las reglas locales tienen precedencia.
+
+En los cuatro recortes principales la consulta Panoramax no devolvió vistas. En el recorte checo se probaron 15 miniaturas próximas a [una cubierta](https://www.openstreetmap.org/way/383695014). Ningún par superó el filtro. El caso positivo multivista está verificado con imágenes sintéticas en pruebas, **sin validación positiva de campo**. Las fotografías de Santiago y Londres usan la vía calibrada manualmente. No hacen falta controles para usar el generador normal.
+
+`stats.fuel_evidence` identifica la cubierta, el origen de la asociación, los equipos, el acabado, las vistas aceptadas y la confianza en la disposición. Alta requiere posiciones cartografiadas de equipos y soportes. Media requiere al menos un equipo cartografiado o un soporte observado. Baja corresponde al resto. Es una escala de evidencia, no una probabilidad de acierto. Una cubierta con surtidor explícito también puede identificarse sin punto de estación, sin copiar la marca de otro comercio cercano.
+
+### Validación con ubicaciones adicionales
+
+[validate.py](../../examples/forecourts/validate.py) procesa [cinco extractos](../../examples/forecourts/holdout/) sin reglas por objeto. Se buscaron nodos `man_made=fuel_pump|fuel_column`, estaciones hasta 55 m y vías y cubiertas hasta 35 m. En la primera corrida se retiran todos los surtidores antes de asociar y generar. Se comprueba cuántas referencias quedan en cubiertas reconocidas y tienen un surtidor calculado a 2 m o menos. En la segunda corrida se comprueba la conservación exacta de las posiciones proporcionadas. Esta última mide integración, no capacidad predictiva.
+
+| Región | Referencias | Dentro de cubierta reconocida sin puntos | A ≤ 2 m sin puntos | Exactos con puntos |
+|---|---:|---:|---:|---:|
+| Viena y alrededores | 21 | 2 | 0 | 19 |
+| Países Bajos occidentales | 10 | 8 | 1 | 8 |
+| Zúrich y alrededores | 6 | 0 | 0 | 5 |
+| Praga y alrededores | 2 | 0 | 0 | 0 |
+| Varsovia y alrededores | 3 | 0 | 0 | 2 |
+
+Austria y Países Bajos se usaron para diagnosticar huecos de asociación. Suiza, Chequia y Polonia se reservaron para la comprobación posterior. Las 9 cubiertas identificadas sin puntos recibieron confianza baja. El respaldo geométrico solo acertó en 1 de las 10 posiciones bajo cubiertas reconocidas, sobre 42 referencias totales. No se puede considerar fiable la distribución interior deducida solo de la cubierta y las calles. En la corrida con datos, 8 referencias carecen de cubierta asociable y se omiten. Los extractos están sesgados hacia lugares con surtidores cartografiados y no contienen todos los vecinos ni todos los accesos.
 
 ## Coste medido
 
@@ -68,6 +90,7 @@ export PYTHONPATH=.
 case_dir="$PWD/examples/forecourts"
 cache=$(mktemp -d)
 python "$case_dir/calibrate.py"
+python "$case_dir/validate.py"
 git worktree add --detach ../mapgen-fuel-before 9e15c79a55000669cb64d73993405bcb23808286
 (cd ../mapgen-fuel-before && python "$case_dir/district.py" "$case_dir/pre" "$cache")
 python "$case_dir/district.py" "$case_dir/post" "$cache"

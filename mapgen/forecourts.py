@@ -92,6 +92,7 @@ def associate(records, data, proj, area):
         poly, tags = feat.geom, feat.tags
         if rec.get("skip") or tags.get("railway") or tags.get("public_transport") or tags.get("parking"):
             continue
+        fixtures = [items[i] for i in sorted(points.query(rec["poly"], predicate="contains"))]
         source = "direct"
         if tags.get("amenity") != "fuel":
             matches = [
@@ -99,15 +100,23 @@ def associate(records, data, proj, area):
                 for g, t in (sites[i] for i in tree.query(poly, predicate="intersects"))
                 if (poly.contains(g) if isinstance(g, Point) else g.covers(poly))
             ]
-            if len(matches) != 1:
+            if (
+                not matches
+                and tags.get("building") == "roof"
+                and any(t.get("man_made") in ("fuel_column", "fuel_pump") for _, t in fixtures)
+            ):
+                # An explicitly mapped pump establishes use, never the brand of a nearby POI.
+                source = "equipment"
+            elif len(matches) == 1:
+                site, station = matches[0]
+                if isinstance(site, Polygon) and tags["building"] == "carport":
+                    continue
+                if tags.get("brand") and _brand(station) and _brand(tags) != _brand(station):
+                    continue
+                tags = {**station, **tags}
+                source = "node" if isinstance(site, Point) else "area"
+            else:
                 continue
-            site, station = matches[0]
-            if isinstance(site, Polygon) and tags["building"] == "carport":
-                continue
-            if tags.get("brand") and _brand(station) and _brand(tags) != _brand(station):
-                continue
-            tags = {**station, **tags}
-            source = "node" if isinstance(site, Point) else "area"
 
         own = feat.tags
         h = layers.parse_length(own.get("height") or own.get("building:height"))
@@ -126,7 +135,6 @@ def associate(records, data, proj, area):
             and rec["min_height"] < layers.TRACK_CLEARANCE
         ):
             rec["min_height"] = rec["height"] - np.clip(rec["height"] * profile[1], 0.28, 1.1)
-        fixtures = [items[i] for i in sorted(points.query(rec["poly"], predicate="contains"))]
         if not any(t["man_made"] in ("column", "pillar") for _, t in fixtures):
             fixtures.extend(_photo_pillars(own, proj, rec["poly"]))
         if source == "area":

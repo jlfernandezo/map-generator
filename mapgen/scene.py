@@ -21,7 +21,7 @@ from shapely.ops import nearest_points, unary_union
 from . import extras as city_extras, footprints as ml_footprints
 from . import catalog as material_catalog
 from . import architecture, barriers, civic, climate, facade_types, facades, frontyards, ground, iconic, landmarks, layers, lod, photos, props, textures
-from . import forecourts, fuel_site, typology, volumes, wallcolour
+from . import forecourts, fuel_evidence, fuel_site, typology, volumes, wallcolour
 from . import luminaires
 from . import boats, brands, colliders, curbside, pedestrians, places, portals as tunnel_portals, roadgraph, stations, streetlife, traffic, trees, vehicle_boxes
 from . import vehicles, waterscape
@@ -933,11 +933,14 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
         say(0.54, "Buscando fotos de calle")
         token = opts.mapillary_token or os.environ.get("MAPILLARY_TOKEN") or None
         try:
+            strips = fuel_evidence.collectors(records)
             found, used_photos, photo_notes = photos.colours_from_photos(
                 fetcher, proj, geo_box, footprints, [rec["height"] for rec in records], token, opts.max_photos,
-                lambda f, m: say(0.54 + 0.1 * f, m),
+                lambda f, m: say(0.54 + 0.1 * f, m), visible=strips or None,
             )  # fmt: skip
             notes += photo_notes
+            for strip in strips.values():
+                strip.apply()
             for index, info in found.items():
                 records[index]["photo"] = info
         except Exception as exc:  # las fotos son un extra: sin ellas el modelo sale igual
@@ -2087,6 +2090,8 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             nodes.extend(roof_gear.nodes(material("RoofGear", roughness=0.6, metallic=0.3)))
             details.update(roof_gear.counts())
         stats["building_details"] = details
+        if any("fuel_site" in rec for rec in records):
+            stats["fuel_evidence"] = [fuel_evidence.report(rec) for rec in records if "fuel_site" in rec]
         stats["iconic_buildings"] = icon_rows
         if brand_rows:
             stats["brand_signs"] = brand_rows

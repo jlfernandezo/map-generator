@@ -98,7 +98,7 @@ def _useful(rgb: np.ndarray) -> np.ndarray:
     return ~(sky | plant | dark)
 
 
-def sample_photo(photo: Photo, image: np.ndarray, polys: list, heights: list[float], tree, profiles: dict | None = None) -> dict[int, np.ndarray]:
+def sample_photo(photo: Photo, image: np.ndarray, polys: list, heights: list[float], tree, profiles: dict | None = None, visible=None) -> dict[int, np.ndarray]:
     """Píxeles de fachada por edificio: {índice de edificio: muestras RGB}.
 
     Con ``profiles``, agrega por edificio perfiles verticales de la fachada: (alturas en m sobre el suelo, píxeles RGB)
@@ -133,6 +133,8 @@ def sample_photo(photo: Photo, image: np.ndarray, polys: list, heights: list[flo
         else:
             col = (0.5 + math.tan(math.radians(offsets[r])) / (2 * math.tan(math.radians(photo.fov / 2)))) * w
             rows = h / 2 - np.tan(np.radians(elevations)) / tan_half_v * h / 2
+        if visible is not None and p in visible:
+            visible[p](photo, image, d, bearings[r], col)
         rows = rows[(rows >= 0) & (rows < h)].astype(int)
         cols = np.clip(np.array([col - 1, col, col + 1]).astype(int), 0, w - 1)
         if len(rows):
@@ -251,6 +253,7 @@ def colours_from_photos(
     mapillary_token: str | None = None,
     max_photos: int = 400,
     say=None,
+    visible=None,
 ) -> tuple[dict[int, dict], list[Photo], list[str]]:
     """Busca fotos, las analiza y devuelve (colores por edificio, fotos usadas, avisos)."""
     south, west, north, east = bbox
@@ -291,7 +294,7 @@ def colours_from_photos(
                 image = np.asarray(Image.open(io.BytesIO(blob)).convert("RGB"))
             except OSError:
                 continue
-            found = sample_photo(photo, image, polys, heights, tree, profiles)
+            found = sample_photo(photo, image, polys, heights, tree, profiles, visible)
             if found:
                 used.append(photo)
                 for index, pixels in found.items():

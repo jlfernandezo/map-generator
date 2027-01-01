@@ -11,6 +11,7 @@ import numpy as np
 from PIL import Image
 from shapely.geometry import Point, Polygon
 
+from mapgen.fuel_evidence import colours
 from mapgen.geo import Projection
 
 
@@ -20,21 +21,7 @@ def strip_colours(path, obs):
     x0, y0, x1, y1 = obs["strip"]
     x, y = obs["origin"]
     rows = np.median(np.array(frame)[y + y0 : y + y1, x + x0 : x + x1], axis=1)
-    # Approximate exposure compensation. Keep dark shadow bands distinct.
-    rows = np.clip(rows * np.clip(220 / max(1.0, np.percentile(rows, 98)), 1.0, 1.65), 0, 255)
-    groups = []
-    for row in rows[::-1]:
-        if not groups or np.linalg.norm(np.median(groups[-1], axis=0) - row) > 68:
-            groups.append([])
-        groups[-1].append(row)
-    while len(groups) > 1 and (min(map(len, groups)) < 3 or len(groups) > 5):
-        i = int(np.argmin(list(map(len, groups))))
-        j = min(
-            [j for j in (i - 1, i + 1) if 0 <= j < len(groups)],
-            key=lambda j: np.linalg.norm(np.mean(groups[i], axis=0) - np.mean(groups[j], axis=0)),
-        )
-        groups[j].extend(groups.pop(i))
-    return [[len(g), "#{:02x}{:02x}{:02x}".format(*tuple(np.median(g, axis=0).astype(int)))] for g in groups]
+    return colours(rows)
 
 
 def rules(data, obs):
