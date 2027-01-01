@@ -22,6 +22,7 @@ from . import extras as city_extras, footprints as ml_footprints
 from . import catalog as material_catalog
 from . import architecture, barriers, civic, climate, facade_types, facades, frontyards, ground, iconic, landmarks, layers, lod, photos, props, textures
 from . import typology, volumes, wallcolour
+from . import mall_access
 from . import luminaires
 from . import boats, brands, colliders, curbside, pedestrians, places, portals as tunnel_portals, roadgraph, stations, streetlife, traffic, trees, vehicle_boxes
 from . import vehicles, waterscape
@@ -1052,9 +1053,9 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             hit_pt, hit_rec = shapely.STRtree(footprints).query(shop_points, predicate="dwithin", distance=1.5)
             with_shop.update(int(i) for i in hit_rec)
         footprint_tree = shapely.STRtree(footprints)
-        from . import mall_access
-
-        mall_nodes = None
+        mall_entries = {}
+        if opts.landmarks and icon_rules.get("enabled", True) and icon_rules.get("malls", True):
+            mall_entries = mall_access.plan(records, features, fetcher, osm, geo_box, proj)
 
         # Primer piso (ver mapgen.groundfloor): calles importantes, suelo comercial, accesos vehiculares y rejas del país.
         ground_rules = groundfloor.settings(rules)
@@ -1737,15 +1738,13 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                 extra = iconic.civic(route.kind, poly, ref, eave, road_point(poly), clear_of_buildings(-1))
                 add_icon_pieces(extra, home, route.kind)
             pieces = None
-            if (icon and not observed_walls and icon != "arch" and (icon != "skyscraper" or rec.get("crown", True))
+            entries = mall_entries.get(number, [])
+            # En un cuerpo bajo solo se agrega el acceso. La parte ya tiene su propia altura y techo.
+            decoration = "mall_part" if entries and not icon else icon
+            if (decoration and not observed_walls and icon != "arch" and (icon != "skyscraper" or rec.get("crown", True))
                     and not (icon == "church" and reference and not rec.get("family") and not feat.tags.get("tower:height"))):
                 # Lo que distingue al edificio: torres, cúpulas, minaretes, aleros, remate, accesos (ver mapgen.iconic).
-                entries = []
-                if icon == "mall" and mall_access.eligible(feat.tags):
-                    if mall_nodes is None:
-                        mall_nodes = mall_access.collect(fetcher, osm, geo_box, proj)
-                    entries = mall_access.locate(mall_nodes, feat.geom, poly)
-                pieces = iconic.decorate(icon, poly, ref, eave, top, (lm.tags if lm is not None and lm.tags else feat.tags), colour,
+                pieces = iconic.decorate(decoration, poly, ref, eave, top, (lm.tags if lm is not None and lm.tags else feat.tags), colour,
                                          family=rec.get("family"), country=country, seed=feat.osm_id, road_point=road_point(poly),
                                          total_height=rec.get("total_height"), night=opts.night_lights,
                                          towers_in_osm=bool(rec.get("towers_in_osm")), mapped_mall=bool(entries))  # fmt: skip
@@ -1756,8 +1755,8 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                     # Muro liso de la misma piedra: los vanos del campanario van arriba, aparte.
                     layers.add_walls(walls, tower_poly, z0, z1, ref, colour, feat.osm_id, style, bay_width, level_height,
                                      (lambda a, b: True) if opts.facade_details else None, builder(home, blind_material(style)) if opts.facade_details else None)
-                add_icon_pieces(pieces, home, icon)
-                icon_rows.append({"kind": icon, "style": rec.get("family"), "name": (lm.name if lm is not None else feat.tags.get("name", "")),
+                add_icon_pieces(pieces, home, decoration)
+                icon_rows.append({"kind": decoration, "style": rec.get("family"), "name": (lm.name if lm is not None else feat.tags.get("name", "")),
                                   "osm_id": feat.osm_id, "x": round(float(poly.centroid.x), 1), "y": round(float(poly.centroid.y), 1),
                                   "ground": round(float(ref), 1), "height": round(float(top - ref), 1), "parts": sorted(pieces.counts)})  # fmt: skip
                 if entries:

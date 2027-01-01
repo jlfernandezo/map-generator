@@ -3,6 +3,7 @@
 import json
 
 import numpy as np
+from shapely import STRtree
 from shapely.geometry import Point, Polygon
 from shapely.geometry.polygon import orient
 
@@ -19,12 +20,12 @@ def eligible(tags):
 def collect(fetcher, osm, bounds, projection):
     """Una consulta opcional por mapa, solo si hay centros. Conserva cachés de la consulta general."""
     s, w, n, e = bounds
-    query = (f'[out:json][timeout:25][bbox:{s:.6f},{w:.6f},{n:.6f},{e:.6f}];'
+    query = (f'[out:json][timeout:10][bbox:{s:.6f},{w:.6f},{n:.6f},{e:.6f}];'
              'node["entrance"~"^(main|yes|secondary|shop)$"];out;')
     nodes = {}
     try:
         raw = fetcher.post_form(OVERPASS_URLS, {"data": query}, cache_key="overpass:" + query,
-                                rounds=1, timeout=30)
+                                rounds=1, timeout=12)
         elements = json.loads(raw).get("elements", [])
     except (FetchError, ValueError):
         elements = []
@@ -54,6 +55,36 @@ def locate(nodes, footprint, poly):
         if len(entries) == 12:
             break
     return entries
+
+
+def plan(records, features, fetcher, osm, bounds, projection):
+    """Repartir los accesos por cuerpo a nivel de calle, sin repetirlos en torres o medianeras."""
+    parents = [f.geom for f in features if f.kind == "building" and eligible(f.tags)]
+    if not parents:
+        return {}
+    index = STRtree(parents)
+    assigned = {}
+    nodes = None
+    used = set()
+    # Primero el cuerpo principal si el mapa conserva simultáneamente volumen y partes.
+    candidates = [i for i, rec in enumerate(records) if rec.get("iconic") == "mall" and eligible(rec["feat"].tags)]
+    candidates.extend(i for i, rec in enumerate(records) if rec["feat"].kind == "building_part"
+                      and not rec.get("iconic") and not rec.get("skip") and rec["min_height"] <= 0
+                      and rec["height"] >= 6 and rec["feat"].tags.get("building:part") not in ("roof", "parking")
+                      and rec["feat"].tags.get("shop") in (None, "mall") and not rec["feat"].tags.get("amenity"))
+    for i in candidates:
+        rec = records[i]
+        poly = rec["poly"]
+        for j in sorted(index.query(poly.representative_point(), predicate="within")):
+            parent = parents[j]
+            if nodes is None:
+                nodes = collect(fetcher, osm, bounds, projection)
+            hits = [entry for entry in locate(nodes, parent, poly) if entry[0] not in used]
+            if hits:
+                assigned[i] = hits
+                used.update(entry[0] for entry in hits)
+                break
+    return assigned
 
 
 def draw(pieces, poly, base, top, entries, detail, clear):
@@ -91,6 +122,12 @@ def draw(pieces, poly, base, top, entries, detail, clear):
                 quad(mesh, [[*left, z0], [*right, z0], [*right, z1], [*left, z1]], colour)
 
             panel(pieces.glass, 0, length, base, roof, .22, np.array([.22, .43, .55]))
+            door = min(half, length)
+            panel(pieces.glass, 0, door, base, base + 2.8, .24, np.array([.07, .14, .18]))
+            if detail:
+                panel(pieces.trim, 0, length, base + .04, base + .18, .25, DARK)
+                panel(pieces.trim, 0, door, base + 1.25, base + 1.32, .25, STEEL)
+                panel(pieces.trim, .13, .20, base + .8, base + 1.5, .27, STEEL)
             panel(pieces.trim, 0, length, base + 2.8, base + 2.94, .25, STEEL)
             for offset in (0.03, half, length - .06):
                 if offset + .05 <= length:
@@ -106,7 +143,7 @@ def draw(pieces, poly, base, top, entries, detail, clear):
         centre_roof = centre + out * (depth / 2 - .18)
         apron = Polygon([centre + axis * x + out * y for x, y in
                          [(-span, .3), (span, .3), (span, depth), (-span, depth)]])
-        if poly.intersection(apron).area < apron.area * .25 and clear(apron):
+        if tags.get("covered") != "no" and poly.intersection(apron).area < apron.area * .25 and clear(apron):
             add_oriented_box(pieces.solid, centre_roof, axis, span, depth / 2 + .18,
                              roof, roof + .35, STEEL, bottom=True)
             if detail:
