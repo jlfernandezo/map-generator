@@ -27,6 +27,8 @@ for arg in sys.argv[sys.argv.index("--") + 1:]:
     cam.data.ortho_scale = 64 if path.stem == "nunoa" else 48
     cam.location = (30, -62, 58)
     cam.rotation_euler = (Vector((0, 0, 4)) - cam.location).to_track_quat("-Z", "Y").to_euler()
+    if path.stem == "sydney":
+        cam.location += Vector((-24, -14, 0))
     scene.render.image_settings.file_format = "JPEG"
     scene.render.filepath = str(path.with_suffix(".jpg"))
     bpy.ops.render.render(write_still=True)
