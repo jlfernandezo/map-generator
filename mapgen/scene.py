@@ -1620,6 +1620,8 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                     shape = wanted_roof
             roof_pick = roof_styles.material(roof_tags, seen_roof, shape != "flat", poly.area, style, roof_seed, roof_climate) if plain_roof else None
             roof_pitch = roof_styles.pitch(shape, roof_pick, pitch, roof_seed) if plain_roof else pitch
+            if estimate and shape in ("gabled", "hipped"):
+                roof_pitch = estimate.pitch(poly, roof_tags, top - ref, roof_pitch)
             rise, profile = layers.roof_profile(poly, shape, roof_tags, top - ref, roof_pitch) if shape != "flat" else (0.0, None)
             faces = layers.roof_faces(poly, shape, roof_tags) if rise > 0 else None
             eave = top - rise
@@ -2025,7 +2027,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                     warm = veg.summary().get("climate") in WARM_CLIMATES or veg.summary().get("climate") in ("mediterranean", "subtropical")
                     kind = ground.flat_finish(feat.tags, poly.area, style, warm, _hash(feat.osm_id, 97))
                 if seen is None and roof_tint is None and kind != "green":
-                    seen = roof_styles.fallback_colour(kind, feat.osm_id)
+                    seen = roof_styles.fallback_colour(kind, roof_seed)
                     details["roofs_estimated"] = details.get("roofs_estimated", 0) + 1
                 rec["roof_material"] = kind
                 details["roof_" + kind] = details.get("roof_" + kind, 0) + 1

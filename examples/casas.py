@@ -12,8 +12,8 @@ from mapgen.osm import QUERY
 
 # Nombre, centro de descarga, centro de la vista (latitud, longitud).
 CASES = [
-    ("nunoa", -33.45, -70.59, -33.4491, -70.5904),
-    ("anfield", 53.427, -2.957, 53.426, -2.9568),
+    ("nunoa", -33.45, -70.59, -33.448561, -70.588462),
+    ("anfield", 53.427, -2.957, 53.426, -2.955292),
     ("sydney", -33.888, 151.215, -33.88705, 151.21325),
 ]
 RADIUS = 55
