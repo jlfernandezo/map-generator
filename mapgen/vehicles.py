@@ -298,25 +298,7 @@ def van(paint, detail: str = "full") -> dict:
     _arched_body(m, lower, -w, w, paint, (-1.55, 1.65), radius, bottom)
     screen_a, screen_b = (h - 0.6, 1.15), (h - 1.35, height - 0.04)
     upper = [(-h, 1.15), screen_a, screen_b, (h - 1.5, height), (-h + 0.05, height), (-h, height - 0.05)]
-    if detail in ("high", "ultra"):
-        # Roll the roof into the side panels instead of extruding a square box.
-        side_profile = [(-h, 1.15), screen_a, (h - 1.25, 2.16), (-h, 2.16)]
-        _prism(m, side_profile, -w, w, paint)
-        for side in (-1, 1):
-            contour = [(w, 2.16, h - 1.25), (w - 0.045, 2.28, h - 1.34),
-                       (w - 0.15, 2.35, h - 1.47), (0, height, h - 1.52)]
-            for (y0, z0, a), (y1, z1, b) in zip(contour, contour[1:]):
-                normal = (0, side * (z1 - z0), y0 - y1)
-                _face(m, [(-h, side*y0, z0), (a, side*y0, z0), (b, side*y1, z1), (-h, side*y1, z1)], normal, paint)
-                for end, x0, x1 in ((-1, -h, -h), (1, a, b)):
-                    _face(m, [(x0, side*y0, 2.15), (x1, side*y1, 2.15),
-                              (x1, side*y1, z1), (x0, side*y0, z0)], (end, 0, 0), paint)
-        _end(m, h + 0.012, -0.65, 0.65, 0.53, 0.95, 1, TRIM)
-        for z in (0.58, 0.68, 0.78, 0.88):
-            _end(m, h + 0.017, -0.61, 0.61, z, z + 0.023, 1, RIM)
-        _end(m, h + 0.045, -0.24, 0.24, 0.33, 0.45, 1, HEADLIGHT)
-    else:
-        _prism(m, upper, -w, w, paint)
+    _prism(m, upper, -w, w, paint)
     _edge_panel(glass, screen_a, screen_b, 0.05, 0.93, -w + 0.1, w - 0.1, GLASS)
     for s in (-1, 1):
         _side(glass, [(h - 1.95, 1.25), (h - 0.68, 1.25), (h - 1.3, 2.18), (h - 1.95, 2.18)], s * (w + 0.004), s, GLASS)
@@ -334,24 +316,9 @@ def van(paint, detail: str = "full") -> dict:
             _side(m, [(0.18, 0.3), (0.22, 0.3), (0.22, 2.2), (0.18, 2.2)], s * (w + 0.004), s, TRIM)  # junta de la puerta corredera
             y_a, y_b = sorted((s * (w - 0.15), s * (w + 0.045)))
             _box(m, h - 1.55, h - 1.4, y_a, y_b, 1.3, 1.6, TRIM)
-    if detail in ("high", "ultra"):
-        _rear_fittings(m, h, w, height, False)
-        for side in (-1, 1):
-            # Sliding-door rail, recessed panel and moulding above the arches.
-            for x0, x1, z, thickness, tone in (
-                (-h + 0.12, h - 2.02, 1.39, 0.035, TRIM),
-                (-h + 0.15, h - 2.03, 1.5, 0.64, tuple(0.83 * c for c in paint)),
-                (-h + 0.04, h - 0.24, 0.78, 0.09, TRIM),
-                (h - 1.9, h - 1.66, 1.08, 0.055, TRIM),
-            ):
-                _side(m, [(x0, z), (x1, z), (x1, z + thickness), (x0, z + thickness)], side * (w + 0.006), side, tone)
     for x in (1.65, -1.55):
         for s in (-1, 1):
-            if detail in ("high", "ultra"):
-                from .coachwork import wheel
-                wheel(m, m, x, s, w, radius, 16)
-            else:
-                _wheel(m, x, s * (w - 0.04), s, radius, 0.23, low)
+            _wheel(m, x, s * (w - 0.04), s, radius, 0.23, low)
     return {"paint": m, "glass": glass}
 
 
@@ -382,42 +349,9 @@ def truck(paint, box_colour, detail: str = "full") -> dict:
             _box(m, h - 0.3, h - 0.2, y_a, y_b, 1.75, 2.15, TRIM)
             _side(m, [(-h + 0.05, 3.2), (cab_back - 0.15, 3.2), (cab_back - 0.15, 3.26), (-h + 0.05, 3.26)], s * (w + 0.003), s, TRIM)
     for s in (-1, 1):
-        if detail in ("high", "ultra"):
-            from .coachwork import wheel
-            wheel(m, m, front_axle, s, cab_w, radius, 16)
-            wheel(m, m, rear_axle, s, w, radius, 16)
-            for x in (cab_back + 0.18, h - 0.06):
-                _side(m, [(x, 1.02), (x + .022, 1.02), (x + .022, 1.55), (x, 1.55)], s * (cab_w + .005), s, TRIM)
-            _side(m, [(h-1.44, 1.4), (h-1.17, 1.4), (h-1.17, 1.47), (h-1.44, 1.47)], s * (cab_w + .005), s, TRIM)
-            continue
         _wheel(m, front_axle, s * (cab_w - 0.03), s, radius, 0.24, low)
         _wheel(m, rear_axle, s * (w - 0.08), s, radius, 0.44, low)
     return {"paint": m, "glass": glass}
-
-
-def _rear_fittings(m, h, w, height, transit):
-    """Close-range details in the existing paint surface, with no extra draw."""
-    def panel(y0, y1, z0, z1, tone, lift=0.009):
-        _end(m, -h - lift, y0, y1, z0, z1, -1, tone)
-
-    for side in (-1, 1):
-        lo, hi = sorted((side * (w - 0.20), side * (w - 0.05)))
-        panel(lo, hi, 1.04, 1.15, SIGN_AMBER)
-        panel(lo, hi, 0.77, 0.84, HEADLIGHT)
-        panel(lo, hi, height - 0.24, height - 0.18, TAILLIGHT)
-    panel(-0.27, 0.27, 0.67, 0.83, TRIM)
-    panel(-0.24, 0.24, 0.69, 0.81, HEADLIGHT, 0.012)
-    panel(-0.22, 0.22, height - 0.23, height - 0.17, TAILLIGHT)
-    if transit:
-        panel(-0.86, 0.86, 1.08, 1.72, WELL)
-        for i in range(7):
-            panel(-0.84, 0.84, 1.11 + i * 0.09, 1.15 + i * 0.09, (0.16, 0.17, 0.18), 0.013)
-    else:
-        panel(-0.012, 0.012, 0.48, height - 0.06, TRIM, 0.007)
-        panel(0.04, 0.26, 1.22, 1.29, TRIM)
-        for side in (-1, 1):
-            for z in (0.64, 1.94):
-                panel(*sorted((side * (w - 0.03), side * (w - 0.13))), z, z + 0.07, TRIM, 0.012)
 
 
 def bus(main, accent, curb_side: int = -1, detail: str = "full") -> dict:
@@ -430,14 +364,6 @@ def bus(main, accent, curb_side: int = -1, detail: str = "full") -> dict:
     front_axle, rear_axle = h - 2.6, h - 2.6 - 6.1
     body = [(-h, bottom), (h - 0.05, bottom), (h, bottom + 0.25), (h, height - 0.18), (h - 0.16, height), (-h + 0.15, height), (-h, height - 0.15)]
     _arched_body(m, body, -w, w, main, (rear_axle, front_axle), radius, bottom)
-    if detail in ("high", "ultra"):
-        _rear_fittings(m, h, w, height, True)
-        for side in (-1, 1):
-            for z0, z1, tone in ((1.17, 1.24, TRIM), (2.76, 2.84, TRIM), (2.85, 2.96, accent)):
-                _side(m, [(-h + 0.2, z0), (h - 0.2, z0), (h - 0.2, z1), (-h + 0.2, z1)], side * (w + 0.004), side, tone)
-        for x in (h - 1.1, 0.2):
-            _side(m, [(x - 0.025, 0.42), (x + 0.025, 0.42), (x + 0.025, 2.75), (x - 0.025, 2.75)],
-                  curb_side * (w + 0.013), curb_side, RIM)
     panes = 8 if not low else 4
     span = (h - 0.5 - (-h + 0.4)) / panes
     doors = [(h - 1.7, h - 0.5), (-0.4, 0.8)]
@@ -463,11 +389,6 @@ def bus(main, accent, curb_side: int = -1, detail: str = "full") -> dict:
         for x0, x1 in ((h - 0.12, h + 0.06), (-h - 0.05, -h + 0.12)):
             _box(m, x0, x1, -w - 0.005, w + 0.005, bottom, bottom + 0.22, TRIM)
     for s in (-1, 1):
-        if detail in ("high", "ultra"):
-            from .coachwork import wheel
-            wheel(m, m, front_axle, s, w, radius, 16)
-            wheel(m, m, rear_axle, s, w, radius, 16)
-            continue
         _wheel(m, front_axle, s * (w - 0.06), s, radius, 0.3, low)
         _wheel(m, rear_axle, s * (w - 0.06), s, radius, 0.5, low)
     return {"paint": m, "glass": glass}
