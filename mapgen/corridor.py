@@ -407,10 +407,13 @@ def _reanchor_uv(pos: np.ndarray, uv: np.ndarray, offset: tuple[float, float]) -
     if spread < 1e-3 or np.ptp(uv[:, 0]) < 1e-9:
         return uv
     scale = np.ptp(uv[:, 0]) / spread
-    if scale <= 0 or np.abs(uv - pos[:, :2] * scale).max() > 2e-3:
+    if scale <= 0 or np.abs(uv[:, :2] - pos[:, :2] * scale).max() > 2e-3:
         return uv
     shift = np.array([math.fmod(offset[0] * scale, 1.0), math.fmod(offset[1] * scale, 1.0)], dtype=np.float32)
-    return uv + shift
+    # UV2 carries shoreline attenuation and must not move with the material.
+    anchored = uv.copy()
+    anchored[:, :2] += shift
+    return anchored
 
 
 def _weights(points: np.ndarray, corners: np.ndarray, det: float) -> np.ndarray:
@@ -435,6 +438,7 @@ def clip_mesh(mesh: MeshBuilder, area, prepared: bool = False) -> MeshBuilder:
     if not prepared:
         shapely.prepare(area)
     pos, nrm, uv, col, idx = mesh.arrays()
+    extra = mesh.attributes()
     tris = idx.reshape(-1, 3)
     p = pos[tris].astype(np.float64)  # (n, 3, 3)
     a, b, c = p[:, 0, :2], p[:, 1, :2], p[:, 2, :2]
@@ -491,7 +495,8 @@ def clip_mesh(mesh: MeshBuilder, area, prepared: bool = False) -> MeshBuilder:
 
     if keep.any():
         used, local = np.unique(tris[keep], return_inverse=True)
-        out.add(pos[used], nrm[used], local.reshape(-1), uv[used], col[used])
+        out.add(pos[used], nrm[used], local.reshape(-1), uv[used], col[used],
+                {key: values[used] for key, values in extra.items()})
     for t, corners, det, shape in jobs:
         if shape.is_empty:
             continue
@@ -510,7 +515,16 @@ def clip_mesh(mesh: MeshBuilder, area, prepared: bool = False) -> MeshBuilder:
             sign = (v1[:, 0] - v0[:, 0]) * (v2[:, 1] - v0[:, 1]) - (v1[:, 1] - v0[:, 1]) * (v2[:, 0] - v0[:, 0])
             flip = (sign * det) < 0
             tri_idx[flip] = tri_idx[flip][:, ::-1]
-            out.add(w @ pos[ids].astype(np.float64), new_nrm, tri_idx.reshape(-1), w @ uv[ids].astype(np.float64), w @ col[ids].astype(np.float64))
+            attributes = {key: w @ values[ids] for key, values in extra.items()}
+            if "TANGENT" in attributes:
+                tangent = attributes["TANGENT"]
+                direction = tangent[:, :3]
+                direction -= new_nrm * np.sum(direction * new_nrm, axis=1, keepdims=True)
+                direction /= np.maximum(np.linalg.norm(direction, axis=1, keepdims=True), 1e-9)
+                # Handedness is a sign, not an interpolated scale.
+                tangent[:, 3] = np.where(tangent[:, 3] < 0, -1., 1.)
+            out.add(w @ pos[ids].astype(np.float64), new_nrm, tri_idx.reshape(-1),
+                    w @ uv[ids].astype(np.float64), w @ col[ids].astype(np.float64), attributes)
     return out
 
 
