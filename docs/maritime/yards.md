@@ -1,5 +1,7 @@
 # Patios de contenedores a nivel del tren
 
+[Contraste posterior con ortofotos PNOA y capturas en Barcelona y Valencia](ortho.md)
+
 Comparación con `c1b1845`, misma cámara antes (izquierda) y después (derecha). Primera fila aérea y segunda desde un eje ferroviario del recorte, a unos 3,2 m del suelo. Capturas de Godot 4.5.1 Forward+ con sombras, Vulkan por software y 1200 × 800 píxeles.
 
 ## Valparaíso

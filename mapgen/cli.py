@@ -31,6 +31,7 @@ def _add_generate(sub) -> None:
     p.add_argument("-o", "--output", default="output/map.glb", help="Archivo .glb de salida")
     p.add_argument("--tiles", type=float, default=0.0, metavar="METROS",
                    help="Mapa en partes para mapas grandes: en vez de un .glb, una carpeta con un .glb por baldosa de este lado, texturas compartidas y tiles.json")
+    p.add_argument("--yard-ortho", help="Manifiesto JSON de ortofoto local para patios de contenedores")
     _add_options(p)
 
 
@@ -287,6 +288,7 @@ def options_from_args(args) -> Options:
         mapillary_token=args.mapillary_token,
         max_photos=args.max_photos,
         rules_path=args.rules,
+        yard_ortho=getattr(args, "yard_ortho", None),
         models_dir=args.models,
         instancing=args.instancing and not args.no_instancing,
         graph=not args.no_graph,

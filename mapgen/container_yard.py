@@ -7,7 +7,7 @@ import numpy as np
 import shapely
 from shapely.ops import unary_union
 
-from . import dockside, harbour, harbour_art as art
+from . import dockside, harbour, harbour_art as art, yard_photo
 from .gltf import MeshBuilder, Node
 
 # Huella de una bahía de 40 pies o dos de 20, con holgura para los cierres.
@@ -28,6 +28,7 @@ class Stack:
     high: bool
     base: float
     seed: int
+    compact: bool = False
 
     def equipment(self):
         return self.center, self.axis, self.colour, self.tiers
@@ -67,11 +68,17 @@ def _grid(poly, usable, density):
                 yield tuple(c), tuple(u), colour, tiers, (seed << 8) + b * ROWS + r
 
 
-def plan(terminals, area, blocked, ground, rule, image=None, rect=None):
+def plan(terminals, area, blocked, ground, rule, image=None, rect=None, rails=()):
     """Reservar maniobras sobre la huella completa, no sólo sobre el centro."""
     clipped = unary_union(terminals).intersection(area)
     usable = unary_union(terminals).buffer(-PERIMETER, quad_segs=2).intersection(area).difference(blocked)
     estimated = image is None
+    measured = not estimated and max((rect[2]-rect[0])/image.shape[1], (rect[3]-rect[1])/image.shape[0]) <= .8
+    directions = []
+    rail = unary_union(rails)
+    if not rail.is_empty:
+        shapely.prepare(rail)
+    near = set()
     limit = int(rule["max_containers"])
     budget = int(rule.get("yard_triangles", 48000))
     density = float(np.clip(rule.get("yard_density", .73), 0, 1))
@@ -88,6 +95,23 @@ def plan(terminals, area, blocked, ground, rule, image=None, rect=None):
                     for slot in _grid(poly, part, density):
                         if shapely.contains_xy(part, *slot[0]):
                             yield slot
+        elif measured:
+            obs = yard_photo.observations(image, rect, terminals, area, directions)
+            # Conservar grupos completos y dar prioridad a los visibles desde la vía.
+            blocks = {}
+            for c, u, colour in obs:
+                block = tuple(math.floor(value / 55) for value in c)
+                seed = hash((round(c[0], 1), round(c[1], 1)))
+                if not rail.is_empty and rail.distance(shapely.Point(c)) < 48:
+                    near.add(seed)
+                blocks.setdefault(block, []).append((c, u, colour, seed))
+            keys = sorted(blocks)
+            random.Random(0).shuffle(keys)
+            for close in (True, False):
+                for block in keys:
+                    for c, u, colour, seed in blocks[block]:
+                        if (seed in near) == close:
+                            yield c, u, colour, random.Random(seed ^ 0x72AD).choice((1, 2, 2, 3, 3, 4)), seed
         else:
             # Una imagen disponible sin detecciones no autoriza una estimación.
             for c, u, colour, tiers in harbour.find_containers(image, rect, terminals, blocked, rule, area):
@@ -113,15 +137,17 @@ def plan(terminals, area, blocked, ground, rule, image=None, rect=None):
             rng = random.Random(seed)
             short = rng.random() < .32
             high = not short and rng.random() < .35
-            cost = 10 * tiers * (2 if short else 1)
+            compact = measured and seed not in near
+            cost = 10 * (1 if compact else tiers) * (2 if short else 1)
             if cost > budget:
                 truncated = True
                 continue
             budget -= cost
             counts[int(short)] += tiers * (2 if short else 1)
-            stacks.append(Stack(center, axis, colour, tiers, short, high, float(samples.min()), seed))
+            stacks.append(Stack(center, axis, colour, tiers, short, high, float(samples.min()), seed, compact))
     footprint = (sum(s.short for s in stacks) * 2 * SHORT + sum(not s.short for s in stacks) * LENGTH) * WIDTH
     return stacks, dict(source="estimated" if estimated else "image_candidates", inventory=False,
+                        rows=directions, tiers_source="estimated", compact_stacks=sum(s.compact for s in stacks),
                         terminal_m2=round(clipped.area, 2), usable_m2=round(usable.area, 2),
                         occupied_m2=round(footprint, 2), occupancy=round(footprint / max(usable.area, 1), 4),
                         stacks=len(stacks), capped=truncated, iso40=counts[0], iso20=counts[1],
@@ -133,17 +159,19 @@ def plan(terminals, area, blocked, ground, rule, image=None, rect=None):
 
 def draw(mesh, stacks, mean):
     """Una superficie con color por vértice y atlas PBR para todo el patio."""
+    packed = any(s.compact for s in stacks)
     for stack in stacks:
         rng = random.Random(stack.seed + 42)
         height = 2.896 if stack.high else 2.591
         axis = np.asarray(stack.axis)
-        for k in range(stack.tiers):
+        target = yard_photo.StackFaces(mesh, stack.tiers if stack.compact else 1) if packed else mesh
+        for k in range(1 if stack.compact else stack.tiers):
             for sign in (-1, 1) if stack.short else (0,):
                 center = np.asarray(stack.center) + axis * (sign * (LENGTH - SHORT) / 2)
-                colour = stack.colour if k == stack.tiers - 1 and sign != 1 else tuple(c / 255 for c in rng.choice(art.PALETTE))
-                art.container(mesh, center, axis, stack.base + k * height, art.tint(colour, mean),
+                colour = stack.colour if (stack.compact or k == stack.tiers - 1) and sign != 1 else tuple(c / 255 for c in rng.choice(art.PALETTE))
+                art.container(target, center, axis, stack.base + k * height, art.tint(colour, mean),
                               doors_back=sign < 0 if sign else bool(stack.seed % 2),
-                              length=SHORT if sign else LENGTH, height=height, width=WIDTH,
+                              length=SHORT if sign else LENGTH, height=height * (stack.tiers if stack.compact else 1), width=WIDTH,
                               side_region=art.WORN if rng.random() < .35 else art.SIDE)
 
 
@@ -166,6 +194,12 @@ def door_details(stacks, rails, material):
     for y in (-.735, -.245, .245, .735):
         art.box(mesh, (.026, y), (1, 0), .024, .027, .18, 2.41, (.52, .51, .46))
         art.box(mesh, (.055, y - math.copysign(.12, y)), (1, 0), .018, .14, 1., 1.055, (.16, .16, .15))
+    # Bisagras y alojamientos de esquina en el mismo lote instanciado.
+    for y in (-1.11, 1.11):
+        for z in (.29, 1.24, 2.19):
+            art.quad(mesh, (.032, y-.081), (.032, y+.081), z, z+.095, (.54, .55, .51))
+        for z in (.045, 2.47):
+            art.quad(mesh, (.016, y-.052), (.016, y+.052), z, z+.074, (.03, .03, .025))
     rows = np.array([row for _, row in sorted(copies)[:48]])
     return Node("YardLocks", [(mesh, material)], rows, extras={"mapgen_range": 100., "mapgen_shadow": False})
 

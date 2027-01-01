@@ -52,6 +52,12 @@ func run():
         camera.fov = 62
         camera.position = Vector3(-35.3,3.2,7.6) if chile else Vector3(-368.1,3.2,-101)
         target = Vector3(-18,3,12) if chile else Vector3(-381,3,-82)
+        if OS.get_cmdline_user_args()[1] == "best-photo":
+            camera.position = Vector3(-195.9,3.2,-320.7)
+            target = Vector3(-176,3.2,-320)
+        if OS.get_cmdline_user_args()[1] == "valencia":
+            camera.position = Vector3(-54.3,2.6,28.9)
+            target = Vector3(-67,2.6,43)
     camera.look_at(target)
     for i in range(3):
         await RenderingServer.frame_post_draw

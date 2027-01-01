@@ -36,7 +36,7 @@ from . import roofs as roof_styles
 from . import tiles as tile_export
 from . import airfield as airfield_marks
 from . import atmosphere
-from . import harbour_art, dockside, maritime, container_yard
+from . import harbour_art, dockside, maritime, container_yard, yard_photo
 from . import coast
 from . import harbour
 from . import quays as quay_walls
@@ -119,6 +119,7 @@ class Options:
     save_references: bool = False  # guardar las fotos de referencia junto al modelo
     mapillary_token: str | None = None  # si falta, se usa la variable MAPILLARY_TOKEN
     max_photos: int = 400
+    yard_ortho: str | None = None
     rules_path: str | None = None  # archivo JSON con reglas de calles
     rules: dict | None = None  # reglas sueltas que se aplican encima del archivo
     models_dir: str | None = None  # carpeta con modelos .glb propios
@@ -3860,7 +3861,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                 sat_rect = own_area.bounds
                 sat_img = np.asarray(imagery.crop(*sat_rect, port_zoom, 6144).convert("RGB"))
             except FetchError as exc:
-                notes.append(f"Sin imagen para el puerto ({exc})")
+                notes.append(f"Sin imagen general para el puerto ({exc})")
         metal_mesh, box_mesh = MeshBuilder(), MeshBuilder()
         paint = harbour_art.paint_material(library.get("ship_paint"))
         paint_mean = paint["mean"]
@@ -3879,23 +3880,32 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                 stats["container_ships"] = sum(s.kind == "container" for s in ships)
                 stats["ship_kinds"] = {k: sum(s.kind == k for s in ships) for k in sorted({s.kind for s in ships})}
         ship_meshes = metal_mesh, box_mesh
+        ship_atlas = box_atlas
         metal_mesh, box_mesh = MeshBuilder(), MeshBuilder()
         if port_rule["containers"] and yard_polys:
             port_blocked = unary_union([port_obstacles.buffer(2, quad_segs=2), fixed_port,
                                         levels.geom.buffer(harbour.APRON, quad_segs=2)])
+            yard_image, yard_rect, evidence = sat_img, own_area.bounds, None
+            if opts.yard_ortho:
+                yard_image, yard_rect, evidence = yard_photo.load(opts.yard_ortho, proj, own_area.bounds)
+            rails = [f.geom for f in features if f.kind == "rail"]
             layout, report = container_yard.plan(yard_polys, own_area, port_blocked, ground_z, port_rule,
-                                                 sat_img, own_area.bounds)
+                                                 yard_image, yard_rect, rails)
+            if evidence:
+                report["reference"] = evidence
+                notes.append("Ortofoto de patio usada para posición y color. Alturas, longitudes y cantidades estimadas.")
             stats["container_yard"] = report
             stacks = [s.equipment() for s in layout]
             if stacks:
                 box_atlas = box_atlas or harbour_art.container_atlas(library.get("container_steel"))
+                if report["compact_stacks"]:
+                    box_atlas = yard_photo.stack_atlas(box_atlas)
                 container_yard.draw(box_mesh, layout, box_atlas["mean"])
                 report["triangles"] = box_mesh.triangle_count
                 stats["container_stacks"] = len(stacks)
-                if sat_img is None:
+                if yard_image is None:
                     notes.append("Patio de contenedores OSM sin ortofoto. Pilas, colores y densidad estimados, sin inventario real.")
                 if enhanced:
-                    rails = [f.geom for f in features if f.kind == "rail"]
                     locks = container_yard.door_details(layout, rails, material("YardLocks", metallic=.62, roughness=.54))
                     if locks:
                         nodes.append(locks)
@@ -3903,10 +3913,10 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                     yards = [p.intersection(own_area) for p in yard_polys]
                     reservations = []
                     gear = {}
-                    if sat_img is None:
+                    if yard_image is None:
                         report["lane_marks_m"] = container_yard.lane_marks(
                             metal_mesh, layout, own_area, port_blocked, terminals, ground_z, paint_mean)
-                    else:
+                    elif not evidence:
                         gear = dockside.yard_gear(metal_mesh, stacks, yards, port_blocked, ground_z, paint_mean, reservations)
                     if port_rule["cranes"]:
                         gantries = dockside.yard_gantry(metal_mesh, stacks, yards, unary_union([port_blocked, *reservations]), ground_z, paint_mean)
@@ -3939,14 +3949,16 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                     dockside.berth(metal_mesh, edge, sea_dir, crane_z, levels.geom, paint_mean, ground_z, own_area, port_obstacles)
             if cranes:
                 stats["port_cranes"] = len(cranes)
-        for name, (metal_mesh, box_mesh) in [("Harbour", ship_meshes), ("PortEquipment", (metal_mesh, box_mesh))]:
+        for name, (metal_mesh, box_mesh), atlas in [("Harbour", ship_meshes, ship_atlas),
+                                                    ("PortEquipment", (metal_mesh, box_mesh), box_atlas)]:
             prims = []
             if not metal_mesh.empty:
                 prims.append((metal_mesh, material("ShipPaint", image=paint["image"], normal_image=paint["normal_image"], orm_image=paint["orm_image"],
                                                    repeat=True, roughness=0.6)))  # fmt: skip
-            if not box_mesh.empty and box_atlas is not None:
-                prims.append((box_mesh, material("Container", image=box_atlas["image"], normal_image=box_atlas["normal_image"],
-                                                 orm_image=box_atlas["orm_image"], roughness=0.7)))  # fmt: skip
+            if not box_mesh.empty and atlas is not None:
+                label = "YardContainer" if ship_atlas and atlas is not ship_atlas else "Container"
+                prims.append((box_mesh, material(label, image=atlas["image"], normal_image=atlas["normal_image"],
+                                                 orm_image=atlas["orm_image"], roughness=0.7)))  # fmt: skip
             if prims:
                 say(0.938, "Llenando el puerto")
                 nodes.append(Node(f"{name}{col}", prims))
@@ -4237,6 +4249,8 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
         opts.imagery_attribution if not catalog else "Imagen satelital usada solo como referencia de materiales y colores (no va dentro del modelo): " + opts.imagery_attribution,
         "Elevación: Mapzen Terrain Tiles (AWS Open Data)",
     ]
+    if ref := stats.get("container_yard", {}).get("reference"):
+        sources.append(f"Ortofoto de patio {ref['date']} — {ref['credit']}")
     sources.extend(dict.fromkeys(credit for rec in records for credit in rec.get("survey_credits", [])))
     hospital_rows = hospital_rhythm.report(records)
     if hospital_rows:
@@ -4373,7 +4387,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                      "landmarks[].missing dice qué falta y edit_url abre el editor ahí")  # fmt: skip
     if any(row["reference_photo"] for row in landmark_rows):
         sources.append("Fotos de referencia de Wikimedia Commons (licencia de cada foto en su página)")
-    hidden = ("cache_dir", "output", "mapillary_token")
+    hidden = ("cache_dir", "output", "mapillary_token", "yard_ortho")
     summary = {
         "glb": str(out) if tile_manifest is None else None,
         "origin": {"lat": opts.lat, "lon": opts.lon, "elevation_m": round(elevation, 2)},

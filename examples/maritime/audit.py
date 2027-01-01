@@ -6,12 +6,13 @@ import struct
 from pathlib import Path
 
 import numpy as np
-from shapely.geometry import Polygon, box
+import shapely
+from shapely.geometry import LineString, Polygon, box
 from shapely.ops import unary_union
 
 from mapgen.fetch import Fetcher
 from mapgen.geo import Projection
-from mapgen import maritime
+from mapgen import maritime, yard_photo
 from mapgen.osm import fetch_shelter, fetch_osm, parse_osm, sea_polygons
 
 
@@ -39,7 +40,7 @@ def footprint(path, yard=False):
         for prim in gltf["meshes"][node["mesh"]]["primitives"]:
             if yard:
                 mat = gltf["materials"][prim["material"]]
-                if mat["name"] != "Container":
+                if mat["name"] not in {"Container", "YardContainer"}:
                     continue
                 assert "normalTexture" in mat and "metallicRoughnessTexture" in mat["pbrMetallicRoughness"]
             pts = read(prim["attributes"]["POSITION"])
@@ -49,10 +50,30 @@ def footprint(path, yard=False):
     return unary_union(faces)
 
 
+def contrast(manifest, proj, r, site, layer):
+    """Control agregado de localización. La cromaticidad también puede incluir otros objetos."""
+    image, (x0, y0, x1, y1), _ = yard_photo.load(manifest, proj, (-r, -r, r, r))
+    h, w = image.shape[:2]
+    # Un punto por metro. Comparar proporciones en celdas de 25 m interiores al recinto.
+    side = int(2*r // 25)
+    t = np.arange(side*25) + .5 - r
+    x, y = np.meshgrid(t, t)
+    rgb = image[((y1-y)*h/(y1-y0)).astype(int), ((x-x0)*w/(x1-x0)).astype(int)]
+
+    def aggregate(mask):
+        return mask.reshape(side, 25, side, 25).mean(axis=(1, 3))
+
+    cells = aggregate(shapely.contains_xy(site, x, y)) == 1
+    colour = aggregate(np.ptp(rgb, axis=2) >= 45)[cells]
+    occupied = aggregate(shapely.contains_xy(layer, x, y))[cells]
+    print("25 m cells", len(colour), "Pearson r", np.corrcoef(colour, occupied)[0, 1])
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("glb", type=Path)
     parser.add_argument("cache", type=Path, help="Caché de la generación nueva")
+    parser.add_argument("--ortho", type=Path)
     parser.add_argument("--yard", action="store_true")
     args = parser.parse_args()
     data = json.loads(args.glb.with_suffix(".json").read_text(encoding="utf8"))
@@ -68,8 +89,19 @@ def main():
         assert abs(layer.area - report.get("occupied_m2", 0)) < .1
         fs = parse_osm(fetch_osm(cache, *bbox), proj)
         site = unary_union(maritime.terminals(fs + source)[0])
+        if args.ortho:
+            contrast(args.ortho, proj, r, site, layer)
         rail = unary_union([f.geom for f in fs if f.kind == "rail"])
         sea = unary_union(sea_polygons(fs, box(-r, -r, r, r)))
+        roads = unary_union([
+            LineString([(x, -z) for x, _, z in road["points"]]).buffer(road["width"]/2)
+            for road in data["roads"] if len(road["points"]) >= 2
+        ])
+        buildings = unary_union([f.geom for f in fs if f.kind == "building"])
+        for label, obstacle in [("roads", roads), ("buildings", buildings), ("piers", footprint(args.glb))]:
+            if not obstacle.is_empty:
+                print(label, "clearance m", layer.distance(obstacle), "intersection m²", layer.intersection(obstacle).area)
+                assert layer.disjoint(obstacle)
         print("occupied m²", layer.area, "outside m²", layer.difference(site).area,
               "rail m", layer.distance(rail), "sea m", layer.distance(sea))
         assert layer.difference(site).area < .01 and layer.disjoint(rail) and layer.disjoint(sea)
