@@ -21,7 +21,7 @@ from shapely.ops import nearest_points, unary_union
 from . import extras as city_extras, footprints as ml_footprints
 from . import catalog as material_catalog
 from . import architecture, barriers, civic, climate, facade_types, facades, frontyards, ground, iconic, landmarks, layers, lod, photos, props, textures
-from . import typology, volumes, wallcolour
+from . import landmark_forms, typology, volumes, wallcolour
 from . import luminaires
 from . import boats, brands, colliders, curbside, pedestrians, places, portals as tunnel_portals, roadgraph, stations, streetlife, traffic, trees, vehicle_boxes
 from . import vehicles, waterscape
@@ -276,6 +276,9 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
     if opts.buildings and opts.landmarks and icon_rules.get("enabled", True) and icon_rules.get("stadiums", True):
         building_features, bowls = typology.stadiums(features)
     kept_features = layers.filter_building_parts(building_features)
+    stone_parts, datums = {}, {}
+    if opts.buildings and opts.landmarks and icon_rules.get("enabled", True) and icon_rules.get("arches", True):
+        stone_parts = landmark_forms.masonry(building_features, kept_features)
     repeated = set()
     if opts.buildings and opts.landmarks:
         kept_features, repeated = typology.classify(kept_features, features)
@@ -1533,6 +1536,18 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             route = rec.get("architecture") or architecture.classify(feat.tags, poly)
             routes = stats.setdefault("architecture", {})
             routes[route.kind] = routes.get(route.kind, 0) + 1
+            if id(feat) in stone_parts and poly.equals(feat.geom.simplify(0.15)) and min_height == stone_parts[id(feat)][1]:
+                owner, low, high = stone_parts[id(feat)]
+                if id(owner) not in datums:
+                    edge = np.asarray(owner.geom.exterior.coords)
+                    datums[id(owner)] = layers.floor_level(hf.sample(edge[:, 0], edge[:, 1]))
+                datum = datums[id(owner)]
+                masonry = landmark_forms.monument(feat.geom, feat.tags, owner, datum, low, high, colour)
+                if masonry.counts:
+                    add_icon_pieces(masonry, home, "arch")
+                    rec.update(top=datum + high, height=high, rise=0.0, ref=datum, iconic="arch")
+                    stats["buildings"] += 1
+                    continue
             volume = feat.tags.get("mapgen:volume")
             if volume:
                 spec = rules["buildings"]["volumes"].get(volume)
@@ -1565,11 +1580,17 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             if rec.get("iconic") == "stadium":
                 stadium_tags = {**(lm.tags if lm and lm.tags else {}), **feat.tags}
                 bowl = bowls.get(id(feat)) if poly.interiors else None
-                pieces = iconic.stadium(poly, ref, top, stadium_tags, rec.get("pitch_edge"), details=bowl)
+                fixtures = landmark_forms.equipment(poly, fetched_details[0] if fetched_details else [])
+                lights = stadium_tags.get("lit") != "no" and not any(f.kind == "tower" for f in fixtures)
+                pieces = iconic.stadium(poly, ref, top, stadium_tags, rec.get("pitch_edge"), lights=lights, details=bowl)
+                if fixtures:
+                    landmark_forms.install(pieces, poly, fixtures, ref, top, opts.visual == "low")
+                    used = {id(f) for f in fixtures}
+                    fetched_details[0] = [f for f in fetched_details[0] if id(f) not in used]
                 if pieces.counts:  # las graderías reemplazan al techo; el muro de afuera es hormigón sin ventanas
                     style = "industrial"
                     _, bay_width, level_height, _, _ = textures.FACADE_STYLES[style]
-                    layers.add_walls(builder(home, blind_material(style)), shapely.Polygon(poly.exterior), base, top + 1.0, ref, iconic.CONCRETE,
+                    layers.add_walls(builder(home, blind_material(style)), shapely.Polygon(poly.exterior), base, top + 1.0, ref, colour if tagged else iconic.CONCRETE,
                                      feat.osm_id, style, bay_width, level_height, lambda a, b: True, builder(home, blind_material(style)))  # fmt: skip
                     add_icon_pieces(pieces, home, "stadium")
                     icon_rows.append({"kind": "stadium", "style": None, "name": (lm.name if lm is not None else feat.tags.get("name", "")),

@@ -1,0 +1,131 @@
+"""Geometría de hitos a partir de partes acotadas y equipamiento cartografiado."""
+import numpy as np
+import shapely
+
+from . import iconic, layers, props
+from .osm import parse_length
+
+
+def masonry(features, kept):
+    """Asociar solo partes con cotas a monumentos cuyo contorno ya sustituyeron."""
+    retained = {id(f) for f in kept}
+    shells = [f for f in features if f.kind == "building" and id(f) not in retained
+              and (iconic.is_arch(f.tags) or (f.tags.get("historic") == "monument"
+                   and f.tags.get("building") in ("gate", "monument", "yes")))]
+    if not shells:
+        return {}
+    tree = shapely.STRtree([f.geom for f in shells])
+    result = {}
+    for part in kept:
+        t = part.tags
+        if part.kind != "building_part" or any(k in t for k in ("shop", "amenity", "office", "mapgen:volume")):
+            continue
+        high = parse_length(t.get("height") or t.get("building:height"))
+        low = parse_length(t.get("min_height")) or 0
+        if not high or not 0 <= low < high <= 500 or ("building:min_level" in t and "min_height" not in t):
+            continue
+        candidates = [shells[i] for i in tree.query(part.geom.representative_point(), predicate="within")
+                      if shells[i].geom.buffer(0.5).covers(part.geom)]
+        if len(candidates) == 1:
+            result[id(part)] = (candidates[0], low, high)
+    return result
+
+
+def _vault(p, poly, z, shade):
+    """Intradós estimado bajo una pieza elevada estrecha que cruza un vano."""
+    c, axis, side, depth, radius = layers._rectangle_axes(poly)
+    if radius < 0.8 or depth < 1.45 * radius or poly.area < 0.91 * 4 * depth * radius:
+        return
+    # Inscribir la bóveda en la losa incluso si sus extremos están sesgados.
+    while depth > radius and not poly.buffer(0.02).covers(iconic.square(c, axis, depth, radius)):
+        depth *= 0.98
+        radius *= 0.98
+        if radius < 0.7:
+            return
+    if np.linalg.det([axis, side]) < 0:
+        side = -side
+    for sign in (-1, 1):
+        for a, b in zip(np.linspace(0, np.pi/2, 9)[:-1], np.linspace(0, np.pi/2, 9)[1:]):
+            x, y = (c + side * sign * radius * np.sin(t) for t in (a, b))
+            h, k = (z - radius * (1 - np.cos(t)) for t in (a, b))
+            offset = axis * depth
+            iconic.quad(p.solid, [[*(x-offset), h], [*(x+offset), h], [*(y+offset), k], [*(y-offset), k]][::-sign], shade * 0.72)
+            for end in (-1, 1):
+                u, v = x + end * offset, y + end * offset
+                face = [[*u,h], [*v,k], [*v,z], [*u,z]]
+                if a == 0:
+                    p.solid.add(face[:3], axis * end, [0,1,2] if end == sign else [2,1,0], None, shade)
+                else:
+                    iconic.quad(p.solid, face[::end * sign], shade)
+    p.count("estimated_vaults")
+
+
+def monument(poly, tags, owner, ref, low, high, colour):
+    """Cotas relativas al mismo datum. No imponer dos metros a frisos y cornisas."""
+    p = iconic.Pieces()
+    tagged = layers.parse_colour(tags.get("building:colour") or tags.get("building:color")
+                                 or owner.tags.get("building:colour"))
+    if tagged is None and tags.get("building:colour") == "tan":
+        tagged = layers.parse_colour("#d2b48c")
+    shade = np.asarray(colour if tagged is None else tagged)
+    shape = shapely.orient_polygons(poly)
+    bottom, top = ref + low if low else ref - 0.5, ref + high
+    verts, idx = layers.triangulate(shape)
+    if not len(idx):
+        return p
+    for line in [shape.exterior, *shape.interiors]:
+        for a, b in zip(line.coords, list(line.coords)[1:]):
+            iconic.quad(p.solid, [[*a, bottom], [*b, bottom], [*b, top], [*a, top]], shade)
+    p.solid.add(np.column_stack([verts, np.full(len(verts), top)]), iconic.UP, idx, None, shade)
+    if low:
+        p.solid.add(np.column_stack([verts, np.full(len(verts), bottom)]), -iconic.UP,
+                    np.asarray(idx).reshape(-1, 3)[:, ::-1].ravel(), None, shade * 0.72)
+        if owner.tags.get("building") == "triumphal_arch" and low >= 4 and high - low >= 2 and not shape.interiors:
+            _vault(p, shape, bottom, shade)
+    elif iconic.roundness(shape) > 0.93 and high > 4 * np.sqrt(shape.area):
+        radius = np.sqrt(shape.area / np.pi)
+        layers.add_oriented_box(p.solid, shape.centroid.coords[0], layers._rectangle_axes(owner.geom)[1],
+                                radius * 1.15, radius * 1.15, top - radius * 0.45, top, shade, bottom=True)
+        p.count("estimated_capitals")
+    p.count("mapped_masonry")
+    return p
+
+
+def equipment(poly, details):
+    """Equipos puntuales junto al perímetro exterior, no las luces de canchas vecinas."""
+    if not poly.interiors:
+        return []
+    return [f for f in details if f.geom.geom_type == "Point"
+            and (f.tags.get("tower:type") == "lighting" or f.kind == "video_wall")
+            and poly.exterior.distance(f.geom) <= 8]
+
+
+def install(p, poly, fixtures, ref, top, low_detail=False):
+    field = max((shapely.Polygon(r) for r in poly.interiors), key=lambda g: g.area)
+    centre = np.array(field.centroid.coords[0])
+    for f in fixtures:
+        point = np.array(f.geom.coords[0])
+        facing = centre - point
+        facing /= max(np.linalg.norm(facing), 1e-6)
+        axis = np.array([facing[1], -facing[0]])
+        h = parse_length(f.tags.get("height"))
+        if f.kind == "video_wall":
+            height = h if h and 1 < h < 25 else 5
+            width = parse_length(f.tags.get("width"))
+            span = width if width and 1 < width < 60 else 2 * height
+            z = top + 1
+            p.count("mapped_screens")
+        else:
+            measured = h and 4 <= h <= 150
+            z = ref + h - 4 if measured else top + 14
+            height, span = 4, 8
+            props.tube(p.metal, [[*point, ref - 0.5], [*point, z]], [0.85, 0.42],
+                       5 if low_detail else 8, iconic.STEEL)
+            p.count("floodlight_towers")
+            p.count("mapped_light_positions")
+            p.count("tagged_light_heights" if measured else "estimated_light_heights")
+        layers.add_oriented_box(p.metal, point, axis, span/2, 0.4, z, z+height, iconic.DARK, bottom=True)
+        if f.kind != "video_wall":
+            left, right = (point + facing * 0.42 + axis * sign * (span/2 - 0.2) for sign in (-1, 1))
+            iconic.quad(p.glass, [[*right,z+0.2], [*left,z+0.2], [*left,z+height-0.2], [*right,z+height-0.2]],
+                        np.array([0.95, 0.95, 0.88]))

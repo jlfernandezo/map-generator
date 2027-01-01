@@ -40,7 +40,7 @@ DETAILS_QUERY = """[out:json][timeout:40][bbox:{s},{w},{n},{e}];
   way["amenity"="fountain"];
   node["historic"~"^(memorial|monument)$"];
   node["tourism"="artwork"];
-  node["man_made"~"^(mast|tower|water_tower|chimney|flagpole|communications_tower)$"];
+  node["man_made"~"^(video_wall|mast|tower|water_tower|chimney|flagpole|communications_tower)$"];
   way["man_made"~"^(water_tower|chimney|tower)$"];
   way["generator:source"="solar"];
   way["power"="generator"]["generator:method"="photovoltaic"];
@@ -112,6 +112,8 @@ def detail_kind(tags: dict) -> str | None:
         return "fountain"
     if tags.get("historic") in ("memorial", "monument") or tags.get("tourism") == "artwork":
         return "monument"
+    if tags.get("man_made") == "video_wall":
+        return "video_wall"
     if tags.get("man_made") in ("mast", "tower", "water_tower", "chimney", "flagpole", "communications_tower"):
         return "tower"
     if tags.get("generator:source") == "solar" or tags.get("generator:method") == "photovoltaic":
