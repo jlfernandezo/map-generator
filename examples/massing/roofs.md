@@ -1,5 +1,7 @@
 # Cubiertas medidas y altura total
 
+Este documento conserva el ensayo de 315cc35. Ver [ajuste posterior de límites entre cuerpos](bands.md).
+
 Se comparó la [versión inicial](README.md) de la envolvente OSM con el ajuste opcional de azoteas. En cada pareja se mantiene la misma cámara ortográfica, iluminación, terreno plano y resolución de 680 × 680. A la izquierda está 892393f y a la derecha el ajuste por parte. El diagrama de Berlín permite contrastar la silueta con el catastro. Las superficies de fachada son aproximaciones PBR.
 
 ## Cómo se decide

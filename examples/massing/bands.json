@@ -1,0 +1,3256 @@
+{
+  "berlin": {
+    "volume_check": {
+      "municipal_parts": 17,
+      "footprint_m2": 2612.0810877431672,
+      "reference_m2": 2624.3586780543137,
+      "footprint_iou": 0.9941863146366413,
+      "volume_m3": 142491.253540279,
+      "top_m": 96.72,
+      "reference_top_m": 98.784,
+      "reference_volume_m3": 146938.46295388875,
+      "volume_iou": 0.95606683382953
+    },
+    "fit_source": "Geoportal Berlin / Geb\u00e4udeh\u00f6hen (Laserscan)",
+    "train_cells": 1304,
+    "validation": {
+      "cells": 1304,
+      "median_agl": 50.817,
+      "before": {
+        "column_iou": 0.8626553260741422,
+        "median_m": 57.5,
+        "mae_m": 8.908519171779144,
+        "relative_bias_pct": 15.913383520040755
+      },
+      "after": {
+        "column_iou": 0.989314240004332,
+        "median_m": 50.82,
+        "mae_m": 0.6023090490797547,
+        "relative_bias_pct": 0.38754844869542276
+      }
+    },
+    "reference_columns_estimate_m3": 146161.59933010832,
+    "bands": {
+      "26.538": {
+        "cells": 94,
+        "median_agl": 23.826,
+        "before": {
+          "column_iou": 0.8979335717338752,
+          "median_m": 26.53846153846154,
+          "mae_m": 2.711536824877251,
+          "relative_bias_pct": 11.119616309412935
+        },
+        "after": {
+          "column_iou": 0.9974587526064934,
+          "median_m": 23.83,
+          "mae_m": 0.06070212765957231,
+          "relative_bias_pct": -0.22102627103469916
+        }
+      },
+      "30.962": {
+        "cells": 344,
+        "median_agl": 29.164,
+        "before": {
+          "column_iou": 0.9258183879820888,
+          "median_m": 30.961538461538463,
+          "mae_m": 2.296776833631485,
+          "relative_bias_pct": 8.012544682720911
+        },
+        "after": {
+          "column_iou": 0.9998604638239285,
+          "median_m": 29.16,
+          "mae_m": 0.0039999999999998795,
+          "relative_bias_pct": -0.002515040040863151
+        }
+      },
+      "39.808": {
+        "cells": 180,
+        "median_agl": 36.33,
+        "before": {
+          "column_iou": 0.9090575523349431,
+          "median_m": 39.80769230769231,
+          "mae_m": 3.6202089743589743,
+          "relative_bias_pct": 10.004036315574057
+        },
+        "after": {
+          "column_iou": 0.9999973901350484,
+          "median_m": 36.33,
+          "mae_m": 9.444444444422434e-05,
+          "relative_bias_pct": -0.0002609864951764382
+        }
+      },
+      "57.5": {
+        "cells": 107,
+        "median_agl": 50.817,
+        "before": {
+          "column_iou": 0.8800565623730191,
+          "median_m": 57.5,
+          "mae_m": 6.896747663551401,
+          "relative_bias_pct": 13.629060080361278
+        },
+        "after": {
+          "column_iou": 0.9957349928462927,
+          "median_m": 50.82,
+          "mae_m": 0.21674766355140196,
+          "relative_bias_pct": 0.42832753537322066
+        }
+      },
+      "66.346": {
+        "cells": 145,
+        "median_agl": 57.747,
+        "before": {
+          "column_iou": 0.8650423748125936,
+          "median_m": 66.34615384615385,
+          "mae_m": 8.953919363395233,
+          "relative_bias_pct": 15.601273315269
+        },
+        "after": {
+          "column_iou": 0.9973809922745746,
+          "median_m": 57.75,
+          "mae_m": 0.15070344827586218,
+          "relative_bias_pct": 0.2599895167843206
+        }
+      },
+      "97.308": {
+        "cells": 69,
+        "median_agl": 82.689,
+        "before": {
+          "column_iou": 0.8459293693074409,
+          "median_m": 97.30769230769232,
+          "mae_m": 14.99225752508363,
+          "relative_bias_pct": 18.2131790528441
+        },
+        "after": {
+          "column_iou": 0.9954702477035762,
+          "median_m": 82.69,
+          "mae_m": 0.37456521739130905,
+          "relative_bias_pct": 0.45503643196506066
+        }
+      },
+      "106.154": {
+        "cells": 22,
+        "median_agl": 90.178,
+        "before": {
+          "column_iou": 0.8495028985507243,
+          "median_m": 106.15384615384616,
+          "mae_m": 15.97584615384617,
+          "relative_bias_pct": 17.715902053545406
+        },
+        "after": {
+          "column_iou": 0.994699372352459,
+          "median_m": 89.7,
+          "mae_m": 0.47799999999999443,
+          "relative_bias_pct": -0.5300627647541469
+        }
+      },
+      "115.0": {
+        "cells": 343,
+        "median_agl": 96.718,
+        "before": {
+          "column_iou": 0.8352670553935859,
+          "median_m": 115.0,
+          "mae_m": 18.94428862973761,
+          "relative_bias_pct": 19.72218867518847
+        },
+        "after": {
+          "column_iou": 0.9791404465701482,
+          "median_m": 96.72,
+          "mae_m": 2.0317988338192423,
+          "relative_bias_pct": 0.6915659883845952
+        }
+      }
+    },
+    "before": {
+      "id": 658563176,
+      "source": "osm_levels_estimated",
+      "parts": 30,
+      "height_m": 115.0,
+      "module_estimate_m": 4.423076923076923,
+      "footprint_source": "osm",
+      "osm_height_m": 115.0,
+      "height_definition": "osm_envelope",
+      "roof_observation": null,
+      "tip_m": null,
+      "crown": "unknown",
+      "shared_part_colour": null,
+      "part_heights": [
+        {
+          "id": 13759930,
+          "origin": "levels_estimate",
+          "height_m": 115.0
+        },
+        {
+          "id": 13759931,
+          "origin": "levels_estimate",
+          "height_m": 30.961538461538463
+        },
+        {
+          "id": 658563149,
+          "origin": "levels_estimate",
+          "height_m": 8.846153846153847
+        },
+        {
+          "id": 658563150,
+          "origin": "levels_estimate",
+          "height_m": 8.846153846153847
+        },
+        {
+          "id": 658563151,
+          "origin": "levels_estimate",
+          "height_m": 8.846153846153847
+        },
+        {
+          "id": 658563152,
+          "origin": "levels_estimate",
+          "height_m": 8.846153846153847
+        },
+        {
+          "id": 658563153,
+          "origin": "levels_estimate",
+          "height_m": 8.846153846153847
+        },
+        {
+          "id": 658563154,
+          "origin": "levels_estimate",
+          "height_m": 8.846153846153847
+        },
+        {
+          "id": 658563155,
+          "origin": "levels_estimate",
+          "height_m": 8.846153846153847
+        },
+        {
+          "id": 658563156,
+          "origin": "levels_estimate",
+          "height_m": 8.846153846153847
+        },
+        {
+          "id": 658563157,
+          "origin": "levels_estimate",
+          "height_m": 8.846153846153847
+        },
+        {
+          "id": 658563158,
+          "origin": "levels_estimate",
+          "height_m": 8.846153846153847
+        },
+        {
+          "id": 658563159,
+          "origin": "levels_estimate",
+          "height_m": 8.846153846153847
+        },
+        {
+          "id": 658563160,
+          "origin": "levels_estimate",
+          "height_m": 8.846153846153847
+        },
+        {
+          "id": 658563161,
+          "origin": "levels_estimate",
+          "height_m": 8.846153846153847
+        },
+        {
+          "id": 658563162,
+          "origin": "levels_estimate",
+          "height_m": 8.846153846153847
+        },
+        {
+          "id": 658563163,
+          "origin": "levels_estimate",
+          "height_m": 8.846153846153847
+        },
+        {
+          "id": 658563164,
+          "origin": "levels_estimate",
+          "height_m": 26.53846153846154
+        },
+        {
+          "id": 658563165,
+          "origin": "levels_estimate",
+          "height_m": 39.80769230769231
+        },
+        {
+          "id": 658563166,
+          "origin": "levels_estimate",
+          "height_m": 39.80769230769231
+        },
+        {
+          "id": 658563167,
+          "origin": "levels_estimate",
+          "height_m": 106.15384615384616
+        },
+        {
+          "id": 658563168,
+          "origin": "levels_estimate",
+          "height_m": 97.30769230769232
+        },
+        {
+          "id": 658563169,
+          "origin": "levels_estimate",
+          "height_m": 57.5
+        },
+        {
+          "id": 658563170,
+          "origin": "levels_estimate",
+          "height_m": 30.961538461538463
+        },
+        {
+          "id": 658563171,
+          "origin": "levels_estimate",
+          "height_m": 57.5
+        },
+        {
+          "id": 658563172,
+          "origin": "levels_estimate",
+          "height_m": 30.961538461538463
+        },
+        {
+          "id": 658563173,
+          "origin": "levels_estimate",
+          "height_m": 66.34615384615385
+        },
+        {
+          "id": 658563174,
+          "origin": "levels_estimate",
+          "height_m": 110.57692307692308
+        },
+        {
+          "id": 658563175,
+          "origin": "levels_estimate",
+          "height_m": 110.57692307692308
+        },
+        {
+          "id": 658563177,
+          "origin": "levels_estimate",
+          "height_m": 66.34615384615385
+        }
+      ],
+      "estimated_guardrail": false,
+      "part_finishes": 2,
+      "volume_m3": 165157.3926754753,
+      "sections": [
+        {
+          "bottom": 0.0,
+          "top": 8.846153846153847,
+          "area_m2": 2144.4048768037233,
+          "bodies": 16
+        },
+        {
+          "bottom": 8.846153846153847,
+          "top": 26.53846153846154,
+          "area_m2": 2612.0810877431672,
+          "bodies": 1
+        },
+        {
+          "bottom": 26.53846153846154,
+          "top": 30.961538461538463,
+          "area_m2": 2425.1881327015167,
+          "bodies": 1
+        },
+        {
+          "bottom": 30.961538461538463,
+          "top": 39.80769230769231,
+          "area_m2": 1735.915217399191,
+          "bodies": 1
+        },
+        {
+          "bottom": 39.80769230769231,
+          "top": 57.5,
+          "area_m2": 1373.635528203656,
+          "bodies": 1
+        },
+        {
+          "bottom": 57.5,
+          "top": 66.34615384615385,
+          "area_m2": 1156.4448518285876,
+          "bodies": 1
+        },
+        {
+          "bottom": 66.34615384615385,
+          "top": 97.30769230769232,
+          "area_m2": 867.444472141518,
+          "bodies": 1
+        },
+        {
+          "bottom": 97.30769230769232,
+          "top": 106.15384615384616,
+          "area_m2": 728.8530646540601,
+          "bodies": 1
+        },
+        {
+          "bottom": 106.15384615384616,
+          "top": 115.0,
+          "area_m2": 684.2651671067101,
+          "bodies": 1
+        }
+      ]
+    },
+    "after": {
+      "id": 658563176,
+      "source": "osm_levels_estimated",
+      "parts": 30,
+      "height_m": 96.72,
+      "module_estimate_m": 3.7199999999999998,
+      "footprint_source": "osm",
+      "osm_height_m": 115.0,
+      "height_definition": "roof_agl",
+      "roof_observation": {
+        "source": "Geoportal Berlin / Geb\u00e4udeh\u00f6hen (Laserscan)",
+        "boundary_estimates": [],
+        "parts": [
+          {
+            "origin": "levels_estimate",
+            "original_m": 115.0,
+            "reading_m": 96.72,
+            "roof_m": 96.72,
+            "bottom_m": 0.0
+          },
+          {
+            "origin": "levels_estimate",
+            "original_m": 30.961538461538463,
+            "reading_m": 29.16,
+            "roof_m": 29.16,
+            "bottom_m": 8.846153846153847
+          },
+          {
+            "origin": "levels_estimate",
+            "original_m": 8.846153846153847,
+            "reading_m": null,
+            "roof_m": 8.846153846153847,
+            "bottom_m": 0.0
+          },
+          {
+            "origin": "levels_estimate",
+            "original_m": 8.846153846153847,
+            "reading_m": null,
+            "roof_m": 8.846153846153847,
+            "bottom_m": 0.0
+          },
+          {
+            "origin": "levels_estimate",
+            "original_m": 8.846153846153847,
+            "reading_m": null,
+            "roof_m": 8.846153846153847,
+            "bottom_m": 0.0
+          },
+          {
+            "origin": "levels_estimate",
+            "original_m": 8.846153846153847,
+            "reading_m": null,
+            "roof_m": 8.846153846153847,
+            "bottom_m": 0.0
+          },
+          {
+            "origin": "levels_estimate",
+            "original_m": 8.846153846153847,
+            "reading_m": null,
+            "roof_m": 8.846153846153847,
+            "bottom_m": 0.0
+          },
+          {
+            "origin": "levels_estimate",
+            "original_m": 8.846153846153847,
+            "reading_m": null,
+            "roof_m": 8.846153846153847,
+            "bottom_m": 0.0
+          },
+          {
+            "origin": "levels_estimate",
+            "original_m": 8.846153846153847,
+            "reading_m": null,
+            "roof_m": 8.846153846153847,
+            "bottom_m": 0.0
+          },
+          {
+            "origin": "levels_estimate",
+            "original_m": 8.846153846153847,
+            "reading_m": null,
+            "roof_m": 8.846153846153847,
+            "bottom_m": 0.0
+          },
+          {
+            "origin": "levels_estimate",
+            "original_m": 8.846153846153847,
+            "reading_m": null,
+            "roof_m": 8.846153846153847,
+            "bottom_m": 0.0
+          },
+          {
+            "origin": "levels_estimate",
+            "original_m": 8.846153846153847,
+            "reading_m": null,
+            "roof_m": 8.846153846153847,
+            "bottom_m": 0.0
+          },
+          {
+            "origin": "levels_estimate",
+            "original_m": 8.846153846153847,
+            "reading_m": null,
+            "roof_m": 8.846153846153847,
+            "bottom_m": 0.0
+          },
+          {
+            "origin": "levels_estimate",
+            "original_m": 8.846153846153847,
+            "reading_m": null,
+            "roof_m": 8.846153846153847,
+            "bottom_m": 0.0
+          },
+          {
+            "origin": "levels_estimate",
+            "original_m": 8.846153846153847,
+            "reading_m": null,
+            "roof_m": 8.846153846153847,
+            "bottom_m": 0.0
+          },
+          {
+            "origin": "levels_estimate",
+            "original_m": 8.846153846153847,
+            "reading_m": null,
+            "roof_m": 8.846153846153847,
+            "bottom_m": 0.0
+          },
+          {
+            "origin": "levels_estimate",
+            "original_m": 8.846153846153847,
+            "reading_m": null,
+            "roof_m": 8.846153846153847,
+            "bottom_m": 0.0
+          },
+          {
+            "origin": "levels_estimate",
+            "original_m": 26.53846153846154,
+            "reading_m": 23.83,
+            "roof_m": 23.83,
+            "bottom_m": 0.0
+          },
+          {
+            "origin": "levels_estimate",
+            "original_m": 39.80769230769231,
+            "reading_m": 36.33,
+            "roof_m": 36.33,
+            "bottom_m": 0.0
+          },
+          {
+            "origin": "levels_estimate",
+            "original_m": 39.80769230769231,
+            "reading_m": 34.82,
+            "roof_m": 34.82,
+            "bottom_m": 8.846153846153847
+          },
+          {
+            "origin": "levels_estimate",
+            "original_m": 106.15384615384616,
+            "reading_m": null,
+            "roof_m": 89.7,
+            "bottom_m": 0.0
+          },
+          {
+            "origin": "levels_estimate",
+            "original_m": 97.30769230769232,
+            "reading_m": 82.69,
+            "roof_m": 82.69,
+            "bottom_m": 8.846153846153847
+          },
+          {
+            "origin": "levels_estimate",
+            "original_m": 57.5,
+            "reading_m": 50.82,
+            "roof_m": 50.82,
+            "bottom_m": 8.846153846153847
+          },
+          {
+            "origin": "levels_estimate",
+            "original_m": 30.961538461538463,
+            "reading_m": 29.16,
+            "roof_m": 29.16,
+            "bottom_m": 0.0
+          },
+          {
+            "origin": "levels_estimate",
+            "original_m": 57.5,
+            "reading_m": 50.82,
+            "roof_m": 50.82,
+            "bottom_m": 0.0
+          },
+          {
+            "origin": "levels_estimate",
+            "original_m": 30.961538461538463,
+            "reading_m": 27.95,
+            "roof_m": 27.95,
+            "bottom_m": 0.0
+          },
+          {
+            "origin": "levels_estimate",
+            "original_m": 66.34615384615385,
+            "reading_m": 57.75,
+            "roof_m": 57.75,
+            "bottom_m": 0.0
+          },
+          {
+            "origin": "levels_estimate",
+            "original_m": 110.57692307692308,
+            "reading_m": null,
+            "roof_m": 93.21,
+            "bottom_m": 0.0
+          },
+          {
+            "origin": "levels_estimate",
+            "original_m": 110.57692307692308,
+            "reading_m": null,
+            "roof_m": 93.21,
+            "bottom_m": 0.0
+          },
+          {
+            "origin": "levels_estimate",
+            "original_m": 66.34615384615385,
+            "reading_m": 56.91,
+            "roof_m": 56.91,
+            "bottom_m": 8.846153846153847
+          }
+        ],
+        "interpolated": 3,
+        "matched_parts": 12,
+        "upper_verified": true,
+        "roof_agl_m": 96.72
+      },
+      "tip_m": null,
+      "crown": "unknown",
+      "shared_part_colour": null,
+      "part_heights": [
+        {
+          "id": 13759930,
+          "origin": "levels_estimate",
+          "height_m": 115.0
+        },
+        {
+          "id": 13759931,
+          "origin": "levels_estimate",
+          "height_m": 30.961538461538463
+        },
+        {
+          "id": 658563149,
+          "origin": "levels_estimate",
+          "height_m": 8.846153846153847
+        },
+        {
+          "id": 658563150,
+          "origin": "levels_estimate",
+          "height_m": 8.846153846153847
+        },
+        {
+          "id": 658563151,
+          "origin": "levels_estimate",
+          "height_m": 8.846153846153847
+        },
+        {
+          "id": 658563152,
+          "origin": "levels_estimate",
+          "height_m": 8.846153846153847
+        },
+        {
+          "id": 658563153,
+          "origin": "levels_estimate",
+          "height_m": 8.846153846153847
+        },
+        {
+          "id": 658563154,
+          "origin": "levels_estimate",
+          "height_m": 8.846153846153847
+        },
+        {
+          "id": 658563155,
+          "origin": "levels_estimate",
+          "height_m": 8.846153846153847
+        },
+        {
+          "id": 658563156,
+          "origin": "levels_estimate",
+          "height_m": 8.846153846153847
+        },
+        {
+          "id": 658563157,
+          "origin": "levels_estimate",
+          "height_m": 8.846153846153847
+        },
+        {
+          "id": 658563158,
+          "origin": "levels_estimate",
+          "height_m": 8.846153846153847
+        },
+        {
+          "id": 658563159,
+          "origin": "levels_estimate",
+          "height_m": 8.846153846153847
+        },
+        {
+          "id": 658563160,
+          "origin": "levels_estimate",
+          "height_m": 8.846153846153847
+        },
+        {
+          "id": 658563161,
+          "origin": "levels_estimate",
+          "height_m": 8.846153846153847
+        },
+        {
+          "id": 658563162,
+          "origin": "levels_estimate",
+          "height_m": 8.846153846153847
+        },
+        {
+          "id": 658563163,
+          "origin": "levels_estimate",
+          "height_m": 8.846153846153847
+        },
+        {
+          "id": 658563164,
+          "origin": "levels_estimate",
+          "height_m": 26.53846153846154
+        },
+        {
+          "id": 658563165,
+          "origin": "levels_estimate",
+          "height_m": 39.80769230769231
+        },
+        {
+          "id": 658563166,
+          "origin": "levels_estimate",
+          "height_m": 39.80769230769231
+        },
+        {
+          "id": 658563167,
+          "origin": "levels_estimate",
+          "height_m": 106.15384615384616
+        },
+        {
+          "id": 658563168,
+          "origin": "levels_estimate",
+          "height_m": 97.30769230769232
+        },
+        {
+          "id": 658563169,
+          "origin": "levels_estimate",
+          "height_m": 57.5
+        },
+        {
+          "id": 658563170,
+          "origin": "levels_estimate",
+          "height_m": 30.961538461538463
+        },
+        {
+          "id": 658563171,
+          "origin": "levels_estimate",
+          "height_m": 57.5
+        },
+        {
+          "id": 658563172,
+          "origin": "levels_estimate",
+          "height_m": 30.961538461538463
+        },
+        {
+          "id": 658563173,
+          "origin": "levels_estimate",
+          "height_m": 66.34615384615385
+        },
+        {
+          "id": 658563174,
+          "origin": "levels_estimate",
+          "height_m": 110.57692307692308
+        },
+        {
+          "id": 658563175,
+          "origin": "levels_estimate",
+          "height_m": 110.57692307692308
+        },
+        {
+          "id": 658563177,
+          "origin": "levels_estimate",
+          "height_m": 66.34615384615385
+        }
+      ],
+      "estimated_guardrail": true,
+      "part_finishes": 2,
+      "volume_m3": 142491.253540279,
+      "sections": [
+        {
+          "bottom": 0.0,
+          "top": 8.846153846153847,
+          "area_m2": 2144.4048768037233,
+          "bodies": 16
+        },
+        {
+          "bottom": 8.846153846153847,
+          "top": 23.83,
+          "area_m2": 2612.0810877431672,
+          "bodies": 1
+        },
+        {
+          "bottom": 23.83,
+          "top": 27.95,
+          "area_m2": 2425.1881327015167,
+          "bodies": 1
+        },
+        {
+          "bottom": 27.95,
+          "top": 29.16,
+          "area_m2": 2142.577504259649,
+          "bodies": 1
+        },
+        {
+          "bottom": 29.16,
+          "top": 34.82,
+          "area_m2": 1735.915217399191,
+          "bodies": 1
+        },
+        {
+          "bottom": 34.82,
+          "top": 36.33,
+          "area_m2": 1700.754822920405,
+          "bodies": 1
+        },
+        {
+          "bottom": 36.33,
+          "top": 50.82,
+          "area_m2": 1373.635528203656,
+          "bodies": 1
+        },
+        {
+          "bottom": 50.82,
+          "top": 56.91,
+          "area_m2": 1156.4448518285876,
+          "bodies": 1
+        },
+        {
+          "bottom": 56.91,
+          "top": 57.75,
+          "area_m2": 1084.7483198948648,
+          "bodies": 1
+        },
+        {
+          "bottom": 57.75,
+          "top": 82.69,
+          "area_m2": 867.444472141518,
+          "bodies": 1
+        },
+        {
+          "bottom": 82.69,
+          "top": 89.7,
+          "area_m2": 728.8530646540601,
+          "bodies": 1
+        },
+        {
+          "bottom": 89.7,
+          "top": 96.72,
+          "area_m2": 684.2651671067101,
+          "bodies": 1
+        }
+      ]
+    }
+  },
+  "plaza": {
+    "volume_check": null,
+    "fit_source": "USGS NY_NewYorkCity EPT / local classified ground",
+    "train_cells": 782,
+    "validation": {
+      "cells": 779,
+      "median_agl": 118.22,
+      "before": {
+        "column_iou": 0.8337404665095146,
+        "median_m": 138.0,
+        "mae_m": 20.963947368421056,
+        "relative_bias_pct": 11.84363461292041
+      },
+      "after": {
+        "column_iou": 0.9778479511356223,
+        "median_m": 115.97,
+        "mae_m": 2.445577663671373,
+        "relative_bias_pct": 0.05596592200489553
+      }
+    },
+    "reference_columns_estimate_m3": 178859.53672211245,
+    "bands": {
+      "25.0": {
+        "cells": 60,
+        "median_agl": 25.569999999999993,
+        "before": {
+          "column_iou": 0.7823889464089654,
+          "median_m": 25.0,
+          "mae_m": 6.95341666666666,
+          "relative_bias_pct": -21.761105359103475
+        },
+        "after": {
+          "column_iou": 0.7979827209543623,
+          "median_m": 25.52,
+          "mae_m": 6.45758333333333,
+          "relative_bias_pct": -20.133736350572832
+        }
+      },
+      "29.0": {
+        "cells": 82,
+        "median_agl": 36.04499999999999,
+        "before": {
+          "column_iou": 0.4664098852340201,
+          "median_m": 29.0,
+          "mae_m": 33.129634146341466,
+          "relative_bias_pct": -53.261016975803045
+        },
+        "after": {
+          "column_iou": 0.9361790160947464,
+          "median_m": 36.01,
+          "mae_m": 4.100731707317074,
+          "relative_bias_pct": 0.5047338452739174
+        }
+      },
+      "138.0": {
+        "cells": 336,
+        "median_agl": 115.98,
+        "before": {
+          "column_iou": 0.8481919642857144,
+          "median_m": 138.0,
+          "mae_m": 20.949508928571433,
+          "relative_bias_pct": 17.89783941682676
+        },
+        "after": {
+          "column_iou": 0.9779260334412431,
+          "median_m": 115.97,
+          "mae_m": 2.6170684523809533,
+          "relative_bias_pct": 0.34177100770386293
+        }
+      },
+      "149.0": {
+        "cells": 301,
+        "median_agl": 129.435,
+        "before": {
+          "column_iou": 0.86269381703048,
+          "median_m": 149.0,
+          "mae_m": 20.458621262458475,
+          "relative_bias_pct": 15.91598087976893
+        },
+        "after": {
+          "column_iou": 0.9922507736911901,
+          "median_m": 129.45,
+          "mae_m": 1.0035049833887033,
+          "relative_bias_pct": 0.7068706368193751
+        }
+      }
+    },
+    "before": {
+      "id": 42500728,
+      "source": "osm_heights",
+      "parts": 5,
+      "height_m": 149.0,
+      "module_estimate_m": 4.451612903225806,
+      "footprint_source": "osm",
+      "osm_height_m": 149.0,
+      "height_definition": "osm_envelope",
+      "roof_observation": null,
+      "tip_m": null,
+      "crown": "unknown",
+      "shared_part_colour": "#CAC3A9",
+      "part_heights": [
+        {
+          "id": 159026198,
+          "origin": "metric_unknown",
+          "height_m": 149.0
+        },
+        {
+          "id": 267018742,
+          "origin": "metric_unknown",
+          "height_m": 138.0
+        },
+        {
+          "id": 267018743,
+          "origin": "metric_unknown",
+          "height_m": 25.0
+        },
+        {
+          "id": 267018744,
+          "origin": "metric_unknown",
+          "height_m": 138.0
+        },
+        {
+          "id": 267018746,
+          "origin": "metric_unknown",
+          "height_m": 29.0
+        }
+      ],
+      "estimated_guardrail": false,
+      "part_finishes": 5,
+      "volume_m3": 193240.99445644193,
+      "sections": [
+        {
+          "bottom": 0.0,
+          "top": 25.0,
+          "area_m2": 1638.7139411779235,
+          "bodies": 1
+        },
+        {
+          "bottom": 25.0,
+          "top": 29.0,
+          "area_m2": 1454.5791226058748,
+          "bodies": 1
+        },
+        {
+          "bottom": 29.0,
+          "top": 138.0,
+          "area_m2": 1282.5035089437372,
+          "bodies": 1
+        },
+        {
+          "bottom": 138.0,
+          "top": 149.0,
+          "area_m2": 605.6315419729976,
+          "bodies": 1
+        }
+      ]
+    },
+    "after": {
+      "id": 42500728,
+      "source": "osm_heights",
+      "parts": 5,
+      "height_m": 129.45,
+      "module_estimate_m": 3.8073529411764704,
+      "footprint_source": "osm",
+      "osm_height_m": 149.0,
+      "height_definition": "roof_agl",
+      "roof_observation": {
+        "source": "USGS NY_NewYorkCity EPT / local classified ground",
+        "boundary_estimates": [
+          {
+            "lower": 1,
+            "upper": 0,
+            "width_m": 1.48,
+            "area_m2": 71.6
+          },
+          {
+            "lower": 4,
+            "upper": 0,
+            "width_m": 1.93,
+            "area_m2": 23.83
+          },
+          {
+            "lower": 4,
+            "upper": 1,
+            "width_m": 2.0,
+            "area_m2": 13.73
+          },
+          {
+            "lower": 4,
+            "upper": 3,
+            "width_m": 1.76,
+            "area_m2": 11.85
+          }
+        ],
+        "parts": [
+          {
+            "origin": "metric_unknown",
+            "original_m": 149.0,
+            "reading_m": 129.45,
+            "roof_m": 129.45,
+            "bottom_m": 0
+          },
+          {
+            "origin": "metric_unknown",
+            "original_m": 138.0,
+            "reading_m": 115.96,
+            "roof_m": 115.96,
+            "bottom_m": 0
+          },
+          {
+            "origin": "metric_unknown",
+            "original_m": 25.0,
+            "reading_m": 25.52,
+            "roof_m": 25.52,
+            "bottom_m": 0.0
+          },
+          {
+            "origin": "metric_unknown",
+            "original_m": 138.0,
+            "reading_m": 115.97,
+            "roof_m": 115.97,
+            "bottom_m": 0
+          },
+          {
+            "origin": "metric_unknown",
+            "original_m": 29.0,
+            "reading_m": 36.01,
+            "roof_m": 36.01,
+            "bottom_m": 0
+          }
+        ],
+        "interpolated": 0,
+        "matched_parts": 5,
+        "upper_verified": true,
+        "roof_agl_m": 129.45
+      },
+      "tip_m": null,
+      "crown": "unknown",
+      "shared_part_colour": "#CAC3A9",
+      "part_heights": [
+        {
+          "id": 159026198,
+          "origin": "metric_unknown",
+          "height_m": 149.0
+        },
+        {
+          "id": 267018742,
+          "origin": "metric_unknown",
+          "height_m": 138.0
+        },
+        {
+          "id": 267018743,
+          "origin": "metric_unknown",
+          "height_m": 25.0
+        },
+        {
+          "id": 267018744,
+          "origin": "metric_unknown",
+          "height_m": 138.0
+        },
+        {
+          "id": 267018746,
+          "origin": "metric_unknown",
+          "height_m": 29.0
+        }
+      ],
+      "estimated_guardrail": false,
+      "part_finishes": 5,
+      "volume_m3": 173026.15417953796,
+      "sections": [
+        {
+          "bottom": 0,
+          "top": 25.52,
+          "area_m2": 1638.7139411779235,
+          "bodies": 1
+        },
+        {
+          "bottom": 25.52,
+          "top": 36.01,
+          "area_m2": 1454.5791226058748,
+          "bodies": 1
+        },
+        {
+          "bottom": 36.01,
+          "top": 115.96,
+          "area_m2": 1331.917878607286,
+          "bodies": 1
+        },
+        {
+          "bottom": 115.96,
+          "top": 115.97,
+          "area_m2": 1050.3841666723195,
+          "bodies": 1
+        },
+        {
+          "bottom": 115.97,
+          "top": 129.45,
+          "area_m2": 701.0609175239241,
+          "bodies": 1
+        }
+      ]
+    }
+  },
+  "alden": {
+    "volume_check": null,
+    "fit_source": "USGS WA_KingCo_1_2021 / swath 538 / ground 91.26",
+    "train_cells": 1183,
+    "validation": {
+      "cells": 1161,
+      "median_agl": 17.225000000000023,
+      "before": {
+        "column_iou": 0.852069626002968,
+        "median_m": 16.0,
+        "mae_m": 2.406757105943171,
+        "relative_bias_pct": -12.749671556102932
+      },
+      "after": {
+        "column_iou": 0.9142331005138086,
+        "median_m": 17.17,
+        "mae_m": 1.398652024117146,
+        "relative_bias_pct": -6.011868138573604
+      }
+    },
+    "reference_columns_estimate_m3": 19290.455332500118,
+    "bands": {
+      "3.2": {
+        "cells": 143,
+        "median_agl": 5.884999999999991,
+        "before": {
+          "column_iou": 0.40758703310308475,
+          "median_m": 3.2,
+          "mae_m": 4.651083916083937,
+          "relative_bias_pct": -59.241296689691524
+        },
+        "after": {
+          "column_iou": 0.7304487886677546,
+          "median_m": 5.86,
+          "mae_m": 2.135769230769238,
+          "relative_bias_pct": -25.360624562997593
+        }
+      },
+      "12.8": {
+        "cells": 215,
+        "median_agl": 17.25999999999999,
+        "before": {
+          "column_iou": 0.7261961029354815,
+          "median_m": 12.8,
+          "mae_m": 4.769116279069787,
+          "relative_bias_pct": -25.869657739778884
+        },
+        "after": {
+          "column_iou": 0.7261961029354815,
+          "median_m": 12.8,
+          "mae_m": 4.769116279069787,
+          "relative_bias_pct": -25.869657739778884
+        }
+      },
+      "16.0": {
+        "cells": 727,
+        "median_agl": 17.220000000000027,
+        "before": {
+          "column_iou": 0.9212866953128007,
+          "median_m": 16.0,
+          "mae_m": 1.3597799174690717,
+          "relative_bias_pct": -6.924863751987524
+        },
+        "after": {
+          "column_iou": 0.9858777004411233,
+          "median_m": 17.22,
+          "mae_m": 0.24462173314993454,
+          "relative_bias_pct": 0.10402138679700103
+        }
+      },
+      "19.2": {
+        "cells": 76,
+        "median_agl": 17.302500000000038,
+        "before": {
+          "column_iou": 0.9212090128902121,
+          "median_m": 19.200000000000003,
+          "mae_m": 1.516052631578935,
+          "relative_bias_pct": 8.066475101460313
+        },
+        "after": {
+          "column_iou": 0.9212090128902121,
+          "median_m": 19.200000000000003,
+          "mae_m": 1.516052631578935,
+          "relative_bias_pct": 8.066475101460313
+        }
+      }
+    },
+    "before": {
+      "id": 164129842,
+      "source": "osm_levels_estimated",
+      "parts": 6,
+      "height_m": 19.200000000000003,
+      "module_estimate_m": 3.2,
+      "footprint_source": "osm",
+      "osm_height_m": null,
+      "height_definition": "osm_envelope",
+      "roof_observation": null,
+      "tip_m": null,
+      "crown": "unknown",
+      "shared_part_colour": null,
+      "part_heights": [
+        {
+          "id": 784534328,
+          "origin": "levels_estimate",
+          "height_m": 19.200000000000003
+        },
+        {
+          "id": 784534329,
+          "origin": "levels_estimate",
+          "height_m": 12.8
+        },
+        {
+          "id": 784534330,
+          "origin": "levels_estimate",
+          "height_m": 3.2
+        },
+        {
+          "id": 784534331,
+          "origin": "levels_estimate",
+          "height_m": 16.0
+        },
+        {
+          "id": 784534332,
+          "origin": "levels_estimate",
+          "height_m": 16.0
+        },
+        {
+          "id": 784534333,
+          "origin": "levels_estimate",
+          "height_m": 16.0
+        }
+      ],
+      "estimated_guardrail": false,
+      "part_finishes": 0,
+      "volume_m3": 16736.263848251212,
+      "sections": [
+        {
+          "bottom": 0.0,
+          "top": 3.2,
+          "area_m2": 1198.761675703908,
+          "bodies": 1
+        },
+        {
+          "bottom": 3.2,
+          "top": 12.8,
+          "area_m2": 1041.210172928147,
+          "bodies": 1
+        },
+        {
+          "bottom": 12.8,
+          "top": 16.0,
+          "area_m2": 825.5303711177075,
+          "bodies": 2
+        },
+        {
+          "bottom": 16.0,
+          "top": 19.200000000000003,
+          "area_m2": 82.15988697244644,
+          "bodies": 1
+        }
+      ]
+    },
+    "after": {
+      "id": 164129842,
+      "source": "osm_levels_estimated",
+      "parts": 6,
+      "height_m": 19.200000000000003,
+      "module_estimate_m": 3.2000000000000006,
+      "footprint_source": "osm",
+      "osm_height_m": null,
+      "height_definition": "mixed_estimate",
+      "roof_observation": {
+        "source": "USGS WA_KingCo_1_2021 / swath 538 / ground 91.26",
+        "boundary_estimates": [],
+        "parts": [
+          {
+            "origin": "levels_estimate",
+            "original_m": 19.200000000000003,
+            "reading_m": null,
+            "roof_m": 19.200000000000003,
+            "bottom_m": 0.0
+          },
+          {
+            "origin": "levels_estimate",
+            "original_m": 12.8,
+            "reading_m": null,
+            "roof_m": 12.8,
+            "bottom_m": 0.0
+          },
+          {
+            "origin": "levels_estimate",
+            "original_m": 3.2,
+            "reading_m": 5.86,
+            "roof_m": 5.86,
+            "bottom_m": 0.0
+          },
+          {
+            "origin": "levels_estimate",
+            "original_m": 16.0,
+            "reading_m": 17.22,
+            "roof_m": 17.22,
+            "bottom_m": 0.0
+          },
+          {
+            "origin": "levels_estimate",
+            "original_m": 16.0,
+            "reading_m": 17.17,
+            "roof_m": 17.17,
+            "bottom_m": 0.0
+          },
+          {
+            "origin": "levels_estimate",
+            "original_m": 16.0,
+            "reading_m": 17.29,
+            "roof_m": 17.29,
+            "bottom_m": 0.0
+          }
+        ],
+        "interpolated": 0,
+        "matched_parts": 4,
+        "upper_verified": false,
+        "roof_agl_m": 19.200000000000003
+      },
+      "tip_m": null,
+      "crown": "unknown",
+      "shared_part_colour": null,
+      "part_heights": [
+        {
+          "id": 784534328,
+          "origin": "levels_estimate",
+          "height_m": 19.200000000000003
+        },
+        {
+          "id": 784534329,
+          "origin": "levels_estimate",
+          "height_m": 12.8
+        },
+        {
+          "id": 784534330,
+          "origin": "levels_estimate",
+          "height_m": 3.2
+        },
+        {
+          "id": 784534331,
+          "origin": "levels_estimate",
+          "height_m": 16.0
+        },
+        {
+          "id": 784534332,
+          "origin": "levels_estimate",
+          "height_m": 16.0
+        },
+        {
+          "id": 784534333,
+          "origin": "levels_estimate",
+          "height_m": 16.0
+        }
+      ],
+      "estimated_guardrail": false,
+      "part_finishes": 0,
+      "volume_m3": 18053.769877191095,
+      "sections": [
+        {
+          "bottom": 0.0,
+          "top": 5.86,
+          "area_m2": 1198.761675703908,
+          "bodies": 1
+        },
+        {
+          "bottom": 5.86,
+          "top": 12.8,
+          "area_m2": 1041.210172928147,
+          "bodies": 1
+        },
+        {
+          "bottom": 12.8,
+          "top": 17.17,
+          "area_m2": 825.5303711177075,
+          "bodies": 2
+        },
+        {
+          "bottom": 17.17,
+          "top": 17.22,
+          "area_m2": 541.2901758292995,
+          "bodies": 2
+        },
+        {
+          "bottom": 17.22,
+          "top": 17.29,
+          "area_m2": 163.86061073761766,
+          "bodies": 1
+        },
+        {
+          "bottom": 17.29,
+          "top": 19.200000000000003,
+          "area_m2": 82.15988697244644,
+          "bodies": 1
+        }
+      ]
+    }
+  },
+  "arctic": {
+    "volume_check": null,
+    "fit_source": "USGS WA_KingCo_1_2021 / swath 537 / ground 26.28",
+    "train_cells": 964,
+    "validation": {
+      "cells": 1350,
+      "median_agl": 33.930000000000064,
+      "before": {
+        "column_iou": 0.6917273312996414,
+        "median_m": 28.8,
+        "mae_m": 9.110314814814853,
+        "relative_bias_pct": -28.155589223287553
+      },
+      "after": {
+        "column_iou": 0.6917273312996414,
+        "median_m": 28.8,
+        "mae_m": 9.110314814814853,
+        "relative_bias_pct": -28.155589223287553
+      }
+    },
+    "reference_columns_estimate_m3": 39473.90261366277,
+    "bands": {
+      "6.4": {
+        "cells": 476,
+        "median_agl": 14.077500000000043,
+        "before": {
+          "column_iou": 0.3831891845657667,
+          "median_m": 6.4,
+          "mae_m": 10.301932773109282,
+          "relative_bias_pct": -61.68108154342333
+        },
+        "after": {
+          "column_iou": 0.3831891845657667,
+          "median_m": 6.4,
+          "mae_m": 10.301932773109282,
+          "relative_bias_pct": -61.68108154342333
+        }
+      },
+      "28.8": {
+        "cells": 874,
+        "median_agl": 36.06000000000006,
+        "before": {
+          "column_iou": 0.7685101812785798,
+          "median_m": 28.8,
+          "mae_m": 8.461332951945117,
+          "relative_bias_pct": -19.647230810705558
+        },
+        "after": {
+          "column_iou": 0.7685101812785798,
+          "median_m": 28.8,
+          "mae_m": 8.461332951945117,
+          "relative_bias_pct": -19.647230810705558
+        }
+      }
+    },
+    "before": {
+      "id": 110176001,
+      "source": "osm_levels_estimated",
+      "parts": 2,
+      "height_m": 28.8,
+      "module_estimate_m": 3.2,
+      "footprint_source": "osm",
+      "osm_height_m": null,
+      "height_definition": "osm_envelope",
+      "roof_observation": null,
+      "tip_m": null,
+      "crown": "unknown",
+      "shared_part_colour": null,
+      "part_heights": [
+        {
+          "id": 417688625,
+          "origin": "levels_estimate",
+          "height_m": 28.8
+        },
+        {
+          "id": 417688630,
+          "origin": "levels_estimate",
+          "height_m": 6.4
+        }
+      ],
+      "estimated_guardrail": false,
+      "part_finishes": 0,
+      "volume_m3": 28421.24355367179,
+      "sections": [
+        {
+          "bottom": 0.0,
+          "top": 6.4,
+          "area_m2": 1356.796837797893,
+          "bodies": 1
+        },
+        {
+          "bottom": 6.4,
+          "top": 28.8,
+          "area_m2": 881.1492764180928,
+          "bodies": 1
+        }
+      ]
+    },
+    "after": {
+      "id": 110176001,
+      "source": "osm_levels_estimated",
+      "parts": 2,
+      "height_m": 28.8,
+      "module_estimate_m": 3.2,
+      "footprint_source": "osm",
+      "osm_height_m": null,
+      "height_definition": "osm_envelope",
+      "roof_observation": null,
+      "tip_m": null,
+      "crown": "unknown",
+      "shared_part_colour": null,
+      "part_heights": [
+        {
+          "id": 417688625,
+          "origin": "levels_estimate",
+          "height_m": 28.8
+        },
+        {
+          "id": 417688630,
+          "origin": "levels_estimate",
+          "height_m": 6.4
+        }
+      ],
+      "estimated_guardrail": false,
+      "part_finishes": 0,
+      "volume_m3": 28421.24355367179,
+      "sections": [
+        {
+          "bottom": 0.0,
+          "top": 6.4,
+          "area_m2": 1356.796837797893,
+          "bodies": 1
+        },
+        {
+          "bottom": 6.4,
+          "top": 28.8,
+          "area_m2": 881.1492764180928,
+          "bodies": 1
+        }
+      ]
+    }
+  },
+  "dexter": {
+    "volume_check": null,
+    "fit_source": "USGS WA_KingCo_1_2021 / swath 537 / ground 16.80",
+    "train_cells": 1783,
+    "validation": {
+      "cells": 2746,
+      "median_agl": 54.31000000000006,
+      "before": {
+        "column_iou": 0.8446669703836299,
+        "median_m": 51.8,
+        "mae_m": 7.988845593590732,
+        "relative_bias_pct": -11.446576349387179
+      },
+      "after": {
+        "column_iou": 0.8446669703836299,
+        "median_m": 51.8,
+        "mae_m": 7.988845593590732,
+        "relative_bias_pct": -11.446576349387179
+      }
+    },
+    "reference_columns_estimate_m3": 140887.2826227157,
+    "bands": {
+      "7.4": {
+        "cells": 448,
+        "median_agl": 18.90250000000009,
+        "before": {
+          "column_iou": 0.2713922359488286,
+          "median_m": 7.4,
+          "mae_m": 19.86680803571434,
+          "relative_bias_pct": -72.86077640511715
+        },
+        "after": {
+          "column_iou": 0.2713922359488286,
+          "median_m": 7.4,
+          "mae_m": 19.86680803571434,
+          "relative_bias_pct": -72.86077640511715
+        }
+      },
+      "51.8": {
+        "cells": 2298,
+        "median_agl": 54.710000000000036,
+        "before": {
+          "column_iou": 0.8989474271669122,
+          "median_m": 51.8,
+          "mae_m": 5.673211488250707,
+          "relative_bias_pct": -5.490257913643984
+        },
+        "after": {
+          "column_iou": 0.8989474271669122,
+          "median_m": 51.8,
+          "mae_m": 5.673211488250707,
+          "relative_bias_pct": -5.490257913643984
+        }
+      }
+    },
+    "before": {
+      "id": 110176007,
+      "source": "osm_heights",
+      "parts": 4,
+      "height_m": 51.8,
+      "module_estimate_m": 3.7,
+      "footprint_source": "osm",
+      "osm_height_m": null,
+      "height_definition": "osm_envelope",
+      "roof_observation": null,
+      "tip_m": null,
+      "crown": "unknown",
+      "shared_part_colour": null,
+      "part_heights": [
+        {
+          "id": 490748356,
+          "origin": "metric_unknown",
+          "height_m": 7.4
+        },
+        {
+          "id": 490748357,
+          "origin": "metric_unknown",
+          "height_m": 7.4
+        },
+        {
+          "id": 490748358,
+          "origin": "metric_unknown",
+          "height_m": 7.4
+        },
+        {
+          "id": 490748359,
+          "origin": "metric_unknown",
+          "height_m": 51.8
+        }
+      ],
+      "estimated_guardrail": false,
+      "part_finishes": 0,
+      "volume_m3": 125210.46678803727,
+      "sections": [
+        {
+          "bottom": 0.0,
+          "top": 7.4,
+          "area_m2": 2800.064458826068,
+          "bodies": 1
+        },
+        {
+          "bottom": 7.4,
+          "top": 51.8,
+          "area_m2": 2353.378148484783,
+          "bodies": 1
+        }
+      ]
+    },
+    "after": {
+      "id": 110176007,
+      "source": "osm_heights",
+      "parts": 4,
+      "height_m": 51.8,
+      "module_estimate_m": 3.7,
+      "footprint_source": "osm",
+      "osm_height_m": null,
+      "height_definition": "osm_envelope",
+      "roof_observation": null,
+      "tip_m": null,
+      "crown": "unknown",
+      "shared_part_colour": null,
+      "part_heights": [
+        {
+          "id": 490748356,
+          "origin": "metric_unknown",
+          "height_m": 7.4
+        },
+        {
+          "id": 490748357,
+          "origin": "metric_unknown",
+          "height_m": 7.4
+        },
+        {
+          "id": 490748358,
+          "origin": "metric_unknown",
+          "height_m": 7.4
+        },
+        {
+          "id": 490748359,
+          "origin": "metric_unknown",
+          "height_m": 51.8
+        }
+      ],
+      "estimated_guardrail": false,
+      "part_finishes": 0,
+      "volume_m3": 125210.46678803727,
+      "sections": [
+        {
+          "bottom": 0.0,
+          "top": 7.4,
+          "area_m2": 2800.064458826068,
+          "bodies": 1
+        },
+        {
+          "bottom": 7.4,
+          "top": 51.8,
+          "area_m2": 2353.378148484783,
+          "bodies": 1
+        }
+      ]
+    }
+  },
+  "cyrene": {
+    "volume_check": null,
+    "fit_source": "USGS WA_KingCo_1_2021 / swath 537 / ground 5.02",
+    "train_cells": 1418,
+    "validation": {
+      "cells": 1392,
+      "median_agl": 48.360000000000014,
+      "before": {
+        "column_iou": 0.9128539230896494,
+        "median_m": 51.2,
+        "mae_m": 3.4983800287356352,
+        "relative_bias_pct": 2.587497072983119
+      },
+      "after": {
+        "column_iou": 0.9128539230896494,
+        "median_m": 51.2,
+        "mae_m": 3.4983800287356352,
+        "relative_bias_pct": 2.587497072983119
+      }
+    },
+    "reference_columns_estimate_m3": 57110.56691572772,
+    "bands": {
+      "9.6": {
+        "cells": 2,
+        "median_agl": 25.74000000000001,
+        "before": {
+          "column_iou": 0.20717335610589296,
+          "median_m": 9.600000000000001,
+          "mae_m": 23.20999999999998,
+          "relative_bias_pct": -62.70396270396271
+        },
+        "after": {
+          "column_iou": 0.20717335610589296,
+          "median_m": 9.600000000000001,
+          "mae_m": 23.20999999999998,
+          "relative_bias_pct": -62.70396270396271
+        }
+      },
+      "16.0": {
+        "cells": 519,
+        "median_agl": 17.590000000000032,
+        "before": {
+          "column_iou": 0.844750322877028,
+          "median_m": 16.0,
+          "mae_m": 2.93340077071294,
+          "relative_bias_pct": -15.14664129785597
+        },
+        "after": {
+          "column_iou": 0.844750322877028,
+          "median_m": 16.0,
+          "mae_m": 2.93340077071294,
+          "relative_bias_pct": -15.14664129785597
+        }
+      },
+      "51.2": {
+        "cells": 493,
+        "median_agl": 48.47000000000003,
+        "before": {
+          "column_iou": 0.9136644305744037,
+          "median_m": 51.2,
+          "mae_m": 4.4572515212981685,
+          "relative_bias_pct": 7.570107377908256
+        },
+        "after": {
+          "column_iou": 0.9136644305744037,
+          "median_m": 51.2,
+          "mae_m": 4.4572515212981685,
+          "relative_bias_pct": 7.570107377908256
+        }
+      },
+      "54.4": {
+        "cells": 378,
+        "median_agl": 52.58250000000004,
+        "before": {
+          "column_iou": 0.9463378754279497,
+          "median_m": 54.400000000000006,
+          "mae_m": 2.919219576719555,
+          "relative_bias_pct": 5.6705037350199845
+        },
+        "after": {
+          "column_iou": 0.9463378754279497,
+          "median_m": 54.400000000000006,
+          "mae_m": 2.919219576719555,
+          "relative_bias_pct": 5.6705037350199845
+        }
+      }
+    },
+    "before": {
+      "id": 189460316,
+      "source": "osm_levels_estimated",
+      "parts": 4,
+      "height_m": 54.400000000000006,
+      "module_estimate_m": 3.2,
+      "footprint_source": "osm",
+      "osm_height_m": null,
+      "height_definition": "osm_envelope",
+      "roof_observation": null,
+      "tip_m": null,
+      "crown": "unknown",
+      "shared_part_colour": null,
+      "part_heights": [
+        {
+          "id": 492488650,
+          "origin": "levels_estimate",
+          "height_m": 54.400000000000006
+        },
+        {
+          "id": 492488651,
+          "origin": "levels_estimate",
+          "height_m": 9.600000000000001
+        },
+        {
+          "id": 492488652,
+          "origin": "levels_estimate",
+          "height_m": 16.0
+        },
+        {
+          "id": 492488653,
+          "origin": "levels_estimate",
+          "height_m": 51.2
+        }
+      ],
+      "estimated_guardrail": false,
+      "part_finishes": 0,
+      "volume_m3": 56615.03267466105,
+      "sections": [
+        {
+          "bottom": 0.0,
+          "top": 9.600000000000001,
+          "area_m2": 1506.7047594395958,
+          "bodies": 1
+        },
+        {
+          "bottom": 9.600000000000001,
+          "top": 16.0,
+          "area_m2": 1423.2409451019396,
+          "bodies": 1
+        },
+        {
+          "bottom": 16.0,
+          "top": 51.2,
+          "area_m2": 904.0740046347975,
+          "bodies": 1
+        },
+        {
+          "bottom": 51.2,
+          "top": 54.400000000000006,
+          "area_m2": 380.78749132613905,
+          "bodies": 1
+        }
+      ]
+    },
+    "after": {
+      "id": 189460316,
+      "source": "osm_levels_estimated",
+      "parts": 4,
+      "height_m": 54.400000000000006,
+      "module_estimate_m": 3.2,
+      "footprint_source": "osm",
+      "osm_height_m": null,
+      "height_definition": "osm_envelope",
+      "roof_observation": null,
+      "tip_m": null,
+      "crown": "unknown",
+      "shared_part_colour": null,
+      "part_heights": [
+        {
+          "id": 492488650,
+          "origin": "levels_estimate",
+          "height_m": 54.400000000000006
+        },
+        {
+          "id": 492488651,
+          "origin": "levels_estimate",
+          "height_m": 9.600000000000001
+        },
+        {
+          "id": 492488652,
+          "origin": "levels_estimate",
+          "height_m": 16.0
+        },
+        {
+          "id": 492488653,
+          "origin": "levels_estimate",
+          "height_m": 51.2
+        }
+      ],
+      "estimated_guardrail": false,
+      "part_finishes": 0,
+      "volume_m3": 56615.03267466105,
+      "sections": [
+        {
+          "bottom": 0.0,
+          "top": 9.600000000000001,
+          "area_m2": 1506.7047594395958,
+          "bodies": 1
+        },
+        {
+          "bottom": 9.600000000000001,
+          "top": 16.0,
+          "area_m2": 1423.2409451019396,
+          "bodies": 1
+        },
+        {
+          "bottom": 16.0,
+          "top": 51.2,
+          "area_m2": 904.0740046347975,
+          "bodies": 1
+        },
+        {
+          "bottom": 51.2,
+          "top": 54.400000000000006,
+          "area_m2": 380.78749132613905,
+          "bodies": 1
+        }
+      ]
+    }
+  },
+  "park": {
+    "volume_check": null,
+    "fit_source": "USGS WA_KingCo_1_2021 / swath 537 / ground 56.38",
+    "train_cells": 1675,
+    "validation": {
+      "cells": 1715,
+      "median_agl": 81.35000000000002,
+      "before": {
+        "column_iou": 0.8082440083323186,
+        "median_m": 67.2,
+        "mae_m": 14.52871137026241,
+        "relative_bias_pct": -18.14425851553965
+      },
+      "after": {
+        "column_iou": 0.971887581731888,
+        "median_m": 81.37,
+        "mae_m": 2.1400291545189414,
+        "relative_bias_pct": -0.7513143473316732
+      }
+    },
+    "reference_columns_estimate_m3": 130731.875825501,
+    "bands": {
+      "3.2": {
+        "cells": 158,
+        "median_agl": 10.51000000000002,
+        "before": {
+          "column_iou": 0.2155989416207016,
+          "median_m": 3.2,
+          "mae_m": 11.642373417721542,
+          "relative_bias_pct": -78.44010583792983
+        },
+        "after": {
+          "column_iou": 0.2155989416207016,
+          "median_m": 3.2,
+          "mae_m": 11.642373417721542,
+          "relative_bias_pct": -78.44010583792983
+        }
+      },
+      "67.2": {
+        "cells": 1362,
+        "median_agl": 81.35000000000002,
+        "before": {
+          "column_iou": 0.8196755108431568,
+          "median_m": 67.2,
+          "mae_m": 14.66463289280472,
+          "relative_bias_pct": -16.813692788418738
+        },
+        "after": {
+          "column_iou": 0.9842627684079466,
+          "median_m": 81.37,
+          "mae_m": 1.2860352422907315,
+          "relative_bias_pct": 0.7272294316423743
+        }
+      },
+      "70.4": {
+        "cells": 195,
+        "median_agl": 86.65499999999997,
+        "before": {
+          "column_iou": 0.8155886267924546,
+          "median_m": 70.4,
+          "mae_m": 15.918025641025643,
+          "relative_bias_pct": -18.44113732075453
+        },
+        "after": {
+          "column_iou": 0.9953226305419358,
+          "median_m": 86.67,
+          "mae_m": 0.40551282051284154,
+          "relative_bias_pct": 0.4077646080994972
+        }
+      }
+    },
+    "before": {
+      "id": 232079312,
+      "source": "osm_levels_estimated",
+      "parts": 3,
+      "height_m": 70.4,
+      "module_estimate_m": 3.2,
+      "footprint_source": "osm",
+      "osm_height_m": null,
+      "height_definition": "osm_envelope",
+      "roof_observation": null,
+      "tip_m": null,
+      "crown": "unknown",
+      "shared_part_colour": null,
+      "part_heights": [
+        {
+          "id": 456870611,
+          "origin": "levels_estimate",
+          "height_m": 70.4
+        },
+        {
+          "id": 1300136440,
+          "origin": "levels_estimate",
+          "height_m": 3.2
+        },
+        {
+          "id": 1300136441,
+          "origin": "levels_estimate",
+          "height_m": 67.2
+        }
+      ],
+      "estimated_guardrail": false,
+      "part_finishes": 0,
+      "volume_m3": 107149.81033435371,
+      "sections": [
+        {
+          "bottom": 0.0,
+          "top": 3.2,
+          "area_m2": 1735.293271340767,
+          "bodies": 1
+        },
+        {
+          "bottom": 3.2,
+          "top": 67.2,
+          "area_m2": 1577.699812819742,
+          "bodies": 1
+        },
+        {
+          "bottom": 67.2,
+          "top": 70.4,
+          "area_m2": 195.0262017499271,
+          "bodies": 1
+        }
+      ]
+    },
+    "after": {
+      "id": 232079312,
+      "source": "osm_levels_estimated",
+      "parts": 3,
+      "height_m": 86.67,
+      "module_estimate_m": 3.9395454545454545,
+      "footprint_source": "osm",
+      "osm_height_m": null,
+      "height_definition": "roof_agl",
+      "roof_observation": {
+        "source": "USGS WA_KingCo_1_2021 / swath 537 / ground 56.38",
+        "boundary_estimates": [],
+        "parts": [
+          {
+            "origin": "levels_estimate",
+            "original_m": 70.4,
+            "reading_m": 86.67,
+            "roof_m": 86.67,
+            "bottom_m": 81.37
+          },
+          {
+            "origin": "levels_estimate",
+            "original_m": 3.2,
+            "reading_m": null,
+            "roof_m": 3.2,
+            "bottom_m": 0.0
+          },
+          {
+            "origin": "levels_estimate",
+            "original_m": 67.2,
+            "reading_m": 81.37,
+            "roof_m": 81.37,
+            "bottom_m": 0.0
+          }
+        ],
+        "interpolated": 0,
+        "matched_parts": 2,
+        "upper_verified": true,
+        "roof_agl_m": 86.67
+      },
+      "tip_m": null,
+      "crown": "unknown",
+      "shared_part_colour": null,
+      "part_heights": [
+        {
+          "id": 456870611,
+          "origin": "levels_estimate",
+          "height_m": 70.4
+        },
+        {
+          "id": 1300136440,
+          "origin": "levels_estimate",
+          "height_m": 3.2
+        },
+        {
+          "id": 1300136441,
+          "origin": "levels_estimate",
+          "height_m": 67.2
+        }
+      ],
+      "estimated_guardrail": false,
+      "part_finishes": 0,
+      "volume_m3": 129915.37170568429,
+      "sections": [
+        {
+          "bottom": 0.0,
+          "top": 3.2,
+          "area_m2": 1735.293271340767,
+          "bodies": 1
+        },
+        {
+          "bottom": 3.2,
+          "top": 81.37,
+          "area_m2": 1577.699812819742,
+          "bodies": 1
+        },
+        {
+          "bottom": 81.37,
+          "top": 86.67,
+          "area_m2": 195.0262017499271,
+          "bodies": 1
+        }
+      ]
+    }
+  },
+  "mstreet": {
+    "volume_check": null,
+    "fit_source": "USGS WA_KingCo_1_2021 / swath 538 / ground 79.42",
+    "train_cells": 2131,
+    "validation": {
+      "cells": 1997,
+      "median_agl": 49.010000000000105,
+      "before": {
+        "column_iou": 0.9018804643968864,
+        "median_m": 51.0,
+        "mae_m": 4.555350525788668,
+        "relative_bias_pct": 5.6439478823189235
+      },
+      "after": {
+        "column_iou": 0.9018804643968864,
+        "median_m": 51.0,
+        "mae_m": 4.555350525788668,
+        "relative_bias_pct": 5.6439478823189235
+      }
+    },
+    "reference_columns_estimate_m3": 100736.29566701855,
+    "bands": {
+      "9.0": {
+        "cells": 15,
+        "median_agl": 6.175000000000068,
+        "before": {
+          "column_iou": 0.7261584242596064,
+          "median_m": 9.0,
+          "mae_m": 2.576666666666612,
+          "relative_bias_pct": 24.275062137529904
+        },
+        "after": {
+          "column_iou": 0.7261584242596064,
+          "median_m": 9.0,
+          "mae_m": 2.576666666666612,
+          "relative_bias_pct": 24.275062137529904
+        }
+      },
+      "30.0": {
+        "cells": 499,
+        "median_agl": 26.235000000000014,
+        "before": {
+          "column_iou": 0.6717027007356964,
+          "median_m": 30.0,
+          "mae_m": 10.53137274549095,
+          "relative_bias_pct": 26.977879808693157
+        },
+        "after": {
+          "column_iou": 0.6717027007356964,
+          "median_m": 30.0,
+          "mae_m": 10.53137274549095,
+          "relative_bias_pct": 26.977879808693157
+        }
+      },
+      "48.0": {
+        "cells": 51,
+        "median_agl": 45.67000000000007,
+        "before": {
+          "column_iou": 0.848950241550787,
+          "median_m": 48.0,
+          "mae_m": 7.310882352941148,
+          "relative_bias_pct": 15.690254466574672
+        },
+        "after": {
+          "column_iou": 0.848950241550787,
+          "median_m": 48.0,
+          "mae_m": 7.310882352941148,
+          "relative_bias_pct": 15.690254466574672
+        }
+      },
+      "51.0": {
+        "cells": 1432,
+        "median_agl": 49.607500000000016,
+        "before": {
+          "column_iou": 0.9537042222936903,
+          "median_m": 51.0,
+          "mae_m": 2.395513268156417,
+          "relative_bias_pct": 1.8130323107069795
+        },
+        "after": {
+          "column_iou": 0.9537042222936903,
+          "median_m": 51.0,
+          "mae_m": 2.395513268156417,
+          "relative_bias_pct": 1.8130323107069795
+        }
+      }
+    },
+    "before": {
+      "id": 236754266,
+      "source": "osm_heights",
+      "parts": 5,
+      "height_m": 51.0,
+      "module_estimate_m": 3.0,
+      "footprint_source": "osm",
+      "osm_height_m": null,
+      "height_definition": "osm_envelope",
+      "roof_observation": null,
+      "tip_m": null,
+      "crown": "unknown",
+      "shared_part_colour": null,
+      "part_heights": [
+        {
+          "id": 660639285,
+          "origin": "metric_unknown",
+          "height_m": 9.0
+        },
+        {
+          "id": 660639286,
+          "origin": "metric_unknown",
+          "height_m": 51.0
+        },
+        {
+          "id": 660639287,
+          "origin": "metric_unknown",
+          "height_m": 48.0
+        },
+        {
+          "id": 660639288,
+          "origin": "metric_unknown",
+          "height_m": 30.0
+        },
+        {
+          "id": 660642710,
+          "origin": "metric_unknown",
+          "height_m": 12.0
+        }
+      ],
+      "estimated_guardrail": false,
+      "part_finishes": 0,
+      "volume_m3": 99824.7502452651,
+      "sections": [
+        {
+          "bottom": 0.0,
+          "top": 9.0,
+          "area_m2": 2346.131633129198,
+          "bodies": 1
+        },
+        {
+          "bottom": 9.0,
+          "top": 12.0,
+          "area_m2": 2318.6104482655605,
+          "bodies": 1
+        },
+        {
+          "bottom": 12.0,
+          "top": 30.0,
+          "area_m2": 2197.5980836822023,
+          "bodies": 1
+        },
+        {
+          "bottom": 30.0,
+          "top": 48.0,
+          "area_m2": 1540.41203498646,
+          "bodies": 1
+        },
+        {
+          "bottom": 48.0,
+          "top": 51.0,
+          "area_m2": 1489.8506887565695,
+          "bodies": 1
+        }
+      ]
+    },
+    "after": {
+      "id": 236754266,
+      "source": "osm_heights",
+      "parts": 5,
+      "height_m": 51.0,
+      "module_estimate_m": 3.0,
+      "footprint_source": "osm",
+      "osm_height_m": null,
+      "height_definition": "osm_envelope",
+      "roof_observation": null,
+      "tip_m": null,
+      "crown": "unknown",
+      "shared_part_colour": null,
+      "part_heights": [
+        {
+          "id": 660639285,
+          "origin": "metric_unknown",
+          "height_m": 9.0
+        },
+        {
+          "id": 660639286,
+          "origin": "metric_unknown",
+          "height_m": 51.0
+        },
+        {
+          "id": 660639287,
+          "origin": "metric_unknown",
+          "height_m": 48.0
+        },
+        {
+          "id": 660639288,
+          "origin": "metric_unknown",
+          "height_m": 30.0
+        },
+        {
+          "id": 660642710,
+          "origin": "metric_unknown",
+          "height_m": 12.0
+        }
+      ],
+      "estimated_guardrail": false,
+      "part_finishes": 0,
+      "volume_m3": 99824.7502452651,
+      "sections": [
+        {
+          "bottom": 0.0,
+          "top": 9.0,
+          "area_m2": 2346.131633129198,
+          "bodies": 1
+        },
+        {
+          "bottom": 9.0,
+          "top": 12.0,
+          "area_m2": 2318.6104482655605,
+          "bodies": 1
+        },
+        {
+          "bottom": 12.0,
+          "top": 30.0,
+          "area_m2": 2197.5980836822023,
+          "bodies": 1
+        },
+        {
+          "bottom": 30.0,
+          "top": 48.0,
+          "area_m2": 1540.41203498646,
+          "bodies": 1
+        },
+        {
+          "bottom": 48.0,
+          "top": 51.0,
+          "area_m2": 1489.8506887565695,
+          "bodies": 1
+        }
+      ]
+    }
+  },
+  "columbia": {
+    "volume_check": null,
+    "fit_source": "USGS WA_KingCo_1_2021 / swath 538 / ground 80.25",
+    "train_cells": 1297,
+    "validation": {
+      "cells": 1271,
+      "median_agl": 15.590000000000032,
+      "before": {
+        "column_iou": 0.20902740982310383,
+        "median_m": 91.44,
+        "mae_m": 55.28448465774979,
+        "relative_bias_pct": 349.64727412110176
+      },
+      "after": {
+        "column_iou": 0.20902740982310383,
+        "median_m": 91.44,
+        "mae_m": 55.28448465774979,
+        "relative_bias_pct": 349.64727412110176
+      }
+    },
+    "reference_columns_estimate_m3": 20535.916547743655,
+    "bands": {
+      "4.57": {
+        "cells": 303,
+        "median_agl": 5.32000000000005,
+        "before": {
+          "column_iou": 0.5853492941870251,
+          "median_m": 4.57,
+          "mae_m": 3.1443729372937392,
+          "relative_bias_pct": -38.67415426791067
+        },
+        "after": {
+          "column_iou": 0.5853492941870251,
+          "median_m": 4.57,
+          "mae_m": 3.1443729372937392,
+          "relative_bias_pct": -38.67415426791067
+        }
+      },
+      "14.63": {
+        "cells": 96,
+        "median_agl": 15.300000000000068,
+        "before": {
+          "column_iou": 0.8772098300485623,
+          "median_m": 14.63,
+          "mae_m": 1.87135416666667,
+          "relative_bias_pct": 4.655737704917893
+        },
+        "after": {
+          "column_iou": 0.8772098300485623,
+          "median_m": 14.63,
+          "mae_m": 1.87135416666667,
+          "relative_bias_pct": 4.655737704917893
+        }
+      },
+      "91.44": {
+        "cells": 434,
+        "median_agl": 15.620000000000005,
+        "before": {
+          "column_iou": 0.20959728824219565,
+          "median_m": 91.44,
+          "mae_m": 72.27442396313363,
+          "relative_bias_pct": 377.1054093240325
+        },
+        "after": {
+          "column_iou": 0.20959728824219565,
+          "median_m": 91.44,
+          "mae_m": 72.27442396313363,
+          "relative_bias_pct": 377.1054093240325
+        }
+      },
+      "103.63": {
+        "cells": 438,
+        "median_agl": 15.642500000000013,
+        "before": {
+          "column_iou": 0.1679415086250391,
+          "median_m": 103.63,
+          "mae_m": 86.2262214611872,
+          "relative_bias_pct": 495.44540726538753
+        },
+        "after": {
+          "column_iou": 0.1679415086250391,
+          "median_m": 103.63,
+          "mae_m": 86.2262214611872,
+          "relative_bias_pct": 495.44540726538753
+        }
+      }
+    },
+    "before": {
+      "id": 1034704532,
+      "source": "osm_heights",
+      "parts": 4,
+      "height_m": 103.63,
+      "module_estimate_m": 3.2,
+      "footprint_source": "osm",
+      "osm_height_m": null,
+      "height_definition": "osm_envelope",
+      "roof_observation": null,
+      "tip_m": null,
+      "crown": "unknown",
+      "shared_part_colour": null,
+      "part_heights": [
+        {
+          "id": 1034704533,
+          "origin": "metric_unknown",
+          "height_m": 103.63
+        },
+        {
+          "id": 1034704534,
+          "origin": "metric_unknown",
+          "height_m": 14.63
+        },
+        {
+          "id": 1034704535,
+          "origin": "metric_unknown",
+          "height_m": 4.57
+        },
+        {
+          "id": 1034704536,
+          "origin": "metric_unknown",
+          "height_m": 91.44
+        }
+      ],
+      "estimated_guardrail": false,
+      "part_finishes": 0,
+      "volume_m3": 90013.47050480364,
+      "sections": [
+        {
+          "bottom": 0.0,
+          "top": 4.57,
+          "area_m2": 1303.9771743847691,
+          "bodies": 1
+        },
+        {
+          "bottom": 4.57,
+          "top": 14.63,
+          "area_m2": 966.1075928492314,
+          "bodies": 1
+        },
+        {
+          "bottom": 14.63,
+          "top": 91.44,
+          "area_m2": 896.4762266603583,
+          "bodies": 1
+        },
+        {
+          "bottom": 91.44,
+          "top": 103.63,
+          "area_m2": 449.295608205074,
+          "bodies": 1
+        }
+      ]
+    },
+    "after": {
+      "id": 1034704532,
+      "source": "osm_heights",
+      "parts": 4,
+      "height_m": 103.63,
+      "module_estimate_m": 3.2,
+      "footprint_source": "osm",
+      "osm_height_m": null,
+      "height_definition": "osm_envelope",
+      "roof_observation": null,
+      "tip_m": null,
+      "crown": "unknown",
+      "shared_part_colour": null,
+      "part_heights": [
+        {
+          "id": 1034704533,
+          "origin": "metric_unknown",
+          "height_m": 103.63
+        },
+        {
+          "id": 1034704534,
+          "origin": "metric_unknown",
+          "height_m": 14.63
+        },
+        {
+          "id": 1034704535,
+          "origin": "metric_unknown",
+          "height_m": 4.57
+        },
+        {
+          "id": 1034704536,
+          "origin": "metric_unknown",
+          "height_m": 91.44
+        }
+      ],
+      "estimated_guardrail": false,
+      "part_finishes": 0,
+      "volume_m3": 90013.47050480364,
+      "sections": [
+        {
+          "bottom": 0.0,
+          "top": 4.57,
+          "area_m2": 1303.9771743847691,
+          "bodies": 1
+        },
+        {
+          "bottom": 4.57,
+          "top": 14.63,
+          "area_m2": 966.1075928492314,
+          "bodies": 1
+        },
+        {
+          "bottom": 14.63,
+          "top": 91.44,
+          "area_m2": 896.4762266603583,
+          "bodies": 1
+        },
+        {
+          "bottom": 91.44,
+          "top": 103.63,
+          "area_m2": 449.295608205074,
+          "bodies": 1
+        }
+      ]
+    }
+  },
+  "interchem": {
+    "volume_check": null,
+    "fit_source": "USGS NY_NewYorkCity EPT / local classified ground",
+    "train_cells": 1150,
+    "validation": {
+      "cells": 1145,
+      "median_agl": 164.57999999999998,
+      "before": {
+        "column_iou": 0.9463678582323489,
+        "median_m": 168.0,
+        "mae_m": 7.294956331877728,
+        "relative_bias_pct": 2.9150161892907436
+      },
+      "after": {
+        "column_iou": 0.9493222919093393,
+        "median_m": 167.07,
+        "mae_m": 6.864921397379912,
+        "relative_bias_pct": 2.3922878067273854
+      }
+    },
+    "reference_columns_estimate_m3": 367798.48139610986,
+    "bands": {
+      "6.0": {
+        "cells": 157,
+        "median_agl": 6.330000000000002,
+        "before": {
+          "column_iou": 0.5155372642593666,
+          "median_m": 6.0,
+          "mae_m": 5.638343949044587,
+          "relative_bias_pct": -48.44627357406333
+        },
+        "after": {
+          "column_iou": 0.5369367103831708,
+          "median_m": 6.31,
+          "mae_m": 5.39515923566879,
+          "relative_bias_pct": -46.13894331279211
+        }
+      },
+      "40.0": {
+        "cells": 103,
+        "median_agl": 39.88,
+        "before": {
+          "column_iou": 0.6603674498594905,
+          "median_m": 40.0,
+          "mae_m": 16.450679611650482,
+          "relative_bias_pct": -1.0457447268430289
+        },
+        "after": {
+          "column_iou": 0.6603674498594905,
+          "median_m": 40.0,
+          "mae_m": 16.450679611650482,
+          "relative_bias_pct": -1.0457447268430289
+        }
+      },
+      "168.0": {
+        "cells": 885,
+        "median_agl": 167.07,
+        "before": {
+          "column_iou": 0.9612349062275242,
+          "median_m": 168.0,
+          "mae_m": 6.523259887005648,
+          "relative_bias_pct": 3.6844847933083456
+        },
+        "after": {
+          "column_iou": 0.964131018260634,
+          "median_m": 167.07,
+          "mae_m": 6.010028248587569,
+          "relative_bias_pct": 3.110517109631099
+        }
+      }
+    },
+    "before": {
+      "id": 42496352,
+      "source": "osm_heights",
+      "parts": 4,
+      "height_m": 168.0,
+      "module_estimate_m": 3.7333333333333334,
+      "footprint_source": "osm",
+      "osm_height_m": null,
+      "height_definition": "osm_envelope",
+      "roof_observation": null,
+      "tip_m": null,
+      "crown": "unknown",
+      "shared_part_colour": "#9A9484",
+      "part_heights": [
+        {
+          "id": 162003410,
+          "origin": "metric_unknown",
+          "height_m": 168.0
+        },
+        {
+          "id": 162003412,
+          "origin": "metric_unknown",
+          "height_m": 40.0
+        },
+        {
+          "id": 281836497,
+          "origin": "metric_unknown",
+          "height_m": 6.0
+        },
+        {
+          "id": 281836498,
+          "origin": "metric_unknown",
+          "height_m": 6.0
+        }
+      ],
+      "estimated_guardrail": false,
+      "part_finishes": 4,
+      "volume_m3": 319542.17236960353,
+      "sections": [
+        {
+          "bottom": 0.0,
+          "top": 6.0,
+          "area_m2": 2819.042599552002,
+          "bodies": 1
+        },
+        {
+          "bottom": 6.0,
+          "top": 40.0,
+          "area_m2": 2145.191501372535,
+          "bodies": 1
+        },
+        {
+          "bottom": 40.0,
+          "top": 168.0,
+          "area_m2": 1794.4641072314478,
+          "bodies": 1
+        }
+      ]
+    },
+    "after": {
+      "id": 42496352,
+      "source": "osm_heights",
+      "parts": 4,
+      "height_m": 167.07,
+      "module_estimate_m": 3.7126666666666663,
+      "footprint_source": "osm",
+      "osm_height_m": null,
+      "height_definition": "roof_agl",
+      "roof_observation": {
+        "source": "USGS NY_NewYorkCity EPT / local classified ground",
+        "boundary_estimates": [],
+        "parts": [
+          {
+            "origin": "metric_unknown",
+            "original_m": 168.0,
+            "reading_m": 167.07,
+            "roof_m": 167.07,
+            "bottom_m": 0.0
+          },
+          {
+            "origin": "metric_unknown",
+            "original_m": 40.0,
+            "reading_m": null,
+            "roof_m": 40.0,
+            "bottom_m": 0.0
+          },
+          {
+            "origin": "metric_unknown",
+            "original_m": 6.0,
+            "reading_m": 6.31,
+            "roof_m": 6.31,
+            "bottom_m": 0.0
+          },
+          {
+            "origin": "metric_unknown",
+            "original_m": 6.0,
+            "reading_m": null,
+            "roof_m": 6.0,
+            "bottom_m": 0.0
+          }
+        ],
+        "interpolated": 0,
+        "matched_parts": 2,
+        "upper_verified": true,
+        "roof_agl_m": 167.07
+      },
+      "tip_m": null,
+      "crown": "unknown",
+      "shared_part_colour": "#9A9484",
+      "part_heights": [
+        {
+          "id": 162003410,
+          "origin": "metric_unknown",
+          "height_m": 168.0
+        },
+        {
+          "id": 162003412,
+          "origin": "metric_unknown",
+          "height_m": 40.0
+        },
+        {
+          "id": 281836497,
+          "origin": "metric_unknown",
+          "height_m": 6.0
+        },
+        {
+          "id": 281836498,
+          "origin": "metric_unknown",
+          "height_m": 6.0
+        }
+      ],
+      "estimated_guardrail": false,
+      "part_finishes": 4,
+      "volume_m3": 317962.44399500743,
+      "sections": [
+        {
+          "bottom": 0.0,
+          "top": 6.0,
+          "area_m2": 2819.042599552002,
+          "bodies": 1
+        },
+        {
+          "bottom": 6.0,
+          "top": 6.31,
+          "area_m2": 2432.6858404988166,
+          "bodies": 1
+        },
+        {
+          "bottom": 6.31,
+          "top": 40.0,
+          "area_m2": 2145.191501372535,
+          "bodies": 1
+        },
+        {
+          "bottom": 40.0,
+          "top": 167.07,
+          "area_m2": 1794.4641072314478,
+          "bodies": 1
+        }
+      ]
+    }
+  },
+  "salesforce": {
+    "volume_check": null,
+    "fit_source": "USGS NY_NewYorkCity EPT / local classified ground",
+    "train_cells": 1252,
+    "validation": {
+      "cells": 1233,
+      "median_agl": 190.46499999999997,
+      "before": {
+        "column_iou": 0.9484140764292669,
+        "median_m": 192.0,
+        "mae_m": 9.731731549067312,
+        "relative_bias_pct": -0.771886312906225
+      },
+      "after": {
+        "column_iou": 0.9484140764292669,
+        "median_m": 192.0,
+        "mae_m": 9.731731549067312,
+        "relative_bias_pct": -0.771886312906225
+      }
+    },
+    "reference_columns_estimate_m3": 510351.04494347534,
+    "bands": {
+      "12.0": {
+        "cells": 32,
+        "median_agl": 193.1925,
+        "before": {
+          "column_iou": 0.08749026501125574,
+          "median_m": 12.0,
+          "mae_m": 110.395,
+          "relative_bias_pct": -89.96353942055121
+        },
+        "after": {
+          "column_iou": 0.08749026501125574,
+          "median_m": 12.0,
+          "mae_m": 110.395,
+          "relative_bias_pct": -89.96353942055121
+        }
+      },
+      "181.0": {
+        "cells": 477,
+        "median_agl": 184.745,
+        "before": {
+          "column_iou": 0.9640706388619305,
+          "median_m": 181.0,
+          "mae_m": 6.650230607966449,
+          "relative_bias_pct": -0.8400633846274662
+        },
+        "after": {
+          "column_iou": 0.9640706388619305,
+          "median_m": 181.0,
+          "mae_m": 6.650230607966449,
+          "relative_bias_pct": -0.8400633846274662
+        }
+      },
+      "192.0": {
+        "cells": 724,
+        "median_agl": 192.2375,
+        "before": {
+          "column_iou": 0.9623028879301921,
+          "median_m": 192.0,
+          "mae_m": 7.312741712707183,
+          "relative_bias_pct": 1.7699298073155887
+        },
+        "after": {
+          "column_iou": 0.9623028879301921,
+          "median_m": 192.0,
+          "mae_m": 7.312741712707183,
+          "relative_bias_pct": 1.7699298073155887
+        }
+      }
+    },
+    "before": {
+      "id": 86216914,
+      "source": "osm_heights",
+      "parts": 4,
+      "height_m": 192.0,
+      "module_estimate_m": 4.682926829268292,
+      "footprint_source": "osm",
+      "osm_height_m": 192.0,
+      "height_definition": "osm_envelope",
+      "roof_observation": null,
+      "tip_m": null,
+      "crown": "unknown",
+      "shared_part_colour": "#84B99F",
+      "part_heights": [
+        {
+          "id": 137892996,
+          "origin": "metric_unknown",
+          "height_m": 192.0
+        },
+        {
+          "id": 137892997,
+          "origin": "metric_unknown",
+          "height_m": 181.0
+        },
+        {
+          "id": 259068328,
+          "origin": "metric_unknown",
+          "height_m": 12.0
+        },
+        {
+          "id": 259068330,
+          "origin": "metric_unknown",
+          "height_m": 12.0
+        }
+      ],
+      "estimated_guardrail": false,
+      "part_finishes": 4,
+      "volume_m3": 481074.3703141806,
+      "sections": [
+        {
+          "bottom": 0.0,
+          "top": 12.0,
+          "area_m2": 2766.173795539661,
+          "bodies": 1
+        },
+        {
+          "bottom": 12.0,
+          "top": 181.0,
+          "area_m2": 2551.5283024448427,
+          "bodies": 1
+        },
+        {
+          "bottom": 181.0,
+          "top": 192.0,
+          "area_m2": 1515.6365140478474,
+          "bodies": 1
+        }
+      ]
+    },
+    "after": {
+      "id": 86216914,
+      "source": "osm_heights",
+      "parts": 4,
+      "height_m": 192.0,
+      "module_estimate_m": 4.682926829268292,
+      "footprint_source": "osm",
+      "osm_height_m": 192.0,
+      "height_definition": "osm_envelope",
+      "roof_observation": null,
+      "tip_m": null,
+      "crown": "unknown",
+      "shared_part_colour": "#84B99F",
+      "part_heights": [
+        {
+          "id": 137892996,
+          "origin": "metric_unknown",
+          "height_m": 192.0
+        },
+        {
+          "id": 137892997,
+          "origin": "metric_unknown",
+          "height_m": 181.0
+        },
+        {
+          "id": 259068328,
+          "origin": "metric_unknown",
+          "height_m": 12.0
+        },
+        {
+          "id": 259068330,
+          "origin": "metric_unknown",
+          "height_m": 12.0
+        }
+      ],
+      "estimated_guardrail": false,
+      "part_finishes": 4,
+      "volume_m3": 481074.3703141806,
+      "sections": [
+        {
+          "bottom": 0.0,
+          "top": 12.0,
+          "area_m2": 2766.173795539661,
+          "bodies": 1
+        },
+        {
+          "bottom": 12.0,
+          "top": 181.0,
+          "area_m2": 2551.5283024448427,
+          "bodies": 1
+        },
+        {
+          "bottom": 181.0,
+          "top": 192.0,
+          "area_m2": 1515.6365140478474,
+          "bodies": 1
+        }
+      ]
+    }
+  },
+  "apparel": {
+    "volume_check": null,
+    "fit_source": "USGS NY_NewYorkCity EPT / local classified ground",
+    "train_cells": 1457,
+    "validation": {
+      "cells": 1443,
+      "median_agl": 151.775,
+      "before": {
+        "column_iou": 0.956023559004923,
+        "median_m": 153.0,
+        "mae_m": 5.324909909909909,
+        "relative_bias_pct": 4.351109977584209
+      },
+      "after": {
+        "column_iou": 0.9795975960181001,
+        "median_m": 152.4,
+        "mae_m": 2.409379764379765,
+        "relative_bias_pct": 1.7026332088350515
+      }
+    },
+    "reference_columns_estimate_m3": 377513.56860190874,
+    "bands": {
+      "55.0": {
+        "cells": 472,
+        "median_agl": 46.86000000000001,
+        "before": {
+          "column_iou": 0.8511234528476836,
+          "median_m": 55.0,
+          "mae_m": 8.198082627118639,
+          "relative_bias_pct": 17.1844759459227
+        },
+        "after": {
+          "column_iou": 0.995526026090555,
+          "median_m": 46.84,
+          "mae_m": 0.21026483050847494,
+          "relative_bias_pct": -0.1804487452210466
+        }
+      },
+      "153.0": {
+        "cells": 971,
+        "median_agl": 152.38,
+        "before": {
+          "column_iou": 0.9743547412263394,
+          "median_m": 153.0,
+          "mae_m": 3.928269824922761,
+          "relative_bias_pct": 2.3916824565567816
+        },
+        "after": {
+          "column_iou": 0.977213818970862,
+          "median_m": 152.4,
+          "mae_m": 3.478362512873327,
+          "relative_bias_pct": 1.99014644692323
+        }
+      }
+    },
+    "before": {
+      "id": 159837290,
+      "source": "osm_heights",
+      "parts": 3,
+      "height_m": 153.0,
+      "module_estimate_m": 3.642857142857143,
+      "footprint_source": "osm",
+      "osm_height_m": null,
+      "height_definition": "osm_envelope",
+      "roof_observation": null,
+      "tip_m": null,
+      "crown": "unknown",
+      "shared_part_colour": "#B29A80",
+      "part_heights": [
+        {
+          "id": 159837289,
+          "origin": "metric_unknown",
+          "height_m": 153.0
+        },
+        {
+          "id": 265945825,
+          "origin": "metric_unknown",
+          "height_m": 55.0
+        },
+        {
+          "id": 265945826,
+          "origin": "metric_unknown",
+          "height_m": 55.0
+        }
+      ],
+      "estimated_guardrail": false,
+      "part_finishes": 3,
+      "volume_m3": 369435.3156263626,
+      "sections": [
+        {
+          "bottom": 0.0,
+          "top": 55.0,
+          "area_m2": 3257.1915539868783,
+          "bodies": 1
+        },
+        {
+          "bottom": 55.0,
+          "top": 153.0,
+          "area_m2": 1941.7324505824927,
+          "bodies": 1
+        }
+      ]
+    },
+    "after": {
+      "id": 159837290,
+      "source": "osm_heights",
+      "parts": 3,
+      "height_m": 152.4,
+      "module_estimate_m": 3.6285714285714286,
+      "footprint_source": "osm",
+      "osm_height_m": null,
+      "height_definition": "roof_agl",
+      "roof_observation": {
+        "source": "USGS NY_NewYorkCity EPT / local classified ground",
+        "boundary_estimates": [],
+        "parts": [
+          {
+            "origin": "metric_unknown",
+            "original_m": 153.0,
+            "reading_m": 152.4,
+            "roof_m": 152.4,
+            "bottom_m": 0.0
+          },
+          {
+            "origin": "metric_unknown",
+            "original_m": 55.0,
+            "reading_m": 46.87,
+            "roof_m": 46.87,
+            "bottom_m": 0.0
+          },
+          {
+            "origin": "metric_unknown",
+            "original_m": 55.0,
+            "reading_m": 46.84,
+            "roof_m": 46.84,
+            "bottom_m": 0.0
+          }
+        ],
+        "interpolated": 0,
+        "matched_parts": 3,
+        "upper_verified": true,
+        "roof_agl_m": 152.4
+      },
+      "tip_m": null,
+      "crown": "unknown",
+      "shared_part_colour": "#B29A80",
+      "part_heights": [
+        {
+          "id": 159837289,
+          "origin": "metric_unknown",
+          "height_m": 153.0
+        },
+        {
+          "id": 265945825,
+          "origin": "metric_unknown",
+          "height_m": 55.0
+        },
+        {
+          "id": 265945826,
+          "origin": "metric_unknown",
+          "height_m": 55.0
+        }
+      ],
+      "estimated_guardrail": false,
+      "part_finishes": 3,
+      "volume_m3": 357555.8757416819,
+      "sections": [
+        {
+          "bottom": 0.0,
+          "top": 46.84,
+          "area_m2": 3257.1915539868783,
+          "bodies": 1
+        },
+        {
+          "bottom": 46.84,
+          "top": 46.87,
+          "area_m2": 2599.9280988698115,
+          "bodies": 1
+        },
+        {
+          "bottom": 46.87,
+          "top": 152.4,
+          "area_m2": 1941.7324505824927,
+          "bodies": 1
+        }
+      ]
+    }
+  }
+}

@@ -45,8 +45,8 @@ func run():
                 for i in node.mesh.get_surface_count():
                     tris += node.mesh.surface_get_array_index_len(i) / 3
         var key = path.get_file().get_basename()
-        var h = {"berlin":115.0, "alden":19.2, "plaza":149.0, "swiss":82.0}[key]
-        var dim = {"berlin":146.0, "alden":75.0, "plaza":181.0, "swiss":110.0}[key]
+        var h = {"berlin":115.0, "alden":19.2, "plaza":149.0, "arctic":28.8, "dexter":51.8, "cyrene":54.4, "park":70.4, "mstreet":51.0, "columbia":103.63, "interchem":168.0,"salesforce":192.0,"apparel":153.0,"swiss":82.0}[key]
+        var dim = {"berlin":146.0, "alden":75.0, "plaza":181.0, "arctic":85.0, "dexter":125.0, "cyrene":112.0, "park":120.0, "mstreet":125.0, "columbia":145.0, "interchem":210.0,"salesforce":235.0,"apparel":200.0,"swiss":110.0}[key]
         cam.projection = Camera3D.PROJECTION_ORTHOGONAL
         cam.size = dim
         var target = Vector3(0, h * 0.43, 0)

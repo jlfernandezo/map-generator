@@ -62,10 +62,98 @@ def roof_reading(region, survey):
     return round(float(np.median(z[good])), 2)
 
 
-def reconcile(solids, surveys, estimated=False):
+def height_origin(tags):
+    """A metric height alone is not evidence of a field measurement."""
+    source = str(tags.get("height:source") or tags.get("source:height") or "").lower()
+    if not (tags.get("height") or tags.get("building:height")):
+        return "levels_estimate"
+    if any(t in source for t in ("estimat", "approx", "level")):
+        return "estimated"
+    if any(t in source for t in ("survey", "measured", "lidar", "laser", "photogram")):
+        return "measured"
+    return "metric_unknown"
+
+
+def boundary_width(edge, ids, survey, low, high):
+    """Bracket a displaced roof break between returns of the two known planes."""
+    points = survey.points[ids]
+    along = shapely.line_locate_point(edge, points)
+    distance = shapely.distance(edge, points)
+    use = (along > 0) & (along < edge.length) & (distance <= 4)
+    z = survey.heights[ids][use]
+    d = distance[use]
+    near = abs(z - high) <= max(1.0, 0.025 * high)
+    far = abs(z - low) <= max(1.0, 0.025 * low)
+    if near.sum() < 5 or far.sum() < 3 or np.ptp(along[use][near]) < 0.45 * edge.length:
+        return None
+    outer = d[near].max()
+    inner = d[far].min()
+    if not 0.8 <= outer <= 2.5 or not -0.25 <= inner - outer <= 1.0:
+        return None
+    width = round(float((outer + inner) / 2), 2)
+    if width > 2.5 or near[d <= width].mean() < 0.7:
+        return None
+    return width
+
+
+def align_breaks(solids, hits, survey, protected):
+    """Transfer strips only between directly adjacent, ground-supported bodies."""
+    from .massing import Solid
+
+    adjusted = list(solids)
+    shifts = []
+    for i, low in enumerate(solids):
+        if low.bottom or not hits[i] or protected[i] or low.footprint.geom_type != "Polygon":
+            continue
+        ids = survey.index.query(low.footprint, predicate="contains")
+        for j, high in enumerate(solids):
+            if (
+                high.bottom
+                or not hits[j]
+                or protected[j]
+                or high.top - low.top < 8
+                or high.footprint.geom_type != "Polygon"
+            ):
+                continue
+            edge = low.footprint.intersection(high.footprint)
+            if edge.geom_type != "LineString" or edge.length < 6 or len(edge.coords) != 2:
+                continue
+            width = boundary_width(edge, ids, survey, low.top, high.top)
+            if not width:
+                continue
+            a, b = np.array(edge.coords)
+            axis = (b - a) / edge.length
+            normal = np.array([-axis[1], axis[0]])
+            if not low.footprint.contains(Point((a + b) / 2 + normal * 0.1)):
+                normal *= -1
+            # Taper the ends slightly to avoid crossing another interior seam.
+            strip = shapely.Polygon([a, b, b + normal * width - axis * 0.1, a + normal * width + axis * 0.1])
+            if (
+                not adjusted[i].footprint.covers(strip)
+                or adjusted[i].footprint.area - strip.area < 0.6 * low.footprint.area
+                or any(
+                    strip.intersection(s.footprint).area > 0.001
+                    for k, s in enumerate(solids)
+                    if k not in (i, j)
+                )
+            ):
+                continue
+            rest = adjusted[i].footprint.difference(strip)
+            raised = adjusted[j].footprint.union(strip)
+            if any(not g.is_valid or g.geom_type != "Polygon" for g in (rest, raised)):
+                continue
+            adjusted[i] = Solid(rest, 0, low.top)
+            adjusted[j] = Solid(raised, 0, high.top)
+            shifts.append(dict(lower=i, upper=j, width_m=width, area_m2=round(strip.area, 2)))
+    return adjusted, shifts
+
+
+def reconcile(solids, surveys, estimated=False, origins=None, uncapped=False, linked=()):
     """One compatible source per building. Never stretch a whole shell by a roof/tip ratio."""
     from .massing import Solid
 
+    origins = origins or ["metric_unknown"] * len(solids)
+    protected = [v == "measured" for v in origins]
     original = max(s.top for s in solids)
     regions = [
         s.footprint.difference(shapely.union_all([q.footprint for q in solids if q.top > s.top]))
@@ -74,36 +162,54 @@ def reconcile(solids, surveys, estimated=False):
     candidates = []
     for survey in surveys:
         hits = [roof_reading(r, survey) if r.area > 12 else None for r in regions]
-        if sum(h is not None for h in hits) < 2:
-            continue
-        # Every topmost body needs corroboration. A lower observation cannot sever a support.
-        if any(
-            (s.top == original and h is None)
-            or (
-                h is not None
-                and (
-                    h > original
-                    or abs(h - s.top) > max(2, 0.25 * s.top)
-                    or h <= s.bottom + 0.5
-                    or (h != s.top and any(q.bottom == s.top for q in solids))
+        # An inferred floor count is not a surveyed height cap. Reject individual
+        # incompatible returns there, without discarding other well-observed roofs.
+        partial = estimated and uncapped
+        rejected = False
+        for i, (s, h, lock) in enumerate(zip(solids, hits, protected)):
+            if h is None:
+                continue
+            tolerance = max(2, 0.25 * s.top)
+            if partial and s.top == layers.LEVEL_HEIGHT:
+                tolerance = 6 - layers.LEVEL_HEIGHT
+            if (
+                h <= s.bottom + 0.5
+                or abs(h - s.top) > tolerance
+                or (h > original and not partial)
+                or (lock and abs(h - s.top) > 0.5)
+                or (
+                    h != s.top
+                    and any(q.bottom == s.top and (i, j) not in linked for j, q in enumerate(solids))
                 )
-            )
-            for s, h in zip(solids, hits)
-        ):
+            ):
+                hits[i] = None
+                rejected |= not partial
+        if rejected or sum(h is not None for h in hits) < 2:
             continue
-        # Keep coherent roof planes together despite small laser noise.
+        if not partial and any(s.top == original and h is None for s, h in zip(solids, hits)):
+            continue
+        # Equal nominal levels need not share an actual elevation.
         levels = {}
         for s, h in zip(solids, hits):
             if h is not None:
                 levels.setdefault(s.top, []).append(h)
-        if any(np.ptp(k) > max(2, 0.04 * np.median(k)) for k in levels.values()):
-            continue
         updated = [
-            Solid(s.footprint, s.bottom, round(float(np.median(levels[s.top])), 2) if h else s.top)
-            for s, h in zip(solids, hits)
+            Solid(s.footprint, s.bottom, h) if h and not lock else s
+            for s, h, lock in zip(solids, hits, protected)
         ]
+        # Only move an inferred support plane with its directly attached upper body.
+        # Explicit clearances and overhangs are immutable.
+        for i, j in linked:
+            if updated[i].top != solids[i].top:
+                if not hits[j] or not hits[i]:
+                    rejected = True
+                    break
+                upper = updated[j]
+                updated[j] = Solid(upper.footprint, updated[i].top, upper.top)
+        if rejected:
+            continue
         interpolated = 0
-        if estimated:
+        if estimated and not partial:
             knots = sorted(levels)
             for i, (s, h) in enumerate(zip(solids, hits)):
                 if h is not None or not knots[0] < s.top < knots[-1] or s.bottom:
@@ -123,13 +229,22 @@ def reconcile(solids, surveys, estimated=False):
             for b, d in zip(solids, updated)
         ):
             continue
+        updated, shifts = align_breaks(updated, hits, survey, protected)
         candidates.append(
             (
                 updated,
                 dict(
                     source=survey.source,
+                    boundary_estimates=shifts,
+                    parts=[
+                        dict(origin=o, original_m=s.top, reading_m=h, roof_m=t.top, bottom_m=t.bottom)
+                        for o, s, h, t in zip(origins, solids, hits, updated)
+                    ],
                     interpolated=interpolated,
                     matched_parts=sum(h is not None for h in hits),
+                    upper_verified=all(
+                        h is not None for s, h in zip(updated, hits) if s.top == max(q.top for q in updated)
+                    ),
                     roof_agl_m=max(s.top for s in updated),
                 ),
             )

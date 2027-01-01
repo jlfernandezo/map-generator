@@ -58,7 +58,7 @@ def compare(key, path, surveys=()):
                                f'height="{(row[2]-lo)*2.6+.15}" fill="{("#19766B", "#2E507C")[j]}"/>')
                 lo = row[2]
         svg.append('</svg>')
-        (HERE / ('berlin_calibrated.svg' if surveys else 'berlin.svg')).write_text('\n'.join(svg) + '\n')
+        (HERE / ('berlin_bands.svg' if surveys else 'berlin.svg')).write_text('\n'.join(svg) + '\n')
     return result
 
 

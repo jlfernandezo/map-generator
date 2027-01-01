@@ -1,5 +1,7 @@
 # Volúmenes escalonados por partes de edificio
 
+[Actualización por cuerpo con contraste de pasadas de LiDAR y edificios reservados](bands.md).
+
 Ver [ajuste opcional por cubierta y comparación Forward+](roofs.md). Esta página conserva el ensayo inicial de 892393f con OSM como única fuente de alturas.
 
 El motor de `mapgen generate` reconoce una composición cuando las partes cartografiadas cubren la planta, tienen alturas o niveles utilizables y producen al menos dos secciones distintas. La misma regla sirve para un inmueble bajo, varios pabellones o una torre. No necesita fichas de edificio.

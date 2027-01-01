@@ -28,13 +28,15 @@ class Plan:
     observation: dict | None = None
     lookout: Solid | None = None
     wall_colour: str | None = None
+    height_sources: tuple = ()
 
     def report(self, osm_id):
         return dict(id=osm_id, source=self.source, parts=self.count, height_m=self.bands[-1].top,
                     module_estimate_m=self.pitch, footprint_source="osm", osm_height_m=self.osm_max,
-                    height_definition="roof_agl" if self.observation else "osm_envelope",
+                    height_definition=("roof_agl" if self.observation["upper_verified"] else "mixed_estimate")
+                    if self.observation else "osm_envelope",
                     roof_observation=self.observation, tip_m=None, crown="unknown",
-                    shared_part_colour=self.wall_colour,
+                    shared_part_colour=self.wall_colour, part_heights=list(self.height_sources),
                     estimated_guardrail=self.lookout is not None, part_finishes=len(self.roof_parts),
                     volume_m3=sum(b.footprint.area * (b.top - b.bottom) for b in self.bands),
                     sections=[dict(bottom=b.bottom, top=b.top, area_m2=b.footprint.area,
@@ -118,7 +120,18 @@ def from_parts(parent, parts, surveys=(), views=()):
         solids.append(Solid(p.geom, bottom, top))
     if not solids or (maximum and abs(max(s.top for s in solids) - maximum) > .001):
         return None
-    solids, reading = massing_roofs.reconcile(solids, surveys, inferred and not any(_height(p.tags) for p in parts)) if surveys else (solids, None)
+    origins = [massing_roofs.height_origin(p.tags) for p in parts]
+    provenance = tuple(dict(id=p.osm_id, origin=o, height_m=s.top)
+                       for p, o, s in zip(parts, origins, solids))
+    reading = None
+    if surveys and massing_roofs.height_origin(tags) != "measured":
+        linked = [(i, j) for j, child in enumerate(parts) if "min_height" not in child.tags
+                  and "building:min_level" in child.tags for i, support in enumerate(parts)
+                  if origins[i] == origins[j] == "levels_estimate"
+                  and solids[i].top == solids[j].bottom and support.geom.covers(child.geom)]
+        solids, reading = massing_roofs.reconcile(
+            solids, surveys, all(o == "levels_estimate" for o in origins), origins, uncapped=maximum is None,
+            linked=linked)
     bands = envelope(parent.geom, solids, maximum)
     if len(bands) < 2:
         return None
@@ -135,7 +148,7 @@ def from_parts(parent, parts, surveys=(), views=()):
     colours = {p.tags.get("building:colour") or p.tags.get("building:color") for p in parts}
     shared = colours.pop() if len(colours) == 1 else None
     return Plan(bands, "osm_levels_estimated" if inferred else "osm_heights", pitch, len(parts),
-                finishes, maximum, reading, lookout, shared)
+                finishes, maximum, reading, lookout, shared, provenance)
 
 
 def collect(features, area, surveys=(), views=()):

@@ -81,8 +81,68 @@ def test_roof_is_not_a_tip_and_textures_share_axes():
 
 def test_only_unanimous_part_colour_is_shared():
     parent = Feature("building", A.union(B), {"height": "30"})
-    parts = [Feature("building_part", g, {"height": str(h), "building:colour": "tan"})
-             for g, h in [(A, 15), (B, 30)]]
+    parts = [
+        Feature("building_part", g, {"height": str(h), "building:colour": "tan"})
+        for g, h in [(A, 15), (B, 30)]
+    ]
     assert massing.from_parts(parent, parts).wall_colour == "tan"
     parts[-1].tags["building:colour"] = "blue"
     assert massing.from_parts(parent, parts).wall_colour is None
+
+
+def test_roof_break_follows_adjacent_returns_not_only_a_height_change():
+    # Boundaries at x=10 (OSM) and x=8 (survey). The original outline must not move.
+    samples = [
+        [*PROJ.to_geo(x + 0.25, y + 0.25), 13 if x < 8 else 26]
+        for x in np.arange(0, 20, 0.5)
+        for y in range(1, 10)
+    ]
+    rows = roofs.observations([dict(source="survey", datum="roof_above_ground_m", samples=samples)], PROJ)
+    adjusted, report = roofs.reconcile(SOLIDS, rows)
+    assert report["boundary_estimates"][0]["width_m"] == pytest.approx(2)
+    low, high = adjusted
+    assert high.footprint.contains(Point(9, 5))
+    assert low.footprint.contains(Point(7, 5))
+    assert low.footprint.union(high.footprint).equals(A.union(B))
+    assert low.footprint.intersection(high.footprint).area == 0
+    assert (low.top, high.top) == (13, 26)
+    assert roofs.reconcile(SOLIDS, rows, origins=["measured", "metric_unknown"]) == (SOLIDS, None)
+
+
+def test_equal_nominal_levels_need_not_share_a_roof():
+    solids = [massing.Solid(A, 0, 15), massing.Solid(B, 0, 15)]
+    adjusted, report = roofs.reconcile(solids, survey(12, 15))
+    assert [s.top for s in adjusted] == [12, 15]
+    assert not report["boundary_estimates"]
+
+
+def test_linked_min_level_moves_with_its_direct_support_only():
+    base = A.union(B)
+    parts = [
+        Feature("building_part", base, {"building:levels": "5"}),
+        Feature("building_part", B, {"building:levels": "6", "building:min_level": "5"}),
+    ]
+    parent = Feature("building", base)
+    plan = massing.from_parts(parent, parts, survey(18, 22))
+    assert [(b.bottom, b.top) for b in plan.bands] == [(0, 18), (18, 22)]
+    parts[1].tags["min_height"] = "16"
+    plan = massing.from_parts(parent, parts, survey(18, 22))
+    assert plan.observation is None
+    assert plan.bands[1].bottom == 16
+
+
+def test_height_source_is_not_assumed_measured():
+    assert roofs.height_origin({"height": "20"}) == "metric_unknown"
+    assert roofs.height_origin({"height": "20", "source:height": "survey"}) == "measured"
+    assert roofs.height_origin({"height": "20", "height:source": "estimated from levels"}) == "estimated"
+    assert roofs.height_origin({"building:levels": "7"}) == "levels_estimate"
+
+
+def test_measured_parent_is_never_scaled_by_lower_observations():
+    parent = Feature("building", A.union(B), {"height": "30", "source:height": "lidar"})
+    parts = [Feature("building_part", g, {"height": str(h)}, i)
+             for i, (g, h) in enumerate([(A, 15), (B, 30)])]
+    plan = massing.from_parts(parent, parts, survey())
+    assert plan.observation is None
+    assert plan.bands[-1].top == 30
+    assert plan.report(10)["part_heights"][1] == dict(id=1, origin="metric_unknown", height_m=30)
