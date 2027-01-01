@@ -33,5 +33,7 @@ for name, target, offset in [
     scene.cycles.use_denoising = False
     scene.render.resolution_x, scene.render.resolution_y = 720, 405
     scene.render.resolution_percentage = 100
-    scene.render.filepath = str(folder / (name + ".png"))
+    scene.render.image_settings.file_format = "JPEG"
+    scene.render.image_settings.quality = 90
+    scene.render.filepath = str(folder / (name + ".jpg"))
     bpy.ops.render.render(write_still=True)
