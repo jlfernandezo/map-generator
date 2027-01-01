@@ -273,3 +273,9 @@ una bencinera. Las escuelas y hospitales con calle próxima y espacio disponible
 reciben una entrada con marquesina o un acceso vehicular cubierto. En iglesias
 góticas y románicas de nave rectangular se sustituyen las ventanas genéricas por
 arcos. Son detalles procedurales. No se midieron en las fotos comerciales.
+
+### Color de las cubiertas
+
+La generación en modos `tiled` y `satellite` respeta los colores explícitos de OSM y reconoce cubiertas vegetales mediante `roof:material`, `roof:green=yes`, `roof:garden=yes` o `roof:type=green`. Para estimar el tono se muestrea el interior de la huella y se descartan píxeles repetidos, verdes dominantes, sombras profundas y blancos saturados. Se exigen cuatro píxeles válidos y al menos un 40 % de la muestra para la mediana. La proyección directa exige un 90 % porque conserva también las zonas contaminadas.
+
+Si la muestra cruza los límites de la imagen, es insuficiente o el edificio supera el límite de altura, se usa una textura según el material y el uso. El contador `stats.building_details.roofs_estimated` indica cuántas cubiertas recibieron un tono estimado. Un techo de metal pintado de verde sin etiquetar puede confundirse con vegetación. La prueba de regresión simula una imagen verde uniforme y cubiertas etiquetadas en ambos modos.

@@ -541,6 +541,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
 
     seen_trees: list[np.ndarray] = []  # árboles vistos en la imagen
     sat_refs: dict[int, tuple] = {}  # imagen de referencia por baldosa, para leer el color de los techos
+    roof_refs = sat_refs if catalog else {}
     # ¿Ciudad o campo? Cuenta lo construido y las calles sobre la tierra firme del área.
     open_water = unary_union([sea, *[f.geom for f in features if f.kind == "water" and f.geom.geom_type in ("Polygon", "MultiPolygon")]]).intersection(area)
     land = max(1.0, area.area - open_water.area)
@@ -830,6 +831,10 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                 say(0.12 + 0.4 * done, f"Imagen satelital {len(chunks) + 1}/{n_chunks**2} (zoom {zoom})")
                 try:
                     img = imagery.crop(x0, y0, x0 + chunk_len, y0 + chunk_len, zoom, opts.max_texture)
+                    if opts.buildings:
+                        thumb = img.copy()
+                        thumb.thumbnail((512, 512))
+                        roof_refs[cy * n_chunks + cx] = (np.asarray(thumb.convert("RGB")), (x0, y0, x0 + chunk_len, y0 + chunk_len))
                 except FetchError:
                     img = Image.new("RGB", (256, 256), (110, 112, 104))
                     if not any("imagen satelital" in note for note in notes):
@@ -878,7 +883,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
 
     def roof_seen(poly) -> np.ndarray | None:
         """Color del techo visto desde arriba: mediana de la imagen de referencia dentro de la planta."""
-        ref = sat_refs.get(chunk_of(poly.centroid.x, poly.centroid.y))
+        ref = roof_refs.get(chunk_of(poly.centroid.x, poly.centroid.y))
         if ref is None:
             return None
         sat, (rx0, ry0, rx1, ry1) = ref
@@ -890,9 +895,14 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
         if not keep.any():
             point = inner.representative_point()
             gx, gy, keep = np.array([point.x]), np.array([point.y]), np.array([True])
-        px = np.clip(((gx[keep] - rx0) / (rx1 - rx0) * sat.shape[1]).astype(int), 0, sat.shape[1] - 1)
-        py = np.clip(((ry1 - gy[keep]) / (ry1 - ry0) * sat.shape[0]).astype(int), 0, sat.shape[0] - 1)
-        return np.median(sat[py, px].astype(np.float32), axis=0)
+        x, y = gx[keep], gy[keep]
+        inside = (x >= rx0) & (x < rx1) & (y > ry0) & (y <= ry1)
+        if not inside.all():
+            return None  # no repetir píxeles del borde sobre otra baldosa
+        px = ((x - rx0) / (rx1 - rx0) * sat.shape[1]).astype(int)
+        py = ((ry1 - y) / (ry1 - ry0) * sat.shape[0]).astype(int)
+        indices = np.unique(py * sat.shape[1] + px)
+        return roof_styles.observed_colour(sat.reshape(-1, 3)[indices], direct=not catalog)
 
     def chunk_of(x: float, y: float) -> int:
         cx = min(n_chunks - 1, max(0, int((x + r) / chunk_len)))
@@ -937,7 +947,6 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
 
     if records:
         say(0.66, "Construyendo edificios")
-        roof_mat = lambda: material("Roof_Generic", image=textures.roof_generic(), repeat=True, roughness=0.95)
 
         def facade_material(style: str, floodlit: bool = False, variant: int = 0, night: int = 0) -> int:
             make, _, _, roughness, metallic = textures.FACADE_STYLES[style]
@@ -1579,7 +1588,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                     rec["top"], rec["rise"], rec["ref"] = top, 0.0, ref
                     stats["buildings"] += 1
                     continue
-            seen_roof = roof_seen(poly) if catalog and height <= opts.roof_satellite_max_height else None
+            seen_roof = roof_seen(poly) if height <= opts.roof_satellite_max_height else None
             tiled = seen_roof is not None and seen_roof[0] > seen_roof[1] * 1.12 and seen_roof[0] > seen_roof[2] * 1.25
             homely = not lm and default_roofs.get("house", "flat") != "flat" and layers.looks_like_house(feat.tags, poly, height, urban, bool(tiled))
             shape = layers.roof_shape(feat.tags, default_roofs, poly, height, homely)
@@ -1950,23 +1959,32 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             roof_tint = layers.parse_colour(feat.tags.get("roof:colour") or feat.tags.get("roof:color"))
             if roof_tint is None:
                 roof_tint = iconic.roof_tint(feat.tags)  # cobre verde, pizarra, plomo, oro... según roof:material
-            satellite_roof = not catalog and height <= opts.roof_satellite_max_height and roof_tint is None
-            if catalog:
+            tagged = roof_styles.tagged_material(feat.tags, rise > 0)
+            satellite_roof = not catalog and seen_roof is not None and roof_tint is None and tagged is None
+            if not satellite_roof:
                 # Techo de catálogo: el tipo y el color salen de OSM o de lo que se ve desde arriba.
-                seen = seen_roof
+                seen = None if tagged == "green" else seen_roof
                 if roof_pick is None:  # hitos, iconos y techos sueltos: como antes, salvo un roof:material que se reconozca
-                    kind = roof_styles.tagged_material(feat.tags, rise > 0) or ground.roof_kind(feat.tags, seen, rise > 0)
+                    kind = tagged or ground.roof_kind(feat.tags, seen, rise > 0)
                 elif (rise > 0) != (shape != "flat"):  # la forma pedía aguas pero el edificio es muy bajo para ellas
                     kind = roof_styles.material(feat.tags, seen, rise > 0, poly.area, style, feat.osm_id, roof_climate)
                 else:
                     kind = roof_pick
-                if seen is None and roof_tint is None and roof_pick is not None:
-                    seen = roof_styles.palette_colour(kind, feat.osm_id)  # sin imagen: un color típico del material, con semilla
-                if icon == "market" and not feat.tags.get("roof:material"):
-                    kind = "metal"  # la nave de un mercado es de fierro y zinc
+                if tagged is None and not feat.tags.get("roof:material") and seen is None:
+                    if icon == "supermarket" or route.kind in ("fuel", "supermarket"):
+                        kind = "metal"
+                    elif icon == "church" and rec.get("family") in ("gothic", "romanesque") and rise > 0:
+                        kind = "slate"
+                    elif route.kind == "hospital" and rise <= 0:
+                        kind = "cool"
+                if icon == "market" and not feat.tags.get("roof:material") and tagged is None:
+                    kind = "metal"
                 if kind == "flat" and not feat.tags.get("roof:material"):
                     warm = veg.summary().get("climate") in WARM_CLIMATES or veg.summary().get("climate") in ("mediterranean", "subtropical")
                     kind = ground.flat_finish(feat.tags, poly.area, style, warm, _hash(feat.osm_id, 97))
+                if seen is None and roof_tint is None and kind != "green":
+                    seen = roof_styles.fallback_colour(kind, feat.osm_id)
+                    details["roofs_estimated"] = details.get("roofs_estimated", 0) + 1
                 rec["roof_material"] = kind
                 details["roof_" + kind] = details.get("roof_" + kind, 0) + 1
                 roof_material, roof_size, roof_mean = pbr(
@@ -1992,11 +2010,8 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                 for roof_part in layers.polygons_of(part):
                     if satellite_roof:
                         target, uv_fn, tint = builder(index, chunk.material), (lambda v, c=chunk: c.uv(v[:, 0], v[:, 1])), None
-                    elif catalog:
-                        target, uv_fn = builder(index, roof_material), aligned
                     else:
-                        target, uv_fn = builder(index, roof_mat()), (lambda v: v / 6.0)
-                        tint = roof_tint if roof_tint is not None else colour * 0.9
+                        target, uv_fn = builder(index, roof_material), aligned
                     if rise > 0 and shape in ("dome", "onion") and iconic.roundness(roof_poly) >= 0.78:
                         if index == home:  # cúpula o bulbo redondo: sólido de revolución, liso
                             layers.add_flat_roof(target, roof_part, eave, uv_fn, tint, poly)  # el anillo entre el muro y el bulbo
