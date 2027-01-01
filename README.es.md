@@ -1379,7 +1379,7 @@ El `.glb` guarda cada dato en el formato más chico que no cambia lo que se ve:
 - las copias de árboles y mobiliario (fundidas o con `--instancing`) se reparten en grupos de 150 m
   como máximo (bajo un nodo con el nombre de siempre, `Trees_broadleaf_1/Trees_broadleaf_1_00`…): el
   motor deja de dibujar los grupos que quedan fuera de la vista;
-- con `--instancing`, los sectores de árboles y pasto del mismo modelo comparten una malla en Godot
+- con `--instancing`, los sectores del mismo modelo de vegetación, mobiliario estático o equipo de azotea comparten una malla en Godot
   y conservan su visibilidad independiente. Ver [prueba de rendimiento e integración](docs/godot/sectores.md);
 - lo chico lleva en sus `extras` una distancia de dibujo (`mapgen_range`) y si proyecta sombra
   (`mapgen_shadow`): pasto 80 m, alcorques 120 m, bolardos 150 m, basureros y bicicleteros 180 m,

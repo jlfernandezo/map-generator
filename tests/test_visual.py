@@ -240,8 +240,8 @@ def test_street_correction_preserves_adjoining_slope_and_open_edges():
     np.testing.assert_array_equal(street_ground(z, 4, built, streets & (x < 55)), z)
 
 
-@pytest.mark.parametrize("prefix", ["Trees_", "Grass_"])
-def test_sectors_share_only_the_same_vegetation_model(tmp_path, prefix):
+@pytest.mark.parametrize("prefix", ["Trees_", "Grass_", "Lamps_Street_", "SignPoles_", "RoofGear_tank_", "BusShelters_"])
+def test_sectors_share_only_the_same_static_model(tmp_path, prefix):
     from mapgen.gltf import Material, Node, write_glb
 
     def triangle(height):
@@ -288,3 +288,25 @@ def test_grass_sharing_keeps_ranges_and_lod_policy(tmp_path):
     baked = tmp_path / "baked.glb"
     write_glb(str(baked), [node], [Material("grass")], instancing=False)
     assert len(read_glb(baked)["meshes"]) == 2
+
+
+def test_shared_primitive_does_not_link_unrelated_instance_families(tmp_path):
+    from mapgen.gltf import Material, Node, write_glb
+
+    mesh = MeshBuilder()
+    mesh.add([[0, 0, 0], [1, 0, 0], [0, 0, 1]], [0, -1, 0], [0, 1, 2])
+    rows = np.array([[0, 0, 0, 0, 1, 1], [400, 0, 0, 0, 1, 1]])
+    static = ["Lamps_Street", "Benches", "Bollards"]
+    independent = ["Pedestrians_walk", "Traffic_bus", "Boats_test", "ContactShadows_Objects_Traffic",
+                   "LampsAnimated", "TrafficLights", "Other"]
+    nodes = [Node(name, [(mesh, 0)], rows) for name in static + independent]
+    path = tmp_path / "mixed.glb"
+    write_glb(str(path), nodes, [Material("props")])
+    doc = read_glb(path)
+    seen = set()
+    for name in static + independent:
+        parent = next(n for n in doc["nodes"] if n["name"] == name)
+        indices = {doc["nodes"][i]["mesh"] for i in parent["children"]}
+        assert len(indices) == (1 if name in static else 2)
+        assert seen.isdisjoint(indices)
+        seen.update(indices)
