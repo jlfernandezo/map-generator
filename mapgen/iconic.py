@@ -1121,7 +1121,7 @@ def _stadium_gates(p, poly, ref, top):
             add_oriented_box(p.solid, front, axis, 3.25, 0.75, z, z + 0.5, CONCRETE * 0.8, bottom=True)
 
 
-def stadium(poly: Polygon, ref: float, top: float, tags: dict, pitch_edge=None, seats=None, lights: bool = True, details=None, low_detail=False) -> Pieces:
+def stadium(poly: Polygon, ref: float, top: float, tags: dict, pitch_edge=None, seats=None, lights: bool = True, details=None, low_detail=False, gallery=False) -> Pieces:
     """Graderías: el techo del edificio se reemplaza por peldaños que suben desde la cancha hasta el borde de afuera.
 
     El borde bajo es el hueco del anillo (la cancha) o, en una tribuna suelta, ``pitch_edge`` (el borde de la cancha
@@ -1142,7 +1142,7 @@ def stadium(poly: Polygon, ref: float, top: float, tags: dict, pitch_edge=None, 
         far = max(low.distance(Point(c)) for c in outer.coords)
     rows = max(3, int(rise / 0.45))
     cell = float(np.clip(math.sqrt(poly.area) / 40.0, 1.0, 3.0))
-    if poly.interiors:
+    if poly.interiors and not gallery:
         _stadium_gates(p, poly, ref, top)
     if _terraces(p.solid, poly, z_low, rise, seat, low_detail):
         p.count("stepped_rows")

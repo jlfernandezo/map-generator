@@ -61,7 +61,7 @@ out tags;
   relation["aeroway"="aerodrome"]["type"="multipolygon"];
   way["man_made"="pier"];
   way["man_made"="quay"];
-  way["barrier"~"^(fence|handrail|wall|retaining_wall|city_wall|jersey_barrier|guard_rail|hedge)$"];
+  way["barrier"~"^(fence|handrail|wall|retaining_wall|city_wall|jersey_barrier|guard_rail|hedge|chain)$"];
   node["natural"="tree"];
   node["highway"~"^(crossing|traffic_signals|street_lamp|bus_stop)$"];
   node["amenity"="bench"];
@@ -115,6 +115,10 @@ def _complete(raw: bytes) -> bool:
 
 def _query(fetcher: Fetcher, south: float, west: float, north: float, east: float, lat: float, lon: float, rounds: int) -> dict:
     query = QUERY.format(s=f"{south:.6f}", w=f"{west:.6f}", n=f"{north:.6f}", e=f"{east:.6f}", lat=f"{lat:.6f}", lon=f"{lon:.6f}")
+    if getattr(fetcher, "offline", False) and hasattr(fetcher, "_read_cache"):
+        # Also accept earlier area exports without barrier=chain when offline.
+        if fetcher._read_cache("overpass:" + query, _complete) is None:
+            query = query.replace("guard_rail|hedge|chain", "guard_rail|hedge")
     return json.loads(fetcher.post_form(OVERPASS_URLS, {"data": query}, cache_key="overpass:" + query, rounds=rounds, check=_complete))
 
 

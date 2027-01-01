@@ -20,6 +20,7 @@
     "credit":"Cezary p, CC BY-SA 3.0 https://creativecommons.org/licenses/by-sa/3.0/ (rectified relief details shared under same licence)",
     "sha256":"009da75515725766d331f99dcc5bc1dc674a2bcd90912742776fa0ae5438846d",
     "samples":{
+      "doors":[[93,273],[124,273],[124,356],[93,356]],
       "table":[[425,133],[521,133],[521,150],[425,150]],
       "frieze":[[280,179],[671,179],[671,192],[280,192]]
     },

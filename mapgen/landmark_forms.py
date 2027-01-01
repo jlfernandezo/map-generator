@@ -7,7 +7,7 @@ from . import iconic, layers, props
 from .osm import parse_length
 
 
-def masonry(features, kept):
+def masonry(features, kept, wings=()):
     """Asociar solo partes con cotas a monumentos cuyo contorno ya sustituyeron."""
     retained = {id(f) for f in kept}
     shells = [
@@ -16,7 +16,8 @@ def masonry(features, kept):
         if f.kind == "building"
         and id(f) not in retained
         and (
-            iconic.is_arch(f.tags)
+            id(f) in wings
+            or iconic.is_arch(f.tags)
             or (f.tags.get("historic") == "monument" and f.tags.get("building") in ("gate", "monument", "yes"))
         )
     ]
@@ -76,6 +77,27 @@ def _vault(p, poly, z, low, shade):
                     p.solid.add(face[:3], [*(axis * end), 0], [0, 1, 2] if end == sign else [2, 1, 0], None, shade)
                 else:
                     iconic.quad(p.solid, face[:: end * sign], shade)
+    # Inscribed spring line and projecting archivolts make both mouths legible at ground level.
+    for end in (-1, 1):
+        face = c + axis * end * (depth + 0.15)
+        for offset, thickness in ((0.05, 0.2), (0.63, 0.12)):
+            arc = [
+                [*(face + side * (radius + offset) * np.cos(t)), z - radius + (radius + offset) * np.sin(t)]
+                for t in np.linspace(0, np.pi, 19)
+            ]
+            props.tube(p.trim, arc, thickness, 6, shade * 1.12)
+        for sign in [-1, 1]:
+            layers.add_oriented_box(
+                p.trim,
+                face + side * sign * (radius + 0.32),
+                side,
+                0.68,
+                0.45,
+                z - radius - 0.35,
+                z - radius,
+                shade,
+                bottom=True,
+            )
     p.count("estimated_vaults")
 
 
