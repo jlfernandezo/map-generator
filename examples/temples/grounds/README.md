@@ -1,5 +1,7 @@
 # Recintos de culto a partir de fachadas documentadas
 
+Para el ensayo automático sin anotaciones por inmueble, ver [predicción de accesos](../access/README.md).
+
 Se comparan dos ejecuciones de `mapgen generate` en el mismo cuadrado de 160 × 160 m, con los mismos datos y cámaras. **Antes** es el primer borrador de este PR (`a1a42cf`). **Después** incorpora las mediciones del frente y el espacio público. Las fotos corresponden a los inmuebles indicados. La primera columna de la segunda fila es la planta OSM proyectada con la cámara aérea sobre el plano de suelo. El naranja indica la huella del templo. Las vistas de calle son aproximadas, sin calibración de cámara externa. Todos los renders son del GLB completo.
 
 ## San Francisco de Castro · Chile
