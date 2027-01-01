@@ -1590,6 +1590,20 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                     rec["top"], rec["rise"], rec["ref"] = top, 0.0, ref
                     stats["buildings"] += 1
                     continue
+            form = feat.tags.get("mapgen:form")
+            if form == "concrete_volume" or (form == "recessed_tower" and not min_height):
+                pieces = (iconic.concrete_volume(poly, base, top) if form == "concrete_volume"
+                          else iconic.recessed_tower(poly, base, ref, top, feat.tags))
+                if pieces is not None:
+                    add_icon_pieces(pieces, home, form)
+                    if form == "recessed_tower":
+                        rec["occluder_inset"] = max(poly.minimum_rotated_rectangle.length * .08, 1.0)
+                    icon_rows.append({"kind": form, "style": rec.get("family"), "name": feat.tags.get("name", ""), "osm_id": feat.osm_id,
+                                      "x": round(float(poly.centroid.x), 1), "y": round(float(poly.centroid.y), 1), "ground": round(float(ref), 1),
+                                      "height": round(float(top - ref), 1), "parts": list(pieces.counts)})  # fmt: skip
+                    rec["top"], rec["rise"], rec["ref"] = top, 0.0, ref
+                    stats["buildings"] += 1
+                    continue
             if rec.get("iconic") == "arch":
                 pieces = iconic.arch(poly, ref, top, colour)
                 if not pieces.solid.empty:  # el arco, con su vano, reemplaza al bloque
@@ -1671,7 +1685,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             reference = photo or (lm and (lm.colour is not None or lm.photo_glass)) or any(
                 feat.tags.get(key) for key in ("mapgen:facade", "mapgen:bay_width", "mapgen:floor_height")
             )
-            fallback = public and opts.facade_details and not (observed_walls or reference or (lm and lm.styles))
+            fallback = public and opts.facade_details and not (facade_profile or observed_walls or reference or (lm and lm.styles))
             if fallback and route.kind in ("school", "hospital") and style in ("institutional", "brick", "concrete") and number not in with_shop:
                 levels = layers.parse_length(feat.tags.get("building:levels"))
                 floors = int(levels) if levels and 1 <= levels <= 100 else floors_here

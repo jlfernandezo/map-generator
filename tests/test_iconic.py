@@ -220,3 +220,37 @@ def test_onion_roof_is_revolved_and_bulges():
     assert np.hypot(pos[:, 0] - 5, pos[:, 1] - 5).max() > 4.2  # el bulbo es más ancho que su base
     assert abs(pos[:, 2].min() - 20.0) < 0.1 and pos[:, 2].max() > 29.0
     assert iconic.roundness(Point(0, 0).buffer(10)) > 0.98 and iconic.roundness(box(0, 0, 20, 10)) < 0.75
+
+
+def test_recessed_tower():
+    tags = {"mapgen:form": "recessed_tower"}
+    poly = box(-18, -15, 18, 15)
+    pieces = iconic.recessed_tower(poly, 7, 8, 53, tags)
+    assert pieces.counts["recessed_terraces"] == 12
+    assert pieces.solid.triangle_count + pieces.glass.triangle_count < 3000
+    for mesh in (pieces.solid, pieces.glass):
+        xyz, normals, _, _, indices = mesh.arrays()
+        assert np.isfinite(xyz).all()
+        assert xyz[:, 2].min() >= 7 and xyz[:, 2].max() == 53
+        assert indices.max() < len(xyz)
+        assert np.allclose(np.linalg.norm(normals, axis=1), 1)
+    assert iconic.recessed_tower(poly, 7, 8, 53, {}) is None
+    assert iconic.recessed_tower(box(0, 0, 7, 7), 7, 8, 53, tags) is None
+    assert iconic.recessed_tower(poly.difference(box(0, 0, 18, 15)), 7, 8, 53, tags) is None
+
+
+def test_concrete_volume_has_visible_soffit():
+    poly = box(0, 0, 8, 5)
+    solid = iconic.concrete_volume(poly, 29, 45).solid
+    xyz, normals, _, _, indices = solid.arrays()
+    assert solid.triangle_count == 12
+    assert np.all(xyz[normals[:, 2] < 0, 2] == 29)
+    a, b, c = xyz[indices.reshape(-1, 3)].transpose(1, 0, 2)
+    assert np.all((np.cross(b-a, c-a) * normals[indices[::3]]).sum(axis=1) > 0)
+
+
+def test_occluder_leaves_terraces_open():
+    rec = dict(poly=box(-18, -15, 18, 15), top=45, height=45, occluder_inset=10.56)
+    xyz = extras.occluders([rec]).arrays()[0]
+    assert np.max(abs(xyz[:, 0])) < 8
+    assert np.max(abs(xyz[:, 1])) < 5
