@@ -22,6 +22,7 @@ from . import extras as city_extras, footprints as ml_footprints
 from . import catalog as material_catalog
 from . import architecture, barriers, civic, climate, facade_types, facades, frontyards, ground, iconic, landmarks, layers, lod, photos, props, textures
 from . import typology, volumes, wallcolour
+from . import hospitals
 from . import luminaires
 from . import boats, brands, colliders, curbside, pedestrians, places, portals as tunnel_portals, roadgraph, stations, streetlife, traffic, trees, vehicle_boxes
 from . import vehicles, waterscape
@@ -1660,14 +1661,28 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                 feat.tags.get(key) for key in ("mapgen:facade", "mapgen:bay_width", "mapgen:floor_height")
             )
             fallback = public and opts.facade_details and not (observed_walls or reference or (lm and lm.styles))
-            if fallback and route.kind in ("school", "hospital") and style in ("institutional", "brick", "concrete") and number not in with_shop:
+            medical = route.kind == "hospital"
+            if public and medical and opts.facade_details and not observed_walls and number not in with_shop:
+                if fallback and style in ("institutional", "concrete", "office", "residential"):
+                    module = hospitals.module(feat.tags, eave - ref, floors_here)
+                    if module:
+                        pattern, level_height, source = module
+                        bay_width = 3.6 if pattern == "ribbon" else 4.2
+                        walls = builder(home, material("Hospital_" + pattern, image=hospitals.sheet(pattern),
+                                                       image_mime="image/png", repeat=True))
+                        key = "hospital_levels_" + source
+                        details[key] = details.get(key, 0) + 1
+                canopy = hospitals.exterior(feat.tags, poly, ref, eave, blind,
+                                            lambda shape: not len(footprint_tree.query(shape, predicate="intersects")))
+                add_icon_pieces(canopy, home, route.kind)
+            if fallback and route.kind == "school" and style in ("institutional", "brick", "concrete") and number not in with_shop:
                 levels = layers.parse_length(feat.tags.get("building:levels"))
                 floors = int(levels) if levels and 1 <= levels <= 100 else floors_here
                 bays = civic.bays(route.kind, poly, ref, eave, floors, blind, feat.osm_id)
                 if bays.counts:
                     walls = builder(home, blind_material(style))
                     add_icon_pieces(bays, home, route.kind)
-            if number not in with_shop and min_height <= 0 and not lm and ground_becomes_shop(number, feat, poly, style, floors_here):
+            if not medical and number not in with_shop and min_height <= 0 and not lm and ground_becomes_shop(number, feat, poly, style, floors_here):
                 with_shop.add(number)  # uso mixto o suelo comercial frente a una avenida: locales en la planta baja
                 details["mixed_use_shops"] = details.get("mixed_use_shops", 0) + 1
             rear = street_front(number, poly, blind) if min_height <= 0 and opts.facade_details and number in with_shop else None
@@ -1696,7 +1711,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                                            blind, builder(home, blind_material(style)) if blind else None)  # fmt: skip
                     details["slope_bases_" + kind] = details.get("slope_bases_" + kind, 0) + 1
                 details["shopfronts"] += 1
-            elif opts.facade_details and not lm and style in ("residential", "office") and min_height <= 0 and eave - ref >= 0.8 * level_height:
+            elif opts.facade_details and not medical and not lm and style in ("residential", "office") and min_height <= 0 and eave - ref >= 0.8 * level_height:
                 # Planta baja propia: puerta, ventanas con reja y portón en vivienda; acceso vidriado en oficinas.
                 wall_base = min(eave, ref + level_height * (2.0 if rec.get("iconic") == "skyscraper" else 1.1 if style == "office" else 1.0))
                 shop_low = ref
@@ -1730,7 +1745,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                     blind=blind, shop=number in with_shop and shop_low is not None and style != "residential", variant=variant,
                     level_height=level_height, bay_width=bay_width, wall_base=wall_base, neighbours=near,
                     windows=opts.facade_details and not lm and style == "residential", wear=wear)  # fmt: skip
-            if opts.facade_details and ((route.kind == "fuel" and open_roof) or (fallback and route.kind in ("school", "hospital"))):
+            if opts.facade_details and ((route.kind == "fuel" and open_roof) or (fallback and route.kind == "school")):
                 extra = iconic.civic(route.kind, poly, ref, eave, road_point(poly), clear_of_buildings(-1))
                 add_icon_pieces(extra, home, route.kind)
             pieces = None
@@ -1895,7 +1910,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                         details["awnings"] += 1
             if ground_on and rec.get("shopfront") and rules["shop_signs"]["awnings"] and number not in shop_signs and shop_low is not None:
                 add_shop_awnings(number, feat, poly, home, shop_low, wall_base, blind)
-            if opts.facade_details and not lm and min_height <= 0 and poly.area >= 30.0:
+            if opts.facade_details and not medical and not lm and min_height <= 0 and poly.area >= 30.0:
                 plain = trim(home, material("BuildingTrim", roughness=0.85))
                 classic = facade_types.classic(style, variant)
                 if wall_base > ref + 2.0 and eave - wall_base > 2.0 and style != "industrial":

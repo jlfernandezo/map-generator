@@ -25,7 +25,7 @@ for path in sorted(Path(__file__).parent.glob("*.osm.json")):
     cache = dest / "cache"
     Fetcher(cache)._write_cache("overpass:" + query, path.read_bytes())
     print(path.name, poly.area, poly.bounds, len(poly.interiors), flush=True)
-    args = ["generate", str(lat), str(lon), "-r", str(radius), "-o", str(dest),
+    args = ["generate", str(lat), str(lon), "-r", str(radius), "-o", str(dest / "model.glb"),
             "--cache-dir", str(cache), "--offline", "--flat", "--no-photos", "--no-landmarks",
             "--no-ml-buildings", "--no-roof-details", "--no-download-textures",
             "--no-trees", "--no-urban-details", "--ground", "tiled", "--quiet"]
