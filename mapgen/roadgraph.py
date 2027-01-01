@@ -584,6 +584,15 @@ def build(osm: dict, proj, bounds: tuple[float, float, float, float], hf, rules:
             "foot": bool(foot),
             "points": points,
         }
+        # The graph follows traffic on reversed one-ways, unlike OSM's way direction.
+        if is_road:
+            for direction, opposite in (("forward", "backward"), ("backward", "forward")):
+                source = opposite if oneway_tag in ("-1", "reverse") else direction
+                raw = tags.get(f"maxspeed:{source}")
+                if raw and (direction == "forward" or not oneway):
+                    limit, origin = max_speed({"maxspeed": raw}, highway, country, urban, rules)
+                    if origin == "osm" and limit > 0:
+                        edge[f"maxspeed_{direction}"] = limit
         # Lo que sigue solo aparece cuando aplica, para no engordar el archivo.
         optional = {"ref": tags.get("ref", ""), "subtype": tags.get("service", "") if is_road else tags.get("footway", ""),
                     "roundabout": bool(roundabout), "covered": bool(meta["covered"]), "indoor": bool(meta["indoor"]), "layer": meta["layer"]}  # fmt: skip
