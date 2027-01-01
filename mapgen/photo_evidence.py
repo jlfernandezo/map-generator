@@ -34,6 +34,18 @@ class Photo:
     projection: str = ""
     sensor_aspect: float | None = None
     panorama_url: str = ""
+    # Accept housing observers' names while keeping the canonical audit fields.
+    collection: str = ""
+    captured: str = ""
+    seconds: float | None = None
+    track: float | None = None
+
+    def __post_init__(self):
+        if ((self.collection and self.sequence and self.collection != self.sequence)
+                or (self.captured and self.date and self.captured != self.date)):
+            raise ValueError("conflicting_capture_metadata")
+        self.collection = self.sequence = self.sequence or self.collection
+        self.captured = self.date = self.date or self.captured
 
     @property
     def height(self):

@@ -436,6 +436,7 @@ def colours_from_photos(
     office_indices=(),
     panorama_targets=None,
     supplement=None,
+    prepare_tracks=None,
 ) -> tuple[dict[int, dict], list[Photo], list[str]]:
     """Busca fotos, las analiza y devuelve (colores por edificio, fotos usadas, avisos)."""
     if audit is None:
@@ -459,6 +460,8 @@ def colours_from_photos(
     if not photos or not polys:
         return {}, [], notes
     tree = shapely.STRtree(polys)
+    if prepare_tracks is not None:
+        prepare_tracks(photos)
     pool = photos
     if coverage and max_photos > 0:
         photos = _budgeted_views(thin(pool, limit=len(pool)), max_photos, polys, tree, wallless)
@@ -576,6 +579,8 @@ def colours_from_photos(
         result.setdefault(index, {"colour": None, "glass": False, "samples": 0}).update(info)
     for index, info in result.items():
         info["street_views"] = len(views.get(index, ()))
+        if prepare_tracks is not None:
+            info["candidate_photo_ids"] = sorted({key for _, key in views.get(index, ())})
     for index, runs in office_runs.items():
         result.setdefault(index, {"colour": None, "glass": False, "samples": 0})["office_runs"] = runs
     return result, used, notes

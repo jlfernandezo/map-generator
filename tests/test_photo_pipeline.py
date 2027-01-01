@@ -83,3 +83,14 @@ def test_preflight_skips_download_before_sampling():
         audit=audit, coverage=True)
     assert not found and not used and not notes
     assert audit[-1]["rejection"] == "no_hit"
+
+
+def test_optional_track_observer_receives_canonical_metadata():
+    seen = []
+    result, _, _ = photos.colours_from_photos(
+        Fetch(), Projection(0, 0), (-1, -1, 1, 1), [box(-8, 8, 8, 10)], [5.],
+        prepare_tracks=seen.extend)
+    assert len(seen) == 1
+    assert seen[0].collection == seen[0].sequence == "route"
+    assert seen[0].captured == seen[0].date == "2020-01-01"
+    assert result[0]["candidate_photo_ids"] == ["view"]

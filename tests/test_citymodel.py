@@ -196,3 +196,29 @@ def test_optional_cut_preserves_original_on_datum_conflict(tmp_path, monkeypatch
     assert matches[0] is source
     assert report["terrain_error"] == "incompatible_terrain_metadata"
     assert report["triangles"] == len(source.triangles)
+
+
+def test_cut_requires_robust_relief_smaller_than_removal():
+    from mapgen.cityterrain import supported_level
+
+    obj = block()
+    audit = {}
+    assert supported_level(obj, (-2, -1.01), audit) == -2
+    assert audit["lowest_roof_m"] == 1
+    assert audit["proposed_cut_m"] == 1
+    for interval, reason in [((-2, -1), "terrain_relief_exceeds_cut"), ((0, 1), "terrain_reaches_roof"),
+                             ((-3, -2), "terrain_outside_walls"), ((-1, -2), "terrain_outside_walls")]:
+        with pytest.raises(ValueError, match=reason):
+            supported_level(obj, interval, {})
+
+
+def test_cut_requires_documented_artificial_base(tmp_path, monkeypatch):
+    obj = block()
+    monkeypatch.setattr(cm, "read", lambda *args, **kwargs: [obj])
+    manifest = tmp_path / "source.json"
+    common = dict(license="CC0-1.0", vertical_crs="EPSG:5728")
+    for item in ({}, {"artificial_base": True}, {"artificial_base": False, "base_reference": "doc"}):
+        manifest.write_text(json.dumps(dict(**common, terrain=dict(**common, **item, source="test", url="url"))))
+        result, audit = cm.load(manifest, [record()], None, AREA, FLAT)
+        assert result[0] is obj
+        assert audit["terrain_error"] == "unconfirmed_artificial_base"

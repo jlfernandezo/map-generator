@@ -965,8 +965,12 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
     if opts.city_model and records:
         from . import citymodel
 
+        # Consult original parts even if a downstream envelope planner consumed them.
+        parts_tree = shapely.STRtree([f.geom for f in features if f.kind == "building_part"])
         for rec in records:
-            rec["protected_site"] = rec["feat"].osm_id in sites
+            feat = rec["feat"]
+            rec["protected_site"] = feat.osm_id in sites or (
+                feat.kind == "building" and len(parts_tree.query(feat.geom, predicate="covers")) >= 2)
         solids, city_report = citymodel.load(opts.city_model, records, proj, area, hf)
         if not solids:
             notes.append("Modelo 3D externo sin coincidencias válidas. Se conserva la generación habitual.")
@@ -1662,6 +1666,19 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             route = rec.get("architecture") or architecture.classify(feat.tags, poly)
             routes = stats.setdefault("architecture", {})
             routes[route.kind] = routes.get(route.kind, 0) + 1
+            site = sites.get(feat.osm_id)
+            if site and feat.kind == "building" and not min_height:
+                sign = uv = None
+                if feat.osm_id in office_names:
+                    sign = trim(home, office_sign)
+                    uv = streetlife.sign_uv(list(office_names).index(feat.osm_id), len(office_names))
+                info = office_sites.build(site, feat, base, ref, hf.sample,
+                                          builder(home, material("VolumeConcrete")), builder(home, facade_material("office")),
+                                          trim(home, material("BuildingTrim", roughness=.85)), sign, uv, photo)
+                stats.setdefault("office_sites", []).append(info)
+                rec.update(top=ref + max(height, site.sections[-1][1]), rise=0., ref=ref, volume="office_site")
+                stats["buildings"] += 1
+                continue
             if number in solids:
                 solid = solids[number]
                 solid_ring = np.asarray(solid.footprint.exterior.coords)
@@ -1684,19 +1701,6 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                                                     facade_triangles=textured, windows_measured=False)
                 # A footprint box up to the ridge could occlude visible space above the eaves.
                 rec.update(top=floor + solid.height, rise=0., ref=floor, roof="lod2", volume="lod2")
-                stats["buildings"] += 1
-                continue
-            site = sites.get(feat.osm_id)
-            if site and feat.kind == "building" and not min_height:
-                sign = uv = None
-                if feat.osm_id in office_names:
-                    sign = trim(home, office_sign)
-                    uv = streetlife.sign_uv(list(office_names).index(feat.osm_id), len(office_names))
-                info = office_sites.build(site, feat, base, ref, hf.sample,
-                                          builder(home, material("VolumeConcrete")), builder(home, facade_material("office")),
-                                          trim(home, material("BuildingTrim", roughness=.85)), sign, uv, photo)
-                stats.setdefault("office_sites", []).append(info)
-                rec.update(top=ref + max(height, site.sections[-1][1]), rise=0., ref=ref, volume="office_site")
                 stats["buildings"] += 1
                 continue
             volume = feat.tags.get("mapgen:volume")

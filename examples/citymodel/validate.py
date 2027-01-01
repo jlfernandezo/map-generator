@@ -7,6 +7,7 @@ from pathlib import Path
 import laspy
 import numpy as np
 import shapely
+import requests
 from defusedxml import ElementTree
 from pyproj import Transformer
 
@@ -48,6 +49,13 @@ def measure(solid, roof, terrain, level=None):
             columns.append(np.c_[points[:, :2], predicted, points[:, 2]])
     result = dict(points=len(errors), ground_points=len(ground))
     if len(errors) >= 30:
+        upper = interior[interior[:, 2] > solid.height + solid.ground + 5]
+        result.update(roof_top_m=solid.height + solid.ground,
+                      roof_p99_m=float(np.percentile(interior[:, 2], 99)), high_points=len(upper))
+        if len(upper):
+            result["max_edge_distance_m"] = float(shapely.distance(p.boundary, shapely.points(upper[:, :2])).max())
+        if len(ground):
+            result["ground_p10_m"] = float(np.percentile(ground, 10))
         result["roof_mae_m"] = round(float(np.mean(errors)), 3)
         if len(ground) >= 30:
             result["laser_height_m"] = round(float(np.percentile(interior[:, 2], 99) - np.percentile(ground, 10)), 3)
@@ -96,10 +104,15 @@ def validate(root, *, compare=False):
         if not egid or not egid.isdigit():
             continue
         path = root / f"gwr-{egid}.json"
-        if not path.exists():
-            path.write_bytes(download(GWR.format(egid)))
-        a = json.loads(path.read_text())["feature"]["attributes"]
-        assert str(a["egid"]) == egid
+        try:
+            if not path.exists():
+                path.write_bytes(download(GWR.format(egid)))
+            a = json.loads(path.read_text())["feature"]["attributes"]
+            if str(a["egid"]) != egid or a.get("gkode") is None or a.get("gkodn") is None:
+                raise ValueError("unavailable_coordinate")
+        except (requests.RequestException, KeyError, ValueError, TypeError):
+            row["identity"] = "no_data"
+            continue
         point = shapely.Point(local(np.array([[a["gkode"], a["gkodn"], 0]]))[0, :2])
         hits = [key for key, shape in shapes.items() if shape.contains(point)]
         row.update(identity="unique" if hits == [row["osm"]] else "ambiguous" if len(hits) > 1 else

@@ -11,6 +11,9 @@ DTM = ("https://data.geo.admin.ch/ch.swisstopo.swissalti3d/swissalti3d_2019_2683
        "swissalti3d_2019_2683-1247_0.5_2056_5728.tif")
 
 
+BASE_REFERENCE = "https://www.swisstopo.admin.ch/dam/de/sd-web/soHQCQXhr5Kb/Kolloquium_swissBUILDINGS3D_20250425.pdf#page=9"
+
+
 def summary(rows):
     print("matched", len(rows), "cut", sum(not r["rejection"] for r in rows))
     for target, estimates in (("laser_height_m", ["previous_m", "raw_height_m", "height_m"]),
@@ -30,7 +33,7 @@ def experiment(folder):
     path = folder / "terrain.tif"
     if not path.exists():
         path.write_bytes(download(DTM))
-    terrain = dict(file="../terrain.tif", url=DTM, source="Federal Office of Topography swisstopo",
+    terrain = dict(artificial_base=True, base_reference=BASE_REFERENCE, file="../terrain.tif", url=DTM, source="Federal Office of Topography swisstopo",
                    license="LicenseRef-swisstopo-OGD", vertical_crs="EPSG:5728")
     seen = set()
     for name, centre in (("original", (47.3735, 8.5415)), ("reserve", (47.3735, 8.548))):
