@@ -12,11 +12,12 @@ from mapgen.geo import Projection
 from mapgen.osm import QUERY
 from mapgen.terrain import fetch_heightfield
 
-src, lat, lon = sys.argv[1:]
+src, lat, lon, *radius = sys.argv[1:]
+r = int(radius[0]) if radius else 160
 lat, lon = float(lat), float(lon)
 p = Projection(lat, lon)
-s, w = p.to_geo(-160, -160)
-n, e = p.to_geo(160, 160)
+s, w = p.to_geo(-r, -r)
+n, e = p.to_geo(r, r)
 area = shapely.box(w, s, e, n)
 elements = {}
 with open(src + ".seq") as stream:
@@ -66,4 +67,4 @@ if src != "li":
             yield data
 
     cache.get_many = lambda urls, **kw: list(download(urls))
-    fetch_heightfield(cache, p, -160, -160, 81, 81, 4, 4, 15, {})
+    fetch_heightfield(cache, p, -r, -r, r // 2 + 1, r // 2 + 1, 4, 4, 15, {})

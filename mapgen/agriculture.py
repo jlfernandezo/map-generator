@@ -9,7 +9,7 @@ from pathlib import Path
 
 import numpy as np
 import shapely as sh
-from PIL import Image
+from PIL import Image, ImageFilter
 from shapely.geometry import shape
 
 from . import catalog, layers, textures, trees, water
@@ -24,8 +24,9 @@ PALETTE = {
     "orchard": (116, 125, 72),
     "rows": (139, 113, 76),
     "ploughed": (124, 91, 62),
-    "farmland": (157, 146, 93),
-    "meadow": (112, 139, 69),
+    "soil": (149, 123, 96),
+    "farmland": (130, 127, 84),
+    "meadow": (94, 127, 67),
     "greenhouse_horticulture": (157, 154, 127),
 }
 
@@ -43,7 +44,7 @@ def classify(t):
             return "ploughed"
         if t.get("rows") == "yes" or t.get("row_spacing") or t.get("crop") in ("maize", "potato", "potatoes", "corn"):
             return "rows"
-    return use if use in PALETTE else None
+    return use
 
 
 def _credit(data):
@@ -102,8 +103,82 @@ def _roof_pattern(poly, rgb, bounds, frame):
     return peaks[0][1:]
 
 
-def read(path, proj, area, houses=()):
-    """GeoJSON WGS84. El mosaico RGB norte arriba solo ajusta el tono dentro de cada parcela."""
+def _row_pattern(poly, rgb, bounds, kind):
+    """Frecuencia espacial dominante dentro de la parcela, independiente de su eje largo."""
+    if kind not in ROWS:
+        return None
+    w, s, e, n = bounds
+    dx, dy = (e - w) / rgb.shape[1], (n - s) / rgb.shape[0]
+    a, b, c, d = poly.bounds
+    x = np.arange(rgb.shape[1])
+    y = np.arange(rgb.shape[0])
+    x = x[(w + x * dx >= a) & (w + x * dx < c)]
+    y = y[(n - y * dy > b) & (n - y * dy <= d)]
+    if min(len(x), len(y)) < 40:
+        return None
+    mask = sh.contains_xy(poly.buffer(-1), w + (x[None, :] + 0.5) * dx, n - (y[:, None] + 0.5) * dy)
+    if mask.sum() < 1600:
+        return None
+    # Filtrado de la iluminación local y ventana suave para limitar los bordes del recorte.
+    sub = rgb[np.ix_(y, x)].mean(axis=2)
+    blur = Image.fromarray(sub.astype(np.uint8)).filter(ImageFilter.GaussianBlur(3))
+    weight = mask * np.outer(np.hanning(len(y)), np.hanning(len(x)))
+    signal = (sub - np.asarray(blur)) * weight
+    # Relleno a la siguiente potencia de dos, hasta 1024 por eje.
+    h, k = (2 ** math.ceil(math.log2(size)) for size in signal.shape)
+    power = np.abs(np.fft.rfft2(signal, s=(h, k), axes=(0, 1))) ** 2
+    fx, fy = np.fft.rfftfreq(k, dx)[None, :], np.fft.fftfreq(h, dy)[:, None]
+    frequency = np.hypot(fx, fy)
+    lo, hi = {"orchard": (1.8, 10), "vineyard": (1.1, 5), "rows": (0.35, 3), "ploughed": (0.25, 2)}[kind]
+    valid = (
+        (frequency >= 1 / hi)
+        & (frequency <= 1 / max(lo, 3 * max(dx, dy)))
+        & (frequency * np.sqrt(mask.sum() * dx * dy) >= 7)
+    )
+    if not valid.any():
+        return None
+    power[~valid] = 0
+    i, j = np.unravel_index(power.argmax(), power.shape)
+    peak = power[i, j]
+    if np.sqrt(peak) < 1.6 * weight.sum() or peak < 0.024 * power.sum():
+        return None
+    # Excluir dos familias de líneas de fuerza comparable y distintas orientaciones.
+    theta = np.arctan2(fy[i, 0], fx[0, j])
+    cross = np.abs(fx * math.sin(theta) - fy * math.cos(theta)) > 0.23 * frequency
+    if np.max(power, where=cross, initial=0) > peak * 0.56:
+        return None
+    # Dos bordes por fila pueden hacer que el segundo armónico domine.
+    # Exigir señal en la frecuencia fundamental antes de duplicar el paso.
+    pitch = float(1 / frequency[i, j])
+    if 2 * pitch <= hi:
+        half_y = round(float(fy[i, 0]) * h * dy / 2)
+        half_x = round(j / 2)
+        sub = power[np.arange(half_y - 1, half_y + 2) % h, max(0, half_x - 1) : half_x + 2]
+        if sub.max() > 0.16 * peak:
+            pitch *= 2
+    return pitch, math.degrees(theta) % 180
+
+
+def _observe(tags, poly, rgb, bounds):
+    w, s, e, n = bounds
+    a, b, c, d = poly.bounds
+    x, y = np.meshgrid(np.linspace(a, c, 24), np.linspace(b, d, 24))
+    ok = sh.contains_xy(poly, x, y) & (x >= w) & (x < e) & (y > s) & (y <= n)
+    if ok.sum() < 16:
+        return
+    pix = rgb[((n - y[ok]) * len(rgb) / (n - s)).astype(int), ((x[ok] - w) * rgb.shape[1] / (e - w)).astype(int)]
+    tags["_rgb"] = np.median(pix, axis=0)
+    measured = _row_pattern(poly, rgb, bounds, classify(tags))
+    if measured:
+        period, direction = measured
+        if _bearing(tags) is None:
+            tags.update(row_direction=direction, _photo_axis=True)
+        if abs(math.sin(_bearing(tags) - math.radians(direction))) < 0.15 and "row_spacing" not in tags:
+            tags.update(row_spacing=period, _photo_spacing=True)
+
+
+def read(path, proj, area, houses=(), osm_fields=()):
+    """GeoJSON WGS84. La ortofoto norte arriba guía el color y el ritmo de las filas."""
     path = Path(path)
     data = json.loads(path.read_text(encoding="utf8"))
     source = _credit(data)
@@ -119,6 +194,12 @@ def read(path, proj, area, houses=()):
         with Image.open(photo) as img:
             img.thumbnail((1024, 1024))
             rgb = np.asarray(img.convert("RGB"))
+        for field in osm_fields:
+            if field.geom.intersection(area).area > 1:
+                field.tags = dict(field.tags)
+                _observe(field.tags, field.geom.intersection(area), rgb, (x0, y0, x1, y1))
+                if "_rgb" in field.tags:
+                    field.tags["_ortho"] = credit
         for house in houses:
             # Copia local, sin cambiar la ficha de edificio de otras capas.
             if not house.geom.intersects(area):
@@ -142,16 +223,10 @@ def read(path, proj, area, houses=()):
             if not poly.intersects(area):
                 continue
             tags = dict(t, _credit=source, _ref=str(feature.get("id", i)))
-            if ortho:
-                a, b, c, d = poly.intersection(area).bounds
-                x, y = np.meshgrid(np.linspace(a, c, 24), np.linspace(b, d, 24))
-                ok = sh.contains_xy(poly, x, y) & (x >= x0) & (x < x1) & (y > y0) & (y <= y1)
-                if ok.sum() >= 16:
-                    pixels = rgb[
-                        ((y1 - y[ok]) * len(rgb) / (y1 - y0)).astype(int),
-                        ((x[ok] - x0) * rgb.shape[1] / (x1 - x0)).astype(int),
-                    ]
-                    tags.update(_rgb=np.median(pixels, axis=0), _ortho=credit)
+            if ortho and poly.intersection(area).area > 1:
+                _observe(tags, poly.intersection(area), rgb, (x0, y0, x1, y1))
+                if "_rgb" in tags:
+                    tags["_ortho"] = credit
             fields.append(Feature("ground", poly, tags, -i - 1))
     return fields
 
@@ -188,21 +263,44 @@ def axes(poly, tags):
 def surface(kind):
     """Relieve periódico, tierra granulada y variaciones de humedad."""
     rng = np.random.default_rng(931)
-    y, x = np.mgrid[:256, :256] * (2 * np.pi / 256)
+    size = 512
+    y, x = np.mgrid[:size, :size] * (2 * np.pi / size)
+
+    def noise(cells):
+        # Bicúbico periódico, con una orla para que las costuras tengan la misma derivada.
+        tile = np.pad(rng.normal(0, 1, (cells, cells)).astype("f"), 2, mode="wrap")
+        return np.asarray(
+            Image.fromarray(tile).resize((size, size), Image.Resampling.BICUBIC, box=(2, 2, cells + 2, cells + 2))
+        )
+
     grain = rng.normal(0, 1, x.shape)
-    mottling = sum(np.sin(x * i + y * j + rng.uniform(0, 6)) for i, j in [(2, 3), (5, -4), (11, 1), (25, 9)])
+    clods = noise(128)
+    patches = noise(8) * 0.62 + noise(32) * 0.38
     if kind in ("film", "glass"):
-        frame = (np.cos(x * 4) > 0.974) | (np.cos(y * 3) > 0.985)
-        value = np.where(frame, 90, 215 + 6 * mottling + 2 * grain)
-        base = value[..., None] * [0.84, 0.95, 0.98]
-        bump = frame * 45 + 110 + mottling * 2
-        rough = np.where(frame, 150, 58 if kind == "glass" else 99)
+        glass = kind == "glass"
+        # Paños, junta de goma y junquillo. Sin ruido de suelo en las superficies lisas.
+        grid = np.minimum(abs(np.sin(x * (4 if glass else 2))), abs(np.sin(y * 2)))
+        steel = grid < 0.071
+        gasket = grid < 0.123
+        pane = rng.uniform(0.89, 1.04, (4, 8))[np.arange(size)[:, None] // 128, np.arange(size)[None, :] // 64]
+        wave = np.sin(x * 15 + 0.36 * np.sin(y * 4)) + np.sin(x * 35 + np.sin(y))
+        base = pane[..., None] * np.array([136, 180, 187] if glass else [227, 227, 213])
+        base += ((1.4 if glass else 3) * wave + patches * 2)[..., None]
+        base[gasket] = [67, 78, 77]
+        base[steel] = [176, 183, 180]
+        bump = 118 + steel * 13 - gasket * 7 + wave * (0.65 if glass else 2.5)
+        rough = np.where(gasket, 144, (39 if glass else 107) + patches * 6)
     else:
-        ridge = np.cos(y * 4) if kind in ROWS else np.zeros_like(x)
-        value = 1 + 0.14 * grain + 0.058 * mottling + 0.19 * ridge
+        ridge = np.cos(y * 4 + 0.08 * patches) if kind in ROWS else np.zeros_like(x)
+        if kind == "soil":
+            # Arena y tierra visible sin atribuirle una labor o un cultivo.
+            ridge = 0.38 * np.cos(y * 11 + 0.8 * patches + np.sin(x))
+        value = 1 + 0.075 * grain + 0.12 * clods + 0.085 * patches + 0.17 * ridge
         base = value[..., None] * PALETTE[kind]
-        bump = 126 + grain * 12 + ridge * 65 + 7 * mottling
-        rough = 215 + 12 * grain + 7 * mottling
+        if kind in ("meadow", "farmland", "orchard"):
+            base += np.maximum(0, patches - 0.55)[..., None] * [28, 10, 2]
+        bump = 126 + grain * 8 + ridge * 73 + clods * 17 + patches * 10
+        rough = 212 + 10 * grain + 12 * clods + 9 * patches
     orm = np.stack([np.full_like(x, 255), rough, np.zeros_like(x)], axis=-1)
     return {
         "image": textures._encode(base),
@@ -249,28 +347,31 @@ def _ground(mesh, g, hf, uv, tint):
                 ]
             )
             normal /= np.linalg.norm(normal, axis=1)[:, None]
-            mesh.add(np.column_stack([v, z + 0.046]), normal, np.concatenate(ids), v @ uv, tint)
+            # Tonos de terreno a escala mayor que la tesela.
+            px, py = v.T
+            variation = (
+                np.sin(px * 0.079 + py * 0.17) + np.sin(py * 0.06 - px * 0.15) + 0.6 * np.sin(px * 0.33 + py * 0.41)
+            )
+            colour = tint * (1 + 0.069 * variation[:, None])
+            mesh.add(np.column_stack([v, z + 0.046]), normal, np.concatenate(ids), v @ uv, colour)
 
 
 def _plant(kind, distant):
     """Unidad de hilera. Copa baja de huerto sin generar árboles de calle."""
     mesh = MeshBuilder()
     orchard = kind == "orchard"
-    count = 9 if orchard and not distant else 4
+    count = (4 if distant else 7) if orchard else 4
     angle = np.arange(count) * 2 * np.pi / count + (0 if orchard else np.pi / 4)
     ring = np.column_stack([np.cos(angle), np.sin(angle)])
     if not orchard:
-        ring *= [math.sqrt(2), 0.34]
-    profile = (
-        [(0.49, 0.21), (1.0, 0.52), (0.82, 0.83), (0.29, 1.0)]
-        if orchard
-        else [(0.48, -0.05), (1.0, 0.47), (0.92, 0.83), (0.4, 1.0)]
-    )
-    if distant:
-        profile = [(0.58, 0.13 if orchard else -0.05), (1.0, 0.63), (0.32, 1.0)]
+        ring *= [math.sqrt(2), 0.32]
+    if orchard:
+        profile = [(0.7, 0.25), (1.0, 0.61), (0.62, 0.89)] if not distant else [(1.0, 0.32), (0.68, 0.86)]
+    else:
+        profile = [(0.51, -0.05), (1.0, 0.69), (0.53, 1.0)] if not distant else [(0.76, -0.05), (0.59, 0.92)]
     for i, (r, z) in enumerate(profile):
         pos = np.column_stack([ring * r, np.full(count, z)])
-        if orchard and not distant:
+        if orchard:
             pos[:, :2] *= (0.89 + 0.11 * np.sin(angle * 4 + 2 * i))[:, None]
             pos[:, 2] += 0.065 * np.cos(angle * 3 + i)
         normal = np.column_stack([ring, np.full(count, z * 2 - 1)])
@@ -283,15 +384,25 @@ def _plant(kind, distant):
         else:
             for j in range(1, count - 1):
                 idx += [0, j, j + 1]
-        mesh.add(pos, normal, idx, pos[:, :2] + z, (0.38 + i * 0.18,) * 3)
+        light = (0.36 + 0.68 * z) * (0.82 + 0.18 * np.sin(angle * 3 + i))
+        mesh.add(pos, normal, idx, pos[:, :2] * 0.31 + z, light[:, None] * [0.84, 1.0, 0.78])
     if orchard:
-        layers.add_cylinder(mesh, (0, 0), 0.065, -0.04, 0.42, (0.36, 0.19, 0.09), sides=5)
+        if distant:
+            mesh.add(
+                [[-0.06, 0, -0.02], [0.06, 0, -0.02], [0, 0, 0.56], [0, -0.06, -0.02], [0, 0.06, -0.02], [0, 0, 0.56]],
+                layers.UP,
+                [0, 1, 2, 3, 4, 5],
+                None,
+                (0.36, 0.19, 0.09),
+            )
+        else:
+            layers.add_cylinder(mesh, (0, 0), 0.065, -0.04, 0.42, (0.36, 0.19, 0.09), sides=3)
     return mesh
 
 
 def _plants(g, kind, frame, height, spacing, hf, budget):
     radius = min(spacing * 0.39, 1.85 if kind == "orchard" else 1.05)
-    inside = g.buffer(-radius * 1.05 - 0.04)
+    inside = g.buffer(-radius * (1.11 if kind == "orchard" else 1.05) - 0.04)
     if inside.is_empty or budget <= 0:
         return []
     coords = sh.get_coordinates(inside) @ frame
@@ -306,13 +417,84 @@ def _plants(g, kind, frame, height, spacing, hf, budget):
         if not len(xy):
             continue
         noise = np.sin(xy @ [16.31, 7.49])
+        if kind == "orchard":
+            xy += 0.07 * radius * np.sin(xy @ [[0.83, 7.34], [5.8, 2.1]])
         z = hf.sample(*xy.T)
         angle = math.atan2(*frame[:, 0][::-1])
         yaw = angle + noise if kind == "orchard" else np.full(len(xy), angle)
-        rows.extend(np.column_stack([xy, z, yaw, radius * (0.92 + 0.08 * noise), height * (1 + 0.13 * noise)]))
+        rows.extend(
+            np.column_stack([xy, z, yaw, radius * (0.87 + 0.13 * noise), height * (1 + 0.19 * np.cos(xy @ [7.8, 2.5]))])
+        )
         if len(rows) >= budget:
             break
     return rows
+
+
+def _vines(mesh, stakes, g, frame, spacing, height, hf, near, budget):
+    """Espalderas continuas. La unidad del presupuesto es un tramo, no una planta."""
+    half = min(0.36, spacing * 0.22)
+    inner = g.buffer(-half - 0.06)
+    if inner.is_empty or not budget:
+        return 0, 0.0
+    coords = sh.get_coordinates(inner) @ frame
+    a, b = coords.min(axis=0)
+    c, d = coords.max(axis=0)
+    offsets = np.arange(math.ceil(b / spacing) * spacing, d, spacing)
+    if not len(offsets):
+        return 0, 0.0
+    lines = sh.linestrings(
+        np.stack([np.column_stack([np.full(len(offsets), x), offsets]) for x in (a, c)], axis=1) @ frame.T
+    )
+    runs = [line for line in sh.get_parts(sh.intersection(lines, inner)) if line.length > 1.0]
+    # Repartir el detalle sobre todas las filas, también en parcelas extensas.
+    step = max(2.6, sum(line.length for line in runs) / max(1, budget - len(runs)))
+    used, total = 0, 0.0
+    for line in runs:
+        parts = min(budget - used, math.ceil(line.length / (step if near.intersects(line) else step * 2)))
+        if not parts:
+            break
+        centre = np.linspace(*np.asarray(line.coords)[[0, -1]], parts + 1)
+        u = centre @ frame[:, 0]
+        texture = np.sin(centre @ [1.56, 4.97])
+        width = half * (0.88 + 0.12 * texture)
+        base = hf.sample(*centre.T)
+        top = height * (1 + 0.10 * np.sin(centre @ [5.61, 9.14]))
+        # Caras laterales oscuras abajo, hojas iluminadas arriba.
+        profile = np.array([[-0.35, 0.13], [-1, 0.86], [0.7, 1], [0.35, 0.13]])
+        xy = centre[:, None, :] + (width[:, None] * profile[:, 0])[..., None] * frame[:, 1]
+        z = base[:, None] + top[:, None] * profile[:, 1]
+        normal = np.column_stack([np.array([-1.0, -0.6, 0.6, 1.0])[:, None] * frame[:, 1], [0, 0.8, 0.8, 0]])
+        i = 4 * np.arange(parts)[:, None] + np.arange(3)
+        idx = i[:, :, None] + np.array([0, 4, 5, 0, 5, 1])
+        light = (0.92 + 0.08 * texture[:, None]) * [0.16, 0.76, 0.97, 0.16]
+        mesh.add(
+            np.dstack([xy, z]),
+            np.tile(normal, (parts + 1, 1)),
+            idx,
+            np.stack([np.broadcast_to(u[:, None] / 3, z.shape), z / 2], axis=-1),
+            light.reshape(-1, 1) * [0.84, 1.0, 0.73],
+        )
+        # Postes de las espalderas, en los extremos y a intervalos regulares.
+        at = np.unique(np.r_[np.arange(0, parts, 3), parts])
+        feet = centre[at]
+        start = base[at] - 0.04
+        end = base[at] + height * 1.07
+        corner = (
+            np.array([[-0.04, 0], [0.04, 0], [-0.04, 0], [0.04, 0], [0, -0.04], [0, 0.04], [0, -0.04], [0, 0.04]])
+            @ frame.T
+        )
+        posts = feet[:, None, :] + corner
+        heights = np.tile(np.column_stack([start, start, end, end]), (1, 2))
+        stakes.add(
+            np.dstack([posts, heights]),
+            layers.UP,
+            8 * np.arange(len(at))[:, None] + [0, 1, 2, 1, 3, 2, 4, 5, 6, 5, 7, 6],
+            None,
+            (0.29, 0.19, 0.11),
+        )
+        used += parts
+        total += line.length
+    return used, round(total, 2)
 
 
 def _furrows(mesh, g, frame, spacing, hf, tint, budget):
@@ -322,7 +504,8 @@ def _furrows(mesh, g, frame, spacing, hf, tint, budget):
     c, d = (sh.get_coordinates(g) @ frame).max(axis=0)
     count = 0
     sh.prepare(g)
-    for y in np.arange(math.ceil(b / spacing) * spacing, d, spacing):
+    offsets = np.arange(math.ceil(b / spacing) * spacing, d, spacing)
+    for y in offsets[np.argsort(abs(offsets))]:
         x = np.arange(math.ceil(a / 2) * 2, c, 2)
         # Cada módulo de dos metros cabe incluso en parcelas cóncavas.
         xy = np.stack(np.meshgrid([0, 2], [-half, 0, half]), axis=-1).reshape(-1, 2)
@@ -334,7 +517,10 @@ def _furrows(mesh, g, frame, spacing, hf, tint, budget):
         n = len(pts) // 6
         z = hf.sample(*pts.T) + np.tile([0.044, 0.044, 0.13, 0.13, 0.044, 0.044], n)
         ids = 6 * np.arange(n)[:, None] + [0, 1, 3, 0, 3, 2, 2, 3, 5, 2, 5, 4]
-        mesh.add(np.column_stack([pts, z]), layers.UP, ids, pts @ frame / [8, spacing * 4], tint)
+        side = np.repeat([-0.45, 0, 0.45], 2)[:, None] * frame[:, 1]
+        normal = np.column_stack([side, np.ones(6)])
+        normal /= np.linalg.norm(normal, axis=1)[:, None]
+        mesh.add(np.column_stack([pts, z]), np.tile(normal, (n, 1)), ids, pts @ frame / [12, spacing * 4], tint)
         count += n
         if count >= budget:
             break
@@ -355,6 +541,8 @@ def _house(mesh, posts, g, original, frame, hf, tags):
     c, d = (sh.get_coordinates(original) @ frame).max(axis=0)
     bays = max(1, round((d - b) / _dimension(tags, "bay_width", 7.5 if tunnel else 6.4, 2.0, 18.0)))
     width = (d - b) / bays
+    if tunnel and "roof:height" not in tags:
+        rise = min(rise, width * 0.5)
     # La base sigue el terreno. Las cumbreras quedan a nivel en cada huella.
     centre = g.representative_point()
     level = float(hf.sample(centre.x, centre.y)) + top
@@ -373,8 +561,37 @@ def _house(mesh, posts, g, original, frame, hf, tags):
         for part in layers.polygons_of(g.intersection(strip), 1e-8):
             v, idx = layers.triangulate(part)
             uv = v @ frame
-            mesh.add(np.column_stack([v, roof(uv[:, 1])]), normal / np.linalg.norm(normal), idx, uv / [8, width])
+            colour = 0.92 + 0.08 * math.cos(j * 23.7)
+            mesh.add(
+                np.column_stack([v, roof(uv[:, 1])]),
+                normal / np.linalg.norm(normal),
+                idx,
+                (uv - [a, b]) / [8, width],
+                (colour, colour, colour),
+            )
+        # Lucernario inclinado en la cumbrera cuando consta ventilación de cubierta.
+        if tags.get("roof:ventilation") == "yes" and not tunnel and j % 2 == 0 and rise:
+            lip = min(0.38, delta * 0.4)
+            flap = sh.Polygon(np.array([[a, hi - lip], [c, hi - lip], [c, hi], [a, hi]]) @ frame.T)
+            for vent in layers.polygons_of(g.intersection(flap)):
+                v, idx = layers.triangulate(vent)
+                y = v @ frame[:, 1]
+                posts.add(
+                    np.column_stack([v, level + 0.04 + 0.24 * (hi - y) / lip]), layers.UP, idx, None, (0.39, 0.46, 0.46)
+                )
+        # Nervio metálico de cumbrera o canalón, dentro de la huella.
+        if (not tunnel or j % 3 == 0) and hi < d - 0.035:
+            band = sh.Polygon(
+                np.array([[a - 1, hi - 0.033], [c + 1, hi - 0.033], [c + 1, hi + 0.033], [a - 1, hi + 0.033]]) @ frame.T
+            )
+            for rib in layers.polygons_of(g.intersection(band), 0.001):
+                v, idx = layers.triangulate(rib)
+                posts.add(
+                    np.column_stack([v, np.full(len(v), roof(hi) + 0.036)]), layers.UP, idx, None, (0.53, 0.56, 0.55)
+                )
+
     for part in layers.polygons_of(g):
+        part = sh.orient_polygons(part)
         for ring in [part.exterior, *part.interiors]:
             points = np.asarray(ring.coords)
             for p, q in itertools.pairwise(points):
@@ -401,6 +618,23 @@ def _house(mesh, posts, g, original, frame, hf, tags):
                     idx,
                     np.column_stack([np.tile(t * length / 8, 2), np.r_[base, z] / 4]),
                 )
+                # Perfiles transversales, opacos incluso bajo la película transparente.
+                # Se retranquean para evitar caras coplanares con la lámina.
+                rail_xy = xy - normal[:2] * 0.014
+                rail_xy[[0, -1]] += np.array([1, -1])[:, None] * (q - p) * min(0.03 / length, 0.1)
+                if not g.covers(sh.LineString(rail_xy)):
+                    continue
+                for fraction in (0.34, 0.83):
+                    rail_z = base + (z - base) * fraction
+                    posts.add(
+                        np.vstack(
+                            [np.column_stack([rail_xy, rail_z - 0.016]), np.column_stack([rail_xy, rail_z + 0.016])]
+                        ),
+                        normal,
+                        idx,
+                        None,
+                        (0.46, 0.49, 0.48),
+                    )
             # Montantes dentro del contorno, sin voladizos sobre las vías.
             for inner in layers.polygons_of(sh.Polygon(ring).buffer(-0.07)):
                 line = inner.exterior
@@ -408,7 +642,7 @@ def _house(mesh, posts, g, original, frame, hf, tags):
                     if g.contains(point) and g.boundary.distance(point) > 0.05:
                         xy = np.array([point.x, point.y])
                         layers.add_cylinder(
-                            posts, xy, 0.045, float(hf.sample(*xy)), roof(xy @ frame[:, 1]), (0.38, 0.42, 0.43), sides=4
+                            posts, xy, 0.029, float(hf.sample(*xy)), roof(xy @ frame[:, 1]), (0.38, 0.42, 0.43), sides=4
                         )
     return {
         "bays": bays,
@@ -438,6 +672,9 @@ def build(nodes, material, fields, houses, features, exclude, area, hf, lat, dat
     meshes, instances = defaultdict(MeshBuilder), defaultdict(list)
     report = []
     budget = {"low": 0, "high": 8000, "ultra": 12000}.get(visual, 4000)
+    trellis = MeshBuilder()
+    stakes = MeshBuilder()
+    segments = budget * 2
     rails = [f.geom for f in features if f.kind == "rail"]
     focus = sh.union_all(rails) if rails else area.centroid
     near = focus.buffer(65 if visual != "ultra" else 120)
@@ -470,7 +707,9 @@ def build(nodes, material, fields, houses, features, exclude, area, hf, lat, dat
         }
         report.append(row)
         if kind == "greenhouse":
-            cover = "glass" if t.get("building:material", t.get("material")) == "glass" else "film"
+            cover = (
+                "glass" if t.get("building:material", t.get("material", t.get("roof:material"))) == "glass" else "film"
+            )
             row.update(_house(meshes[cover], meshes["posts"], g, f.geom, frame, hf, t))
             row["cover_style"] = cover
             if "_ortho" in t:
@@ -482,13 +721,32 @@ def build(nodes, material, fields, houses, features, exclude, area, hf, lat, dat
         spacing, height = ROWS.get(kind, (2.0, 0))
         spacing = _dimension(t, "row_spacing", spacing, 0.25, 20)
         tint = np.ones(3) * (0.85 + 0.28 * layers._hash01(f.osm_id))
+        style = kind
         if "_rgb" in t:
-            tint *= np.clip(t["_rgb"] / PALETTE[kind], 0.65, 1.25)
+            r, g_ch, b = t["_rgb"]
+            if kind == "farmland" and r > g_ch * 1.035 and r > b * 1.1:
+                style = "soil"
+                row["surface_style"] = "soil"
+            tint *= np.clip((t["_rgb"] / PALETTE[style]) ** 1.45, 0.52, 1.48)
             row["ortho"] = t["_ortho"]
+            if t.get("_photo_axis"):
+                row["orientation"] = "ortho_estimate"
+            if t.get("_photo_spacing"):
+                row["spacing_source"] = "ortho_estimate"
         elif season in ("invierno", "otoño") and kind in ("meadow", "vineyard", "orchard"):
             tint *= [1.0, 0.84, 0.78]
-        _ground(meshes[kind], g, hf, frame / [8, spacing * 4], tint)
-        if kind in ("orchard", "vineyard", "rows"):
+        if kind == "rows" and "_rgb" in t:
+            tint *= [0.92, 0.78, 0.73]
+        _ground(meshes[style], g, hf, frame / [12, spacing * 4], tint)
+        if kind == "rows" and "_rgb" in t and t["_rgb"][1] < 1.10 * t["_rgb"][0]:
+            # El registro indica uso, no fecha de emergencia. Con suelo visible bastan los surcos.
+            row.update(instances=0, spacing_m=spacing, canopy="unconfirmed")
+        elif kind == "vineyard":
+            height = _dimension(t, "crop_height", height, 0.1, 12)
+            count, length = _vines(trellis, stakes, g, frame, spacing, height, hf, near, segments)
+            segments -= count
+            row.update(row_segments=count, row_length_m=length, spacing_m=spacing)
+        elif kind in ("orchard", "rows"):
             height = _dimension(t, "crop_height", height, 0.1, 12)
             rows = _plants(g, kind, frame, height, spacing, hf, budget)
             if rows:
@@ -506,17 +764,21 @@ def build(nodes, material, fields, houses, features, exclude, area, hf, lat, dat
         if mesh.empty:
             continue
         if kind in ("film", "glass"):
-            alpha = 0.54 if kind == "glass" else 0.79
+            alpha = 0.57 if kind == "glass" else 0.86
             covers.append(
                 (
                     mesh,
-                    material("Cover_" + kind, **surface(kind), double_sided=True, blend=True, color=(1, 1, 1, alpha)),
+                    material("Cover_" + kind, **surface(kind), double_sided=False, blend=True, color=(1, 1, 1, alpha)),
                 )
             )
         elif kind == "posts":
             covers.append((mesh, material("GreenhouseFrames", metallic=0.55, roughness=0.48)))
         else:
             prims.append((mesh, material("Parcel_" + kind, **surface(kind))))
+    if not stakes.empty:
+        prims.append((stakes, material("TrellisPosts", double_sided=True)))
+    if not trellis.empty:
+        prims.append((trellis, material("AgriculturalFoliage", **surface("meadow"), double_sided=True)))
     if covers:
         nodes.append(Node("Greenhouses" + ("-col" if collision else ""), covers))
     if prims:

@@ -1,0 +1,1293 @@
+{
+  "rirev": {
+    "origin": {
+      "lat": 42.5962605,
+      "lon": -2.854594,
+      "elevation_m": 454.05
+    },
+    "classes": {
+      "vineyard": {
+        "glb_m2": 23149.062,
+        "source_m2": 23149.062,
+        "outside_m2": 0.00024,
+        "centroid_en_m": [
+          -15.82,
+          15.05
+        ]
+      },
+      "farmland": {
+        "glb_m2": 329.342,
+        "source_m2": 329.342,
+        "outside_m2": 2e-05,
+        "centroid_en_m": [
+          -92.9,
+          89.69
+        ]
+      }
+    },
+    "parcels": [
+      {
+        "ref": 1264330701,
+        "source": "OpenStreetMap",
+        "kind": "vineyard",
+        "area_m2": 1240.65,
+        "centre_m": [
+          -84.35,
+          -9.08
+        ],
+        "bearing_deg": 66.61,
+        "orientation": "ortho_estimate",
+        "crop": "grape",
+        "ortho": "PNOA MA © IGN / scne.es (CC-BY-4.0)",
+        "spacing_source": "ortho_estimate",
+        "row_segments": 198,
+        "row_length_m": 484.7,
+        "spacing_m": 2.4806946917811046
+      },
+      {
+        "ref": 1264331721,
+        "source": "OpenStreetMap",
+        "kind": "farmland",
+        "area_m2": 329.34,
+        "centre_m": [
+          -92.9,
+          89.69
+        ],
+        "bearing_deg": 41.27,
+        "orientation": "estimated",
+        "surface_style": "soil",
+        "ortho": "PNOA MA © IGN / scne.es (CC-BY-4.0)"
+      },
+      {
+        "ref": 1264330700,
+        "source": "OpenStreetMap",
+        "kind": "vineyard",
+        "area_m2": 8795.82,
+        "centre_m": [
+          -25.31,
+          -46.63
+        ],
+        "bearing_deg": 65.61,
+        "orientation": "ortho_estimate",
+        "crop": "grape",
+        "ortho": "PNOA MA © IGN / scne.es (CC-BY-4.0)",
+        "spacing_source": "ortho_estimate",
+        "row_segments": 1347,
+        "row_length_m": 3525.13,
+        "spacing_m": 2.428751732902536
+      },
+      {
+        "ref": 1264330695,
+        "source": "OpenStreetMap",
+        "kind": "vineyard",
+        "area_m2": 13112.59,
+        "centre_m": [
+          -2.97,
+          58.71
+        ],
+        "bearing_deg": 175.71,
+        "orientation": "ortho_estimate",
+        "crop": "grape",
+        "ortho": "PNOA MA © IGN / scne.es (CC-BY-4.0)",
+        "spacing_source": "ortho_estimate",
+        "row_segments": 2028,
+        "row_length_m": 5179.55,
+        "spacing_m": 2.492998274721008
+      }
+    ]
+  },
+  "virev": {
+    "origin": {
+      "lat": 42.484422,
+      "lon": -2.634741,
+      "elevation_m": 428.15
+    },
+    "classes": {
+      "vineyard": {
+        "glb_m2": 11688.731,
+        "source_m2": 11688.731,
+        "outside_m2": 5e-05,
+        "centroid_en_m": [
+          76.79,
+          -56.55
+        ]
+      }
+    },
+    "parcels": [
+      {
+        "ref": 1162042718,
+        "source": "OpenStreetMap",
+        "kind": "vineyard",
+        "area_m2": 11688.73,
+        "centre_m": [
+          76.79,
+          -56.55
+        ],
+        "bearing_deg": 152.21,
+        "orientation": "ortho_estimate",
+        "crop": "grape",
+        "ortho": "PNOA MA © IGN / scne.es (CC-BY-4.0)",
+        "spacing_source": "ortho_estimate",
+        "row_segments": 1490,
+        "row_length_m": 3825.67,
+        "spacing_m": 2.988712030262314
+      }
+    ]
+  },
+  "arrev": {
+    "origin": {
+      "lat": 42.484703,
+      "lon": -2.602164,
+      "elevation_m": 412.7
+    },
+    "classes": {
+      "vineyard": {
+        "glb_m2": 15664.021,
+        "source_m2": 15664.021,
+        "outside_m2": 0.00012,
+        "centroid_en_m": [
+          -62.48,
+          8.94
+        ]
+      }
+    },
+    "parcels": [
+      {
+        "ref": 1162458715,
+        "source": "OpenStreetMap",
+        "kind": "vineyard",
+        "area_m2": 343.36,
+        "centre_m": [
+          -99.92,
+          83.92
+        ],
+        "bearing_deg": 19.86,
+        "orientation": "ortho_estimate",
+        "crop": "grape",
+        "ortho": "PNOA MA © IGN / scne.es (CC-BY-4.0)",
+        "spacing_source": "ortho_estimate",
+        "row_segments": 48,
+        "row_length_m": 220.39,
+        "spacing_m": 1.3716411037171101
+      },
+      {
+        "ref": 1162458714,
+        "source": "OpenStreetMap",
+        "kind": "vineyard",
+        "area_m2": 15320.66,
+        "centre_m": [
+          -61.64,
+          7.26
+        ],
+        "bearing_deg": 17.22,
+        "orientation": "ortho_estimate",
+        "crop": "grape",
+        "ortho": "PNOA MA © IGN / scne.es (CC-BY-4.0)",
+        "spacing_source": "ortho_estimate",
+        "row_segments": 1713,
+        "row_length_m": 5377.01,
+        "spacing_m": 2.82522573478469
+      }
+    ]
+  },
+  "turev": {
+    "origin": {
+      "lat": 52.27733,
+      "lon": 4.49453,
+      "elevation_m": 1.62
+    },
+    "classes": {
+      "greenhouse": {
+        "glb_m2": 16.748,
+        "source_m2": 16.748,
+        "outside_m2": 0.0,
+        "centroid_en_m": [
+          -0.31,
+          0.31
+        ]
+      }
+    },
+    "parcels": [
+      {
+        "ref": 776850521,
+        "source": "OpenStreetMap",
+        "kind": "greenhouse",
+        "area_m2": 16.75,
+        "centre_m": [
+          -0.31,
+          0.31
+        ],
+        "bearing_deg": 138.59,
+        "orientation": "estimated",
+        "bays": 1,
+        "bay_m": 3.24,
+        "height_m": 3.2,
+        "roof": "round",
+        "cover_style": "film"
+      }
+    ]
+  },
+  "porev": {
+    "origin": {
+      "lat": 51.77649,
+      "lon": 4.3578,
+      "elevation_m": -3.0
+    },
+    "classes": {
+      "rows": {
+        "glb_m2": 17331.263,
+        "source_m2": 17331.263,
+        "outside_m2": 4e-05,
+        "centroid_en_m": [
+          4.25,
+          -0.91
+        ]
+      },
+      "farmland": {
+        "glb_m2": 548.411,
+        "source_m2": 17879.674,
+        "outside_m2": 7e-05,
+        "centroid_en_m": [
+          -61.38,
+          1.05
+        ]
+      }
+    },
+    "parcels": [
+      {
+        "ref": "e46ae0a2-901d-5aea-b68e-c69483d69eee",
+        "source": "RVO BRP via PDOK (PDM-1.0)",
+        "kind": "rows",
+        "area_m2": 890.24,
+        "centre_m": [
+          64.13,
+          -16.79
+        ],
+        "bearing_deg": 4.04,
+        "orientation": "ortho_estimate",
+        "crop": "Aardappelen, poot NAK",
+        "year": 2025,
+        "ortho": "Beeldmateriaal.nl via PDOK 2025 (CC-BY-4.0)",
+        "spacing_source": "ortho_estimate",
+        "instances": 0,
+        "spacing_m": 0.7372925429583118,
+        "canopy": "unconfirmed",
+        "ridge_segments": 53
+      },
+      {
+        "ref": "fb8e2e0e-735d-5f81-b59a-6c8bba5fea55",
+        "source": "RVO BRP via PDOK (PDM-1.0)",
+        "kind": "rows",
+        "area_m2": 16441.03,
+        "centre_m": [
+          1.01,
+          -0.05
+        ],
+        "bearing_deg": 4.42,
+        "orientation": "ortho_estimate",
+        "crop": "Aardappelen, consumptie",
+        "year": 2025,
+        "ortho": "Beeldmateriaal.nl via PDOK 2025 (CC-BY-4.0)",
+        "spacing_source": "ortho_estimate",
+        "instances": 0,
+        "spacing_m": 0.7491435977897252,
+        "canopy": "unconfirmed",
+        "ridge_segments": 3447
+      },
+      {
+        "ref": 103149272,
+        "source": "OpenStreetMap",
+        "kind": "farmland",
+        "area_m2": 548.41,
+        "centre_m": [
+          -61.38,
+          1.05
+        ],
+        "bearing_deg": 75.13,
+        "orientation": "estimated",
+        "ortho": "Beeldmateriaal.nl via PDOK 2025 (CC-BY-4.0)"
+      }
+    ]
+  },
+  "pdrev": {
+    "origin": {
+      "lat": 51.78997,
+      "lon": 4.38,
+      "elevation_m": -1.96
+    },
+    "classes": {
+      "rows": {
+        "glb_m2": 12768.382,
+        "source_m2": 12768.382,
+        "outside_m2": 3e-05,
+        "centroid_en_m": [
+          20.8,
+          -2.9
+        ]
+      },
+      "farmland": {
+        "glb_m2": 4161.222,
+        "source_m2": 16929.604,
+        "outside_m2": 8e-05,
+        "centroid_en_m": [
+          -51.13,
+          8.77
+        ]
+      }
+    },
+    "parcels": [
+      {
+        "ref": "7f38007e-ad0a-588e-87c3-1ba144179e88",
+        "source": "RVO BRP via PDOK (PDM-1.0)",
+        "kind": "rows",
+        "area_m2": 7189.09,
+        "centre_m": [
+          0.5,
+          -0.29
+        ],
+        "bearing_deg": 9.83,
+        "orientation": "ortho_estimate",
+        "crop": "Aardappelen, poot NAK",
+        "year": 2025,
+        "ortho": "Beeldmateriaal.nl via PDOK 2025 (CC-BY-4.0)",
+        "spacing_source": "ortho_estimate",
+        "instances": 0,
+        "spacing_m": 0.7486326747910756,
+        "canopy": "unconfirmed",
+        "ridge_segments": 3500
+      },
+      {
+        "ref": "74faa19e-7be9-5576-a36d-2851c76432a7",
+        "source": "RVO BRP via PDOK (PDM-1.0)",
+        "kind": "rows",
+        "area_m2": 5579.29,
+        "centre_m": [
+          46.97,
+          -6.25
+        ],
+        "bearing_deg": 9.88,
+        "orientation": "ortho_estimate",
+        "crop": "Aardappelen, consumptie",
+        "year": 2025,
+        "ortho": "Beeldmateriaal.nl via PDOK 2025 (CC-BY-4.0)",
+        "spacing_source": "ortho_estimate",
+        "instances": 0,
+        "spacing_m": 0.7527150021134124,
+        "canopy": "unconfirmed"
+      },
+      {
+        "ref": 103060245,
+        "source": "OpenStreetMap",
+        "kind": "farmland",
+        "area_m2": 293.46,
+        "centre_m": [
+          -26.98,
+          -0.07
+        ],
+        "bearing_deg": 9.2,
+        "orientation": "estimated",
+        "ortho": "Beeldmateriaal.nl via PDOK 2025 (CC-BY-4.0)"
+      },
+      {
+        "ref": 103061717,
+        "source": "OpenStreetMap",
+        "kind": "farmland",
+        "area_m2": 3867.76,
+        "centre_m": [
+          -52.96,
+          9.44
+        ],
+        "bearing_deg": 9.68,
+        "orientation": "estimated",
+        "ortho": "Beeldmateriaal.nl via PDOK 2025 (CC-BY-4.0)"
+      }
+    ]
+  },
+  "orrev": {
+    "origin": {
+      "lat": 51.78331,
+      "lon": 4.35079,
+      "elevation_m": -2.01
+    },
+    "classes": {
+      "orchard": {
+        "glb_m2": 40000.0,
+        "source_m2": 40000.0,
+        "outside_m2": 0.0,
+        "centroid_en_m": [
+          -0.0,
+          -0.0
+        ]
+      }
+    },
+    "parcels": [
+      {
+        "ref": "6350050c-4cf4-5cb2-a216-4b0515a499de",
+        "source": "RVO BRP via PDOK (PDM-1.0)",
+        "kind": "orchard",
+        "area_m2": 19914.71,
+        "centre_m": [
+          -0.47,
+          0.24
+        ],
+        "bearing_deg": 8.53,
+        "orientation": "ortho_estimate",
+        "crop": "Peren. Aangeplant voorafgaande aan lopende seizoen.",
+        "year": 2025,
+        "ortho": "Beeldmateriaal.nl via PDOK 2025 (CC-BY-4.0)",
+        "spacing_source": "ortho_estimate",
+        "instances": 1912,
+        "spacing_m": 3.2964545095608857
+      },
+      {
+        "ref": "2f36334f-4ea4-5080-be2c-f6b8d34168ef",
+        "source": "RVO BRP via PDOK (PDM-1.0)",
+        "kind": "orchard",
+        "area_m2": 9940.35,
+        "centre_m": [
+          -74.45,
+          9.65
+        ],
+        "bearing_deg": 8.0,
+        "orientation": "ortho_estimate",
+        "crop": "Peren. Aangeplant voorafgaande aan lopende seizoen.",
+        "year": 2025,
+        "ortho": "Beeldmateriaal.nl via PDOK 2025 (CC-BY-4.0)",
+        "spacing_source": "ortho_estimate",
+        "instances": 1057,
+        "spacing_m": 3.09455180886877
+      },
+      {
+        "ref": "ac57457c-4ce5-5451-8e55-30a7207ec635",
+        "source": "RVO BRP via PDOK (PDM-1.0)",
+        "kind": "orchard",
+        "area_m2": 9136.91,
+        "centre_m": [
+          76.34,
+          -10.95
+        ],
+        "bearing_deg": 8.93,
+        "orientation": "ortho_estimate",
+        "crop": "Peren. Aangeplant voorafgaande aan lopende seizoen.",
+        "year": 2025,
+        "ortho": "Beeldmateriaal.nl via PDOK 2025 (CC-BY-4.0)",
+        "spacing_source": "ortho_estimate",
+        "instances": 1031,
+        "spacing_m": 2.822506072584146
+      },
+      {
+        "ref": 103149419,
+        "source": "OpenStreetMap",
+        "kind": "orchard",
+        "area_m2": 417.29,
+        "centre_m": [
+          53.52,
+          1.66
+        ],
+        "bearing_deg": 8.93,
+        "orientation": "ortho_estimate",
+        "ortho": "Beeldmateriaal.nl via PDOK 2025 (CC-BY-4.0)",
+        "spacing_source": "ortho_estimate",
+        "instances": 0,
+        "spacing_m": 2.822506072584146
+      },
+      {
+        "ref": 103149476,
+        "source": "OpenStreetMap",
+        "kind": "orchard",
+        "area_m2": 590.74,
+        "centre_m": [
+          50.31,
+          -2.23
+        ],
+        "bearing_deg": 8.53,
+        "orientation": "ortho_estimate",
+        "ortho": "Beeldmateriaal.nl via PDOK 2025 (CC-BY-4.0)",
+        "spacing_source": "ortho_estimate",
+        "instances": 0,
+        "spacing_m": 3.2964545095608857
+      }
+    ]
+  },
+  "clrev": {
+    "origin": {
+      "lat": -32.981236,
+      "lon": -71.300859,
+      "elevation_m": 76.61
+    },
+    "classes": {
+      "orchard": {
+        "glb_m2": 10709.898,
+        "source_m2": 10998.903,
+        "outside_m2": 0.00017,
+        "centroid_en_m": [
+          -67.0,
+          -37.64
+        ]
+      },
+      "farmland": {
+        "glb_m2": 67302.554,
+        "source_m2": 69128.89,
+        "outside_m2": 0.00029,
+        "centroid_en_m": [
+          29.36,
+          24.92
+        ]
+      }
+    },
+    "parcels": [
+      {
+        "ref": 257136769,
+        "source": "OpenStreetMap",
+        "kind": "orchard",
+        "area_m2": 10709.9,
+        "centre_m": [
+          -67.0,
+          -37.64
+        ],
+        "bearing_deg": 97.01,
+        "orientation": "estimated",
+        "instances": 443,
+        "spacing_m": 5.0
+      },
+      {
+        "ref": 257133222,
+        "source": "OpenStreetMap",
+        "kind": "farmland",
+        "area_m2": 948.32,
+        "centre_m": [
+          142.57,
+          147.4
+        ],
+        "bearing_deg": 115.66,
+        "orientation": "estimated"
+      },
+      {
+        "ref": 257136767,
+        "source": "OpenStreetMap",
+        "kind": "farmland",
+        "area_m2": 20668.66,
+        "centre_m": [
+          73.51,
+          -101.18
+        ],
+        "bearing_deg": 29.02,
+        "orientation": "estimated"
+      },
+      {
+        "ref": 257133223,
+        "source": "OpenStreetMap",
+        "kind": "farmland",
+        "area_m2": 45685.57,
+        "centre_m": [
+          7.04,
+          79.42
+        ],
+        "bearing_deg": 112.96,
+        "orientation": "estimated"
+      }
+    ]
+  },
+  "lirev": {
+    "origin": {
+      "lat": 47.165236,
+      "lon": 9.500579,
+      "elevation_m": 0.0
+    },
+    "classes": {
+      "farmland": {
+        "glb_m2": 54948.17,
+        "source_m2": 56252.339,
+        "outside_m2": 0.00066,
+        "centroid_en_m": [
+          -30.07,
+          0.26
+        ]
+      },
+      "meadow": {
+        "glb_m2": 1404.502,
+        "source_m2": 1516.084,
+        "outside_m2": 0.00012,
+        "centroid_en_m": [
+          -128.23,
+          -133.88
+        ]
+      }
+    },
+    "parcels": [
+      {
+        "ref": 484758265,
+        "source": "OpenStreetMap",
+        "kind": "farmland",
+        "area_m2": 3.46,
+        "centre_m": [
+          68.01,
+          -159.47
+        ],
+        "bearing_deg": 142.81,
+        "orientation": "estimated"
+      },
+      {
+        "ref": 481457683,
+        "source": "OpenStreetMap",
+        "kind": "meadow",
+        "area_m2": 1404.5,
+        "centre_m": [
+          -128.23,
+          -133.88
+        ],
+        "bearing_deg": 92.02,
+        "orientation": "estimated"
+      },
+      {
+        "ref": 1571626626,
+        "source": "OpenStreetMap",
+        "kind": "farmland",
+        "area_m2": 1923.47,
+        "centre_m": [
+          124.92,
+          -99.93
+        ],
+        "bearing_deg": 3.21,
+        "orientation": "estimated"
+      },
+      {
+        "ref": 1571626625,
+        "source": "OpenStreetMap",
+        "kind": "farmland",
+        "area_m2": 3824.22,
+        "centre_m": [
+          112.96,
+          -22.69
+        ],
+        "bearing_deg": 87.36,
+        "orientation": "estimated"
+      },
+      {
+        "ref": 481455418,
+        "source": "OpenStreetMap",
+        "kind": "farmland",
+        "area_m2": 10963.05,
+        "centre_m": [
+          16.64,
+          86.48
+        ],
+        "bearing_deg": 168.7,
+        "orientation": "estimated"
+      },
+      {
+        "ref": 1571626629,
+        "source": "OpenStreetMap",
+        "kind": "farmland",
+        "area_m2": 23279.75,
+        "centre_m": [
+          -42.16,
+          -66.66
+        ],
+        "bearing_deg": 92.85,
+        "orientation": "estimated"
+      },
+      {
+        "ref": 481211706,
+        "source": "OpenStreetMap",
+        "kind": "farmland",
+        "area_m2": 14951.41,
+        "centre_m": [
+          -102.04,
+          60.07
+        ],
+        "bearing_deg": 98.41,
+        "orientation": "estimated"
+      },
+      {
+        "ref": 7087521,
+        "source": "OpenStreetMap",
+        "kind": "farmland",
+        "area_m2": 2.81,
+        "centre_m": [
+          -5.72,
+          -159.75
+        ],
+        "bearing_deg": 179.4,
+        "orientation": "estimated"
+      }
+    ]
+  },
+  "nlrev": {
+    "origin": {
+      "lat": 52.0068,
+      "lon": 4.3045,
+      "elevation_m": -5.5
+    },
+    "classes": {
+      "greenhouse": {
+        "glb_m2": 65063.336,
+        "source_m2": 65187.926,
+        "outside_m2": 0.00121,
+        "centroid_en_m": [
+          -8.38,
+          40.78
+        ]
+      },
+      "farmland": {
+        "glb_m2": 94.386,
+        "source_m2": 3250.868,
+        "outside_m2": 2e-05,
+        "centroid_en_m": [
+          -5.44,
+          -13.36
+        ]
+      },
+      "meadow": {
+        "glb_m2": 353.943,
+        "source_m2": 364.383,
+        "outside_m2": 4e-05,
+        "centroid_en_m": [
+          154.01,
+          17.66
+        ]
+      },
+      "greenhouse_horticulture": {
+        "glb_m2": 8051.185,
+        "source_m2": 82379.697,
+        "outside_m2": 0.00021,
+        "centroid_en_m": [
+          32.4,
+          7.08
+        ]
+      }
+    },
+    "parcels": [
+      {
+        "ref": 267820549,
+        "source": "OpenStreetMap",
+        "kind": "greenhouse",
+        "area_m2": 7945.64,
+        "centre_m": [
+          -128.28,
+          -31.12
+        ],
+        "bearing_deg": 60.71,
+        "orientation": "ortho_estimate",
+        "bays": 46,
+        "bay_m": 3.2,
+        "height_m": 4.8,
+        "roof": "gable",
+        "cover_style": "film",
+        "ortho": "Beeldmateriaal.nl via PDOK 2025 (CC-BY-4.0)"
+      },
+      {
+        "ref": 267820498,
+        "source": "OpenStreetMap",
+        "kind": "greenhouse",
+        "area_m2": 11354.91,
+        "centre_m": [
+          56.1,
+          -62.97
+        ],
+        "bearing_deg": 61.01,
+        "orientation": "estimated",
+        "bays": 13,
+        "bay_m": 6.53,
+        "height_m": 4.8,
+        "roof": "gable",
+        "cover_style": "film"
+      },
+      {
+        "ref": 267820500,
+        "source": "OpenStreetMap",
+        "kind": "greenhouse",
+        "area_m2": 17953.29,
+        "centre_m": [
+          -81.05,
+          57.92
+        ],
+        "bearing_deg": 150.92,
+        "orientation": "estimated",
+        "bays": 13,
+        "bay_m": 6.26,
+        "height_m": 4.8,
+        "roof": "gable",
+        "cover_style": "film"
+      },
+      {
+        "ref": 267820489,
+        "source": "OpenStreetMap",
+        "kind": "greenhouse",
+        "area_m2": 47.57,
+        "centre_m": [
+          -157.89,
+          -80.41
+        ],
+        "bearing_deg": 151.0,
+        "orientation": "estimated",
+        "bays": 24,
+        "bay_m": 6.49,
+        "height_m": 4.8,
+        "roof": "gable",
+        "cover_style": "film"
+      },
+      {
+        "ref": 267820488,
+        "source": "OpenStreetMap",
+        "kind": "greenhouse",
+        "area_m2": 25906.27,
+        "centre_m": [
+          39.78,
+          90.06
+        ],
+        "bearing_deg": 61.06,
+        "orientation": "ortho_estimate",
+        "bays": 121,
+        "bay_m": 4.01,
+        "height_m": 4.8,
+        "roof": "gable",
+        "cover_style": "film",
+        "ortho": "Beeldmateriaal.nl via PDOK 2025 (CC-BY-4.0)"
+      },
+      {
+        "ref": 267820485,
+        "source": "OpenStreetMap",
+        "kind": "greenhouse",
+        "area_m2": 1855.65,
+        "centre_m": [
+          144.83,
+          132.81
+        ],
+        "bearing_deg": 60.94,
+        "orientation": "ortho_estimate",
+        "bays": 136,
+        "bay_m": 4.06,
+        "height_m": 4.8,
+        "roof": "gable",
+        "cover_style": "film",
+        "ortho": "Beeldmateriaal.nl via PDOK 2025 (CC-BY-4.0)"
+      },
+      {
+        "ref": "e0245662-05d1-5cd4-ba04-0695c57219d9",
+        "source": "RVO BRP via PDOK (PDM-1.0)",
+        "kind": "farmland",
+        "area_m2": 94.39,
+        "centre_m": [
+          -5.44,
+          -13.36
+        ],
+        "bearing_deg": 61.21,
+        "orientation": "estimated",
+        "crop": "Vaste planten, pot- en containerteelt",
+        "year": 2025,
+        "ortho": "Beeldmateriaal.nl via PDOK 2025 (CC-BY-4.0)"
+      },
+      {
+        "ref": "01243bd8-beeb-575f-ab5e-615d8ae72251",
+        "source": "RVO BRP via PDOK (PDM-1.0)",
+        "kind": "meadow",
+        "area_m2": 339.74,
+        "centre_m": [
+          154.19,
+          17.9
+        ],
+        "bearing_deg": 59.33,
+        "orientation": "estimated",
+        "crop": "Grasland, blijvend",
+        "year": 2025,
+        "ortho": "Beeldmateriaal.nl via PDOK 2025 (CC-BY-4.0)"
+      },
+      {
+        "ref": 138005219,
+        "source": "OpenStreetMap",
+        "kind": "meadow",
+        "area_m2": 14.2,
+        "centre_m": [
+          149.86,
+          11.78
+        ],
+        "bearing_deg": 60.96,
+        "orientation": "estimated",
+        "ortho": "Beeldmateriaal.nl via PDOK 2025 (CC-BY-4.0)"
+      },
+      {
+        "ref": 36975597,
+        "source": "OpenStreetMap",
+        "kind": "greenhouse_horticulture",
+        "area_m2": 8051.19,
+        "centre_m": [
+          32.4,
+          7.08
+        ],
+        "bearing_deg": 60.77,
+        "orientation": "estimated",
+        "ortho": "Beeldmateriaal.nl via PDOK 2025 (CC-BY-4.0)"
+      }
+    ]
+  },
+  "glrev": {
+    "origin": {
+      "lat": 52.02778,
+      "lon": 4.49983,
+      "elevation_m": -5.78
+    },
+    "classes": {
+      "greenhouse": {
+        "glb_m2": 24883.102,
+        "source_m2": 24883.102,
+        "outside_m2": 0.00033,
+        "centroid_en_m": [
+          3.63,
+          14.5
+        ]
+      },
+      "greenhouse_horticulture": {
+        "glb_m2": 9756.291,
+        "source_m2": 40000.0,
+        "outside_m2": 0.0,
+        "centroid_en_m": [
+          -1.68,
+          -18.2
+        ]
+      }
+    },
+    "parcels": [
+      {
+        "ref": 253304077,
+        "source": "OpenStreetMap",
+        "kind": "greenhouse",
+        "area_m2": 5332.57,
+        "centre_m": [
+          -60.69,
+          -54.16
+        ],
+        "bearing_deg": 179.6,
+        "orientation": "ortho_estimate",
+        "bays": 51,
+        "bay_m": 3.21,
+        "height_m": 4.8,
+        "roof": "gable",
+        "cover_style": "film",
+        "ortho": "Beeldmateriaal.nl via PDOK 2025 (CC-BY-4.0)"
+      },
+      {
+        "ref": 253305655,
+        "source": "OpenStreetMap",
+        "kind": "greenhouse",
+        "area_m2": 4016.95,
+        "centre_m": [
+          71.16,
+          -50.79
+        ],
+        "bearing_deg": 179.36,
+        "orientation": "ortho_estimate",
+        "bays": 49,
+        "bay_m": 3.92,
+        "height_m": 4.8,
+        "roof": "gable",
+        "cover_style": "film",
+        "ortho": "Beeldmateriaal.nl via PDOK 2025 (CC-BY-4.0)"
+      },
+      {
+        "ref": 253304156,
+        "source": "OpenStreetMap",
+        "kind": "greenhouse",
+        "area_m2": 700.39,
+        "centre_m": [
+          72.67,
+          -93.64
+        ],
+        "bearing_deg": 89.43,
+        "orientation": "estimated",
+        "bays": 24,
+        "bay_m": 6.36,
+        "height_m": 4.8,
+        "roof": "gable",
+        "cover_style": "film"
+      },
+      {
+        "ref": 253305107,
+        "source": "OpenStreetMap",
+        "kind": "greenhouse",
+        "area_m2": 7893.91,
+        "centre_m": [
+          52.68,
+          58.28
+        ],
+        "bearing_deg": 179.49,
+        "orientation": "ortho_estimate",
+        "bays": 37,
+        "bay_m": 4.74,
+        "height_m": 4.8,
+        "roof": "gable",
+        "cover_style": "glass",
+        "ortho": "Beeldmateriaal.nl via PDOK 2025 (CC-BY-4.0)"
+      },
+      {
+        "ref": 253304233,
+        "source": "OpenStreetMap",
+        "kind": "greenhouse",
+        "area_m2": 6939.29,
+        "centre_m": [
+          -48.79,
+          66.17
+        ],
+        "bearing_deg": 179.45,
+        "orientation": "estimated",
+        "bays": 27,
+        "bay_m": 6.49,
+        "height_m": 4.8,
+        "roof": "gable",
+        "cover_style": "film"
+      },
+      {
+        "ref": 68111284,
+        "source": "OpenStreetMap",
+        "kind": "greenhouse_horticulture",
+        "area_m2": 9756.29,
+        "centre_m": [
+          -1.68,
+          -18.2
+        ],
+        "bearing_deg": 179.75,
+        "orientation": "estimated",
+        "ortho": "Beeldmateriaal.nl via PDOK 2025 (CC-BY-4.0)"
+      }
+    ]
+  },
+  "farev": {
+    "origin": {
+      "lat": 42.557894,
+      "lon": -2.813683,
+      "elevation_m": 459.97
+    },
+    "classes": {
+      "vineyard": {
+        "glb_m2": 1387.376,
+        "source_m2": 1387.376,
+        "outside_m2": 7e-05,
+        "centroid_en_m": [
+          3.75,
+          -28.16
+        ]
+      },
+      "farmland": {
+        "glb_m2": 11755.156,
+        "source_m2": 11755.156,
+        "outside_m2": 0.00011,
+        "centroid_en_m": [
+          -4.46,
+          -5.0
+        ]
+      }
+    },
+    "parcels": [
+      {
+        "ref": 21892958,
+        "source": "OpenStreetMap",
+        "kind": "vineyard",
+        "area_m2": 783.63,
+        "centre_m": [
+          58.65,
+          -2.39
+        ],
+        "bearing_deg": 153.59,
+        "orientation": "estimated",
+        "ortho": "PNOA MA © IGN / scne.es (CC-BY-4.0)",
+        "row_segments": 64,
+        "row_length_m": 294.31,
+        "spacing_m": 2.5
+      },
+      {
+        "ref": 21892960,
+        "source": "OpenStreetMap",
+        "kind": "vineyard",
+        "area_m2": 568.02,
+        "centre_m": [
+          -66.92,
+          -70.35
+        ],
+        "bearing_deg": 126.87,
+        "orientation": "ortho_estimate",
+        "ortho": "PNOA MA © IGN / scne.es (CC-BY-4.0)",
+        "spacing_source": "ortho_estimate",
+        "row_segments": 41,
+        "row_length_m": 190.2,
+        "spacing_m": 2.6666666666742205
+      },
+      {
+        "ref": 21892959,
+        "source": "OpenStreetMap",
+        "kind": "farmland",
+        "area_m2": 11749.69,
+        "centre_m": [
+          -4.49,
+          -5.02
+        ],
+        "bearing_deg": 41.56,
+        "orientation": "estimated",
+        "surface_style": "soil",
+        "ortho": "PNOA MA © IGN / scne.es (CC-BY-4.0)"
+      },
+      {
+        "ref": 21892954,
+        "source": "OpenStreetMap",
+        "kind": "farmland",
+        "area_m2": 5.46,
+        "centre_m": [
+          79.27,
+          29.53
+        ],
+        "bearing_deg": 170.06,
+        "orientation": "estimated",
+        "surface_style": "soil",
+        "ortho": "PNOA MA © IGN / scne.es (CC-BY-4.0)"
+      },
+      {
+        "ref": 95029563,
+        "source": "OpenStreetMap",
+        "kind": "vineyard",
+        "area_m2": 35.73,
+        "centre_m": [
+          -76.96,
+          77.39
+        ],
+        "bearing_deg": 57.97,
+        "orientation": "estimated",
+        "crop": "grape",
+        "ortho": "PNOA MA © IGN / scne.es (CC-BY-4.0)",
+        "row_segments": 4,
+        "row_length_m": 9.83,
+        "spacing_m": 2.5
+      }
+    ]
+  },
+  "fbrev": {
+    "origin": {
+      "lat": 42.48213,
+      "lon": -2.54681,
+      "elevation_m": 388.24
+    },
+    "classes": {
+      "farmland": {
+        "glb_m2": 20867.479,
+        "source_m2": 20867.479,
+        "outside_m2": 0.00018,
+        "centroid_en_m": [
+          -1.28,
+          0.38
+        ]
+      },
+      "vineyard": {
+        "glb_m2": 4732.521,
+        "source_m2": 4732.521,
+        "outside_m2": 0.00022,
+        "centroid_en_m": [
+          5.63,
+          -1.67
+        ]
+      }
+    },
+    "parcels": [
+      {
+        "ref": 1359675338,
+        "source": "OpenStreetMap",
+        "kind": "farmland",
+        "area_m2": 20867.48,
+        "centre_m": [
+          -1.28,
+          0.38
+        ],
+        "bearing_deg": 178.6,
+        "orientation": "estimated",
+        "surface_style": "soil",
+        "ortho": "PNOA MA © IGN / scne.es (CC-BY-4.0)"
+      },
+      {
+        "ref": 1359675340,
+        "source": "OpenStreetMap",
+        "kind": "vineyard",
+        "area_m2": 2164.07,
+        "centre_m": [
+          -73.06,
+          -7.49
+        ],
+        "bearing_deg": 90.0,
+        "orientation": "ortho_estimate",
+        "ortho": "PNOA MA © IGN / scne.es (CC-BY-4.0)",
+        "spacing_source": "ortho_estimate",
+        "row_segments": 155,
+        "row_length_m": 672.3,
+        "spacing_m": 2.96296296297622
+      },
+      {
+        "ref": 1359675337,
+        "source": "OpenStreetMap",
+        "kind": "vineyard",
+        "area_m2": 2568.46,
+        "centre_m": [
+          71.93,
+          3.24
+        ],
+        "bearing_deg": 177.95,
+        "orientation": "ortho_estimate",
+        "ortho": "PNOA MA © IGN / scne.es (CC-BY-4.0)",
+        "spacing_source": "ortho_estimate",
+        "row_segments": 167,
+        "row_length_m": 852.82,
+        "spacing_m": 2.8553224409928077
+      }
+    ]
+  },
+  "hvrev": {
+    "origin": {
+      "lat": 42.515317,
+      "lon": -2.731704,
+      "elevation_m": 434.27
+    },
+    "classes": {
+      "vineyard": {
+        "glb_m2": 4892.124,
+        "source_m2": 4892.124,
+        "outside_m2": 0.00011,
+        "centroid_en_m": [
+          -14.54,
+          41.53
+        ]
+      }
+    },
+    "parcels": [
+      {
+        "ref": 21876690,
+        "source": "OpenStreetMap",
+        "kind": "vineyard",
+        "area_m2": 3935.69,
+        "centre_m": [
+          -38.38,
+          44.6
+        ],
+        "bearing_deg": 90.0,
+        "orientation": "ortho_estimate",
+        "ortho": "PNOA MA © IGN / scne.es (CC-BY-4.0)",
+        "spacing_source": "ortho_estimate",
+        "row_segments": 562,
+        "row_length_m": 1439.33,
+        "spacing_m": 2.6315789473645843
+      },
+      {
+        "ref": 1375208,
+        "source": "OpenStreetMap",
+        "kind": "vineyard",
+        "area_m2": 956.43,
+        "centre_m": [
+          83.58,
+          28.9
+        ],
+        "bearing_deg": 70.56,
+        "orientation": "ortho_estimate",
+        "crop": "grape",
+        "ortho": "PNOA MA © IGN / scne.es (CC-BY-4.0)",
+        "spacing_source": "ortho_estimate",
+        "row_segments": 132,
+        "row_length_m": 331.1,
+        "spacing_m": 2.773500981122582
+      }
+    ]
+  }
+}

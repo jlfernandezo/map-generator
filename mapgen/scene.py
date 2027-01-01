@@ -3099,7 +3099,8 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
     # ---- parcelas e invernaderos, una vez conocidas las superficies de transporte
     fields = [f for f in features if f.kind == "ground" and agriculture.classify(f.tags)] if opts.ground == "tiled" else []
     if opts.ground == "tiled" and opts.agriculture:
-        fields += agriculture.read(opts.agriculture, proj, own_area, houses)
+        fields = [Feature(f.kind, f.geom, f.tags, f.osm_id) for f in fields]
+        fields += agriculture.read(opts.agriculture, proj, own_area, houses, fields)
     if fields or (houses and opts.buildings):
         exclude = [*footprints, open_water, water_geom, airfield_geom, track_strip, raised_strip]
         if streets:

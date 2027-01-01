@@ -1,4 +1,6 @@
 # Parcelas e invernaderos
+[Segunda revisión sobre #52 con 14 escenarios, ortofotos y control de densidad](revision/README.md). Esta página conserva la primera comparación con main.
+
 
 El modo de suelo predeterminado (`tiled`) distingue pradera, terreno agrícola genérico, huerto, viña,
 surcos, arado y área de horticultura protegida. Solo una huella `building` o `building:part` con valor

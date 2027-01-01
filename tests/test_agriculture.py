@@ -83,11 +83,13 @@ def test_evidence_and_low_lod(tags, kind):
     row = result.report[0]
     assert row["kind"] == kind
     assert row.get("crop") == tags.get("crop")
-    assert all(m["normal_image"] and m["orm_image"] for m in result.mats.values())
+    assert all(m["normal_image"] and m["orm_image"] for name, m in result.mats.items() if name.startswith("Parcel_"))
     assert not any(n.name.startswith("Greenhouses") for n in result.nodes)
     if kind in ("rows", "ploughed"):
         assert row["ridge_segments"] > 0
-    if kind in ("vineyard", "rows"):
+    if kind == "vineyard":
+        assert row["row_length_m"] > 0 and row["row_segments"] > 0
+    if kind == "rows":
         assert row["instances"] > 0
     assert len(build(tags, visual="low").nodes) == 1
 
@@ -165,3 +167,52 @@ def test_invalid_orientation_and_flat_roof():
     result = build({"building": "greenhouse", "roof:shape": "flat", "roof:direction": "90"})
     assert result.report[0]["roof"] == "flat"
     assert result.report[0]["bearing_deg"] == 0
+
+
+@pytest.mark.parametrize("degrees", [4, 38, 147])
+def test_oblique_canopy_pattern_and_no_signal(degrees):
+    y, x = np.mgrid[:384, :384]
+    theta = np.radians(degrees)
+    signal = np.cos((x * np.cos(theta) + y * np.sin(theta)) * 2 * np.pi / 13)
+    rgb = np.repeat((120 + 36 * signal)[:, :, None], 3, axis=2)
+    bounds = (0, 0, 76.8, 76.8)
+    g = sh.box(*bounds).difference(sh.box(10, 10, 22, 30))
+    period, bearing = ag._row_pattern(g, rgb, bounds, "vineyard")
+    assert abs(bearing - degrees) < 1
+    assert abs(period - 2.6) < 0.06
+    assert ag._row_pattern(g, rgb, bounds, "farmland") is None
+    assert ag._row_pattern(g, np.full_like(rgb, 130), bounds, "vineyard") is None
+    t = {"landuse": "vineyard", "row_direction": 90, "row_spacing": 2}
+    ag._observe(t, g, rgb, bounds)
+    assert t["row_direction"] == 90 and t["row_spacing"] == 2
+
+
+def test_vines_follow_holes_and_mesh_channels_agree():
+    g = sh.box(1, 0, 39, 39).difference(sh.box(17, 10, 30, 24))
+    result = build({"landuse": "vineyard", "row_direction": "34"}, field=g)
+    for mesh, mat in result.nodes[0].primitives:
+        pos, normals, uv, col, idx = mesh.arrays()
+        assert len(pos) == len(uv) == len(normals) == len(col)
+        assert idx.max() < len(pos)
+        assert projected(mesh).difference(g).area < 0.001
+
+
+def test_greenhouse_glass_and_plastic_are_distinct():
+    glass = build({"building": "greenhouse", "roof:material": "glass", "roof:ventilation": "yes"})
+    film = build({"building": "greenhouse"})
+    g = glass.mats["Cover_glass"]
+    f = film.mats["Cover_film"]
+    assert g["color"][3] < f["color"][3]
+    assert g["orm_image"] != f["orm_image"]
+    assert not f["double_sided"] and not g["double_sided"]
+    assert glass.nodes[0].primitives[-1][0].triangle_count > film.nodes[0].primitives[-1][0].triangle_count
+
+
+def test_double_edge_signal_does_not_double_row_density():
+    phase = np.arange(256) * 2 * np.pi / 16
+    line = 122 + 34 * np.cos(2 * phase) + 38 * np.cos(phase)
+    rgb = np.broadcast_to(line[None, :, None], (256, 256, 3))
+    bbox = (0, 0, 40, 40)
+    period, bearing = ag._row_pattern(sh.box(*bbox), rgb, bbox, "vineyard")
+    assert period == pytest.approx(2.5)
+    assert bearing == pytest.approx(0.0)
