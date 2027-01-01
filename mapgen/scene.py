@@ -25,7 +25,7 @@ from . import architecture, barriers, civic, climate, facade_types, facades, fro
 from . import forecourts, fuel_evidence, fuel_site, typology, volumes, wallcolour
 from . import mall_access, mall_district
 from . import residential, residential_context, residential_sites, residential_panels
-from . import office_sites, offices
+from . import massing, office_sites, offices
 from . import hospitals, hospital_campus, hospital_rhythm
 from . import temples
 from . import luminaires
@@ -290,6 +290,10 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
     sites = {}
     if opts.buildings and opts.facade_details:
         building_features, sites = office_sites.collect(building_features, osm, proj, rules["buildings"]["volumes"], area)
+    massings = {}
+    if opts.buildings:
+        scope = area.intersection(piece.limit) if piece and piece.limit is not None else area
+        building_features, massings = massing.collect(building_features, scope)
     kept_features = layers.filter_building_parts(building_features)
     if opts.buildings:
         kept_features = hospital_campus.restore_envelopes(building_features, kept_features)
@@ -335,6 +339,9 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             over_track = track_tree is not None and feat.tags.get("building") in layers.OPEN_ROOFS \
                 and len(track_tree.query(whole, predicate="intersects")) > 0
             height, min_height = layers.building_heights(feat.tags, feat.osm_id, whole.area, over_track=over_track)
+            mass = massings.get(id(feat.geom))
+            if mass:
+                height = mass.bands[-1].top
             for shape, context in piece.building_parts(whole, area) if piece else [(whole.intersection(area), False)]:
                 # Una parte chica (``building:part``) es un pilar o una columna que sostiene otra parte: se queda.
                 part = "building:part" in feat.tags
@@ -343,7 +350,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                     for poly in layers.polygons_of(sub):
                         # Mantener las esquinas casi colineales que delimitan una vista rectificada.
                         precision = .03 if opts.facade_details and feat.tags.get("mapgen:survey") and public_facades.use(feat.tags) else .15
-                        poly = poly if part and poly.area < 4.0 else poly.simplify(precision)
+                        poly = poly if mass or (part and poly.area < 4.0) else poly.simplify(precision)
                         if poly.is_empty or poly.area < (0.04 if part else 4.0) or poly.geom_type != "Polygon":
                             continue
                         records.append({"feat": feat, "poly": poly, "height": h, "min_height": low, "skip": context})
@@ -412,7 +419,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
         part_tree = shapely.STRtree([pp for pp, _ in part_recs]) if part_recs else None
         for rec in list(records):
             tags, lm = rec["feat"].tags, rec.get("landmark")
-            if rec.get("skip") or rec.get("pedestal") or rec["min_height"] > 0 or "building:part" in tags \
+            if id(rec["feat"].geom) in massings or rec.get("skip") or rec.get("pedestal") or rec["min_height"] > 0 or "building:part" in tags \
                     or (lm is not None and lm.inherited and lm.category != "stadium"):  # fmt: skip
                 continue
             merged = lm.tags if lm is not None and lm.tags else tags
@@ -454,11 +461,13 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                     records[hall].update(iconic="market", family=family, total_height=None)
                     del rec["iconic"]
                     continue
-            if k == "skyscraper" and not tags.get("roof:shape"):
-                tiers = iconic.setbacks(rec["poly"], rec["height"], family, rec["feat"].osm_id, float(icon_rules.get("setback_share", 0.5)))
+            share = float(icon_rules.get("setback_share", 0))
+            if k == "skyscraper" and share > 0 and not tags.get("roof:shape"):
+                tiers = iconic.setbacks(rec["poly"], rec["height"], family, rec["feat"].osm_id, share)
                 if len(tiers) > 1:
                     rec["height"], rec["crown"] = tiers[0][2], False
                     rec["setbacks"] = len(tiers) - 1
+                    rec["estimated_steps"] = True
                     for k_t, (tier_poly, z0, z1) in enumerate(tiers[1:], 1):
                         records.append({"feat": rec["feat"], "poly": tier_poly, "height": z1, "min_height": z0, "skip": False, "tier": True,
                                         "iconic": "skyscraper", "family": family, "total_height": rec["total_height"],
@@ -1642,6 +1651,29 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             route = rec.get("architecture") or architecture.classify(feat.tags, poly)
             routes = stats.setdefault("architecture", {})
             routes[route.kind] = routes.get(route.kind, 0) + 1
+            mass = massings.get(id(feat.geom))
+            if mass:
+                kind = roof_styles.tagged_material(feat.tags, False) or "flat"
+                roof_mat, size, mean = pbr("Roof_" + kind.capitalize(), "roof_" + kind,
+                                       lambda: roof_styles.generated_material(kind))
+                centre, u, v, _, _ = roof_styles.axes(poly, feat.tags, "flat")
+
+                def terrace_uv(points):
+                    offset = points[:, :2] - centre
+                    return np.stack([offset @ u, offset @ v], axis=1) / size
+
+                tint = layers.parse_colour(feat.tags.get("roof:colour"))
+                if tint is None:
+                    tint = ground.roof_tint(None, kind) if mean is None else np.ones(3, dtype=np.float32)
+                massing.build(mass, feat, base, ref, builder(home, facade_material(style)),
+                              builder(home, roof_mat), style, colour, terrace_uv,
+                              tint)
+                rec.update(top=ref + mass.bands[-1].top, rise=0., ref=ref, volume="massing")
+                stats.setdefault("massing", []).append(mass.report(feat.osm_id))
+                stats["buildings"] += 1
+                continue
+            if rec.get("estimated_steps"):
+                stats.setdefault("massing", []).append(dict(id=feat.osm_id, source="estimated_style"))
             site = sites.get(feat.osm_id)
             if site and feat.kind == "building" and not min_height:
                 sign = uv = None
