@@ -20,6 +20,7 @@ from shapely.ops import nearest_points, unary_union
 
 from . import extras as city_extras, footprints as ml_footprints
 from . import catalog as material_catalog
+from . import public_facades
 from . import architecture, barriers, civic, climate, facade_types, facades, frontyards, ground, iconic, landmarks, layers, lod, photos, props, textures
 from . import typology, volumes, wallcolour
 from . import luminaires
@@ -1319,6 +1320,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
         def trim(chunk_index: int, mat: int) -> MeshBuilder:
             return trims.setdefault((chunk_index, mat), MeshBuilder())
 
+        public_entries = public_facades.entrances(osm, proj) if opts.facade_details else None
         roads_for_icons: list = []
         icon_rows: list = []
         brand_rows: list = []  # letreros con logo: dónde quedaron y hacia dónde miran
@@ -1643,7 +1645,8 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             shop_low = None  # dónde parte la planta baja con vitrinas o puerta, si la hay
             blind = party_walls(number, poly) if min_height <= 0 else None
             observed_walls = []
-            public = route.kind in ("hospital", "school", "church") and min_height <= 0 and not rec.get("tier")
+            public_use = public_facades.use(feat.tags)
+            public = (public_use or route.kind in ("hospital", "church")) and min_height <= 0 and not rec.get("tier")
             if (public and opts.facade_details and feat.tags.get("mapgen:elevations") and not rise
                     and layers.parse_length(feat.tags.get("height")) and not feat.tags.get("tower:height")):
                 keys = feat.tags["mapgen:elevations"].split(",")
@@ -1660,14 +1663,26 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                 feat.tags.get(key) for key in ("mapgen:facade", "mapgen:bay_width", "mapgen:floor_height")
             )
             fallback = public and opts.facade_details and not (observed_walls or reference or (lm and lm.styles))
-            if fallback and route.kind in ("school", "hospital") and style in ("institutional", "brick", "concrete") and number not in with_shop:
+            custom_public = False
+            if (fallback and public_use and not icon and number not in with_shop
+                    and style in ("institutional", "monumental", "brick", "concrete", "residential")
+                    and not feat.tags.get("mapgen:elevations")):
+                mapped_floors = layers.parse_length(feat.tags.get("building:levels"))
+                floors = int(mapped_floors) if mapped_floors and 1 <= mapped_floors <= 100 else floors_here
+                bays = public_facades.build(public_use, poly, ref, eave, floors, blind, public_entries,
+                                            road_point(poly), style, veg.code, opts.lat, clear_of_buildings(number), feat.tags)
+                if bays.counts:
+                    custom_public = True
+                    walls = builder(home, blind_material(style))
+                    add_icon_pieces(bays, home, public_use)
+            if fallback and route.kind == "hospital" and style in ("institutional", "brick", "concrete") and number not in with_shop:
                 levels = layers.parse_length(feat.tags.get("building:levels"))
                 floors = int(levels) if levels and 1 <= levels <= 100 else floors_here
                 bays = civic.bays(route.kind, poly, ref, eave, floors, blind, feat.osm_id)
                 if bays.counts:
                     walls = builder(home, blind_material(style))
                     add_icon_pieces(bays, home, route.kind)
-            if number not in with_shop and min_height <= 0 and not lm and ground_becomes_shop(number, feat, poly, style, floors_here):
+            if not custom_public and number not in with_shop and min_height <= 0 and not lm and ground_becomes_shop(number, feat, poly, style, floors_here):
                 with_shop.add(number)  # uso mixto o suelo comercial frente a una avenida: locales en la planta baja
                 details["mixed_use_shops"] = details.get("mixed_use_shops", 0) + 1
             rear = street_front(number, poly, blind) if min_height <= 0 and opts.facade_details and number in with_shop else None
@@ -1696,7 +1711,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                                            blind, builder(home, blind_material(style)) if blind else None)  # fmt: skip
                     details["slope_bases_" + kind] = details.get("slope_bases_" + kind, 0) + 1
                 details["shopfronts"] += 1
-            elif opts.facade_details and not lm and style in ("residential", "office") and min_height <= 0 and eave - ref >= 0.8 * level_height:
+            elif not custom_public and opts.facade_details and not lm and style in ("residential", "office") and min_height <= 0 and eave - ref >= 0.8 * level_height:
                 # Planta baja propia: puerta, ventanas con reja y portón en vivienda; acceso vidriado en oficinas.
                 wall_base = min(eave, ref + level_height * (2.0 if rec.get("iconic") == "skyscraper" else 1.1 if style == "office" else 1.0))
                 shop_low = ref
@@ -1730,7 +1745,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                     blind=blind, shop=number in with_shop and shop_low is not None and style != "residential", variant=variant,
                     level_height=level_height, bay_width=bay_width, wall_base=wall_base, neighbours=near,
                     windows=opts.facade_details and not lm and style == "residential", wear=wear)  # fmt: skip
-            if opts.facade_details and ((route.kind == "fuel" and open_roof) or (fallback and route.kind in ("school", "hospital"))):
+            if opts.facade_details and ((route.kind == "fuel" and open_roof) or (fallback and route.kind == "hospital")):
                 extra = iconic.civic(route.kind, poly, ref, eave, road_point(poly), clear_of_buildings(-1))
                 add_icon_pieces(extra, home, route.kind)
             pieces = None

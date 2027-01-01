@@ -1,0 +1,169 @@
+"""Fachadas de escuelas, bibliotecas y municipalidades de hasta seis pisos."""
+
+from itertools import pairwise
+
+import numpy as np
+from shapely import STRtree
+from shapely.geometry import Point
+from shapely.geometry.polygon import orient
+
+from . import iconic, layers
+
+USES = {"school", "library", "townhall"}
+MAX_BAYS = 180
+
+
+def use(tags):
+    building, amenity = tags.get("building"), tags.get("amenity")
+    if tags.get("building:part") not in (None, "no") or tags.get("shop") or tags.get("religion"):
+        return None
+    if building in USES and amenity in (None, building):
+        return building
+    if building in ("yes", "public", "civic", "government") and amenity in USES:
+        return amenity
+    return None
+
+
+def entrances(osm, proj):
+    """Sólo el punto principal público. No se conservan atributos del nodo."""
+    points = []
+    for el in osm.get("elements", ()):
+        tags = el.get("tags") or {}
+        if (el.get("type") == "node" and tags.get("entrance") == "main"
+                and tags.get("access") in (None, "yes", "public") and "lat" in el and "lon" in el):
+            points.append(Point(*proj.to_local(el["lat"], el["lon"])))
+    return STRtree(points)
+
+
+def _walls(poly, blind):
+    # Un nodo de puerta suele dividir un muro recto. Reunir sólo tramos colineales.
+    shape = orient(poly.simplify(0.03), 1)
+    for i, ring in enumerate([shape.exterior, *shape.interiors]):
+        for a, b in pairwise(np.asarray(ring.coords)):
+            length = np.linalg.norm(b - a)
+            if length < 2.4 or (blind and blind(a, b)):
+                continue
+            axis = (b - a) / length
+            yield a, axis, np.array([axis[1], -axis[0]]), length, bool(i)
+
+
+def _reference(tags, walls):
+    try:
+        bearing = float(tags["mapgen:front_azimuth"])
+        width = float(tags["mapgen:front_width"])
+        count = int(tags["mapgen:front_bays"])
+        entry = int(tags.get("mapgen:entry_bay", 0))
+    except (KeyError, TypeError, ValueError, OverflowError):
+        return None
+    if not (0 <= bearing < 360 and 1 <= count <= MAX_BAYS and 0 <= entry <= count):
+        return None
+    angle = np.radians(bearing)
+    direction = np.array([np.sin(angle), np.cos(angle)])
+    hits = [i for i, (_, _, normal, length, inner) in enumerate(walls)
+            if not inner and normal @ direction > 0.985 and abs(length - width) <= 0.08 * length
+            and 2.4 <= length / count <= 10]
+    if len(hits) == 1:
+        return hits[0], count, entry
+
+
+def _door(walls, poly, tree, street):
+    ids = tree.query(poly.exterior, predicate="dwithin", distance=0.12)
+    if len(ids) > 1 or (not len(ids) and street is None):
+        return None
+    point = np.array(tree.geometries[ids[0]].coords[0] if len(ids) else street)
+    candidates = []
+    for i, (a, axis, normal, length, inner) in enumerate(walls):
+        if inner:
+            continue
+        x, d = (point - a) @ axis, (point - a) @ normal
+        if len(ids):
+            if abs(d) <= 0.12 and 1.15 <= x <= length - 1.15:
+                candidates.append((abs(d), i, x))
+        elif d > 0 and length >= 5:
+            x = np.clip(x, 2, length - 2)
+            candidates.append((np.linalg.norm(point - a - axis * x), i, x))
+    if candidates:
+        _, i, x = min(candidates)
+        return i, x, "mapped" if len(ids) else "estimated"
+
+
+def _panel(mesh, mid, axis, normal, width, low, high, colour, offset):
+    left = mid - axis * width / 2 + normal * offset
+    right = left + axis * width
+    iconic.quad(mesh, [[*left, low], [*right, low], [*right, high], [*left, high]], colour)
+
+
+def build(kind, poly, ref, top, levels, blind, tree, street, style, climate, latitude, free, tags):
+    """Sólo detalle cercano. Conservar el volumen y los huecos de la malla base."""
+    p = iconic.Pieces()
+    if not 1 <= levels <= 6 or not 2.35 <= (top - ref) / levels <= 6:
+        return p
+    walls = list(_walls(poly, blind))
+    masonry = style in ("monumental", "brick")
+    module = {"school": 6.4, "library": 4.6, "townhall": 3.5}[kind]
+    if masonry:
+        module = min(module, 3.5)
+    counts = [max(1, round(w[3] / module)) for w in walls]
+    # Recuento de vanos en una vista autorizada. Exigir azimut y longitud
+    # para evitar trasladarlo al ala equivocada en una planta en L o U.
+    front = _reference(tags, walls)
+    if front:
+        index, count, entry = front
+        counts[index] = count
+    if levels * sum(counts) > MAX_BAYS:
+        return p
+    door = _door(walls, poly, tree, street)
+    if front:
+        p.count("public_reference_front")
+        if entry and not len(tree.query(poly.exterior, predicate="dwithin", distance=0.12)):
+            door = index, walls[index][3] * (entry - 0.5) / count, "reference"
+    step = (top - ref) / levels
+    trim = iconic.STONE if masonry else iconic.STEEL
+    warm = climate in ("tropical_wet", "tropical_dry", "arid_hot", "mediterranean", "subtropical")
+    for i, (a, axis, normal, length, inner) in enumerate(walls):
+        n = counts[i]
+        framed = front and i == front[0]
+        pitch = length / n
+        # Aleros de sombra hacia el ecuador. Profundidad estimada, sin tocar el patio.
+        shade = warm and not inner and not masonry and normal[1] * latitude < 0
+        if framed and tags.get("mapgen:pilasters") == "yes":
+            for j in range(1, n):
+                mid = a + axis * (pitch * j) + normal * 0.12
+                layers.add_oriented_box(p.trim, mid, axis, min(0.20, pitch * 0.08),
+                                        0.12, ref, top, trim, bottom=True)
+                p.count("public_pilasters")
+        for floor in range(levels):
+            z = ref + floor * step
+            low = z + step * (0.15 if kind == "library" and not floor else 0.26)
+            high = z + step * 0.82
+            for j in range(n):
+                x = pitch * (j + 0.5)
+                mid = a + axis * x
+                width = pitch * (0.48 if masonry or framed else 0.78 if kind != "townhall" else 0.56)
+                if door and i == door[0] and not floor and abs(door[1] - x) < width / 2 + 1.12:
+                    continue
+                _panel(p.glass, mid, axis, normal, width, low, high, [0.063, 0.14, 0.2], 0.05)
+                for k in ((-0.25, 0, 0.25) if width > 3 else (0,)):
+                    _panel(p.trim, mid + axis * k * width, axis, normal, 0.07, low, high, trim, 0.075)
+                depth = 0.46 if shade and free(*(mid + normal * 0.5)) else 0.13
+                ledge = high if depth > 0.2 else low - 0.12
+                layers.add_oriented_box(p.trim, mid + normal * depth / 2, axis,
+                                        width / 2 + 0.12, depth / 2, ledge, ledge + 0.12, trim, bottom=True)
+                p.count("classroom_bays" if kind == "school" else kind + "_bays")
+                if inner:
+                    p.count("public_courtyard_bays")
+                if depth > 0.2:
+                    p.count("public_sunshades")
+        if door and i == door[0]:
+            mid = a + axis * door[1]
+            high = ref + min(3, step * 0.88)
+            _panel(p.trim, mid, axis, normal, 2.2, ref, high, trim, 0.055)
+            for side in (-1, 1):
+                _panel(p.glass, mid + axis * side * 0.45, axis, normal, 0.84, ref, high - 0.22,
+                       [0.035, 0.082, 0.11], 0.085)
+            if all(free(*(mid + axis * u + normal * 0.9)) for u in (-1.1, 0, 1.1)):
+                layers.add_oriented_box(p.trim, mid + normal * 0.45, axis, 1.1, 0.45,
+                                        high - 0.12, high, trim, bottom=True)
+            p.count(kind + "_entrance")
+            p.count("public_entry_" + door[2])
+    return p
