@@ -28,6 +28,7 @@ AIR_SELECTORS = """  way["aeroway"~"^(jet_bridge|taxilane|hangar|terminal|contro
   relation["aeroway"~"^(apron|terminal|hangar)$"]["type"="multipolygon"];
 """
 
+ART_SELECTORS = '  node["artwork_type"~"^(graffiti|mural)$"];\n'
 QUERY = """[out:json][timeout:120][bbox:{s},{w},{n},{e}];
 is_in({lat},{lon})->.here;
 area.here["ISO3166-1"];
@@ -80,7 +81,7 @@ out tags;
   node["natural"="tree"];
   node["highway"~"^(crossing|traffic_signals|street_lamp|bus_stop)$"];
   node["amenity"="bench"];
-""" + PROP_SELECTORS + """  node["barrier"="bollard"];
+""" + ART_SELECTORS + PROP_SELECTORS + """  node["barrier"="bollard"];
   node["name"]["amenity"];
   node["name"]["shop"];
   node["name"]["tourism"];
@@ -131,7 +132,7 @@ def _complete(raw: bytes) -> bool:
 
 def _legacy_query(query):
     """Recover only the offline cache key from main before the new OSM selectors."""
-    query = query.replace(AIR_SELECTORS, "").replace(PROP_SELECTORS, "")
+    query = query.replace(ART_SELECTORS, "").replace(AIR_SELECTORS, "").replace(PROP_SELECTORS, "")
     query = query.replace("|greenhouse_horticulture|", "|")
     start = query.index('(way["building"]["shop"')
     end = query.index('  way["building"];', start)
@@ -150,9 +151,9 @@ def _query(fetcher: Fetcher, south: float, west: float, north: float, east: floa
         if not getattr(fetcher, "offline", False):
             raise
         # Las escenas guardadas antes de incluir accesos siguen disponibles sin conexión.
-        # Independent airport, prop and crop releases can coexist in offline caches.
+        # Independent airport, prop, crop and graffiti releases can coexist in offline caches.
         keys = [query]
-        for selector in (AIR_SELECTORS, PROP_SELECTORS, "|greenhouse_horticulture|"):
+        for selector in (ART_SELECTORS, AIR_SELECTORS, PROP_SELECTORS, "|greenhouse_horticulture|"):
             keys.extend([key.replace(selector, "|" if selector.startswith("|") else "") for key in keys])
         for previous in (*keys[1:], _legacy_query(query)):
             if fetcher._read_cache("overpass:" + previous, _complete) is not None:
@@ -433,6 +434,8 @@ def fetch_osm(fetcher: Fetcher, south: float, west: float, north: float, east: f
 
 def _classify(tags: dict, is_node: bool) -> str | None:
     if is_node:
+        if tags.get("artwork_type") in ("graffiti", "mural"):
+            return "wall_art"
         if tags.get("natural") == "tree":
             return "tree"
         if tags.get("highway") in ("crossing", "traffic_signals", "street_lamp", "bus_stop"):
@@ -451,6 +454,8 @@ def _classify(tags: dict, is_node: bool) -> str | None:
             return tags["highway"]
         if tags.get("amenity") == "parking_entrance":
             return "parking_entrance"  # ahí no se estaciona en la calle (ver ``mapgen.curbside``)
+        if tags.get("entrance") not in (None, "no") or tags.get("barrier") == "gate":
+            return "entrance"
         return None
     if "building:part" in tags and tags["building:part"] != "no":
         return "building_part"

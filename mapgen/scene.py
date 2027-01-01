@@ -1051,7 +1051,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
         stats.update(coast_stats)
 
     # ---- grafitis y manchas de uso (ver ``mapgen.grime``): se juntan aquí y se escriben al final
-    grime_site = grime.Site(features, hf, rules, urban) if rules["grime"]["enabled"] else None
+    grime_site = grime.Site(features, hf, rules, urban, opts.seed) if rules["grime"]["enabled"] else None
     ages = None  # edad de los edificios para su desgaste (ver ``mapgen.weathering``)
 
     # ---- edificios: el color desde fotos y luego las mallas
@@ -1618,6 +1618,8 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                 if tall < 1.8 or not sign_area.contains(Point(*centre)):
                     continue
                 groundfloor.add_garage_door(doors, centre, along, out, wide, z0, tall, kind, tint)
+                if grime_site is not None:
+                    grime_site.openings.append(LineString(ends))
                 ground_ctx["garages"] += 1
                 details["garage_doors"] = details.get("garage_doors", 0) + 1
 
@@ -2292,10 +2294,13 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             if grime_site is not None and not rec.get("tier") and min_height <= 0:
                 near = [(records[int(j)]["poly"], records[int(j)]["height"]) for j in footprint_tree.query(poly.buffer(1.0)) if int(j) != number]
                 details["grime"] = details.get("grime", 0) + grime_site.building(
-                    poly, ref, eave, feat.osm_id, style, feat.tags, special=bool(lm or icon), glass=bool(photo and photo["glass"]) or style == "office",
-                    blind=blind, shop=number in with_shop and shop_low is not None and style != "residential", variant=variant,
+                    poly, ref, eave, feat.osm_id, style, feat.tags, special=bool(lm or icon or observed_walls or custom_public or medical or temple),
+                    glass=bool(photo and photo["glass"]) or style == "office",
+                    blind=blind, shop=number in with_shop or shop_low is not None, variant=variant,
                     level_height=level_height, bay_width=bay_width, wall_base=wall_base, neighbours=near,
                     windows=opts.facade_details and not lm and style == "residential" and not gallery, wear=wear)  # fmt: skip
+            if grime_site is not None:
+                grime_site.openings.clear()
             if rec.get("fuel_site") and open_roof:
                 if "Concrete" not in named:
                     pbr("Concrete", "concrete", lambda: dict(image=textures.concrete(), repeat=True, roughness=.9))
@@ -2928,9 +2933,12 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             stats.update(catenary_masts=gear.masts, switches=gear.switches, buffer_stops=gear.buffer_stops, rail_signals=gear.signals,
                          level_crossings=gear.level_crossings)  # fmt: skip
         if opts.rails and tracks and rules["trackside"]["enabled"]:
-            nodes += trackside.nodes(trackside.build(tracks, features, hf, area, rules, streets.carriage, unary_union(footprints) if footprints else None,
-                                                     unary_union([p for p, _, _ in railway.platform_spots]) if railway.platform_spots else None),
-                                     material, lambda: pbr("Concrete", "concrete", lambda: dict(image=textures.concrete(), repeat=True, roughness=0.9))[0],
+            rail_side = trackside.build(tracks, features, hf, area, rules, streets.carriage,
+                                        unary_union(footprints) if footprints else None,
+                                        unary_union([p for p, _, _ in railway.platform_spots]) if railway.platform_spots else None)
+            if grime_site is not None:
+                grime_site.surfaces(rail_side.meshes.get("Walls"), "track")
+            nodes += trackside.nodes(rail_side, material, lambda: pbr("Concrete", "concrete", lambda: dict(image=textures.concrete(), repeat=True, roughness=0.9))[0],
                                      stats)  # fmt: skip
         asphalt = ("asphalt", lambda: ground_finish.fallback("asphalt", finish_px))
         paving = ("sidewalk", lambda: ground_finish.fallback("sidewalk", finish_px))
@@ -4792,9 +4800,10 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
 
     # ---- grafitis y manchas: un solo material para todas las calcomanías, en piezas para que Godot deje de dibujarlas de lejos
     if grime_site is not None and not grime_site.mesh.empty:
-        grime_index = material("Grime", **grime.material_spec())
-        nodes.extend(split_node(Node("Grime", [(grime_site.mesh, grime_index)]), 128.0))
+        grime_index = material("Grime", **grime.material_spec(grime_site.region))
+        nodes.extend(grime.nodes(grime_site.mesh, grime_index))
         stats["grime"] = dict(grime_site.counts)
+        stats["graffiti_detail"] = grime_site.audit
     if ages is not None and sum(ages.counts.values()):
         stats["building_ages"] = dict(ages.counts)  # de dónde salió la edad: osm, vecinos o tipo
     # ---- oclusión ambiental horneada: muros más oscuros abajo y en los rincones, manchas de contacto en el suelo
