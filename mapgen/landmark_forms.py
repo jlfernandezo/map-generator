@@ -45,10 +45,52 @@ def masonry(features, kept, wings=()):
     return result
 
 
-def _vault(p, poly, z, low, shade):
+def spans(features, parts):
+    """Resolve a central bay from two opposing supports, even when wider than deep."""
+    groups = {}
+    for f in features:
+        if id(f) in parts:
+            owner, low, high = parts[id(f)]
+            if owner.tags.get("building") == "triumphal_arch":
+                groups.setdefault(id(owner), []).append((f, low, high))
+    result = {}
+    for group in groups.values():
+        for f, low, high in group:
+            if low < 4 or high - low < 0.5 or f.geom.interiors:
+                continue
+            shell = parts[id(f)][0]
+            centre, across, along, a, b = layers._rectangle_axes(shell.geom)
+            if a < 1.25 * b:
+                continue
+            central = f.geom.contains(shell.geom.centroid)
+            if not central:
+                along, across, a, b = across, along, b, a
+            vertices = np.asarray(f.geom.exterior.coords)
+            span = np.ptp(vertices @ across) / 2
+            depth = np.ptp(vertices @ along) / 2
+            if (
+                not 0.8 < span < min(low, 0.62 * a)
+                or depth < (0.6 if central else 0.21) * b
+                or f.geom.area < 0.88 * 4 * span * depth
+            ):
+                continue
+            c = np.asarray(f.geom.centroid.coords[0])
+            supports = [g.geom for g, start, stop in group if start < low - span and stop >= low - 0.25]
+            probes = [shapely.Point(c + sign * across * (span + 0.3)) for sign in (-1, 1)]
+            hits = [[i for i, g in enumerate(supports) if g.distance(pt) < 0.35] for pt in probes]
+            if all(hits) and set(hits[0]).isdisjoint(hits[1]):
+                result[id(f)] = (c, along, across, depth, span)
+    return result
+
+
+def _vault(p, poly, z, low, shade, opening=None):
     """Intradós estimado bajo una pieza elevada estrecha que cruza un vano."""
-    c, axis, side, depth, radius = layers._rectangle_axes(poly)
-    if radius >= low or radius < 0.8 or depth < 1.45 * radius or poly.area < 0.91 * 4 * depth * radius:
+    c, axis, side, depth, radius = opening or layers._rectangle_axes(poly)
+    if (
+        radius >= low
+        or radius < 0.8
+        or (not opening and (depth < 1.45 * radius or poly.area < 0.91 * 4 * depth * radius))
+    ):
         return
     # Inscribir la bóveda en la losa incluso si sus extremos están sesgados.
     mask = poly.buffer(0.02)
@@ -101,7 +143,7 @@ def _vault(p, poly, z, low, shade):
     p.count("estimated_vaults")
 
 
-def monument(poly, tags, owner, ref, low, high, colour):
+def monument(poly, tags, owner, ref, low, high, colour, opening=None):
     """Cotas relativas al mismo datum. No imponer dos metros a frisos y cornisas."""
     p = iconic.Pieces()
     tagged = layers.parse_colour(
@@ -144,8 +186,13 @@ def monument(poly, tags, owner, ref, low, high, colour):
             None,
             shade * 0.72,
         )
-        if owner.tags.get("building") == "triumphal_arch" and low >= 4 and high - low >= 2 and not shape.interiors:
-            _vault(p, shape, bottom, low, shade)
+        if (
+            owner.tags.get("building") == "triumphal_arch"
+            and low >= 4
+            and (opening or (high - low >= 2 and shape.area < owner.geom.area * 0.45))
+            and not shape.interiors
+        ):
+            _vault(p, shape, bottom, low, shade, opening)
     elif not pyramid and iconic.roundness(shape) > 0.93 and high > 4 * np.sqrt(shape.area):
         radius = np.sqrt(shape.area / np.pi)
         layers.add_oriented_box(

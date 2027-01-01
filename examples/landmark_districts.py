@@ -15,9 +15,16 @@ SITES = {
     "cl": (-33.4644748, -70.6106323, 250, "-70.6139,-33.4672,-70.6074,-33.4617", "CL"),
 }
 
+# Independent checks without any survey, local overrides or photo calibration.
+CHECKS = {
+    "rom": (44.4672, 26.0780, 85, "26.0761,44.4660,26.0799,44.4684", "RO"),
+    "bcn": (41.3911, 2.1806, 85, "2.1789,41.3898,2.1823,41.3924", "ES"),
+    "ny": (40.73123, -73.9971, 85, "-73.9987,40.7301,-73.9956,40.7324", "US"),
+}
+
 
 def neighbourhood(cache, site):
-    lat, lon, radius, bbox, country = SITES[site]
+    lat, lon, radius, bbox, country = (SITES | CHECKS)[site]
     path = cache / site
     if not path.is_file():
         result = requests.get(
@@ -51,7 +58,7 @@ def neighbourhood(cache, site):
 
 
 def generate(site, out, cache, baseline=False):
-    lat, lon, radius, bbox, country = SITES[site]
+    lat, lon, radius, bbox, country = (SITES | CHECKS)[site]
     proj = Projection(lat, lon)
     s, w = proj.to_geo(-radius, -radius)
     n, e = proj.to_geo(radius, radius)
@@ -68,7 +75,9 @@ def generate(site, out, cache, baseline=False):
     from measure_landmarks import compile_rules
 
     rules = out / (site + ".rules.json")
-    if baseline:
+    if site in CHECKS:
+        rules.write_text("{}")
+    elif baseline:
         rules = Path(__file__).with_name("landmark_reference.json")
     else:
         rules.write_text(json.dumps(compile_rules(cache, elements)))

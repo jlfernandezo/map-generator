@@ -75,7 +75,7 @@ def test_only_exact_adjacent_tower_controls_stadium_gallery():
 
 def test_rooftop_statue_uses_vertical_interval_and_mapped_point():
     owner = Feature("building", box(-7, -12, 7, 12), {"building": "gate"})
-    t = {"location": "roof", "height": "26", "min_height": "20", "name": "Quadriga", "direction": "east"}
+    t = {"location": "roof", "height": "26", "min_height": "20", "subject": "quadriga", "direction": "east"}
     f = Feature("monument", Point(1, 0), t)
     other = Feature("monument", Point(50, 50), t)
     p = iconic.Pieces()
@@ -150,3 +150,44 @@ def test_district_skips_unrelated_sources_offline(tmp_path):
 
     pytest.importorskip("cv2")
     assert compile_rules(tmp_path, [{"type": "way", "id": 1, "tags": {"wikidata": "Q1"}}]) == {"tags": {}}
+
+
+def test_contiguous_wings_need_shared_identity_and_unambiguous_affiliation():
+    gate = Feature("building", box(-10, -4, 10, 4), {"building": "gate", "wikidata": "Q9"})
+    wing = Feature(
+        "building", box(10, -4, 19, 4), {"building": "yes", "wikidata": "Q9", "heritage": "yes", "architect": "A"}
+    )
+    house = Feature("building", box(19, -4, 26, 4), {"building": "gatehouse", "heritage": "yes", "architect": "A"})
+    fs = [gate, wing, house]
+    assert context.mapped_wings(fs) == {id(wing): gate, id(house): gate}
+    house.tags["wikidata"] = "Q4"
+    assert context.mapped_wings(fs) == {id(wing): gate}
+    wing.tags["wikidata"] = "Q4"
+    assert not context.mapped_wings(fs)
+
+
+def test_rotated_wide_bay_needs_both_supports_and_excludes_attic():
+    from mapgen import landmark_forms as forms
+    from shapely.affinity import rotate
+
+    def shape(a, b):
+        return rotate(box(a, -4, b, 4), 37, origin=(0, 0))
+
+    shell = Feature("building", shape(-13, 13), {"building": "triumphal_arch"})
+
+    def part(a, b, low, high):
+        return Feature(
+            "building_part", shape(a, b), {"building:part": "yes", "min_height": str(low), "height": str(high)}
+        )
+
+    left, right, bridge, attic = part(-13, -5, 0, 19), part(5, 13, 0, 19), part(-5, 5, 19, 20), part(-13, 13, 20, 27)
+    parts = [left, right, bridge, attic]
+    index = forms.masonry([shell, *parts], parts)
+    spans = forms.spans(parts, index)
+    assert list(spans) == [id(bridge)]
+    assert np.allclose(spans[id(bridge)][3:], [4, 5])
+    assert not forms.spans(parts[1:], index)
+    p = forms.monument(bridge.geom, {}, shell, 0, 19, 20, [0.6] * 3, spans[id(bridge)])
+    assert p.counts["estimated_vaults"] == 1
+    assert np.isclose(p.solid.arrays()[0][:, 2].min(), 14)
+    assert "estimated_vaults" not in forms.monument(attic.geom, {}, shell, 0, 20, 27, [0.6] * 3).counts

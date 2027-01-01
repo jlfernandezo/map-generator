@@ -25,6 +25,8 @@ def measure(image, spec):
     gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
     result = {k: spec[k] for k in ("object", "anchor", "size", "wikidata", "credit", "url", "sha256")}
     result["credit"] += " " + spec["url"]
+    if "roof_subject" in spec:
+        result["roof_subject"] = spec["roof_subject"]
     if "facade" in spec:
         f = spec["facade"]
         slots = intervals(gray, f["tower_scan"], 1)

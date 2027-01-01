@@ -284,6 +284,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
     kept_features = layers.filter_building_parts(building_features)
     if opts.buildings and opts.landmarks and icon_rules.get("enabled", True) and icon_rules.get("arches", True):
         stone_parts = landmark_forms.masonry(building_features, kept_features, wings)
+    openings = landmark_forms.spans(kept_features, stone_parts) if stone_parts else {}
     repeated = set()
     if opts.buildings and opts.landmarks:
         kept_features, repeated = typology.classify(kept_features, features)
@@ -1550,8 +1551,14 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                     edge = np.asarray(owner.geom.exterior.coords)
                     datums[id(owner)] = layers.floor_level(hf.sample(edge[:, 0], edge[:, 1]))
                 datum = datums[id(owner)]
-                masonry = landmark_forms.monument(feat.geom, feat.tags, owner, datum, low, high, colour)
+                masonry = landmark_forms.monument(feat.geom, feat.tags, owner, datum, low, high, colour, openings.get(id(feat)))
                 if masonry.counts:
+                    if first_part:
+                        stats.setdefault("landmark_evidence", []).append({
+                            "osm_id": owner.osm_id, "source": "osm_parts", "geometry_confidence": "mapped_intervals",
+                            "appearance": "reviewed_samples" if survey and "mesh" in survey else "estimated"})
+                    if id(feat) in openings:
+                        masonry.count("support_constrained_spans")
                     coarse = opts.visual == "low"
                     if survey and "mesh" in survey:
                         landmark_context.classical(masonry, owner, feat.geom, datum, low, high, survey, coarse)
@@ -1565,7 +1572,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                         if opts.barriers:
                             landmark_context.forecourt(owner, features, hf.sample, masonry, coarse)
                         if fetched_details:
-                            sculpture = landmark_context.crown(owner, fetched_details[0], datum, masonry)
+                            sculpture = landmark_context.crown(owner, fetched_details[0], datum, masonry, survey)
                             if sculpture is not None:
                                 fetched_details[0].remove(sculpture)
                     add_icon_pieces(masonry, home, "arch")
@@ -1624,6 +1631,10 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                     else:
                         layers.add_walls(builder(home, blind_material(style)), shapely.Polygon(poly.exterior), base, top + 1.0, ref, colour if tagged else iconic.CONCRETE,
                                      feat.osm_id, style, bay_width, level_height, lambda a, b: True, builder(home, blind_material(style)))  # fmt: skip
+                    stats.setdefault("landmark_evidence", []).append({
+                        "osm_id": feat.osm_id, "source": "osm_footprint", "mapped_equipment": len(fixtures),
+                        "geometry_confidence": "partial" if fixtures or bowl else "fallback",
+                        "appearance": "measured_intervals" if entrance else "estimated"})
                     add_icon_pieces(pieces, home, "stadium")
                     icon_rows.append({"kind": "stadium", "style": None, "name": (lm.name if lm is not None else feat.tags.get("name", "")),
                                       "osm_id": feat.osm_id, "x": round(float(poly.centroid.x), 1), "y": round(float(poly.centroid.y), 1),
@@ -1634,6 +1645,9 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             if rec.get("iconic") == "arch":
                 pieces = iconic.arch(poly, ref, top, colour)
                 if not pieces.solid.empty:  # el arco, con su vano, reemplaza al bloque
+                    stats.setdefault("landmark_evidence", []).append({
+                        "osm_id": feat.osm_id, "source": "osm_footprint",
+                        "geometry_confidence": "fallback", "appearance": "estimated"})
                     add_icon_pieces(pieces, home, "arch")
                     icon_rows.append({"kind": "arch", "style": rec.get("family"), "name": feat.tags.get("name", ""), "osm_id": feat.osm_id,
                                       "x": round(float(poly.centroid.x), 1), "y": round(float(poly.centroid.y), 1), "ground": round(float(ref), 1),

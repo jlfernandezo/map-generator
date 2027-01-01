@@ -14,9 +14,48 @@ from .gltf import MeshBuilder
 from .osm import parse_length
 
 
+def mapped_wings(features):
+    """Group contiguous heritage porticoes via shared identity, never by building name."""
+    gates = [
+        f for f in features if f.kind == "building" and f.tags.get("building") == "gate" and f.tags.get("wikidata")
+    ]
+    if not gates:
+        return {}
+    wings = {}
+    nearby = [
+        f
+        for f in features
+        if f.kind == "building"
+        and f.tags.get("heritage") not in (None, "no")
+        and not any(k in f.tags for k in ("office", "shop", "amenity"))
+    ]
+    for f in nearby:
+        if f.tags.get("building") != "yes":
+            continue
+        matches = [g for g in gates if g.tags["wikidata"] == f.tags.get("wikidata") and g.geom.distance(f.geom) < 1]
+        if len(matches) == 1:
+            wings[id(f)] = matches[0]
+    for f in nearby:
+        if f.tags.get("building") != "gatehouse" or not f.tags.get("architect"):
+            continue
+        parents = {
+            id(wings[id(g)]): wings[id(g)]
+            for g in nearby
+            if id(g) in wings
+            and g.tags.get("building") == "yes"
+            and f.tags["architect"] == g.tags.get("architect")
+            and g.geom.distance(f.geom) < 1
+        }
+        if len(parents) == 1:
+            owner = next(iter(parents.values()))
+            if f.tags.get("wikidata", owner.tags["wikidata"]) == owner.tags["wikidata"]:
+                wings[id(f)] = owner
+    return wings
+
+
 def index(features, rules, proj, notes):
     """Only local rules may opt a mapped building into a photographic survey."""
-    surveys, wings = {}, {}
+    surveys, wings = {}, mapped_wings(features)
     assignments = rules.get("tags") or {}
     if not assignments:
         return surveys, wings
@@ -257,7 +296,7 @@ def classical(p, owner, poly, ref, low, high, data, coarse):
     p.count("surveyed_entablatures")
 
 
-def crown(owner, details, ref, p):
+def crown(owner, details, ref, p, survey=None):
     """A mapped rooftop chariot, with direction and vertical interval from the node."""
     for f in details:
         t = f.tags
@@ -268,7 +307,7 @@ def crown(owner, details, ref, p):
             or not owner.geom.covers(f.geom)
         ):
             continue
-        if "quadriga" not in (t.get("name", "") + " " + t.get("name:en", "")).casefold():
+        if t.get("subject") != "quadriga" and (survey or {}).get("roof_subject") != "quadriga":
             continue
         z0 = parse_length(t.get("min_height"))
         top = parse_length(t.get("height"))
