@@ -4,6 +4,7 @@ Fetch once, then use --cached to rerun the same inputs. Only aggregate measureme
 """
 
 import argparse
+from collections import Counter
 import json
 from pathlib import Path
 import sys
@@ -16,7 +17,12 @@ from mapgen.fetch import Fetcher
 from mapgen.geo import Projection
 from campus import extract
 
-AREAS = {"paris": (48.8548, 2.3488), "strasbourg": (48.575, 7.7447), "lyon": (45.7436, 4.8808)}
+AREAS = {
+    "nantes": (47.2107, -1.5528),
+    "paris": (48.8548, 2.3488),
+    "strasbourg": (48.575, 7.7447),
+    "lyon": (45.7436, 4.8808),
+}
 
 
 def gather(root, name, offline):
@@ -24,16 +30,12 @@ def gather(root, name, offline):
     folder = root / name
     fetch = Fetcher(folder, timeout=18, offline=offline)
     bbox = (y - 0.002, x - 0.003, y + 0.002, x + 0.003)
-    url = "https://api.openstreetmap.org/api/0.6/map.json?bbox={1:.6f},{0:.6f},{3:.6f},{2:.6f}".format(
-        *bbox
-    )
+    url = "https://api.openstreetmap.org/api/0.6/map.json?bbox={1:.6f},{0:.6f},{3:.6f},{2:.6f}".format(*bbox)
     raw = json.loads(fetch.get(url))
     elements, main = extract(raw, "FR")
     projection = Projection(y, x)
     features = osm.parse_osm({"elements": elements}, projection)
-    hosts = [
-        f for f in features if f.kind == "building" and architecture.classify(f.tags).kind == "hospital"
-    ]
+    hosts = [f for f in features if f.kind == "building" and architecture.classify(f.tags).kind == "hospital"]
     images = photos.search_panoramax(fetch, projection, *bbox)
     tree = STRtree([f.geom for f in hosts])
     selected = [im for im in images if tree.query_nearest(Point(im.x, im.y), max_distance=39).size]
@@ -64,9 +66,16 @@ def assess(root, name, offline, render):
                 architecture=architecture.classify(f.tags, f.geom),
             )
         )
-    readings = hospital_rhythm.collect(records, available, fetch, 90)
+    counts = Counter()
+    readings = hospital_rhythm.collect(records, available, fetch, 90, counts=counts)
+    counts["after_general_grid"] = len(photos.thin(available))
+    counts["catalog"] = len(collection["features"])
+    counts["kept_host_ids"] = len(
+        {r["feat"].osm_id for r in records if r["feat"].kind == "building"} & {f.osm_id for f in hosts}
+    )
     result = {
         "area": name,
+        "analysis": dict(counts),
         "mapped_hosts": len(hosts),
         "available_images": len(available),
         "candidate_walls": len(readings),
@@ -107,9 +116,7 @@ def assess(root, name, offline, render):
             (hospital_campus.MAIN_QUERY, main),
             (osm.STREET_ITEMS_QUERY, elements),
         ]:
-            fetch._write_cache(
-                "overpass:" + template.format(**args), json.dumps({"elements": rows}).encode()
-            )
+            fetch._write_cache("overpass:" + template.format(**args), json.dumps({"elements": rows}).encode())
         ids = {im.id for im in available}
         subset = [f for f in collection["features"] if f["id"] in ids]
         key = photos.PANORAMAX_URL.format(s=s, w=w, n=n, e=e, limit=1000)
@@ -138,6 +145,7 @@ def assess(root, name, offline, render):
         ):
             raise SystemExit(1)
         stats = json.loads(path.with_suffix(".json").read_text())["stats"]
+        result["cli"] = stats.get("hospital_funnel", {})
         result["rendered"] = [r for r in stats.get("hospital_evidence", []) if r["walls"]]
     (root / name / "scores.json").write_text(json.dumps(result, indent=2) + "\n")
 

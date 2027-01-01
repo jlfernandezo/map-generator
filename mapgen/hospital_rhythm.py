@@ -6,7 +6,7 @@ positions to agree in metres before changing the mesh. Confidence is repeatabili
 
 import io
 import math
-from collections import defaultdict
+from collections import Counter, defaultdict
 
 import numpy as np
 from PIL import Image
@@ -49,21 +49,37 @@ def rhythm(rectified):
     return lag * STEP, float(scores[best]), float(np.mean(profile < -0.12 * np.ptp(profile)))
 
 
-def measure(face, camera, image, height, tree):
+def visible(face, camera, height, tree, counts):
+    counts["pairs"] += 1
     a, b, axis, normal, length = face
     eye = np.array([camera.x, camera.y])
     distance = (eye - a) @ normal
     if length < 9 or not 5 < distance < 36 or height < 5.5:
+        counts["short_low_or_wrong_side"] += 1
         return None
     along = (eye - a) @ axis
     low, high = max(0.2, along - distance), min(length - 0.2, along + distance)
     if high - low < 8:
+        counts["narrow_strip"] += 1
         return None
     # Require an unobstructed strip, including on concave footprints.
     for s in np.linspace(low, high, 9):
         ray = LineString([eye, a + axis * s + normal * 0.08])
         if len(tree.query(ray, predicate="intersects")):
+            counts["occluded"] += 1
             return None
+    counts["clear"] += 1
+    return low, high, distance
+
+
+def measure(face, camera, image, height, tree, counts=None):
+    counts = Counter() if counts is None else counts
+    strip = visible(face, camera, height, tree, counts)
+    if strip is None:
+        return None
+    low, high, distance = strip
+    a, b, axis, normal, length = face
+    eye = np.array([camera.x, camera.y])
     x = np.arange(low, high, STEP)
     delta = a + x[:, None] * axis - eye
     angles = (np.arctan2(delta[:, 0], delta[:, 1]) - math.radians(camera.heading) + np.pi) % (
@@ -75,9 +91,7 @@ def measure(face, camera, image, height, tree):
     h, w = image.shape
     if camera.fov >= 300:
         col = w * (0.5 + angles / (2 * np.pi))
-        row = h * (
-            0.5 - np.arctan2(z[:, None] - photos.CAMERA_HEIGHT, np.linalg.norm(delta, axis=1)) / np.pi
-        )
+        row = h * (0.5 - np.arctan2(z[:, None] - photos.CAMERA_HEIGHT, np.linalg.norm(delta, axis=1)) / np.pi)
     elif 20 <= camera.fov <= 135:
         focal = w / (2 * math.tan(math.radians(camera.fov / 2)))
         depth = np.linalg.norm(delta, axis=1) * np.cos(angles)
@@ -94,11 +108,47 @@ def measure(face, camera, image, height, tree):
     row = row[(row.min(axis=1) >= 0) & (row.max(axis=1) < h)]
     if len(row) < 8:
         return None
+    counts["projected"] += 1
     return rhythm(image[row.astype(int), col[valid].astype(int)])
 
 
-def collect(records, used, fetcher, limit=72):
+def supplement(records, candidates, selected, remaining):
+    """Recover stations removed by the general 12 m grid, only for clear SD views.
+
+    Keep all generic picks and use spare slots only. Never count a recovered station
+    as evidence until it passes the same image and independent-view tests.
+    """
+    if remaining <= 0:
+        return []
+    hosts = [
+        r
+        for r in records
+        if r.get("architecture")
+        and r["architecture"].kind == "hospital"
+        and not (r["skip"] or r["min_height"] or r.get("hospital_survey"))
+    ]
+    if not hosts:
+        return []
+    sites = STRtree([r["poly"] for r in hosts])
+    tree = STRtree([r["poly"] for r in records])
+    faces = [list(civic.faces(r["poly"])) for r in hosts]
+    picked = {p.id for p in selected}
+    spare = []
+    counts = Counter()
+    for cam in photos.thin(candidates, cell=4, limit=len(candidates)):
+        if cam.id in picked or not cam.panorama_url:
+            continue
+        near = sites.query(Point(cam.x, cam.y), predicate="dwithin", distance=36)
+        if any(visible(face, cam, hosts[i]["height"], tree, counts) for i in near for face in faces[i]):
+            spare.append(cam)
+            if len(spare) >= remaining:
+                break
+    return spare
+
+
+def collect(records, used, fetcher, limit=72, counts=None):
     """Key by scene record and exact exterior edge, never by place name or building class alone."""
+    counts = Counter() if counts is None else counts
     readings = defaultdict(list)
     if not used or not hasattr(fetcher, "_read_cache"):
         return readings
@@ -113,15 +163,25 @@ def collect(records, used, fetcher, limit=72):
     ]
     if not hosts:
         return readings
+    counts["eligible_hosts"] = len(hosts)
     sites = STRtree([records[i]["poly"] for i in hosts])
     tree = STRtree([r["poly"] for r in records])
     faces = {}
+    covered = set()
     for cam in used:
         near = sites.query(Point(cam.x, cam.y), predicate="dwithin", distance=36)
         if not len(near):
             continue
         if limit <= 0:
             break
+        counts["near_frames"] += 1
+        if (
+            cam.source == "panoramax"
+            and cam.fov >= 300
+            and (not cam.panorama_url or cam.image_url != cam.panorama_url)
+        ):
+            counts["thumbnail"] += 1
+            continue
         limit -= 1
         raw = fetcher._read_cache(cam.image_url)
         if not raw or not np.isfinite([cam.x, cam.y, cam.heading, cam.fov]).all():
@@ -129,18 +189,25 @@ def collect(records, used, fetcher, limit=72):
         try:
             with Image.open(io.BytesIO(raw)) as im:
                 if cam.fov >= 300 and abs(im.width / im.height - 2) > 0.03:
+                    counts["bad_ratio"] += 1
                     continue
                 image = np.asarray(im.convert("L"))
         except OSError:
             continue
+        counts["sd" if cam.panorama_url else "other"] += 1
+        covered.update(near)
         for j in near:
             i = hosts[int(j)]
             if i not in faces:
                 faces[i] = list(civic.faces(records[i]["poly"]))
             for edge, face in enumerate(faces[i]):
-                value = measure(face, cam, image, records[i]["height"], tree)
+                value = measure(face, cam, image, records[i]["height"], tree, counts)
                 if value:
+                    counts["signals"] += 1
                     readings[i, edge].append((cam, *value))
+    counts["near_hosts"] = len(covered)
+    counts["candidate_walls"] = len(readings)
+    counts["multi_frame_walls"] = sum(len(v) > 1 for v in readings.values())
     return readings
 
 
@@ -172,10 +239,13 @@ def agree(values):
 
 
 def assign(records, used, fetcher):
-    for (index, edge), values in collect(records, used, fetcher).items():
+    counts = Counter()
+    for (index, edge), values in collect(records, used, fetcher, counts=counts).items():
         result = agree(values)
         if result:
             records[index].setdefault("wall_rhythm", {})[edge] = result
+            counts["agreed"] += 1
+    return dict(counts)
 
 
 def decorate(pieces, rec, ref, eave, blind, colour):

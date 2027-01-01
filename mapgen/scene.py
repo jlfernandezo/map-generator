@@ -938,13 +938,16 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             found, used_photos, photo_notes = photos.colours_from_photos(
                 fetcher, proj, geo_box, footprints, [rec["height"] for rec in records], token, opts.max_photos,
                 lambda f, m: say(0.54 + 0.1 * f, m),
+                supplement=lambda candidates, selected, slots: hospital_rhythm.supplement(records, candidates, selected, slots),
                 panorama_targets=[r["poly"] for r in records if opts.facade_details and r.get("architecture") and r["architecture"].kind == "hospital"],
             )  # fmt: skip
             notes += photo_notes
             for index, info in found.items():
                 records[index]["photo"] = info
             if opts.facade_details:
-                hospital_rhythm.assign(records, used_photos, fetcher)
+                funnel = hospital_rhythm.assign(records, used_photos, fetcher)
+                if funnel:
+                    stats["hospital_funnel"] = funnel
         except Exception as exc:  # las fotos son un extra: sin ellas el modelo sale igual
             notes.append(f"No se pudo usar fotos de calle: {exc}")
         stats["photos"] = len(used_photos)

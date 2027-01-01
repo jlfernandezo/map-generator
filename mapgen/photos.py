@@ -254,6 +254,7 @@ def colours_from_photos(
     max_photos: int = 400,
     say=None,
     panorama_targets=None,
+    supplement=None,
 ) -> tuple[dict[int, dict], list[Photo], list[str]]:
     """Busca fotos, las analiza y devuelve (colores por edificio, fotos usadas, avisos)."""
     south, west, north, east = bbox
@@ -275,6 +276,7 @@ def colours_from_photos(
     if not photos or not polys:
         return {}, [], notes
     tree = shapely.STRtree(polys)
+    candidates = photos
     photos = thin(photos, limit=max_photos)
     if panorama_targets:
         target_tree = shapely.STRtree(panorama_targets)
@@ -283,6 +285,11 @@ def colours_from_photos(
             if budget and frame.panorama_url and len(target_tree.query(Point(frame.x, frame.y), predicate="dwithin", distance=36)):
                 frame.image_url = frame.panorama_url
                 budget -= 1
+        if supplement and budget and len(photos) < max_photos:
+            extra = supplement(candidates, photos, min(budget, max_photos - len(photos)))
+            for frame in extra:
+                frame.image_url = frame.panorama_url
+            photos.extend(extra)
     samples: dict[int, list[np.ndarray]] = {}
     profiles: dict[int, list] = {}
     used = []
@@ -301,7 +308,9 @@ def colours_from_photos(
                 image = np.asarray(Image.open(io.BytesIO(blob)).convert("RGB"))
             except OSError:
                 continue
-            if photo.panorama_url and panorama_targets and abs(image.shape[1] / image.shape[0] - 2) > .03:
+            if panorama_targets and photo.source == "panoramax" and photo.fov >= 300 and (
+                not photo.panorama_url or photo.image_url != photo.panorama_url or abs(image.shape[1] / image.shape[0] - 2) > .03
+            ):
                 continue
             found = sample_photo(photo, image, polys, heights, tree, profiles)
             if found:

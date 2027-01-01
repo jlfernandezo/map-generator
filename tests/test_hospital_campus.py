@@ -220,3 +220,46 @@ def test_mapped_roof_storey_is_above_wings_and_not_counted_twice():
     wings = box(0, 0, 100, 80).difference(box(12, 12, 88, 81))
     profile = campus.wing_profile(wings, 3)
     assert profile([[0, 40], [6, 40], [50, 6], [94, 40]]).tolist() == [0, 3, 3, 3]
+
+
+def test_supplement_only_spare_slots_and_unoccluded_sd():
+    from mapgen import hospital_rhythm as hr, photos
+
+    rec = dict(
+        poly=box(-10, 0, 10, 12),
+        height=20,
+        skip=False,
+        min_height=0,
+        architecture=architecture.classify({"building": "hospital"}),
+    )
+    cams = [photos.Photo("panoramax", str(i), i, -12, 0, 360, "thumb", panorama_url="sd") for i in (0, 5, 10)]
+    selected = photos.thin(cams)
+    assert len(selected) == 1
+    assert hr.supplement([rec], cams, selected, 1) == [cams[1]]
+    assert not hr.supplement([rec], cams, selected, 0)
+    blocked = dict(rec, poly=box(-10, -8, 12, -3), skip=True)
+    assert not hr.supplement([rec, blocked], cams, selected, 2)
+    cams[1].panorama_url = ""
+    assert not hr.supplement([rec], cams[:2], selected, 2)
+
+
+def test_thumbnail_labelled_spherical_is_not_a_panorama():
+    from collections import Counter
+    from mapgen import hospital_rhythm as hr, photos
+
+    rec = dict(
+        poly=box(-10, 0, 10, 12),
+        height=20,
+        skip=False,
+        min_height=0,
+        architecture=architecture.classify({"building": "hospital"}),
+    )
+    cam = photos.Photo("panoramax", "1", 0, -12, 0, 360, "thumb", panorama_url="sd")
+    counts = Counter()
+
+    class Cache:
+        def _read_cache(self, url):
+            pytest.fail("Thumbnail must be rejected before pixel decoding")
+
+    assert not hr.collect([rec], [cam], Cache(), counts=counts)
+    assert counts["thumbnail"] == 1

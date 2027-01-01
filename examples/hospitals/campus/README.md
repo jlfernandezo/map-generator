@@ -1,3 +1,5 @@
+> [Diagnóstico posterior y prueba fuera de muestra en Nantes](FUNNEL.md). Las cifras siguientes corresponden a la revisión `1b3110d`.
+
 # Hospitales y clínicas · evaluación por inmueble
 
 **La recuperación automática sigue siendo parcial.** La generación habitual usa la huella de cada edificio, sus partes, cotas, cubiertas independientes y los datos disponibles de calle. Los ejemplos con fotos rectificadas requieren trabajo adicional. Ninguna métrica aquí mide fidelidad global.

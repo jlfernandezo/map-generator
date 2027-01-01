@@ -1,0 +1,316 @@
+[
+  {
+    "area": "nantes",
+    "analysis": {
+      "eligible_hosts": 13,
+      "near_frames": 79,
+      "sd": 73,
+      "pairs": 5108,
+      "short_low_or_wrong_side": 4765,
+      "narrow_strip": 254,
+      "clear": 43,
+      "projected": 41,
+      "occluded": 46,
+      "other": 6,
+      "signals": 8,
+      "near_hosts": 7,
+      "candidate_walls": 1,
+      "multi_frame_walls": 1,
+      "after_general_grid": 65,
+      "catalog": 1000,
+      "kept_host_ids": 14
+    },
+    "mapped_hosts": 15,
+    "available_images": 90,
+    "candidate_walls": 1,
+    "accepted": [],
+    "leave_one_out": [
+      {
+        "frame": "e68e8d65-d598-42d7-8814-8e7005dd7b64",
+        "estimate": 3.1,
+        "observed": 2.6,
+        "error_m": 0.5
+      },
+      {
+        "frame": "b6ecdd9e-381e-49e2-9a41-679acb253fd1",
+        "estimate": 3.1,
+        "observed": 2.4,
+        "error_m": 0.7
+      },
+      {
+        "frame": "eb8eb094-1dc2-4791-9af3-ce0705cc4766",
+        "estimate": 2.5,
+        "observed": 3.2,
+        "error_m": 0.7
+      },
+      {
+        "frame": "4875c268-d4bb-4e1d-9d91-eb4466568b46",
+        "estimate": 2.5,
+        "observed": 3.0,
+        "error_m": 0.5
+      },
+      {
+        "frame": "0ed9ec19-6cfe-4962-a794-9403988c49ad",
+        "estimate": 3.1,
+        "observed": 2.2,
+        "error_m": 0.9
+      },
+      {
+        "frame": "39ee5a95-d840-48a6-a353-1cc02940e15e",
+        "estimate": 2.5,
+        "observed": 3.0,
+        "error_m": 0.5
+      },
+      {
+        "frame": "148ff24f-c51d-41d0-ab7e-ced2d81862f9",
+        "estimate": 3.1,
+        "observed": 2.6,
+        "error_m": 0.5
+      },
+      {
+        "frame": "1d3088d2-bce1-476a-9982-f727efe3ef58",
+        "estimate": 2.5,
+        "observed": 3.2,
+        "error_m": 0.7
+      }
+    ],
+    "cli": {
+      "eligible_hosts": 13,
+      "near_frames": 67,
+      "sd": 64,
+      "pairs": 4219,
+      "short_low_or_wrong_side": 3929,
+      "narrow_strip": 213,
+      "clear": 43,
+      "projected": 42,
+      "occluded": 34,
+      "other": 3,
+      "signals": 8,
+      "near_hosts": 6,
+      "candidate_walls": 1,
+      "multi_frame_walls": 1
+    },
+    "rendered": [],
+    "baseline": [
+      {
+        "osm_id": 47982446,
+        "height": "estimated",
+        "facade": "multiview",
+        "confidence": "low",
+        "sampled_ratio": 0.24,
+        "walls": [
+          {
+            "edge": 20,
+            "pitch_m": 2.4,
+            "opening_share": 0.54,
+            "agreement": 0.75,
+            "views": 3,
+            "confidence": "medium",
+            "rendered_bays": 47
+          }
+        ],
+        "public_nodes": 0,
+        "mapped_covers": 0
+      }
+    ]
+  },
+  {
+    "area": "paris",
+    "analysis": {
+      "eligible_hosts": 1,
+      "near_frames": 9,
+      "other": 3,
+      "pairs": 90,
+      "short_low_or_wrong_side": 75,
+      "narrow_strip": 9,
+      "sd": 6,
+      "occluded": 6,
+      "near_hosts": 1,
+      "candidate_walls": 0,
+      "multi_frame_walls": 0,
+      "after_general_grid": 58,
+      "catalog": 1000,
+      "kept_host_ids": 1
+    },
+    "mapped_hosts": 2,
+    "available_images": 72,
+    "candidate_walls": 0,
+    "accepted": [],
+    "leave_one_out": [],
+    "cli": {
+      "eligible_hosts": 1,
+      "near_frames": 8,
+      "sd": 6,
+      "pairs": 80,
+      "short_low_or_wrong_side": 67,
+      "narrow_strip": 7,
+      "occluded": 6,
+      "other": 2,
+      "near_hosts": 1,
+      "candidate_walls": 0,
+      "multi_frame_walls": 0
+    },
+    "rendered": []
+  },
+  {
+    "area": "strasbourg",
+    "analysis": {
+      "eligible_hosts": 18,
+      "near_frames": 87,
+      "sd": 87,
+      "pairs": 6070,
+      "short_low_or_wrong_side": 5462,
+      "clear": 120,
+      "projected": 120,
+      "narrow_strip": 425,
+      "occluded": 63,
+      "signals": 17,
+      "near_hosts": 10,
+      "candidate_walls": 11,
+      "multi_frame_walls": 4,
+      "after_general_grid": 69,
+      "catalog": 1000,
+      "kept_host_ids": 18
+    },
+    "mapped_hosts": 19,
+    "available_images": 90,
+    "candidate_walls": 11,
+    "accepted": [
+      {
+        "osm_id": 40243105,
+        "edge": 17,
+        "pitch_m": 3.1,
+        "opening_share": 0.48,
+        "agreement": 1.0,
+        "views": 2,
+        "confidence": "low"
+      },
+      {
+        "osm_id": 40243105,
+        "edge": 15,
+        "pitch_m": 3.1,
+        "opening_share": 0.42,
+        "agreement": 1.0,
+        "views": 2,
+        "confidence": "low"
+      },
+      {
+        "osm_id": 40243112,
+        "edge": 4,
+        "pitch_m": 2.7,
+        "opening_share": 0.38,
+        "agreement": 1.0,
+        "views": 4,
+        "confidence": "medium"
+      }
+    ],
+    "leave_one_out": [
+      {
+        "frame": "b453558c-3259-48ac-aa24-5f644e1e6a7c",
+        "estimate": 2.8,
+        "observed": 2.6,
+        "error_m": 0.2
+      },
+      {
+        "frame": "dbea055b-657b-4561-963e-a9e4f7ac66b9",
+        "estimate": 2.8,
+        "observed": 2.6,
+        "error_m": 0.2
+      },
+      {
+        "frame": "5c02b23d-65a2-442e-93a0-7c6baa4dab5e",
+        "estimate": 2.6,
+        "observed": 2.8,
+        "error_m": 0.2
+      },
+      {
+        "frame": "542507bb-4590-4a68-8397-6ca73ae7adc1",
+        "estimate": 2.6,
+        "observed": 2.8,
+        "error_m": 0.2
+      }
+    ],
+    "cli": {
+      "eligible_hosts": 18,
+      "near_frames": 72,
+      "sd": 72,
+      "pairs": 4743,
+      "short_low_or_wrong_side": 4259,
+      "clear": 101,
+      "projected": 101,
+      "narrow_strip": 330,
+      "occluded": 53,
+      "signals": 9,
+      "near_hosts": 10,
+      "candidate_walls": 6,
+      "multi_frame_walls": 1,
+      "agreed": 1
+    },
+    "rendered": [
+      {
+        "osm_id": 40243112,
+        "height": "estimated",
+        "facade": "multiview",
+        "confidence": "low",
+        "sampled_ratio": 0.44,
+        "walls": [
+          {
+            "edge": 5,
+            "pitch_m": 2.7,
+            "opening_share": 0.38,
+            "agreement": 1.0,
+            "views": 4,
+            "confidence": "medium",
+            "rendered_bays": 9
+          }
+        ],
+        "public_nodes": 1,
+        "mapped_covers": 0
+      }
+    ]
+  },
+  {
+    "area": "lyon",
+    "analysis": {
+      "eligible_hosts": 40,
+      "near_frames": 86,
+      "sd": 73,
+      "pairs": 9174,
+      "narrow_strip": 443,
+      "short_low_or_wrong_side": 8538,
+      "clear": 102,
+      "projected": 91,
+      "occluded": 91,
+      "other": 13,
+      "signals": 4,
+      "near_hosts": 19,
+      "candidate_walls": 4,
+      "multi_frame_walls": 0,
+      "after_general_grid": 78,
+      "catalog": 1000,
+      "kept_host_ids": 40
+    },
+    "mapped_hosts": 40,
+    "available_images": 90,
+    "candidate_walls": 4,
+    "accepted": [],
+    "leave_one_out": [],
+    "cli": {
+      "eligible_hosts": 37,
+      "near_frames": 72,
+      "sd": 64,
+      "pairs": 7810,
+      "short_low_or_wrong_side": 7275,
+      "narrow_strip": 378,
+      "clear": 85,
+      "projected": 80,
+      "occluded": 72,
+      "other": 8,
+      "signals": 4,
+      "near_hosts": 19,
+      "candidate_walls": 4,
+      "multi_frame_walls": 0
+    },
+    "rendered": []
+  }
+]

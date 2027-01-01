@@ -14,10 +14,11 @@ VIEWS = {
 }
 if "--blind" in sys.argv[sys.argv.index("--") + 1 :]:
     VIEWS = {"strasbourg": [((48.98, -107.42, 2.2), (60, -80, 5), 31), ((87, -148, 70), (60, -65, 4), 43)]}
+    VIEWS["nantes"] = [((10.05, -186.94, 2.2), (10.05, -177, 8), 15), ((60, -203, 105), (15, -125, 5), 30)]
     sys.argv.remove("--blind")
 args = sys.argv[sys.argv.index("--") + 1 :]
 for city in args[1:] or VIEWS:
-    model = Path(args[0]) / city / ("auto.glb" if city == "strasbourg" else "model.glb")
+    model = Path(args[0]) / city / ("auto.glb" if city in ("strasbourg", "nantes") else "model.glb")
     bpy.ops.wm.read_factory_settings(use_empty=True)
     scene = bpy.context.scene
     scene.render.engine = "CYCLES"
