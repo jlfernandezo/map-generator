@@ -303,11 +303,11 @@ def build(records, features, lots, tile_of, carriage, area, reference=lambda x, 
         material = feat.tags.get("building:material") or feat.tags.get("building:facade:material")
         brick = material == "brick"
         tint = r["house_finish"]
-        if "srgb" in match:
+        match["colour_applied"] = "srgb" in match and r.get("colour_source") != "osm" and not brick
+        if match["colour_applied"]:
             stats["house_multi_view" if match["decision"] == "updated" else "house_prior_retained"] += 1
-            if r.get("colour_source") != "osm" and not brick:
-                tint = (np.array(match["srgb"]) / 255.) ** 2.2
-                r["house_report"]["facade_colour_source"] = match["status"]
+            tint = (np.array(match["srgb"]) / 255.) ** 2.2
+            r["house_report"]["facade_colour_source"] = match["status"]
         match["applied_spans_m"] = face.facade(height, levels, door, uid, np.array(tint), brick, garage,
                                                match["layout_spans_m"])
         stats["house_fronts_estimated"] += 1

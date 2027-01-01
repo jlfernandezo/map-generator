@@ -84,3 +84,15 @@ def test_residential_update_requires_independent_support_and_retains_layout():
     assert updated["srgb"] == [102, 96, 90]
     assert updated["layout_spans_m"] == prior["dark_spans_m"]
     assert choose(consensus([], 8), consensus([], 8))["decision"] == "fallback"
+
+
+def test_reprocessing_same_or_fewer_frames_does_not_replace_prior():
+    from mapgen.casas_views import choose
+    views = [dict(sample(x), sequence=str(x)) for x in (-6, -2, 2, 6)]
+    previous = consensus(views, 8, prior=True)
+    for subset in (views, views[:-1]):
+        candidate = dict(consensus(subset, 8), srgb=[80, 80, 80])
+        kept = choose(previous, candidate)
+        assert kept["reason"] == "no_additional_view"
+        assert kept["srgb"] == previous["srgb"]
+        assert "decision" not in previous

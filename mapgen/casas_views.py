@@ -124,6 +124,8 @@ def choose(previous, candidate):
         reason = "insufficient_positions"
     elif len(sequences) < 2:
         reason = "single_or_unknown_sequence"
+    elif not set(candidate["support"]).difference(previous["support"]):
+        reason = "no_additional_view"
     else:
         reason = "independent_sequences"
     replace = reason == "independent_sequences"
@@ -132,6 +134,8 @@ def choose(previous, candidate):
     chosen["reason"] = reason
     chosen["prior_support"] = previous["support"]
     chosen["candidate_support"] = candidate["support"]
+    chosen["candidate_sequences"] = sequences
+    chosen["candidate_score"] = candidate["score"]
     if not replace and previous["support"]:
         chosen["status"] = "prior_estimate"
     # Una banda oscura por sí sola no identifica una ventana. Mantener el trazado de partida.
