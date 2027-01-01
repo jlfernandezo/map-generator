@@ -229,3 +229,47 @@ país falta, se omite el catálogo local. El mapa requiere detalles urbanos
 y logos activados. Para la colocación en un edificio independiente se
 necesita una calle cercana. Revisar `stats.brand_signs` y los créditos.
 El color de la franja, el tamaño, la ubicación y los tótems son estimaciones.
+
+### Buscar fotografías de otras sucursales
+
+Instalar el extra `recognition` y Tesseract OCR con datos de inglés y el
+ejecutable `tesseract` en PATH. En la generación habitual con detalles urbanos
+y logos, `shop_signs.branch_photos` está activo por defecto con esas dependencias.
+Desactivarlo con `{"shop_signs":{"branch_photos":false}}`. No depende de las
+fotos de calle. Utiliza la caché HTTP del mapa y respeta el modo sin conexión.
+
+Se consulta el artículo de la cadena en Wikipedia en inglés y, para algunos
+supermercados, en español. Solo se consideran JPEG de Commons con crédito y
+licencia reconocidos. Se envía el nombre de la marca, sin las coordenadas
+de la sucursal. Se prueban hasta cuatro cadenas de tiendas ancla por mapa y
+cuatro fotos por cadena. Se requiere `brand`, rubro y país. Se omiten marcas con
+catálogo local, logo P154 disponible o identidad disputada. La región se estima
+por topónimos del archivo con GeoNames y subdivisiones ISO. Es una heurística
+que puede confundir homónimos y no verifica la dirección de la sucursal.
+
+Se busca un panel repetido, una palabra aislada o un panel circular en
+perspectiva. El OCR debe leer la marca completa en una palabra con puntuación
+de al menos 65 sobre 100. Los nombres compuestos y símbolos sin letras quedan
+fuera. Si falla se conserva el letrero normal. Revisar `stats.branch_photos`,
+`stats.brand_signs` y las atribuciones antes de distribuir un mapa. Las texturas
+derivadas requieren conservar los créditos y las condiciones de cada fuente.
+
+Prueba con fotos públicas, caché de las consultas y una tienda de ensayo de
+34 × 22 × 10 m, sin catálogo ni identificador de marca. La misma cámara
+se usó en ambos renders. La foto aporta el letrero, no las medidas del local.
+
+| Referencia | Resultado | Triángulos antes / después |
+|---|---|---:|
+| [Jumbo, Talca](https://commons.wikimedia.org/wiki/File:Jumbo_Talca.jpg) | Panel circular rectificado | 1998 / 2038 |
+| [Walmart, Grundy](https://commons.wikimedia.org/wiki/File:Grundy,_Virginia_Walmart_Supercenter.jpg) | Solo letras, sin símbolo | 1998 / 1998 |
+| [ALDI, Franklin](https://commons.wikimedia.org/wiki/File:Exterior_of_an_Aldi_Süd_supermarket_in_Franklin,_North_Carolina,_US_04.jpg) | Panel repetido | 1998 / 2038 |
+| [Costco, Fredericksburg](https://commons.wikimedia.org/wiki/File:Costco_Wholesale_-_Fredericksburg,_Virginia.jpg) y [Salt Lake City](https://commons.wikimedia.org/wiki/File:Panorama_of_the_largest_Costco_Wholesale_store,_located_in_Salt_Lake_City,_Utah,_United_States.jpg) | Sin lectura fiable | 1998 / 1998 |
+
+### Detalles de equipamiento urbano
+
+Con detalles de fachada, una cubierta abierta rectangular con `amenity=fuel`
+puede recibir dos islas con surtidores. Una tienda cerrada no se convierte en
+una bencinera. Las escuelas y hospitales con calle próxima y espacio disponible
+reciben una entrada con marquesina o un acceso vehicular cubierto. En iglesias
+góticas y románicas de nave rectangular se sustituyen las ventanas genéricas por
+arcos. Son detalles procedurales. No se midieron en las fotos comerciales.

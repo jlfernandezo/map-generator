@@ -1223,6 +1223,16 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                     except (FetchError, OSError, ValueError) as exc:
                         notes.append(f"No se pudieron leer los logos de marcas: {exc}")
 
+                if country and rules["shop_signs"].get("branch_photos", True):
+                    try:
+                        from . import branch_photos
+                    except ImportError:
+                        pass  # optional recognition dependencies
+                    else:
+                        searches = branch_photos.fill(fetcher, (w[2] for w in wanted), country, branch_ids, logo_catalog, logos)
+                        if searches:
+                            stats["branch_photos"] = searches
+
             def logo_for(tags, lm=None, keys=("brand:wikidata",)):
                 shared = brands.branch_logo(tags, branch_ids, logo_catalog, logos)
                 if shared is not None:
@@ -1315,7 +1325,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             return totem_lines[0]
 
         def brand_row(logo, kind_, centre, out, z0, wide, tall, shop_id, tags):
-            brand_rows.append({"kind": kind_, "name": tags.get("brand") or tags.get("name", ""), "wikidata": logo.qid or None, "logo": logo.file, "source": "catalog" if logo.local else "commons",
+            brand_rows.append({"kind": kind_, "name": tags.get("brand") or tags.get("name", ""), "wikidata": logo.qid or None, "logo": logo.file, "source": "photo" if logo.photograph else "catalog" if logo.local else "commons",
                                "osm_id": shop_id, "x": round(float(centre[0]), 1), "y": round(float(centre[1]), 1),
                                "z": round(float(z0), 1), "width": round(float(wide), 1), "height": round(float(tall), 1),
                                "facing": round(float(np.degrees(np.arctan2(out[0], out[1])) % 360.0), 1)})  # fmt: skip
@@ -1616,6 +1626,8 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             rec["facade_variant"] = variant + 1
             twin = facade_types.twin_night(style, variant) or variant == 0
             walls = builder(home, facade_material(style, lit, variant, int(twin and _hash(feat.osm_id, 37) < 0.5)))
+            if icon == "church" and iconic.nave_windows(poly, rec.get("family"), eave - ref):
+                walls = builder(home, blind_material(style))
             wall_base = base
             shop_low = None  # dónde parte la planta baja con vitrinas o puerta, si la hay
             blind = party_walls(number, poly) if min_height <= 0 else None
@@ -1682,6 +1694,9 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                     blind=blind, shop=number in with_shop and shop_low is not None and style != "residential", variant=variant,
                     level_height=level_height, bay_width=bay_width, wall_base=wall_base, neighbours=near,
                     windows=opts.facade_details and not lm and style == "residential", wear=wear)  # fmt: skip
+            if opts.facade_details and route.kind in ("fuel", "hospital", "school") and (open_roof if route.kind == "fuel" else min_height <= 0):
+                extra = iconic.civic(route.kind, poly, ref, eave, road_point(poly), clear_of_buildings(-1))
+                add_icon_pieces(extra, home, route.kind)
             pieces = None
             if icon and icon != "arch" and (icon != "skyscraper" or rec.get("crown", True)):
                 # Lo que distingue al edificio: torres, cúpulas, minaretes, aleros, remate, accesos (ver mapgen.iconic).

@@ -56,6 +56,7 @@ class Logo:
     users: list = field(default_factory=list)
 
     local: bool = False
+    photograph: bool = False
 
     @property
     def page(self) -> str:

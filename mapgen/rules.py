@@ -81,7 +81,7 @@ DEFAULT_RULES: dict = {
     # casa con portón cuando el mapa no dibuja accesos). Las rejas de la planta baja van por país: ``window_bars``.
     "ground_floor": {"enabled": True, "closed_shutters": 0.25, "awnings": 0.35, "mixed_use_share": 0.85, "commercial_zone_share": 0.6,
                      "garages": True, "garage_share": 0.35, "max_garages": 600},
-    "shop_signs": {"catalog": [], "max": 160, "awnings": True, "logos": True, "brand_bands": True, "institutions": True, "totems": True},  # logos: el de la marca (Wikidata); brand_bands: franja del color de la marca; institutions: logo de universidades, hospitales…
+    "shop_signs": {"branch_photos": True, "catalog": [], "max": 160, "awnings": True, "logos": True, "brand_bands": True, "institutions": True, "totems": True},  # logos: el de la marca (Wikidata); brand_bands: franja del color de la marca; institutions: logo de universidades, hospitales…
     # Autos estacionados (solo con --parked-cars): cuántos como máximo y qué fracción de los puestos se ocupa.
     # ``curbside``: autos junto a la solera (ver ``mapgen.curbside``). Lo que OSM dice manda; sin etiquetas, en las
     # calles de ``roads`` con vereda, si queda al menos ese ancho libre para pasar (``oneway_clear`` en las de sentido

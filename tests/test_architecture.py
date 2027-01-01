@@ -46,3 +46,41 @@ def test_no_solid_occlusion_across_pitch_or_courtyard():
     assert not occluders([data]).empty
     assert occluders([{**data, "iconic": "stadium"}]).empty
     assert occluders([{**data, "poly": poly - box(30, 30, 90, 90)}]).empty
+
+
+@pytest.mark.parametrize(
+    "kind,detail",
+    [
+        ("school", "school_entrance"),
+        ("hospital", "covered_dropoff"),
+        ("fuel", "fuel_pumps"),
+    ],
+)
+def test_civic_access(kind, detail):
+    tags = {"building": "roof" if kind == "fuel" else kind, "amenity": kind}
+    poly = box(-14, -10, 14, 10)
+    assert architecture.classify(tags, poly).kind == kind
+    assert iconic.civic(kind, poly, 0, 6, (0, -25), lambda *_: True).counts[detail] == (
+        4 if kind == "fuel" else 1
+    )
+    if kind != "fuel":
+        assert not iconic.civic(kind, poly, 0, 6, (0, -25), lambda *_: False).counts
+    else:
+        assert (
+            architecture.classify({"building": "retail", "amenity": "fuel"}).kind
+            != "fuel"
+        )
+
+
+def test_church_nave_windows():
+    p = iconic.decorate(
+        "church",
+        box(-7, -14, 7, 14),
+        0,
+        10,
+        14,
+        {"building": "church"},
+        np.ones(3),
+        family="gothic",
+    )
+    assert p.counts["nave_windows"] == 10 and p.counts["portals"] == 1

@@ -16,6 +16,13 @@ def classify(tags, poly=None):
     shop = tags.get("shop")
     if tags.get("building:part") not in (None, "no"):
         return Route("part", "building:part", "high")
+    if building in ("roof", "carport") and tags.get("amenity") == "fuel":
+        return Route("fuel", "covered fuel station", "high")
+    for use in ("school", "hospital"):
+        if building == use or tags.get("amenity") == use and building == "yes":
+            return Route(use, "building or amenity", "high")
+    if building in ("church", "chapel", "cathedral", "basilica"):
+        return Route("church", "building", "high")
     if building in ("stadium", "grandstand") or tags.get("leisure") == "stadium":
         return Route("stadium", "building or leisure", "high")
     if building in ("apartments", "residential", "flats", "condominium"):

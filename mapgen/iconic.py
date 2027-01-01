@@ -542,6 +542,13 @@ def _tapered_belfry(p, spot, along, normal, half, ref, top, total):
     p.count("bell_towers")
 
 
+def nave_windows(poly, family, span):
+    if family not in ("gothic", "romanesque") or span < 6 or poly.interiors:
+        return False
+    _, _, _, hl, hs = _rectangle_axes(poly)
+    return hl >= 5 and hs >= 2.5 and poly.area >= .97 * (4*hl*hs)
+
+
 def church(poly: Polygon, ref: float, eave: float, top: float, family: str | None, tags: dict, colour, orthodox: bool,
            road_point=None, total_height: float | None = None, night_glass=None, towers_in_osm: bool = False) -> Pieces:  # fmt: skip
     """Campanario(s), cúpula del crucero, portal y rosetón de una iglesia sin partes en OSM.
@@ -610,14 +617,20 @@ def church(poly: Polygon, ref: float, eave: float, top: float, family: str | Non
     # Portal y rosetón en el frente (en las iglesias de una torre, quedan en la cara de la torre).
     if family not in ("modern",):
         wall, normal, along, half_w = facade_frame(poly, front)
-        if not twin and spots:
+        if not twin and spots and not towers_in_osm:
             wall = spots[0] + la * front * half
             half_w = half
         span = eave - ref
         width = float(np.clip(half_w * 0.55, 1.6, 4.5))
-        arch_opening(p.trim, wall, normal, along, ref, width, min(span * 0.42, width * 2.2), DARK, pointed=family == "gothic")
+        arch_opening(p.trim, wall + normal * .035, normal, along, ref, width, min(span * 0.42, width * 2.2), DARK, pointed=family == "gothic")
         arch_opening(p.trim, wall, normal, along, ref - 0.02, width + 0.8, min(span * 0.42, width * 2.2) + 0.5, STONE, pointed=family == "gothic")
         p.count("portals")
+        if nave_windows(poly, family, span):
+            for sign in (-1,1):
+                face = sa * sign
+                for offset in np.linspace(-.6*hl,.6*hl,max(2,min(8,int(hl/2.5)))):
+                    arch_opening(p.glass, c+face*hs+la*offset, face, la, ref+span*.3, 1.25, span*.48, DARK, pointed=family=="gothic")
+                    p.count("nave_windows")
         if family in ("gothic", "romanesque", None) and span >= 7.0:
             r = float(np.clip(half_w * 0.3, 0.8, 4.0))
             z = ref + span * 0.68
@@ -1315,3 +1328,96 @@ def decorate(kind_: str, poly: Polygon, ref: float, eave: float, top: float, tag
     if kind_ == "arch":
         return arch(poly, ref, top, colour)
     return Pieces()
+
+
+def civic(kind, poly, ref, top, street, free):
+    """Procedural details. Never infer a forecourt from the shop building."""
+    from .layers import add_oriented_box
+
+    p = Pieces()
+    if poly.interiors or poly.area < 70 or top - ref < 3.8:
+        return p
+    if kind == "fuel":
+        if (
+            poly.area < 0.95 * poly.minimum_rotated_rectangle.area
+            or not 4 <= top - ref <= 9
+        ):
+            return p
+        centre, along, _, half, span = _rectangle_axes(poly)
+        if span < 3 or half < 5:
+            return p
+        for sign in (-1, 1):
+            mid = centre + along * half * sign * 0.46
+            add_oriented_box(p.solid, mid, along, 1.65, 0.62, ref, ref + 0.16, CONCRETE)
+            add_oriented_box(p.solid, mid, along, 0.24, 0.24, ref + 0.16, top - 0.12, STEEL)
+            for offset in (-1, 1):
+                pump = mid + along * offset
+                add_oriented_box(
+                    p.solid, pump, along, 0.39, 0.32, ref + 0.16, ref + 1.75, STEEL
+                )
+                add_oriented_box(
+                    p.trim, pump, along, 0.31, 0.34, ref + 1.05, ref + 1.49, DARK
+                )
+                p.count("fuel_pumps")
+        return p
+    if street is None or kind not in ("school", "hospital"):
+        return p
+    hospital = kind == "hospital"
+    depth, half = (5.0, 5.0) if hospital else (2.4, 3.6)
+    ring = np.asarray(shapely.geometry.polygon.orient(poly, 1.0).exterior.coords)
+    faces = []
+    for a, b in zip(ring, ring[1:]):
+        length = np.linalg.norm(b - a)
+        if length < 2 * half + 1:
+            continue
+        along = (b - a) / length
+        normal = np.array([along[1], -along[0]])
+        mid = (a + b) / 2
+        if np.dot(street - mid, normal) <= 0:
+            continue
+        if not all(
+            free(*(mid + along * u + normal * v))
+            for u in (-half, 0, half)
+            for v in (0.25, depth * 0.5, depth)
+        ):
+            continue
+        faces.append((np.linalg.norm(street - mid), mid, along, normal))
+    if not faces:
+        return p
+    _, mid, along, normal = min(faces, key=lambda f: f[0])
+    high = min(top - 0.42, ref + (4.1 if hospital else 3.1))
+    if hospital and high - ref < 3.9:
+        return p
+    tint = np.array(
+        [0.12, 0.46, 0.55] if hospital else [0.95, 0.52, 0.12], dtype=np.float32
+    )
+    add_oriented_box(
+        p.solid,
+        mid + normal * depth / 2,
+        along,
+        half,
+        depth / 2,
+        high,
+        high + 0.32,
+        tint,
+        bottom=True,
+    )
+    for sign in (-1, 1):
+        post = mid + normal * (depth - 0.25) + along * sign * (half - 0.3)
+        add_oriented_box(p.solid, post, along, 0.13, 0.13, ref, high, STEEL)
+    add_oriented_box(
+        p.glass, mid + normal * 0.09, along, half * 0.55, 0.075, ref, ref + 2.7, DARK
+    )
+    for offset in np.linspace(-half * 0.55, half * 0.55, 5):
+        add_oriented_box(
+            p.trim,
+            mid + normal * 0.18 + along * offset,
+            along,
+            0.045,
+            0.035,
+            ref,
+            ref + 2.7,
+            STEEL,
+        )
+    p.count("covered_dropoff" if hospital else "school_entrance")
+    return p
