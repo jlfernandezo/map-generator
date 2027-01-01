@@ -1,0 +1,3 @@
+osm_id,use,units,reason,year,storeys,roof,address_count,entrances,doors,pitch,row_source,raw_h,wall_material,roof_material,identity,osm_iou,previous_area,model_area,control_area,previous_h,model_h,control_h
+113563291,residential,,registered_residential,,,3100,1,0,0,2.978,OSM,,,,address_used_as_input,0.8003,124.36,100.22,,7.0,8.934,
+111160846,unknown,,incomplete,,,1000,0,0,,,,,,,,,,,,,,
