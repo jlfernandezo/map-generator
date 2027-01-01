@@ -11,10 +11,10 @@ from mapgen import geo, massing, osm
 from examples.massing.export import CASES, HERE
 
 
-def compare(key, path):
+def compare(key, path, surveys=()):
     proj = geo.Projection(*CASES[key])
     fs = osm.parse_osm(json.loads((HERE / (key + ".json")).read_text()), proj)
-    kept, plans = massing.collect(fs, shapely.box(-70, -70, 70, 70))
+    kept, plans = massing.collect(fs, shapely.box(-70, -70, 70, 70), surveys)
     outline = kept[0].geom
     model = plans[id(kept[0].geom)]
     refs = []
@@ -46,7 +46,7 @@ def compare(key, path):
         # Same horizontal and vertical scales. Project each band onto the east axis.
         svg = ['<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 530 374">',
                '<rect width="530" height="374" fill="white"/>']
-        for j, title in enumerate(("Láser municipal", "OSM y niveles")):
+        for j, title in enumerate(("Láser municipal", "OSM + cotas de cubierta" if surveys else "OSM y niveles")):
             svg.append(f'<text x="{25+265*j}" y="20" font-family="sans-serif" font-size="14">{title}</text>')
             lo = 0
             for row in profiles:
@@ -58,7 +58,7 @@ def compare(key, path):
                                f'height="{(row[2]-lo)*2.6+.15}" fill="{("#19766B", "#2E507C")[j]}"/>')
                 lo = row[2]
         svg.append('</svg>')
-        (HERE / 'berlin.svg').write_text('\n'.join(svg) + '\n')
+        (HERE / ('berlin_calibrated.svg' if surveys else 'berlin.svg')).write_text('\n'.join(svg) + '\n')
     return result
 
 

@@ -334,6 +334,7 @@ DEFAULT_RULES: dict = {
     # Lo correcto a la larga es agregarlo en OpenStreetMap, donde le sirve a todos.
     "tags": {},
     "buildings": {
+        "roof_observations": [],  # puntos de cubierta en metros sobre el suelo local
         "facade_region": "auto",  # clima detectado o nombre de una zona del proyecto
         "facade_profiles": [],  # reglas ordenadas, ver docs/regional-facades.md
         "volumes": {},

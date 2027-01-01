@@ -25,7 +25,7 @@ from . import architecture, barriers, civic, climate, facade_types, facades, fro
 from . import forecourts, fuel_evidence, fuel_site, typology, volumes, wallcolour
 from . import mall_access, mall_district
 from . import residential, residential_context, residential_sites, residential_panels
-from . import massing, office_sites, offices
+from . import massing, massing_roofs, office_sites, offices
 from . import hospitals, hospital_campus, hospital_rhythm
 from . import temples
 from . import luminaires
@@ -293,7 +293,8 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
     massings = {}
     if opts.buildings:
         scope = area.intersection(piece.limit) if piece and piece.limit is not None else area
-        building_features, massings = massing.collect(building_features, scope)
+        surveys = massing_roofs.observations(rules["buildings"].get("roof_observations", []), proj)
+        building_features, massings = massing.collect(building_features, scope, surveys, massing_roofs.viewpoints(osm, proj))
     kept_features = layers.filter_building_parts(building_features)
     if opts.buildings:
         kept_features = hospital_campus.restore_envelopes(building_features, kept_features)
@@ -1653,23 +1654,45 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             routes[route.kind] = routes.get(route.kind, 0) + 1
             mass = massings.get(id(feat.geom))
             if mass:
-                kind = roof_styles.tagged_material(feat.tags, False) or "flat"
-                roof_mat, size, mean = pbr("Roof_" + kind.capitalize(), "roof_" + kind,
-                                       lambda: roof_styles.generated_material(kind))
                 centre, u, v, _, _ = roof_styles.axes(poly, feat.tags, "flat")
 
-                def terrace_uv(points):
-                    offset = points[:, :2] - centre
-                    return np.stack([offset @ u, offset @ v], axis=1) / size
+                def terrace_finish(tags):
+                    kind = roof_styles.tagged_material(tags, False) or roof_styles.tagged_material(feat.tags, False) or "flat"
+                    roof_mat, size, mean = pbr("Roof_" + kind.capitalize(), "roof_" + kind,
+                                               lambda: roof_styles.generated_material(kind))
 
-                tint = layers.parse_colour(feat.tags.get("roof:colour"))
-                if tint is None:
-                    tint = ground.roof_tint(None, kind) if mean is None else np.ones(3, dtype=np.float32)
-                massing.build(mass, feat, base, ref, builder(home, facade_material(style)),
-                              builder(home, roof_mat), style, colour, terrace_uv,
-                              tint)
+                    def terrace_uv(points):
+                        offset = points[:, :2] - centre
+                        return np.stack([offset @ u, offset @ v], axis=1) / size
+
+                    tint = layers.parse_colour(tags.get("roof:colour") or feat.tags.get("roof:colour"))
+                    if tint is None:
+                        tint = ground.roof_tint(None, kind) if mean is None else np.ones(3, dtype=np.float32)
+                    return builder(home, roof_mat), terrace_uv, tint
+
+                roof_mesh, terrace_uv, tint = terrace_finish(feat.tags)
+                variant = 0
+                shared = layers.parse_colour(mass.wall_colour)
+                if not tagged and shared is not None:
+                    colour = shared
+                    rec["colour_source"] = "osm_parts"
+                    # A warm light wall cannot be represented by tinting the dark glass sheet.
+                    if (style == "office" and opts.facade_details and not photo and not facade_profile
+                            and not feat.tags.get("building:material") and not feat.tags.get("building:facade:material")
+                            and min(shared) > .2 and shared[0] > 1.15 * shared[2]):
+                        variant = facades.CLADDING_VARIANT
+                massing.build(mass, feat, base, ref, builder(home, facade_material(style, variant=variant)),
+                              roof_mesh, style, colour, terrace_uv, tint, terrace_finish)
+                report = mass.report(feat.osm_id)
+                report["estimated_cladding"] = bool(variant)
+                report["guardrail_posts"] = 0
+                if mass.lookout and opts.roof_details:
+                    report["guardrail_posts"] = massing_roofs.guardrail(
+                        trim(home, material("BuildingTrim", roughness=.85)),
+                        mass.lookout.footprint, ref + mass.lookout.top)
+                report["estimated_guardrail"] = bool(report["guardrail_posts"])
                 rec.update(top=ref + mass.bands[-1].top, rise=0., ref=ref, volume="massing")
-                stats.setdefault("massing", []).append(mass.report(feat.osm_id))
+                stats.setdefault("massing", []).append(report)
                 stats["buildings"] += 1
                 continue
             if rec.get("estimated_steps"):

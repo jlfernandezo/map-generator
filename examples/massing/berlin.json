@@ -1342,6 +1342,17 @@
      "lon": 13.3749719
     }
    ]
+  },
+  {
+   "type": "node",
+   "id": 773640801,
+   "lat": 52.5089912,
+   "lon": 13.3751245,
+   "tags": {
+    "level": "25",
+    "name": "Panoramapunkt",
+    "tourism": "viewpoint"
+   }
   }
  ]
 }

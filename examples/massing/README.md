@@ -1,5 +1,7 @@
 # Volúmenes escalonados por partes de edificio
 
+Ver [ajuste opcional por cubierta y comparación Forward+](roofs.md). Esta página conserva el ensayo inicial de 892393f con OSM como única fuente de alturas.
+
 El motor de `mapgen generate` reconoce una composición cuando las partes cartografiadas cubren la planta, tienen alturas o niveles utilizables y producen al menos dos secciones distintas. La misma regla sirve para un inmueble bajo, varios pabellones o una torre. No necesita fichas de edificio.
 
 En las comparaciones, la columna izquierda corresponde a `c0a1646` y la derecha al nuevo algoritmo. La fila superior muestra la planta y las terrazas. La inferior muestra la silueta desde el lado opuesto. Cámaras ortográficas, mismo encuadre, luz y tamaño por pareja. Son recortes aislados de edificios reales de OSM sobre suelo neutro plano, sin fotos como texturas. El motor anterior ya dibujaba partes. Esta prueba mide la continuidad de la envolvente y sus cotas, no supone que el modelo anterior fuera un prisma.

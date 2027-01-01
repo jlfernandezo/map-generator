@@ -6,7 +6,7 @@ import numpy as np
 import shapely
 from shapely.geometry import Polygon
 
-from . import layers
+from . import layers, massing_roofs
 from .osm import parse_length
 
 
@@ -23,10 +23,19 @@ class Plan:
     source: str
     pitch: float
     count: int
+    roof_parts: tuple = ()
+    osm_max: float | None = None
+    observation: dict | None = None
+    lookout: Solid | None = None
+    wall_colour: str | None = None
 
     def report(self, osm_id):
         return dict(id=osm_id, source=self.source, parts=self.count, height_m=self.bands[-1].top,
-                    module_estimate_m=self.pitch, footprint_source="osm",
+                    module_estimate_m=self.pitch, footprint_source="osm", osm_height_m=self.osm_max,
+                    height_definition="roof_agl" if self.observation else "osm_envelope",
+                    roof_observation=self.observation, tip_m=None, crown="unknown",
+                    shared_part_colour=self.wall_colour,
+                    estimated_guardrail=self.lookout is not None, part_finishes=len(self.roof_parts),
                     volume_m3=sum(b.footprint.area * (b.top - b.bottom) for b in self.bands),
                     sections=[dict(bottom=b.bottom, top=b.top, area_m2=b.footprint.area,
                                    bodies=len(layers.polygons_of(b.footprint))) for b in self.bands])
@@ -68,7 +77,7 @@ def _levels(tags):
     return parse_length(tags.get("building:levels")) or 0
 
 
-def from_parts(parent, parts):
+def from_parts(parent, parts, surveys=(), views=()):
     tags = parent.tags
     maximum = _height(tags)
     if maximum is None and ("height" in tags or "building:height" in tags):
@@ -109,13 +118,27 @@ def from_parts(parent, parts):
         solids.append(Solid(p.geom, bottom, top))
     if not solids or (maximum and abs(max(s.top for s in solids) - maximum) > .001):
         return None
+    solids, reading = massing_roofs.reconcile(solids, surveys, inferred and not any(_height(p.tags) for p in parts)) if surveys else (solids, None)
     bands = envelope(parent.geom, solids, maximum)
     if len(bands) < 2:
         return None
-    return Plan(bands, "osm_levels_estimated" if inferred else "osm_heights", pitch, len(parts))
+    if reading and levels and any(_levels(p.tags) == levels and s.top == bands[-1].top
+                                  for p, s in zip(parts, solids)):
+        pitch = bands[-1].top / max(levels, _levels(tags))
+    finishes = tuple((s, p.tags) for s, p in zip(solids, parts)
+                     if p.tags.get("roof:material") or p.tags.get("roof:colour"))
+    lookout = next((s for point, level in views for s, part in zip(solids, parts)
+                    if level and (maximum is None or s.top + 1.13 <= maximum)
+                    and abs(_levels(part.tags) - level) <= 1 and s.footprint.contains(point)
+                    and s.top >= bands[-1].top * .9 and not any(
+                        q.top > s.top and q.footprint.intersection(s.footprint).area > .01 for q in solids)), None)
+    colours = {p.tags.get("building:colour") or p.tags.get("building:color") for p in parts}
+    shared = colours.pop() if len(colours) == 1 else None
+    return Plan(bands, "osm_levels_estimated" if inferred else "osm_heights", pitch, len(parts),
+                finishes, maximum, reading, lookout, shared)
 
 
-def collect(features, area):
+def collect(features, area, surveys=(), views=()):
     parts = [f for f in features if f.kind == "building_part"]
     if len(parts) < 2:
         return features, {}
@@ -142,14 +165,14 @@ def collect(features, area):
         if any(f.geom.intersection(parts[i].geom).area > .01 for i in tree.query(f.geom) if i not in ids):
             continue
         children = [parts[i] for i in sorted(ids)]
-        plan = from_parts(f, children)
+        plan = from_parts(f, children, surveys, views)
         if plan:
             plans[id(f.geom)] = plan  # typology.classify puede reemplazar las etiquetas de f
             used.update(map(id, children))
     return [f for f in features if id(f) not in used], plans
 
 
-def build(plan, feat, base, ref, walls, roofs, style, colour, uv, tint):
+def build(plan, feat, base, ref, walls, roofs, style, colour, uv, tint, finish=None):
     """Solo superficies expuestas, con un mismo sistema UV para todas las terrazas."""
     empty = Polygon()
     for i, b in enumerate(plan.bands):
@@ -158,7 +181,19 @@ def build(plan, feat, base, ref, walls, roofs, style, colour, uv, tint):
         for poly in layers.polygons_of(b.footprint, 0):
             layers.add_walls(walls, poly, low, ref + b.top, ref + b.bottom, colour, feat.osm_id, style,
                              level_height=plan.pitch)
-        for poly in layers.polygons_of(b.footprint.difference(above), 0):
+        exposed = b.footprint.difference(above)
+        if finish:
+            for solid, tags in plan.roof_parts:
+                if solid.top != b.top:
+                    continue
+                surface = exposed.intersection(solid.footprint)
+                if surface.area < .01:
+                    continue
+                target, projection, tone = finish(tags)
+                for poly in layers.polygons_of(surface, 0):
+                    layers.add_flat_roof(target, poly, ref + b.top, projection, tone)
+                exposed = exposed.difference(surface)
+        for poly in layers.polygons_of(exposed, 0):
             layers.add_flat_roof(roofs, poly, ref + b.top, uv, tint, wear=True)
         if i:
             for poly in layers.polygons_of(b.footprint.difference(plan.bands[i - 1].footprint), 0):
