@@ -943,6 +943,8 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                 rec = records[index]
                 if id(rec["feat"]) in housing and opts.facade_details and opts.front_yards and opts.barriers:
                     rec["house_candidates"] = info.get("candidate_photo_ids", [])
+                    if info.get("colour") is not None:
+                        rec["house_luma"] = float((info["colour"] ** (1/2.2)) @ [.30, .59, .11])
                 else:
                     rec["photo"] = info
         except Exception as exc:  # las fotos son un extra: sin ellas el modelo sale igual
@@ -2405,7 +2407,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
         if housing and opts.facade_details:
             fronts, counts, garden_trees = casas_barrio.build(
                 records, features, lots, lambda x, y: chunks[chunk_of(x, y)].name,
-                frontyards.region_of(opts.lat, opts.lon), streets.carriage if streets else None, own_area,
+                streets.carriage if streets else None, own_area,
                 lambda x, y: roof_refs.get(chunk_of(x, y)),
                 [Point(*proj.to_local(el["lat"], el["lon"])) for el in osm.get("elements", [])
                  if el.get("type") == "node" and el.get("tags", {}).get("entrance") in ("yes", "main", "home")

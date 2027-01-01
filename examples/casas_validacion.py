@@ -34,6 +34,7 @@ def prepare(folder, lat, lon, radius):
             ways.append(dict(type="node", id=f["id"], tags=tags, **nodes[f["id"]]))
     query = QUERY.format(s=f"{s:.6f}", w=f"{w:.6f}", n=f"{n:.6f}", e=f"{e:.6f}",
                          lat=f"{(s+n)/2:.6f}", lon=f"{(w+e)/2:.6f}")
+    (folder / "ways.json").write_text(json.dumps({"elements": ways}))
     fetch._write_cache("overpass:" + query, json.dumps({"elements": ways}).encode())
     step = radius * 2 / 35
     fetch_heightfield(fetch, proj, -radius, -radius, 36, 36, step, step)

@@ -153,7 +153,7 @@ class Elevation:
         self.mesh.add([[*a, self.z + lo], [*b, self.z + lo], [*b, self.z + hi], [*a, self.z + hi]],
                       [*self.f.out, 0], [0, 1, 2, 0, 2, 3], [(u, bottom), (end, bottom), (end, v), (u, v)], tint)
 
-    def facade(self, height, levels, door, uid, colour, brick, garage, ratio, spans=()):
+    def facade(self, height, levels, door, uid, colour, brick, garage, spans=()):
         w = self.f.width
         cream = (.91, .83, .68)
         pitch = height / levels
@@ -177,6 +177,7 @@ class Elevation:
                 pts = [[*self.at(door + radius * np.cos(a), .10), self.z + 2.28 + radius * .49 * np.sin(a)]
                        for a, radius in zip(angles, r)]
                 self.mesh.add(pts, [*self.f.out, 0], [0, 2, 1, 0, 3, 2], colors=cream)
+        applied = []
         for floor in range(levels):
             rooms = [(-w/2, w/2)]
             if floor == 0:
@@ -187,10 +188,10 @@ class Elevation:
                 spacing = (b - a) / bays
                 observed = [(x, span) for x, span in spans
                             if floor == 0 and a + .12 < x-span/2 and x+span/2 < b - .12]
+                applied.extend(observed)
                 layout = observed or [(a + (j + .5) * spacing, None) for j in range(bays)]
                 for j, (x, span) in enumerate(layout):
-                    fraction = .7 if ratio is None else np.clip(ratio * pitch / 1.5, .37, .82)
-                    wide = span or min(1.45 if brick else 2.1, spacing * fraction)
+                    wide = span or min(1.45 if brick else 2.1, spacing * .7)
                     lo, hi = floor * pitch + .76, floor * pitch + min(pitch - .32, 2.29)
                     variant = (uid + floor + j) % 4 * 256
                     self.panel(x, .079, wide, lo, hi, (1, 1, 1), (variant+2, 514, variant+254, 765))
@@ -200,6 +201,8 @@ class Elevation:
             self.box(garage, .09, 2.61, .12, -.03, 2.3, (.26, .21, .16))
             for z in np.arange(.27, 2.3, .31):
                 self.panel(garage, .16, 2.56, z, z+.022, (.065, .045, .04), (528, 8, 535, 13))
+
+        return applied
 
     def porch(self, door, height, levels, depth, veranda, uid):
         timber = (.2, .105, .045) if uid % 2 else (.64, .61, .49)
@@ -235,7 +238,7 @@ def mapped_door(front, entrances):
     return None
 
 
-def build(records, features, lots, tile_of, region, carriage, area, reference=lambda x, y: None, doors=(), cameras=(), fetcher=None):
+def build(records, features, lots, tile_of, carriage, area, reference=lambda x, y: None, doors=(), cameras=(), fetcher=None):
     """Solo mallas cercanas. La fachada original queda disponible para el LOD lejano."""
     roads = shapely.STRtree([f.geom for f in features if f.kind == "road" and f.tags.get("highway") in casas.STREETS
                              and f.tags.get("tunnel") in (None, "no") and f.tags.get("bridge") in (None, "no")])
@@ -262,7 +265,7 @@ def build(records, features, lots, tile_of, region, carriage, area, reference=la
     for i, (r, front, height, lot) in enumerate(selected):
         poly, feat = r["poly"], r["feat"]
         uid = feat.osm_id
-        match = casas_views.consensus(views[i], float(front.width))
+        match = casas_views.consensus(views[i], float(front.width), r.get("house_luma"))
         levels = round(layers.parse_length(feat.tags.get("building:levels")) or height / 2.85)
         levels = max(1, min(3, levels, int(height / 2.45)))
         mesh = meshes.setdefault(tile_of(*front.centre), StreetMesh())
@@ -303,7 +306,8 @@ def build(records, features, lots, tile_of, region, carriage, area, reference=la
             if r.get("colour_source") != "osm" and not brick:
                 tint = (np.array(match["srgb"]) / 255.) ** 2.2
                 r["house_report"]["facade_colour_source"] = "multi_view_estimate"
-        face.facade(height, levels, door, uid, np.array(tint), brick, garage, None, match.get("dark_spans_m", ()))
+        match["applied_spans_m"] = face.facade(height, levels, door, uid, np.array(tint), brick, garage,
+                                               match.get("dark_spans_m", ()))
         stats["house_fronts_estimated"] += 1
         # Los porches y balcones siempre quedan antes del borde de calzada.
         clearance = lot.setback if lot else 0

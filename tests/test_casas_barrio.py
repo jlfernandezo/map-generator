@@ -66,7 +66,7 @@ def test_ground_gate_to_door_and_near_geometry_budget():
     road = Feature("road", LineString([(-10, -9), (10, -9)]), {"highway": "residential"}, 10)
     item = {"feat": Feature("building", poly, {"building": "house", "balcony": "yes"}, 1),
             "poly": poly, "min_height": 0, "top": 7, "rise": 1, "ref": 0, "house_finish": np.ones(3), "house_row": False}
-    meshes, stats, _ = barrio.build([item], [road], [lot], lambda x, y: "tile", "europe", None,
+    meshes, stats, _ = barrio.build([item], [road], [lot], lambda x, y: "tile", None,
                                     box(-20, -20, 20, 20), doors=[Point(2, 0)])
     assert lot.paving.covered_by(yard) and lot.paving.covers(Point(2, -.3))
     assert item["house_report"]["osm"]["door_xy"] == [2, 0]
