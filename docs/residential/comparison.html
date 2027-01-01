@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="es">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Conjuntos residenciales | Map Generator</title>
+<style>
+body {font: 16px system-ui;background:#f3f2ee;color:#172831;margin:3vw}
+h1 {font-size:clamp(23px,3vw,44px);margin-bottom:8px}
+select,input {padding:.6rem;font:inherit}
+section {display:grid;grid-template-columns:1fr 1fr;gap:1vw}
+figure {margin:0} figcaption {font-weight:600;padding:1rem 0 .5rem}
+img {display:block;width:100%;aspect-ratio:960/620;object-fit:contain;background:#dfe4e3}
+#reference {max-width:960px}
+a {color:#15545b}
+@media(max-width:800px) {section{grid-template-columns:1fr}}
+</style>
+<h1>Conjuntos residenciales</h1>
+<p>Ambas vistas son simulaciones. Usa la referencia enlazada para contrastar la geometría o selecciona una foto autorizada en tu equipo para verla debajo.</p>
+<select id="site" aria-label="Conjunto"><option value="chile">Torres de Tajamar</option><option value="berlin">Corbusierhaus</option><option value="marseille">Cité Radieuse</option></select>
+<select id="mode" aria-label="Cámara"><option value="walk">A pie</option><option value="air">Aérea</option></select>
+<section>
+<figure><figcaption>Antes · 84b353c</figcaption><div style="overflow:hidden"><img id="before" alt="Escena anterior" style="width:200%;max-width:none;aspect-ratio:1920/620"></div></figure>
+<figure><figcaption>Después · Conjunto con observaciones</figcaption><div style="overflow:hidden"><img id="after" alt="Escena actual" style="width:200%;max-width:none;aspect-ratio:1920/620;transform:translateX(-50%)"></div></figure>
+</section>
+<figure id="reference"><figcaption><a id="source" target="_blank" rel="noopener">Fotografía real ↗</a> · El encuadre es aproximado</figcaption>
+<input id="local" type="file" accept="image/*" aria-label="Referencia local"><img id="photo" alt="Archivo local" style="display:none"></figure>
+<p>Geometría © <a href="https://www.openstreetmap.org/copyright">colaboradores de OpenStreetMap</a>. Relieve de Mapzen.</p>
+<script>
+const sources = {
+ chile: {walk:"https://www.portalinmobiliario.com/MLC-3391715294-providencia2-dormitorios2-banos-_JM",air:"https://intranet.pogmacva.com/es/obras/85883"},
+ berlin: {walk:"https://divisare.com/projects/336972-le-corbusier-federico-covre-corbusierhaus",air:"https://denkmaltag.berlin.de/denkmal/?id=6301"},
+ marseille: {walk:"https://www.kathrin-kluth.de/la-cite-radieuse-le-corbusier-in-marseille",air:"https://archeyes.com/es/la-unite-dhabitation-de-marsella-de-le-corbusier-redefiniendo-la-vida-urbana/"}
+};
+const el=id=>document.getElementById(id);
+function refresh() {
+ const city=el("site").value, mode=el("mode").value;
+ el("source").href=sources[city][mode];
+ el("before").src=el("after").src=city+"-"+mode+".jpg";
+ el("local").value="";
+ URL.revokeObjectURL(el("photo").src);
+ el("photo").style.display="none";
+}
+el("site").onchange=el("mode").onchange=refresh;
+el("local").onchange=()=>{
+ const file=el("local").files[0];
+ if(!file)return;
+ URL.revokeObjectURL(el("photo").src);
+ el("photo").src=URL.createObjectURL(file);
+ el("photo").style.display="block";
+};
+refresh();
+</script>
+</html>

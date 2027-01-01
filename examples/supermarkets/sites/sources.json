@@ -1,0 +1,134 @@
+[
+  {
+    "image": "nunoa.jpg",
+    "source": "https://commons.wikimedia.org/wiki/File:Exterior_Express_de_Lider_Ñuñoa.jpg",
+    "author": "Walmart Chile",
+    "license": "CC BY-SA 4.0",
+    "qid": "Q6711261",
+    "camera": [
+      -33.453658,
+      -70.574906
+    ],
+    "bearing": 319,
+    "door_fraction": 0.16,
+    "samples": {
+      "accent": [
+        337,
+        96,
+        391,
+        117
+      ],
+      "wall": [
+        123,
+        29,
+        139,
+        42
+      ],
+      "glass": [
+        21,
+        204,
+        58,
+        232
+      ]
+    },
+    "reference_px": 155,
+    "reference_m": 2.25,
+    "canopy_px": 236,
+    "observed": {
+      "piers": "round",
+      "glazing": "ribbon",
+      "plant": "front",
+      "units": 3,
+      "band": "no"
+    },
+    "logo_credit": "Walmart Chile · Public domain · https://commons.wikimedia.org/wiki/File:Líder_logo.svg"
+  },
+  {
+    "image": "kreuz.jpg",
+    "source": "https://commons.wikimedia.org/wiki/File:Berlin,_Kreuzberg,_Kreuzbergstrasse_40,_Supermarkt_LIDL.jpg",
+    "author": "Carl Ha",
+    "license": "CC BY-SA 4.0",
+    "qid": "Q151954",
+    "street": "Kreuzbergstraße",
+    "number": "40",
+    "bearing": 209,
+    "door_fraction": 0.29,
+    "samples": {
+      "accent": [
+        164,
+        120,
+        175,
+        133
+      ],
+      "wall": [
+        374,
+        197,
+        412,
+        241
+      ],
+      "roof": [
+        376,
+        94,
+        432,
+        112
+      ],
+      "glass": [
+        164,
+        224,
+        177,
+        261
+      ]
+    },
+    "reference_px": 286,
+    "fit_reference": "wall",
+    "canopy_px": 81,
+    "gable_px": 86,
+    "observed": {
+      "carts": "covered",
+      "solar": "yes",
+      "ridge": "transverse",
+      "glazing": "partial",
+      "band": "no"
+    },
+    "logo_credit": "Lidl Stiftung & Co. KG · Public domain · https://commons.wikimedia.org/wiki/File:Lidl-Logo.svg"
+  },
+  {
+    "image": "clapham.jpg",
+    "source": "https://commons.wikimedia.org/wiki/File:Clapham_High_Street,_London_SW4_-_Sainsburys_-_geograph.org.uk_-_835403.jpg",
+    "author": "John Salmon",
+    "license": "CC BY-SA 2.0",
+    "qid": "Q152096",
+    "camera": [
+      51.46261,
+      -0.136
+    ],
+    "bearing": 334,
+    "samples": {
+      "glass": [
+        267,
+        220,
+        293,
+        255
+      ],
+      "wall": [
+        505,
+        211,
+        515,
+        255
+      ]
+    },
+    "reference_px": 355,
+    "fit_reference": "wall",
+    "canopy_px": 81,
+    "lean_px": 14,
+    "lantern_px": 173,
+    "observed": {
+      "accent": "#c85115",
+      "plant": "rear",
+      "units": 9,
+      "band": "no"
+    },
+    "logo_credit": "Sainsbury's · Public domain · https://commons.wikimedia.org/wiki/File:Sainsbury's_Logo.svg",
+    "open_deck": true
+  }
+]

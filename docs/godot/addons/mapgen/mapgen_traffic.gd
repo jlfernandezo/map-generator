@@ -135,6 +135,11 @@ func _bind_cars() -> void:
 			# Keep vertical seating, mesh scale and contact shadow clearance.
 			correction.origin.x = 0.0
 			correction.origin.z = 0.0
+			if not flow.ground.cm.is_empty():
+				# The initial slope is local to the spawn point. Retain only the
+				# mesh scale and the shadow's relative clearance as the road tilts.
+				correction.basis = Basis.from_scale(original.basis.get_scale())
+				correction.origin.y = original.origin.y - float(row.position[1])
 			_bindings.append([mm, i, car, local.affine_inverse(), correction])
 
 	# Group once at import so all LODs and the shadow can reuse the same pose.

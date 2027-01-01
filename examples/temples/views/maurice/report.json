@@ -1,0 +1,121 @@
+[
+  {
+    "way": 34777269,
+    "name": "Église Saint-Maurice",
+    "length": 9.23,
+    "views": [
+      "f2823cd1-a55f-4b2b-a3f4-22eb70161d8d",
+      "0cbe1483-8e47-4367-8239-086117425c13",
+      "f54d4cb7-7d90-47e6-894b-f3ea1819e4d5",
+      "1f1b56e8-f0d3-4425-bd83-92b1fd3a94b9",
+      "80cf3530-cbe6-478f-91fd-535e125459d3",
+      "92f806fc-2e81-474d-afa7-4ed0d9e76853"
+    ],
+    "result": "abstain",
+    "proposed": [
+      [
+        -0.11,
+        1.06,
+        2.39,
+        4.11,
+        0.56
+      ]
+    ],
+    "control": [
+      [
+        -0.89,
+        1.0,
+        2.5,
+        4.17,
+        0.6
+      ]
+    ],
+    "reason": "control_disagrees"
+  },
+  {
+    "way": 34777269,
+    "name": "Église Saint-Maurice",
+    "length": 6.1,
+    "views": [
+      "c3e6c12f-4c24-4df5-9933-ade8a257b88d",
+      "f007eaa5-5fe2-4c0a-81da-c2f7c922e941",
+      "92f806fc-2e81-474d-afa7-4ed0d9e76853"
+    ],
+    "result": "abstain",
+    "proposed": [],
+    "reason": "no_consensus"
+  },
+  {
+    "way": 34777269,
+    "name": "Église Saint-Maurice",
+    "length": 6.71,
+    "views": [
+      "a57eabb6-7cb7-4cb1-a559-0baafe7f1d95",
+      "21da1f8e-9a91-4d94-a350-8317968fe338",
+      "a1750ccc-6d22-480c-b183-268556e35a63",
+      "7097a260-309b-4477-8eb5-7bc029665256",
+      "669f8c10-5a70-4d72-86dd-6ad0bca23634"
+    ],
+    "result": "abstain",
+    "proposed": [],
+    "reason": "no_consensus"
+  },
+  {
+    "way": 34777269,
+    "name": "Église Saint-Maurice",
+    "length": 7.44,
+    "views": [
+      "90a4c518-7fe4-4cea-9d0d-a389e54e9553",
+      "c4e1be28-b52e-4ecf-b41a-7c73ae85e3fe",
+      "090980f6-acb5-48f6-b931-135e833b432f",
+      "b3842211-02ab-4f88-8d4a-d5759431a6b6"
+    ],
+    "result": "partial",
+    "proposed": [
+      [
+        0.095,
+        0.5,
+        1.305,
+        3.44,
+        0.565
+      ]
+    ],
+    "control": [
+      [
+        0.22,
+        0.5,
+        1.06,
+        3.44,
+        0.51
+      ]
+    ],
+    "accepted": [
+      [
+        0.095,
+        0.5,
+        1.305,
+        3.44,
+        0.565
+      ]
+    ],
+    "horizontal_residual_m": [
+      0.125
+    ],
+    "confidence": "moderate",
+    "stem": "34777269-4"
+  },
+  {
+    "way": 34777269,
+    "name": "Église Saint-Maurice",
+    "length": 6.38,
+    "views": [
+      "e6f9a948-72d0-4715-aaba-c11031e6a3a0",
+      "58f9e7b8-8be2-48c0-af67-16985253b095",
+      "eac9ea4b-520c-4721-a4e7-cbc9b4cad352",
+      "c8fe648b-2ac7-4119-abd2-360a1aba7aa2"
+    ],
+    "result": "abstain",
+    "proposed": [],
+    "reason": "no_consensus"
+  }
+]

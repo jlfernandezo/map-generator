@@ -33,6 +33,7 @@ class Photo:
     measured_height_m: float | None = None
     projection: str = ""
     sensor_aspect: float | None = None
+    panorama_url: str = ""
 
     @property
     def height(self):

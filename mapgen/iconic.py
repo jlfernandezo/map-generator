@@ -67,7 +67,7 @@ WHITE = np.array([0.93, 0.93, 0.92], dtype=np.float32)
 
 # Techo que corresponde a cada tipo cuando OSM no trae roof:shape (las cúpulas y torres van aparte).
 ICON_ROOFS = {"church": "gabled", "orthodox": "gabled", "east_asian": "hipped", "pagoda": "hipped", "mosque": "flat", "hindu": "flat",
-              "skyscraper": "flat", "mall": "flat", "market": "hipped"}  # fmt: skip
+              "skyscraper": "flat", "mall": "flat", "supermarket": "flat", "market": "hipped"}  # fmt: skip
 
 ROOF_MATERIAL_TINT = {
     "copper": COPPER, "cobre": COPPER, "slate": SLATE, "pizarra": SLATE, "lead": LEAD, "plomo": LEAD,
@@ -152,8 +152,9 @@ def kind(tags: dict, category: str | None, height: float, area: float, country: 
     from .architecture import classify
 
     route = classify(tags)
-    if route.kind == "supermarket":
-        return "supermarket" if area >= 300 and 4 <= height <= 16 else None
+    from . import supermarkets
+    if supermarkets.applies(tags, area):
+        return "supermarket" if 3.5 <= height <= 24 else None
     if route.kind == "mall":
         return "mall" if area >= 1500 and height >= 6 else None
     if route.kind.startswith("residential") or route.kind == "part":
@@ -339,7 +340,7 @@ def arch_opening(mesh: MeshBuilder, centre, normal, along, z0: float, width: flo
     pts = [(-half, z0), (half, z0), (half, spring)]
     for t in np.linspace(0.0, math.pi, 9)[1:-1]:
         x = half * math.cos(t)
-        y = spring + (half * math.sin(t) if not pointed else (height - spring) * (1 - abs(math.cos(t))) ** 0.7)
+        y = spring + (half * math.sin(t) if not pointed else (z0 + height - spring) * (1 - abs(math.cos(t))) ** 0.7)
         pts.append((x, y))
     pts.append((-half, spring))
     verts = [[*(c + a * x), y] for x, y in pts]
@@ -926,7 +927,7 @@ def _mall_fronts(p, ring, ref, top, tint):
         p.count("mall_fronts")
 
 
-def mall(poly: Polygon, ref: float, top: float, road_point, seed: int, skylights: bool = True, tint=None, grocery=False) -> Pieces:
+def mall(poly: Polygon, ref: float, top: float, road_point, seed: int, skylights: bool = True, tint=None, grocery=False, mapped=False) -> Pieces:
     """Marquesina con acceso vidriado en el muro que da a la calle, claraboyas en el techo y bolardos."""
     p = Pieces()
     ring = np.asarray(shapely.geometry.polygon.orient(poly, 1.0).exterior.coords)
@@ -943,7 +944,7 @@ def mall(poly: Polygon, ref: float, top: float, road_point, seed: int, skylights
         score = -np.linalg.norm(mid - target) if target is not None else length
         if best is None or score > best[0]:
             best = (score, mid, d / length, length)
-    if best is not None and top - ref >= (4.0 if grocery else 6.0):
+    if not mapped and best is not None and top - ref >= (4.0 if grocery else 6.0):
         _, mid, along, length = best
         normal = np.array([along[1], -along[0]])
         width = float(min(14.0, length * 0.5))
@@ -1348,7 +1349,7 @@ def arch(poly: Polygon, ref: float, top: float, colour) -> Pieces:
 
 def decorate(kind_: str, poly: Polygon, ref: float, eave: float, top: float, tags: dict, colour, *, family=None, country: str = "",
              seed: int = 0, road_point=None, total_height: float | None = None, night: bool = False,
-             towers_in_osm: bool = False) -> Pieces:  # fmt: skip
+             towers_in_osm: bool = False, mapped_mall=False) -> Pieces:  # fmt: skip
     """Las piezas de un edificio icónico de tipo ``kind_`` (ver :func:`kind`). ``towers_in_osm``: el templo ya tiene en
     OSM una parte alta y delgada (campanario, minarete), así que no se le agrega una."""
     colour = np.asarray(colour, dtype=np.float32)
@@ -1363,10 +1364,11 @@ def decorate(kind_: str, poly: Polygon, ref: float, eave: float, top: float, tag
     if kind_ == "skyscraper":
         return skyscraper_crown(poly, ref, top, seed, family, total_height, night)
     if kind_ == "supermarket":
-        return mall(poly, ref, eave, road_point, seed, skylights=False, grocery=True)
+        from . import supermarkets
+        return supermarkets.decorate(poly, ref, eave, tags, road_point)[0]
     if kind_ == "mall":
         parked = rooftop_parking(tags)
-        p = mall(poly, ref, top, road_point, seed, skylights=not parked, tint=parse_colour(tags.get("building:colour")))
+        p = mall(poly, ref, top, road_point, seed, skylights=not parked, mapped=mapped_mall, tint=parse_colour(tags.get("building:colour")))
         if parked:
             roof_parking(p, poly, top)
         return p
@@ -1390,29 +1392,6 @@ def civic(kind, poly, ref, top, street, free):
 
     p = Pieces()
     if poly.interiors or poly.area < 70 or top - ref < 3.8:
-        return p
-    if kind == "fuel":
-        if (
-            poly.area < 0.95 * poly.minimum_rotated_rectangle.area
-            or not 4 <= top - ref <= 9
-        ):
-            return p
-        centre, along, _, half, span = _rectangle_axes(poly)
-        if span < 3 or half < 5:
-            return p
-        for sign in (-1, 1):
-            mid = centre + along * half * sign * 0.46
-            add_oriented_box(p.solid, mid, along, 1.65, 0.62, ref, ref + 0.16, CONCRETE)
-            add_oriented_box(p.solid, mid, along, 0.24, 0.24, ref + 0.16, top - 0.12, STEEL)
-            for offset in (-1, 1):
-                pump = mid + along * offset
-                add_oriented_box(
-                    p.solid, pump, along, 0.39, 0.32, ref + 0.16, ref + 1.75, STEEL
-                )
-                add_oriented_box(
-                    p.trim, pump, along, 0.31, 0.34, ref + 1.05, ref + 1.49, DARK
-                )
-                p.count("fuel_pumps")
         return p
     if street is None or kind not in ("school", "hospital"):
         return p

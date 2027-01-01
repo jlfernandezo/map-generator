@@ -67,7 +67,32 @@ def _panoramax(feat, proj):
     return Photo("panoramax", str(feat["id"]), float(x), float(y), heading, fov, href, page,
                  props.get("license") or "", asset, collection or "", props.get("datetime"),
                  props.get("geovisio:producer"), links.get("license", ""), accuracy,
-                 projection=projection.lower(), sensor_aspect=aspect)
+                 projection=projection.lower(), sensor_aspect=aspect, panorama_url=href if fov == 360 and asset == "sd" else "")
+
+
+def sd_url(row):
+    """Canonical SD derivative for a validated Panoramax UUID."""
+    from uuid import UUID
+
+    key = str(UUID(row["id"]))
+    parts = "/".join([key[i : i + 2] for i in range(0, 8, 2)] + [key[9:], "sd.jpg"])
+    return "https://panoramax-storage-public-fast.s3.gra.perf.cloud.ovh.net/derivates/" + parts
+
+
+def panorama_pixels(shape, rays, heading, z):
+    """East/north vectors, clockwise degrees and heights relative to the camera."""
+    h, w = shape[:2]
+    yaw = np.arctan2(rays[:, 0], rays[:, 1]) - np.radians(heading)
+    col = w * ((0.5 + yaw / (2 * np.pi)) % 1)
+    row = h * (0.5 - np.arctan2(z, np.linalg.norm(rays, axis=1)) / np.pi)
+    return col, row
+
+
+def panorama_strip(image, rays, heading, heights, *, nearest=False):
+    x, y = panorama_pixels(image.shape, rays, heading, np.asarray(heights)[:, None] - CAMERA_HEIGHT)
+    if nearest:
+        x, y = np.rint(x), np.rint(y)
+    return image[np.clip(y.astype(int), 0, image.shape[0] - 1), x.astype(int) % image.shape[1]]
 
 
 def search_panoramax(fetcher: Fetcher, proj: Projection, south, west, north, east, limit: int = 1000, audit=None) -> list[Photo]:
@@ -178,7 +203,7 @@ def _ray_plan(photo, polys, tree, audit):
     return offsets, ends, {r: hit for r, hit in nearest.items() if r not in ambiguous}
 
 
-def sample_photo(photo: Photo, image: np.ndarray, polys: list, heights: list[float], tree, profiles: dict | None = None, *, audit=None, by_face=False, bases=None, plan=None, trace=None) -> dict[int, np.ndarray]:
+def sample_photo(photo: Photo, image: np.ndarray, polys: list, heights: list[float], tree, profiles: dict | None = None, observer=None, visible=None, *, audit=None, by_face=False, bases=None, plan=None, trace=None) -> dict[int, np.ndarray]:
     """Píxeles de fachada por edificio: {índice de edificio: muestras RGB}.
 
     Con ``profiles``, agrega por edificio perfiles verticales de la fachada: (alturas en m sobre el suelo, píxeles RGB)
@@ -202,6 +227,9 @@ def sample_photo(photo: Photo, image: np.ndarray, polys: list, heights: list[flo
     for r, (d, p) in nearest.items():
         direction = (ends[r] - [photo.x, photo.y]) / MAX_DISTANCE
         point = np.array([photo.x, photo.y]) + d * direction
+        if visible and p in visible:
+            col, _ = photo.project(offsets[r], 0, w, h)
+            visible[p](photo, image, d, math.atan2(*direction), col)
         face = _face(polys[p], point, direction)
         if face is None:
             continue
@@ -244,7 +272,10 @@ def sample_photo(photo: Photo, image: np.ndarray, polys: list, heights: list[flo
             _, vrows = photo.project(offsets[r], elev, w, h)
             ok = (vrows >= 0) & (vrows < h)
             if ok.sum() >= 30:
-                profiles.setdefault(key, []).append((z[ok], image[vrows[ok].astype(int), int(np.clip(col, 0, w - 1))].astype(np.float64)))
+                profile = z[ok], image[vrows[ok].astype(int), int(np.clip(col, 0, w - 1))].astype(np.float64)
+                profiles.setdefault(key, []).append(profile)
+                if observer is not None:
+                    observer(p, photo, tuple(point), *profile)
     audit["faces"] = list(faces.values())
     if not out:
         audit["rejection"] = "no_usable_rays"
@@ -400,6 +431,11 @@ def colours_from_photos(
     bases=None,
     wallless=(),
     coverage=False,
+    visible=None,
+    observer=None,
+    office_indices=(),
+    panorama_targets=None,
+    supplement=None,
 ) -> tuple[dict[int, dict], list[Photo], list[str]]:
     """Busca fotos, las analiza y devuelve (colores por edificio, fotos usadas, avisos)."""
     if audit is None:
@@ -409,7 +445,7 @@ def colours_from_photos(
     notes: list[str] = []
     for name, search in (
         ("Mapillary", (lambda: search_mapillary(fetcher, proj, south, west, north, east, mapillary_token)) if mapillary_token else None),
-        ("Panoramax", lambda: search_panoramax(fetcher, proj, south, west, north, east, audit=audit)),
+        ("Panoramax", lambda: search_panoramax(fetcher, proj, south, west, north, east, 1000, audit)),
     ):
         if search is None:
             continue
@@ -423,17 +459,54 @@ def colours_from_photos(
     if not photos or not polys:
         return {}, [], notes
     tree = shapely.STRtree(polys)
-    candidates = {}
+    pool = photos
     if coverage and max_photos > 0:
-        pool = thin(photos, limit=len(photos))
-        kept = _budgeted_views(pool, max_photos, polys, tree, wallless)
+        photos = _budgeted_views(thin(pool, limit=len(pool)), max_photos, polys, tree, wallless)
+    elif visible:
+        # Panoramas near a canopy need denser angular coverage. Round-robin
+        # across targets so one busy block cannot exhaust the global budget.
+        candidates = [polys[i] for i in visible]
+        targets = shapely.STRtree(candidates)
+        near = [[] for _ in candidates]
+        other = []
+        for p in photos:
+            if p.fov >= 300 and p.source == "panoramax":
+                eye = Point(p.x, p.y)
+                index = targets.nearest(eye)
+                distance = candidates[index].distance(eye)
+                if 5 < distance < 22:
+                    near[index].append(p)
+                    continue
+            other.append(p)
+        groups = []
+        for poly, views in zip(candidates, near):
+            if views:
+                selected = thin(views, cell=5, limit=len(views))
+                groups.append(sorted(selected, key=lambda p: abs(poly.distance(Point(p.x, p.y)) - 10)))
+        photos = [group[i] for i in range(12) for group in groups if i < len(group)][:max_photos]
+        if len(photos) < max_photos:
+            photos += thin(other, limit=max_photos - len(photos))
     else:
-        kept = thin(photos, limit=max(0, max_photos))
-    kept_ids = {id(p) for p in kept}
-    audit.extend(dict(p.record(), rejection="cell_or_budget") for p in photos if id(p) not in kept_ids)
-    photos = kept
+        photos = thin(photos, limit=max_photos)
+    if panorama_targets:
+        target_tree = shapely.STRtree(panorama_targets)
+        budget = 72
+        for frame in photos:
+            if budget and frame.panorama_url and len(target_tree.query(Point(frame.x, frame.y), predicate="dwithin", distance=36)):
+                frame.image_url = frame.panorama_url
+                budget -= 1
+        if supplement and budget and len(photos) < max_photos:
+            extra = supplement(pool, photos, min(budget, max_photos - len(photos)))
+            for frame in extra:
+                frame.image_url = frame.panorama_url
+            photos.extend(extra)
+    candidates = {}
+    kept_ids = {id(p) for p in photos}
+    audit.extend(dict(p.record(), rejection="cell_or_budget") for p in pool if id(p) not in kept_ids)
     samples: dict[int, list[np.ndarray]] = {}
     profiles: dict[int, list] = {}
+    views: dict[int, set] = {}
+    office_runs = {}
     used = []
     failed = 0
     for start in range(0, len(photos), 16):
@@ -467,7 +540,13 @@ def colours_from_photos(
                 record["rejection"] = "decode_failed"
                 continue
             columns = {}
-            found = sample_photo(photo, image, polys, heights, tree, columns, audit=record, by_face=True, bases=bases, plan=plan)
+            found = sample_photo(photo, image, polys, heights, tree, columns, audit=record, by_face=True, bases=bases, plan=plan,
+                                 observer=observer, visible=visible)
+            for index in set(office_indices).intersection({key[0] for key in found}) if office_indices else ():
+                from .office_evidence import street_runs
+                runs = street_runs(photo, image, polys[index], tree, heights[index], photo.height)
+                if runs:
+                    office_runs.setdefault(index, []).extend(runs)
             for face in record["faces"]:
                 key = face["building"], face["edge"]
                 if key[0] in wallless:
@@ -484,6 +563,7 @@ def colours_from_photos(
             if "rejection" in face:
                 continue
             face["status"] = "multiview_estimate" if len(selected) > 1 else "single_view_estimate"
+            views.setdefault(building, set()).add((photo.source, photo.id))
             samples.setdefault(building, []).append(pixels)
             if columns:
                 profiles.setdefault(building, []).extend(columns)
@@ -494,4 +574,8 @@ def colours_from_photos(
     result = facade_colours(samples)
     for index, info in facade_rhythm(profiles).items():  # pisos, ventanas y letreros; también sin color fiable
         result.setdefault(index, {"colour": None, "glass": False, "samples": 0}).update(info)
+    for index, info in result.items():
+        info["street_views"] = len(views.get(index, ()))
+    for index, runs in office_runs.items():
+        result.setdefault(index, {"colour": None, "glass": False, "samples": 0})["office_runs"] = runs
     return result, used, notes
