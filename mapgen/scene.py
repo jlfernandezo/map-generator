@@ -3550,6 +3550,9 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
         if streets is not None:
             axes.extend(LineString(track.xy) for track in tracks if track.xy is not None and len(track.xy) >= 2)
         rail_index = shapely.STRtree(axes) if axes else None
+        road_index = None
+        if streets and streets.carriage is not None and not streets.carriage.is_empty:
+            road_index = shapely.STRtree(shapely.get_parts(streets.carriage.boundary))
         clearance = unary_union([blocked.buffer(0.3), *hidden_surfaces, *(line.buffer(3.60) for line in axes)])
         parcels = unary_union([f.geom for f in (*features, *fields) if f.tags.get("landuse") in
                                ("orchard", "vineyard", "farmland", "greenhouse_horticulture")])
@@ -3621,11 +3624,18 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                 scale = inst[:, 5] / model_height
                 inst[:, 4] = [trees.crown_scale(s, w, None if np.isnan(c) else c, wide) for s, w, c in zip(scale, inst[:, 4], inst[:, 6])]
                 inst[:, 5] = scale
-                adjusted = regional_trees.protect_crowns(rail_index, prims, inst)
-                if adjusted:
-                    stats["rail_crowns_trimmed"] = stats.get("rail_crowns_trimmed", 0) + adjusted
                 label = "_".join([species, *([form] if species == "broadleaf" and form != "round" else []), *([tone] if tone != "mid" else []), str(variant + 1)])
-                nodes.append(Node(f"Trees_{label}" + ("_stout" if stout else ""), prims, inst[:, :6]))
+                label = f"Trees_{label}" + ("_stout" if stout else "")
+                lift = species == "broadleaf" and not opts.models_dir and all(
+                    materials[m].name in ("Leaves", "Bark", "LeafCards", "LeafCardsAutumn") for _, m in prims)
+                batches, adjusted = regional_trees.street_batches(road_index, label, prims, inst, model_height, lift)
+                if adjusted:
+                    stats["road_crowns_trimmed"] = stats.get("road_crowns_trimmed", 0) + adjusted
+                for name, geometry, batch in batches:
+                    adjusted = regional_trees.protect_crowns(rail_index, geometry, batch)
+                    if adjusted:
+                        stats["rail_crowns_trimmed"] = stats.get("rail_crowns_trimmed", 0) + adjusted
+                    nodes.append(Node(name, geometry, batch[:, :6]))
             stats["trees"] = len(planted)
             if stakes:
                 prims, _ = model_prims("tree_stake", trees.stake)

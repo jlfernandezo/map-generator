@@ -218,6 +218,13 @@ def distant_grove(nodes, materials):
         inst = node.instances
         scale = inst[:, [4, 4, 5]]
         xyz = inst[:, None, :3] + scale[:, None, :] * vertices
+        if "_raised" in node.name:
+            # Keep the simplified crown above the same local clearance plane.
+            base = np.maximum(xyz[:, 5, 2], inst[:, 2] + 4.2)
+            middle = (base + xyz[:, 4, 2]) / 2
+            xyz[:, 5, 2] = base
+            xyz[:, :4, 2] = middle[:, None]
+            xyz[:, 9:, 2] = middle[:, None]
         idx = np.arange(len(inst))[:, None] * len(vertices) + np.ravel(indices)
         mesh.add(xyz, np.tile(normals, (len(inst), 1)), idx, colors=np.tile(colours, (len(inst), 1)))
     if mesh.empty:
@@ -286,6 +293,7 @@ def fit_estimated_widths(roads, features):
         return
     index = shapely.STRtree(points)
     candidates, rows = [], set()
+    original = [road.width for road in roads]
     for road in roads:
         tags = road.feature.tags
         if (not road.oneway or road.lanes < 2 or "lanes" not in tags or "width" in tags
@@ -321,6 +329,9 @@ def fit_estimated_widths(roads, features):
         name = road.feature.tags.get("name")
         if name and (i, name, road.lanes) in rows:
             road.width = min(road.width, 2 * (distance - 0.35))
+    for road, width in zip(roads, original):
+        if road.width < width:
+            road.fitted_width = True
 
 
 def reconcile_orchards(nodes, planted):
@@ -347,3 +358,95 @@ def reconcile_orchards(nodes, planted):
         planted = [p for p, d in zip(planted, gap) if p[3] == "tree" or d >= 3]
     nodes[:] = [n for n in nodes if not any(n is crop and not len(crop.instances) for crop in crops)]
     return planted, omitted
+
+
+def protect_roads(index, primitives, instances):
+    """Limit the horizontal scale using only geometry below a 4.2 m local road envelope.
+
+    The tallest fleet vehicle is 4 m. Allow for the road surface and GLB quantization.
+    A circular bound is independent of the instance yaw. Include edges crossing the
+    height plane, even when the only vertex below the plane is next to the trunk.
+    """
+    if index is None or not len(instances):
+        return 0
+    import numpy as np
+    faces = []
+    for mesh, _ in primitives:
+        if not mesh.empty:
+            pos, _, _, _, idx = mesh.arrays()
+            faces.append(pos[idx.reshape(-1, 3)])
+    if not faces:
+        return 0
+    tris = np.concatenate(faces)
+    vertices = tris.reshape(-1, 3)
+    radius = np.linalg.norm(vertices[:, :2], axis=1)
+    points = shapely.points(instances[:, :2])
+    gap = shapely.distance(points, index.geometries[index.nearest(points)]) - 0.05
+    near = np.flatnonzero((gap > 0) & (gap < radius.max() * instances[:, 4]))
+    if not len(near):
+        return 0
+    # Round upwards in model space to reuse cuts for similar heights.
+    cuts = np.ceil(4.2 / instances[near, 5] * 20) / 20
+    ends = np.roll(tris, -1, axis=1).reshape(-1, 3)
+    changed = 0
+    for z in np.unique(cuts):
+        group = near[cuts == z]
+        extent = radius[vertices[:, 2] <= z].max(initial=0)
+        cross = (vertices[:, 2] < z) != (ends[:, 2] < z)
+        if np.any(cross):
+            a = vertices[cross]
+            delta = ends[cross] - a
+            xy = a[:, :2] + delta[:, :2] * ((z - a[:, 2]) / delta[:, 2])[:, None]
+            extent = max(extent, np.linalg.norm(xy, axis=1).max())
+        if extent > 0:
+            cap = gap[group] / extent
+            changed += int(np.count_nonzero(instances[group, 4] > cap))
+            instances[group, 4] = np.minimum(instances[group, 4], cap)
+    return changed
+
+
+def raised_crown(primitives, height, minimum):
+    """Shared street-tree variant with a longer clear stem and unchanged total height."""
+    import numpy as np
+    from .gltf import MeshBuilder
+    base = height * 0.18
+    target = max(base, height * (4.35 / minimum))
+    lower = target / base
+    upper = (height - target) / (height - base)
+    result = []
+    for mesh, material in primitives:
+        pos, normal, uv, colour, idx = mesh.arrays()
+        z = pos[:, 2]
+        scale = np.where(z <= base, lower, upper)
+        pos[:, 2] = np.where(z <= 0, z, target + (z - base) * scale)
+        normal[:, 2] /= scale
+        normal /= np.maximum(1e-8, np.linalg.norm(normal, axis=1, keepdims=True))
+        new = MeshBuilder()
+        new.add(pos, normal, idx, uv, colour, mesh.attributes())
+        result.append((new, material))
+    return result
+
+
+def street_batches(index, label, primitives, instances, model_height, lift):
+    """Retain instancing and avoid narrowing the whole crown because of one low branch."""
+    if index is None:
+        return [(label, primitives, instances)], 0
+    width = instances[:, 4].copy()
+    count = protect_roads(index, primitives, instances)
+    groups = []
+    if count and lift:
+        height = instances[:, 5] * model_height
+        raise_stem = (instances[:, 4] < 0.8 * width) & (height >= 5.5)
+        # Share at most two variants. Shorter trees need a larger clear fraction.
+        for suffix, mask in (("_raised_low", raise_stem & (height < 9)),
+                             ("_raised_high", raise_stem & (height >= 9))):
+            if mask.any():
+                variant = raised_crown(primitives, model_height, height[mask].min())
+                batch = instances[mask]
+                batch[:, 4] = width[mask]
+                protect_roads(index, variant, batch)
+                groups.append((label + suffix, variant, batch))
+        instances = instances[~raise_stem]
+    if len(instances):
+        groups.append((label, primitives, instances))
+    return groups, count

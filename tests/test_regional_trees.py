@@ -208,3 +208,47 @@ def test_external_orchard_preserves_mapped_stem_without_synthetic_row(tmp_path, 
     assert row["instances"] > 0 and row["reserved_trunks"] == 1
     assert [p["node"] for p in meta["tree_evidence"]] == [2]
     assert str(path) not in json.dumps(meta)
+
+
+def test_low_branch_road_clearance_keeps_safe_overhang():
+    import shapely
+    from mapgen.gltf import MeshBuilder
+    mesh = MeshBuilder()
+    # A branch crosses the clearance plane. Both high endpoints can overhang a vehicle.
+    mesh.add([[0, 0, 3], [4, 0, 5], [4, 1, 5]], [0, 0, 1], [0, 1, 2])
+    index = shapely.STRtree([box(-10, -5, 10, 0)])
+    inst = np.array([[0., 1., 0., 0., 1., 1.], [0., 1., 0., 1., 1., 2.], [0., 6., 0., 0., 1., 1.]])
+    assert regional.protect_roads(index, [(mesh, 0)], inst) == 1
+    assert 0.3 < inst[0, 4] < 0.4
+    assert list(inst[1:, 4]) == [1., 1.]
+    assert list(inst[:, 5]) == [1., 2., 1.]
+
+
+def test_fitted_lane_paint_matches_traffic():
+    import shapely
+    from mapgen.streets import classify_way, lane_layout, paint_offsets
+    from mapgen.rules import load_rules
+    from mapgen.traffic import lane_offsets
+    tags = {"highway": "primary", "lanes": "4", "oneway": "yes", "maxspeed": "30"}
+    road = classify_way(Feature("road", shapely.LineString([(0, 0), (50, 0)]), tags, 1), load_rules())
+    regional.fit_estimated_widths([road], [Feature("tree", Point(x, 7.15), {}, x) for x in (10, 17)])
+    offsets = lane_offsets(dict(lanes=4, lanes_forward=4, width=road.width, oneway=True), True, False)
+    assert [round(-d, 4) for d, _ in lane_layout(road, 1, True, 3.3)] == pytest.approx(offsets)
+    assert [d for d, _ in paint_offsets(road, {}, 3.3)] == pytest.approx(np.convolve(offsets, [.5, .5], 'valid'))
+
+
+def test_road_variant_keeps_instancing_height_and_distant_clearance():
+    import shapely
+    prims = [(mesh, 0) for mesh in props.tree_broadleaf(1).values() if not mesh.empty]
+    height = max(mesh.arrays()[0][:, 2].max() for mesh, _ in prims)
+    inst = np.array([[0., 0.5, 0., 0., 1., 6 / height], [0., 20., 0., 0., 1., 1.]])
+    index = shapely.STRtree([box(-10, -5, 10, 0)])
+    batches, count = regional.street_batches(index, "Trees_broadleaf_1", prims, inst, height, True)
+    assert count == 1 and len(batches) == 2
+    name, raised, close = batches[0]
+    assert "_raised" in name and close[0, 4] > 0.5
+    assert max(m.arrays()[0][:, 2].max() for m, _ in raised) == pytest.approx(height)
+    assert batches[1][1] is prims and batches[1][2][0, 4] == 1
+    far = regional.distant_grove([Node(name, raised, close)], [Material("Test")])
+    xyz = far[0].primitives[0][0].arrays()[0]
+    assert xyz[:6, 2].min() >= 4.19 and xyz[:, 2].max() == pytest.approx(6)

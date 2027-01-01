@@ -126,3 +126,34 @@ bajo [Singapore Open Data Licence](https://data.gov.sg/open-data-licence) y de
 [City of Melbourne, Trees with species and dimensions](https://data.melbourne.vic.gov.au/explore/dataset/trees-with-species-and-dimensions-urban-forest/information/)
 bajo [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Se seleccionaron registros y se transformaron
 a coordenadas locales y modelos procedurales. Los inventarios originales no se incluyen.
+
+### Integración con el tránsito y las parcelas
+
+En el recorte de París (48,8565 N y 2,3505 E, radio 105 m) se conservan cuatro carriles por vía.
+La estimación inicial era de 13,8 m. El ajuste por hileras OSM dio estos anchos de calzada.
+
+| Vía OSM | Ancho en metros |
+|---|---:|
+| 14155058 | 12,61 |
+| 284302748 | 11,15 |
+| 1411187696 | 12,21 |
+| 1598598867 | 13,59 |
+
+En la CLI del ejemplo se añadió `--traffic` y se mantuvo `--instancing`. Se conservaron 315 arcos
+y el filtro de colisiones descartó un vehículo, de 18 a 17. Con la estimación activada se
+recuperaron 14 coincidencias con el censo sin cargarlo, de 89 a 103. Usando el censo se alcanzaron 212.
+El ancho ajustado limita tanto los centros de carril como las líneas pintadas y el tránsito.
+En cruces puede interrumpirse la demarcación. El borde del recorte corta parte de los carriles de entrada.
+
+Para verificar el recorrido se usó `res://tests/traffic_capture.gd` en modo `trace` a 20 Hz durante
+60 segundos. La caja orientada de cada vehículo usa el largo, ancho y altura de su clase.
+Se comparó su planta con triángulos de troncos y copas transformados con el importador de instancias
+de Godot Forward+, recortados entre la base y el techo del vehículo. Hay que usar un renderizador
+para leer las transformaciones de MultiMesh. El servidor de renderizado simulado puede devolver identidades.
+El conteo conservador incluye los triángulos de hojas transparentes.
+
+El ajuste reserva 4,2 m sobre la cota local del pie del árbol en calles a nivel. Las copas por
+encima del límite pueden sobresalir. En frondosas procedurales altas se comparte una variante de
+tronco despejado cuando estrechar la copa quitaría más del 20 % de su ancho. Para árboles bajos y
+modelos externos se limita el radio. Los puentes y desniveles fuertes requieren una revisión independiente.
+Los 3,6 m reservados al eje ferroviario se aplican también después del ajuste vial.
