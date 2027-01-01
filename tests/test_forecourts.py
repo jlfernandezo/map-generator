@@ -5,9 +5,11 @@ import numpy as np
 import pytest
 from shapely.geometry import box
 
-from mapgen import architecture, forecourts, iconic, layers, osm
+from mapgen import architecture, forecourts, fuel_site, iconic, layers, osm
 from mapgen.geo import Projection
-from mapgen.rules import apply_tags
+from mapgen.gltf import MeshBuilder
+from mapgen.rules import apply_tags, load_rules
+from mapgen.scene import Options
 
 FIXTURES = Path(__file__).resolve().parents[1] / "examples" / "forecourts"
 AREA = box(-40, -40, 40, 40)
@@ -15,47 +17,76 @@ AREA = box(-40, -40, 40, 40)
 
 def record(feat):
     height, low = layers.building_heights(feat.tags, feat.osm_id, feat.geom.area)
-    return dict(feat=feat, poly=feat.geom, height=height, min_height=low)
+    return {"feat": feat, "poly": feat.geom, "height": height, "min_height": low}
 
 
 def draw(rec, detail=True):
-    return forecourts.decorate(rec["fuel"], rec["poly"], rec["min_height"], rec["height"],
-                                lambda x, y: 0, detail)
+    if "fuel_site" not in rec:
+        fuel_site.prepare([rec], [], {}, Projection(0, 0), AREA, load_rules())
+    return fuel_site.render(
+        rec,
+        layers.FlatField(0),
+        rec["min_height"],
+        rec["height"],
+        MeshBuilder(),
+        MeshBuilder(),
+        fuel_site.Lettering([rec]),
+        Options(0, 0, facade_details=detail),
+    )
 
 
-@pytest.mark.parametrize("code,source,height,pumps,pillars", [
-    ("scl", "node", 5.5, 0, 2), ("lon", "area", 5.5, 0, 2),
-    ("rio", "node", 5.46, 0, 0), ("uk", "node", 5.5, 6, 0),
-])
+@pytest.mark.parametrize(
+    "code,source,height,pumps,pillars",
+    [
+        ("scl", "node", 5.5, 0, 2),
+        ("lon", "area", 5.5, 0, 3),
+        ("rio", "node", 5.46, 0, 0),
+        ("uk", "node", 5.5, 6, 0),
+    ],
+)
 def test_mapped_stations(code, source, height, pumps, pillars):
-    data = json.loads((FIXTURES / f"{code}.json").read_text())
-    if pillars:
+    data = json.loads((FIXTURES / "context" / f"{code}.json").read_text())
+    if pillars or code == "uk":
         apply_tags(data, json.loads((FIXTURES / "photo" / f"{code}.json").read_text()))
     proj = Projection(data["lat"], data["lon"])
     recs = [record(f) for f in osm.parse_osm(data, proj) if f.kind == "building"]
     forecourts.associate(recs, data, proj, AREA)
-    station, = [r for r in recs if "fuel" in r]
+    fuel_site.prepare(recs, osm.parse_osm(data, proj), data, proj, box(-95, -95, 95, 95), load_rules())
+    (station,) = [r for r in recs if "fuel" in r]
+    plan = station["fuel_site"]
+    assert plan.apron.area > 100
+    assert plan.apron.intersection(plan.road).area < 1
+    assert plan.apron.intersection(plan.green).area < 1
+    assert bool(plan.shop) == (code != "rio")
+    assert bool(plan.signs) == (code == "scl")
     assert station["fuel"].source == source
     assert station["height"] == height
     assert station["fuel"].height_source == ("tagged" if code == "rio" else "estimated")
     assert station["feat"].tags["building"] == "roof"
     mesh, low = draw(station), draw(station, False)
-    assert mesh.counts.get("fuel_pumps", 0) == pumps
+    assert mesh.counts.get("fuel_pumps_mapped", 0) == pumps
+    assert mesh.counts["fuel_pumps"] == pumps + mesh.counts.get("fuel_pumps_estimated", 0)
     assert mesh.counts.get("fuel_pillars_photo_estimated", 0) == pillars
     assert low.solid.triangle_count >= 10 * (pumps + pillars)
     assert low.solid.triangle_count < mesh.solid.triangle_count
-    assert low.trim.empty and mesh.trim.triangle_count == 20 * pumps
-    assert mesh.trim.triangle_count + mesh.solid.triangle_count <= 230
+    assert low.trim.triangle_count < mesh.trim.triangle_count
+    assert mesh.trim.triangle_count + mesh.solid.triangle_count < 6000
+    if pillars:
+        assert mesh.counts["fuel_fascia_photo_estimated"] == 1
     if pumps:
-        # The ten triangles of each body use twenty vertices, centred on its OSM point.
-        xyz = mesh.solid.arrays()[0][-20*pumps:].reshape(pumps, 20, 3)
-        for body, (pt, _) in zip(xyz, station["fuel"].fixtures):
-            np.testing.assert_allclose((body.max(0)[:2] + body.min(0)[:2])/2, pt.coords[0], atol=1e-5)
+        expected = [
+            proj.to_local(e["lat"], e["lon"])
+            for e in data["elements"]
+            if e.get("tags", {}).get("man_made") == "fuel_pump"
+        ]
+        np.testing.assert_allclose([xy for xy, _ in plan.pumps], expected)
+        assert mesh.counts["fuel_pillars_estimated"] == 3
+        assert mesh.counts["fuel_arrows_estimated"] > 0
 
 
 def test_direct_no_synthetic_islands_or_shop_conversion():
     poly = box(-14, -10, 14, 10)
-    tags = dict(building="roof", amenity="fuel", min_height="4.8", height="5.2", brand="Shell")
+    tags = {"building": "roof", "amenity": "fuel", "min_height": "4.8", "height": "5.2", "brand": "Shell"}
     rec = record(osm.Feature("building", poly, tags))
     store = record(osm.Feature("building", poly, {**tags, "building": "retail"}))
     forecourts.associate([rec, store], {}, Projection(0, 0), AREA)
@@ -63,16 +94,16 @@ def test_direct_no_synthetic_islands_or_shop_conversion():
     assert rec["height"] == 5.2 and rec["min_height"] == 4.8
     assert rec["architecture"].kind == "fuel"
     assert draw(rec).counts["fuel_pumps_missing"] == 1
-    assert draw(rec).solid.arrays()[0][:, 2].min() >= 4.79
+    assert forecourts.shell(rec["fuel"], poly, 4.8, 5.2).solid.arrays()[0][:, 2].min() >= 4.79
     assert not iconic.civic("fuel", poly, 0, 6, (0, -25), lambda *_: True).counts
 
 
 def test_reject_nearby_conflicting_or_unrelated_roofs():
     proj = Projection(0, 0)
-    point = dict(type="node", lat=0, lon=0, tags=dict(amenity="fuel", brand="Shell"))
+    point = {"type": "node", "lat": 0, "lon": 0, "tags": {"amenity": "fuel", "brand": "Shell"}}
     for poly, extra, elements in [
         (box(1, 1, 12, 12), {}, [point]),
-        (AREA, {}, [point, {**point, "tags": dict(amenity="fuel", brand="BP")}]),
+        (AREA, {}, [point, {**point, "tags": {"amenity": "fuel", "brand": "BP"}}]),
         (AREA, {"railway": "platform"}, [point]),
         (AREA, {"shop": "convenience"}, [point]),
         (AREA, {"brand": "Copec"}, [point]),
@@ -86,13 +117,18 @@ def test_evidence_precedence_and_mapped_totem():
     proj = Projection(0, 0)
     tags = {"building": "roof", "mapgen:fascia": "#ff0000", "mapgen:photo_pillars": "0,0"}
     rec = record(osm.Feature("building", box(-10, -10, 10, 10), tags))
-    data = {"elements": [
-        dict(type="way", geometry=[dict(zip(("lat", "lon"), proj.to_geo(x, y)))
-                                   for x, y in AREA.exterior.coords], tags=dict(amenity="fuel", brand="Shell")),
-        dict(type="node", lat=0, lon=0, tags=dict(man_made="pillar")),
-        dict(type="node", lat=0, lon=.0002, tags=dict(advertising="totem", brand="Shell")),
-        dict(type="node", lat=0, lon=-.0002, tags=dict(advertising="totem", brand="BP")),
-    ]}
+    data = {
+        "elements": [
+            {
+                "type": "way",
+                "geometry": [dict(zip(("lat", "lon"), proj.to_geo(x, y))) for x, y in AREA.exterior.coords],
+                "tags": {"amenity": "fuel", "brand": "Shell"},
+            },
+            {"type": "node", "lat": 0, "lon": 0, "tags": {"man_made": "pillar"}},
+            {"type": "node", "lat": 0, "lon": 0.0002, "tags": {"advertising": "totem", "brand": "Shell"}},
+            {"type": "node", "lat": 0, "lon": -0.0002, "tags": {"advertising": "totem", "brand": "BP"}},
+        ]
+    }
     forecourts.associate([rec], data, proj, AREA)
     mesh = draw(rec)
     assert mesh.counts["fuel_pillars"] == mesh.counts["fuel_signs"] == 1
@@ -114,15 +150,37 @@ def test_calibrations_reproduce_rules():
 
 def test_holes_clearance_and_compass():
     roof = box(-12, -10, 12, 10) - box(-2, -2, 2, 2)
-    feat = osm.Feature("building", roof, dict(building="roof", amenity="fuel"))
+    feat = osm.Feature("building", roof, {"building": "roof", "amenity": "fuel"})
     rec = record(feat)
-    rec.update(height=6.4, min_height=6.)
-    data = {"elements": [dict(type="node", lat=0, lon=0, tags=dict(man_made="fuel_pump"))]}
+    rec.update(height=6.4, min_height=6.0)
+    data = {"elements": [{"type": "node", "lat": 0, "lon": 0, "tags": {"man_made": "fuel_pump"}}]}
     forecourts.associate([rec], data, Projection(0, 0), AREA)
     assert rec["fuel"].fixtures == []
     assert rec["min_height"] == 6
-    xyz, _, _, _, indices = draw(rec).solid.arrays()
+    xyz, _, _, _, indices = forecourts.shell(rec["fuel"], roof, 6, 6.4).solid.arrays()
     tris = xyz[indices.reshape(-1, 3)]
     area = np.abs(np.cross(tris[:, 1] - tris[:, 0], tris[:, 2] - tris[:, 0])[:, 2]).sum() / 2
     assert area == pytest.approx(roof.area)
     np.testing.assert_allclose(forecourts._axis({"direction": "90"}, (1, 0)), (0, -1), atol=1e-6)
+
+
+def test_shared_parcel_and_interurban_spacing():
+    proj = Projection(0, 0)
+    parcel = {
+        "type": "way",
+        "geometry": [dict(zip(("lat", "lon"), proj.to_geo(x, y))) for x, y in AREA.exterior.coords],
+        "tags": {"amenity": "fuel", "hgv": "yes"},
+    }
+    recs = [record(osm.Feature("building", box(-18, y, 18, y + 10), {"building": "roof"})) for y in (-20, 10)]
+    data = {"elements": [parcel]}
+    forecourts.associate(recs, data, proj, AREA)
+    fuel_site.prepare(recs, [], data, proj, AREA, load_rules())
+    a, b = [r["fuel_site"] for r in recs]
+    assert a.rural and b.rural
+    assert a.apron.area == pytest.approx(AREA.area)
+    assert b.apron.is_empty
+    assert not a.pumps and not b.pumps  # no access or support anchors
+    a.road = box(-30, -35, 30, -32)
+    fuel_site._equipment(a, recs[0]["fuel"])
+    assert len(a.columns) == 3
+    assert fuel_site._dimension({"mapgen:screen_low": "1.15"}, "screen_low", 1.12) == pytest.approx(1.01)

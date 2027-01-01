@@ -35,21 +35,21 @@ document.querySelector('#real').href=({
     rio:'https://www.openstreetmap.org/way/920190062',
     uk:'https://www.accessable.co.uk/tesco/access-guides/tesco-ilford-superstore-petrol-station'
 })[menu.value];
-const [x,z,dx,dy,dz]=({scl:[4,-2,-17,1.72,22],lon:[-3,0,-8,1.65,-24],
-    rio:[-10,2,18,1.7,-25],uk:[0,0,22,1.75,17]})[menu.value];
+const [x,z,dx,dy,dz]=({scl:[4,-2,-15,1.72,23],lon:[-3,0,-9,1.65,-26],
+    rio:[-10,2,19,1.7,-30],uk:[0,0,24,1.75,13]})[menu.value];
 const cam=new T.PerspectiveCamera(aerial?43:45,1.7,.15,380);
 cam.position.set(x+dx*(aerial?1.4:1),aerial?48:dy,z+dz*(aerial?1.4:1));
 const controls=new OrbitControls(cam,document.querySelector('canvas'));
-controls.target.set(x,aerial?0:2.9,z);controls.update();
+controls.target.set(x,aerial?0:2.7,z);controls.update();
 const views=await Promise.all([...document.querySelectorAll('canvas')].map(async(canvas,i)=>{
     const renderer=new T.WebGLRenderer({canvas,antialias:true,preserveDrawingBuffer:true});
     renderer.setSize(1360,800,false);
-    renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFSoftShadowMap;
+    renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFShadowMap;
     const loaded=await new GLTFLoader().loadAsync((i?'post/':'pre/')+menu.value+'.glb');
     const scene=new T.Scene();scene.add(loaded.scene);
     scene.background=new T.Color(0xb8d4ec);
     scene.fog=new T.FogExp2(0xc7d9e6,.005);
-    loaded.scene.traverse(o=>{if(o.isMesh){o.castShadow=!o.name.startsWith('Terrain');o.receiveShadow=true;}});
+    loaded.scene.traverse(o=>{if(o.isMesh){o.castShadow=!o.name.startsWith('Terrain');o.receiveShadow=true;o.material.shadowSide=T.DoubleSide;}});
     const sun=new T.DirectionalLight(0xfff1dd,2.9);
     sun.position.set(dx*1.3,48,dz*.7);
     sun.castShadow=true;

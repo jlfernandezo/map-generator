@@ -1,5 +1,6 @@
 """Fuel canopies. Geometry establishes membership, never nearest-brand distance."""
 
+import itertools
 from dataclasses import dataclass
 
 import numpy as np
@@ -56,15 +57,20 @@ def _photo_pillars(tags, proj, poly):
             continue
         if -90 <= lat <= 90 and -180 <= lon <= 180:
             point = Point(*proj.to_local(lat, lon))
-            if poly.contains(point) and point.distance(poly.boundary) >= .33:
+            if poly.contains(point) and point.distance(poly.boundary) >= 0.33:
                 yield point, {"man_made": "pillar", "source": "photo_estimate"}
 
 
 def associate(records, data, proj, area):
     """Attach evidence before rendering. Leave the original OSM and store tags alone."""
-    roofs = [r for r in records if r["feat"].tags.get("building") in layers.OPEN_ROOFS
-             and not r["feat"].tags.get("shop") and r["feat"].kind == "building"
-             and r["feat"].tags.get("amenity") in (None, "fuel")]
+    roofs = [
+        r
+        for r in records
+        if r["feat"].tags.get("building") in layers.OPEN_ROOFS
+        and not r["feat"].tags.get("shop")
+        and r["feat"].kind == "building"
+        and r["feat"].tags.get("amenity") in (None, "fuel")
+    ]
     if not roofs:
         return
     sites, items, signs = [], [], []
@@ -88,8 +94,11 @@ def associate(records, data, proj, area):
             continue
         source = "direct"
         if tags.get("amenity") != "fuel":
-            matches = [(g, t) for g, t in (sites[i] for i in tree.query(poly, predicate="intersects"))
-                       if (poly.contains(g) if isinstance(g, Point) else g.covers(poly))]
+            matches = [
+                (g, t)
+                for g, t in (sites[i] for i in tree.query(poly, predicate="intersects"))
+                if (poly.contains(g) if isinstance(g, Point) else g.covers(poly))
+            ]
             if len(matches) != 1:
                 continue
             site, station = matches[0]
@@ -105,10 +114,18 @@ def associate(records, data, proj, area):
         low = layers.parse_length(own.get("min_height"))
         height_source = "tagged" if h else "estimated"
         if not own.get("building:levels") and not own.get("building:min_level"):
-            if low and low >= 2.5 and (not h or h > low) and abs(rec["min_height"] - low) < .01:
+            if low and low >= 2.5 and (not h or h > low) and abs(rec["min_height"] - low) < 0.01:
                 rec["height"], rec["min_height"] = h or low + layers.ROOF_SLAB, low
             elif not h and not low and rec["min_height"] > 0 and rec["min_height"] < layers.TRACK_CLEARANCE:
                 rec["height"], rec["min_height"] = 5.5, 5.5 - layers.ROOF_SLAB
+        profile = _profile(own)
+        if (
+            profile is not None
+            and not low
+            and not own.get("building:min_level")
+            and rec["min_height"] < layers.TRACK_CLEARANCE
+        ):
+            rec["min_height"] = rec["height"] - np.clip(rec["height"] * profile[1], 0.28, 1.1)
         fixtures = [items[i] for i in sorted(points.query(rec["poly"], predicate="contains"))]
         if not any(t["man_made"] in ("column", "pillar") for _, t in fixtures):
             fixtures.extend(_photo_pillars(own, proj, rec["poly"]))
@@ -134,6 +151,25 @@ def _axis(tags, fallback):
     return np.array([np.cos(a), -np.sin(a)])
 
 
+def _profile(tags):
+    if not tags.get("mapgen:strip") or tags.get("mapgen:fascia") or tags.get("building:colour"):
+        return None
+    try:
+        angle = float(tags["mapgen:strip_axis"])
+        ratio = float(tags["mapgen:strip_ratio"])
+        rows = [row.split(",") for row in tags["mapgen:strip"].split(";")[:6]]
+        runs = [(int(count), layers.parse_colour(colour)) for count, colour in rows]
+    except (ValueError, KeyError):
+        return None
+    if (
+        not 0 <= angle <= 180
+        or not 0.02 < ratio < 0.4
+        or any(colour is None or not 1 <= count <= 10000 for count, colour in runs)
+    ):
+        return None
+    return angle, ratio, runs
+
+
 def shell(canopy, poly, base, eave, detailed=True):
     p = iconic.Pieces()
     p.count("fuel_" + canopy.source)
@@ -141,6 +177,7 @@ def shell(canopy, poly, base, eave, detailed=True):
     tags = canopy.tags
     paint = layers.parse_colour(tags.get("mapgen:fascia") or tags.get("building:colour"))
     palette = PALETTES.get(_brand(tags))
+    profile = _profile(tags)
     if paint is not None:
         lower = upper = paint
         p.count("fuel_colour_tagged")
@@ -155,20 +192,38 @@ def shell(canopy, poly, base, eave, detailed=True):
     # duplicate walls, recessed windows, extra roof overhang or coplanar decals.
     verts, idx = layers.triangulate(poly)
     if len(idx):
-        p.solid.add(np.column_stack((verts, np.full(len(verts), base))), [0, 0, -1],
-                   idx.reshape(-1, 3)[:, ::-1].ravel(), None, iconic.CONCRETE)
+        p.solid.add(
+            np.column_stack((verts, np.full(len(verts), base))),
+            [0, 0, -1],
+            idx.reshape(-1, 3)[:, ::-1].ravel(),
+            None,
+            iconic.CONCRETE,
+        )
     green = _brand(tags) in ("br", "petrobras")
     bands = [(base, eave, lower if green else upper)]
     if detailed and palette and paint is None:
-        split = base + (eave - base) * (.82 if green else .26)
+        split = base + (eave - base) * (0.82 if green else 0.26)
         bands = [(base, split, lower), (split, eave, upper)]
+    observed = []
+    if profile:
+        angle, _, runs = profile
+        p.count("fuel_fascia_photo_estimated")
+        pos = base
+        total = sum(n for n, _ in runs)
+        for count, colour in runs:
+            top = pos + (eave - base) * count / total
+            observed.append((pos, top, colour))
+            pos = top
     outline = orient(poly, 1)
     for ring in (outline.exterior, *outline.interiors):
         pts = np.array(ring.coords)
-        for a, b in zip(pts, pts[1:]):
-            if np.linalg.norm(a - b) < .001:
+        for a, b in itertools.pairwise(pts):
+            if np.linalg.norm(a - b) < 0.001:
                 continue
-            for lo, hi, colour in bands:
+            actual = bands
+            if observed and abs(np.cos(np.arctan2(*(b - a)) - np.radians(angle))) > 0.98:
+                actual = observed if detailed else [(base, eave, max(observed, key=lambda r: r[1] - r[0])[2])]
+            for lo, hi, colour in actual:
                 if hi > lo:
                     iconic.quad(p.solid, [[*a, lo], [*b, lo], [*b, hi], [*a, hi]], colour)
 

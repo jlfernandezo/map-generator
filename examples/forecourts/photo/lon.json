@@ -1,8 +1,14 @@
 {
   "tags": {
     "way/155366264": {
-      "mapgen:photo_pillars": "51.52527554,-0.08915420;51.52526993,-0.08896062",
-      "mapgen:pillar_colour": "#bb3029"
+      "mapgen:photo_pillars": "51.52527554,-0.08915420;51.52526993,-0.08896062;51.52527516,-0.08906572",
+      "mapgen:pillar_colour": "#bb3029",
+      "mapgen:strip": "6,#a32018;18,#cb980a",
+      "mapgen:strip_axis": "84.43",
+      "mapgen:strip_ratio": "0.177"
+    },
+    "way/724787114": {
+      "building:levels": "1"
     }
   }
 }
