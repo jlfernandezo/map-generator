@@ -1,12 +1,18 @@
 # Departamentos de altura media y alta
 
+**[Validación automática sin anotar edificios](validation.md)** · Algoritmo, datos reservados y límites de confianza.
+
+**[Comparaciones actuales de los conjuntos, fuentes y reproducción](sites.md)** · [Visor local](comparison.html)
+
+Las escenas completas incluyen accesos, terreno y vecinos. La sección de comparaciones de esta página conserva las pruebas aisladas de la revisión `84b353c`. La nueva variante con barandas y muestras de color tiene un presupuesto de 4.500 triángulos por cuerpo de galerías. La variante básica mantiene 1.200.
+
 Se usa el recorrido de **Generar modelo** y `mapgen generate`. La planta sigue los anillos de OSM, incluidas las concavidades, las partes cartografiadas y los patios. El módulo solo actúa sobre vivienda colectiva identificada por uso. Quedan fuera casas, oficinas y edificios genéricos sin uso conocido. Con `--no-facade-details` se omite el módulo.
 
 ## Reglas reutilizables
 
 1. Una altura con número de niveles permite repartir los vanos por planta si resulta un paso de 2 a 6 m. Si falta la altura se conserva la estimación de Map Generator. El color existente sigue usando materiales, fotos disponibles y contexto local. Se respetan los medianeros antes de generar corredores.
 2. Se admiten las variantes de fachada del motor, incluidas las elegidas según antigüedad y proporción de ventanas en fotos. Sin orientación explícita se priorizan tramos largos y frentes cortos que miran a la calle próxima. Esta elección es una estimación. `balcony=no` inhibe la geometría salvo corrección local explícita. Los balcones individuales siguen su recorrido original.
-3. Para aportar evidencia, ver [reglas para tres huellas](../../examples/residential.json). Las claves se aplican a identificadores OSM mediante `--rules`. No se descargan ni distribuyen fotos con los ejemplos. Las observaciones de fachada se introducen manualmente. Los azimuts corresponden a las normales exteriores en grados horarios desde el norte.
+3. Para aportar evidencia, ver [reglas para tres conjuntos](../../examples/residential.json). Las claves se aplican a identificadores OSM mediante `--rules`. No se descargan ni distribuyen fotos con los ejemplos. Las observaciones de fachada se introducen manualmente. Los azimuts corresponden a las normales exteriores en grados horarios desde el norte.
 
 | Etiqueta local | Interpretación |
 |---|---|
@@ -20,7 +26,7 @@ Se usa el recorrido de **Generar modelo** y `mapgen generate`. La planta sigue l
 
 En `stats.building_details` se distinguen tramos orientados por reglas (`gallery_oriented`) y estimados (`gallery_estimated`), además de filas por tramo (`gallery_rows`, `loggia_rows`). La orientación indicada no certifica la medida de profundidad. Las proyecciones se comprueban contra las huellas vecinas. En tramos curvos, estrechos o que exceden presupuesto se conserva la pared texturada.
 
-## Comparaciones
+## Comparaciones históricas de fachadas aisladas
 
 A la izquierda, base `4f2475f` sin reglas. A la derecha, módulo con observaciones. Cada imagen es un **render aproximado** sobre la misma vía OSM, con cámara ortográfica, luz, centro y resolución 900 × 540 constantes en cada par. Se aisló un edificio cada vez, con terreno plano de prueba. El entorno, el equipo de azotea y las texturas de ventanas son sintéticos. Las vistas comparan el efecto conjunto de reglas y motor. No son una validación métrica contra fotografías calibradas.
 
@@ -46,7 +52,7 @@ Geometría © [colaboradores de OpenStreetMap, ODbL](https://www.openstreetmap.o
 
 ## Reproducción
 
-Desde la raíz con las dependencias instaladas y el commit base disponible, usar una carpeta nueva. El script descarga cada vía pública una vez y reutiliza el JSON en ambas ejecuciones. Inyecta la respuesta local en el transporte de Overpass y ejecuta el CLI con mapas, fotos y servicios auxiliares desconectados. Una nueva descarga puede reflejar ediciones posteriores de OSM.
+Para reproducir estas pruebas históricas, trabajar en una copia del commit `84b353c` con el commit base disponible y usar una carpeta nueva. El script descarga cada vía pública una vez y reutiliza el JSON en ambas ejecuciones. Inyecta la respuesta local en el transporte de Overpass y ejecuta el CLI con mapas, fotos y servicios auxiliares desconectados. Una nueva descarga puede reflejar ediciones posteriores de OSM.
 
 ```bash
 git worktree add --detach /tmp/resbase 4f2475f6feef82054fc2ff6cf559b3e6af99fe47

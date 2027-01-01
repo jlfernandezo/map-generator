@@ -1,6 +1,8 @@
 """blender -b -t 4 -P examples/residential_views.py -- /absolute/path label [city]"""
 
 import sys
+import json
+from statistics import median
 from pathlib import Path
 
 import bpy
@@ -15,7 +17,12 @@ views = {
     "marseille": [((196, 3, 77), (0, 0, 26), 39), ((-41, -49, 1.64), (-9, -10, 10), 20)],
 }
 for city in wanted or views:
-    stem = f"{city}-{label}"
+    stem = city if label == "auto" else f"{city}-{label}"
+    if label == "auto":
+        metadata = json.loads((folder / (stem+".json")).read_bytes())
+        rows = metadata["stats"].get("residential_evidence", [])
+        height = median([row["height"] for row in rows] or [20])
+        views[city] = [((91,-96,74+height),(0,0,height*.45),38)]
     bpy.ops.wm.read_factory_settings(use_empty=True)
     bpy.ops.import_scene.gltf(filepath=str(folder / (stem + ".glb")))
     scene = bpy.context.scene
