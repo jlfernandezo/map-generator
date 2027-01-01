@@ -1,0 +1,17 @@
+osm_id,use,units,reason,year,storeys,roof,address_count,entrances,doors,pitch,row_source,raw_h,wall_material,roof_material,identity,point_check,roof_mae,osm_iou,previous_area,model_area,control_area,previous_h,model_h,control_h
+288353547,mixed,2,use,1539,6,,1,0,,,,,,,,,,,,,,,,
+288152475,mixed,7,use,1812,8,,1,0,,,,,,,,,,,,,,,,
+78521310,residential,2,registered_residential,1812,2,,1,1,1,,,11.67,,,unverified,unique,0.261,0.935,183.51,180.86,181,7.462,8.884,7.78
+288353505,mixed,4,use,1812,6,,1,0,,,,,,,,,,,,,,,,
+288353552,mixed,5,use,1539,5,,1,0,,,,,,,,,,,,,,,,
+78521301,mixed,6,use,1812,7,,1,0,,,,,,,,,,,,,,,,
+88860167,nonresidential,,use,1976,2,,1,0,,,,,,,,,,,,,,,,
+88860288,residential,1,registered_residential,1847,3,,1,1,0,,,15.187,,,street_number,unique,0.393,0.8309,91.65,81.45,82,7.717,12.965,12.779
+288152476,mixed,7,use,1812,8,,1,0,,,,,,,,,,,,,,,,
+88860171,residential,1,registered_residential,1812,5,,1,1,1,2.835,register,16.958,,,street_number,unique,0.382,0.9461,163.99,165.02,165,7.574,14.176,14.04
+288353523,residential,5,unit_count,1812,7,,1,0,,,,,,,,,,,,,,,,
+288152474,nonresidential,,use,1812,2,,1,0,,,,,,,,,,,,,,,,
+78521297,mixed,3,use,1812,6,,1,0,,,,,,,,,,,,,,,,
+53305531,nonresidential,,use,1812,2,,1,0,,,,,,,,,,,,,,,,
+288353554,mixed,5,use,1876,7,,1,0,,,,,,,,,,,,,,,,
+288152477,residential,7,unit_count,1726,9,,1,0,,,,,,,,,,,,,,,,

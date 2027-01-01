@@ -1,0 +1,7 @@
+osm_id,use,units,reason,year,storeys,roof,address_count,entrances
+903636505,residential,,unit_count,,,3100,1,0
+119082664,residential,,unit_count,,,3200,1,0
+119082566,residential,,incomplete,,,3100,1,0
+118346702,unknown,,use,,,3200,1,0
+118346705,residential,,unit_count,,,3200,1,0
+544318815,unknown,,incomplete,,,1000,0,0
