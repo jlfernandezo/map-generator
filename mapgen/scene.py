@@ -20,7 +20,7 @@ from shapely.ops import nearest_points, unary_union
 
 from . import extras as city_extras, footprints as ml_footprints
 from . import catalog as material_catalog
-from . import public_facades
+from . import public_facades, public_grounds
 from . import architecture, barriers, civic, climate, facade_types, facades, frontyards, ground, iconic, landmarks, layers, lod, photos, props, textures
 from . import typology, volumes, wallcolour
 from . import luminaires
@@ -224,6 +224,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
         rules["driving_side"] = "left" if country in LEFT_HAND_TRAFFIC else "right"
     if rules.get("country", "auto") == "auto":
         rules["country"] = country  # estilos de pintura y señales del país
+    public_trees = []
     features = parse_osm(osm, proj)
     sea = unary_union(sea_polygons(features, area))
     # Una pieza puede ser dueña de un edificio que mira hacia los rieles de
@@ -1320,6 +1321,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
         def trim(chunk_index: int, mat: int) -> MeshBuilder:
             return trims.setdefault((chunk_index, mat), MeshBuilder())
 
+        grounds_index = None
         public_entries = public_facades.entrances(osm, proj) if opts.facade_details else None
         roads_for_icons: list = []
         icon_rows: list = []
@@ -1669,8 +1671,13 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                     and not feat.tags.get("mapgen:elevations")):
                 mapped_floors = layers.parse_length(feat.tags.get("building:levels"))
                 floors = int(mapped_floors) if mapped_floors and 1 <= mapped_floors <= 100 else floors_here
+                site = None
+                if opts.urban_details:
+                    if grounds_index is None:
+                        grounds_index = public_grounds.context(features)
+                    site = (grounds_index, hf, piece.clip if piece else area, public_trees)
                 bays = public_facades.build(public_use, poly, ref, eave, floors, blind, public_entries,
-                                            road_point(poly), style, veg.code, opts.lat, clear_of_buildings(number), feat.tags)
+                                            road_point(poly), style, veg.code, opts.lat, clear_of_buildings(number), feat.tags, site)
                 if bays.counts:
                     custom_public = True
                     walls = builder(home, blind_material(style))
@@ -2670,6 +2677,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
         # Cada entrada: (x, y, etiquetas, origen, clave). Árboles de una misma hilera comparten clave, y con ella especie.
         # Un sexto campo opcional es la semilla propia del árbol (su ``osm_id``); sin él, su posición en la lista.
         planted: list[tuple] = [(f.geom.x, f.geom.y, f.tags, "tree", None, f.osm_id) for f in features if f.kind == "tree" and own_area.contains(f.geom)]
+        planted.extend(public_trees)
         for f in features:
             if f.kind == "tree_row":
                 line = f.geom.intersection(own_area)

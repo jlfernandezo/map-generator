@@ -15,6 +15,7 @@ from mapgen.osm import QUERY
 
 def generate(path, folder):
     data = json.loads(path.read_text())
+    context = path.parent.name == "context"
     geom = data["elements"][0]["geometry"]
     poly = Polygon([(p["lon"], p["lat"]) for p in geom])
     lon, lat = poly.centroid.coords[0]
@@ -32,6 +33,10 @@ def generate(path, folder):
                 "--no-roads", "--no-trees", "--no-furniture", "--no-clouds",
                 "--no-haze", "--no-collision", "--texture-size", "256", "--resolution", "2",
                 "-o", str(folder / (path.stem + ".glb")), "--quiet"]
+        if context:
+            for flag in ("--no-roads", "--no-trees", "--no-furniture"):
+                args.remove(flag)
+            args.extend(["--parked-cars"])
         if "rules" in data:
             rules = Path(cache) / "rules.json"
             rules.write_text(json.dumps(data["rules"]))
@@ -42,5 +47,8 @@ def generate(path, folder):
 if __name__ == "__main__":
     out = Path(sys.argv[1]).resolve()
     out.mkdir(exist_ok=True, parents=True)
-    for path in sorted(Path(__file__).parent.glob("*.json")):
+    root = Path(__file__).parent
+    if "--context" in sys.argv:
+        root /= "context"
+    for path in sorted(root.glob("*.json")):
         generate(path, out)
