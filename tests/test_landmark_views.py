@@ -134,3 +134,15 @@ def test_without_repeated_evidence_reports_approximation(monkeypatch):
     rules, report = views.survey(data, Projection(1, 1), {"features": []}, None, adapter)
     assert rules == {"tags": {}}
     assert report["relation/42"]["status"] == "approximation"
+
+
+def test_ring_cornice_can_surround_the_shell_without_overlapping_it():
+    from mapgen import landmark_forms
+
+    gate = site()[0]
+    tags = {"building:part": "yes", "min_height": "16", "height": "17"}
+    ledge = Feature("building_part", gate.geom.buffer(0.7, join_style="mitre").difference(gate.geom), tags)
+    wrong = Feature("building_part", gate.geom.buffer(0.7, join_style="mitre").difference(gate.geom.buffer(-0.8)), tags)
+    fs = [gate, ledge, wrong]
+    assert not landmark_forms.masonry(fs, fs[1:])
+    assert landmark_forms.masonry(fs, fs[1:], registered={id(gate)}) == {id(ledge): (gate, 16, 17)}

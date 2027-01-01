@@ -36,16 +36,24 @@ def masonry(features, kept, wings=(), registered=()):
             continue
         if not high or not 0 <= low < high <= 500 or ("building:min_level" in t and "min_height" not in t):
             continue
+        # A hollow ledge surrounds the wall, so its representative point may be outside it.
+        surrounds = low > 2 and high - low <= 1.5 and len(part.geom.interiors) == 1 and bool(registered)
+        inside = shapely.Polygon(part.geom.interiors[0]) if surrounds else None
+        point = inside.representative_point() if surrounds else part.geom.representative_point()
         candidates = [
             shells[i]
-            for i in tree.query(part.geom.representative_point(), predicate="within")
+            for i in tree.query(point, predicate="within")
             if shells[i].geom.buffer(0.5).covers(part.geom)
             or (
                 id(shells[i]) in registered
                 and low > 2
                 and high - low <= 1.5
                 and shells[i].geom.hausdorff_distance(part.geom) <= 1.5
-                and shells[i].geom.intersection(part.geom).area > 0.85 * shells[i].geom.area
+                and (
+                    inside.symmetric_difference(shells[i].geom).area < 0.03 * shells[i].geom.area
+                    if surrounds
+                    else shells[i].geom.intersection(part.geom).area > 0.85 * shells[i].geom.area
+                )
             )
         ]
         if len(candidates) == 1:
