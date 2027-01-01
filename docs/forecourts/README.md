@@ -1,70 +1,79 @@
-# Bencineras a partir de huellas y columnas observadas
+# Bencineras · reconstrucción por inmueble
 
-El generador usa la cubierta dibujada en OpenStreetMap. La reconoce por su propia etiqueta `amenity=fuel`, un único punto de estación dentro de la cubierta o un recinto que la contiene por completo. Conserva la orientación de los bordes, los entrantes y los huecos. Omite asociaciones ambiguas, tiendas, andenes y marcas incompatibles. Un recinto puede tener varias cubiertas. Una cubierta auxiliar sin uso etiquetado dentro de ese recinto todavía podría clasificarse mal.
+Cada par peatonal muestra el [estado anterior del PR](https://github.com/jlfernandezo/map-generator/commit/9e15c79a55000669cb64d73993405bcb23808286) y la nueva exportación. Se reutilizan el extracto OSM, el terreno Terrarium, la cámara y la resolución en ambos lados. Cambian el motor y las observaciones que admite cada versión. Los vehículos y las personas ilustran la escala. Cada escena cubre 190 × 190 m.
 
-## Cuatro comparaciones
+En las vistas aéreas, el primer panel proyecta los datos OSM sobre el suelo usando la misma cámara. Verde indica cubiertas, ocre el recinto, gris los vecinos y ejes de calles, azul un punto de tienda y rojo surtidores. La diferencia de altura desplaza el techo en perspectiva. **Dos estaciones tienen una fotografía del inmueble calibrada, una cuenta con mediciones publicadas y una solo con cartografía local.** No se dispone de fotografías aéreas ni de triangulación multivista.
 
-Cada par usa los mismos elementos OSM, cámara, resolución y terreno plano. Izquierda, `4f2475f`. Derecha, esta rama. Son **reconstrucciones parciales**, con recortes de 80 × 80 m y contexto incompleto. Las texturas del suelo, los anchos de carretera y el entorno de fondo no se verificaron en terreno. El visor permite girar las dos cámaras juntas. Las fotos enlazadas sirven de referencia y no se distribuyen aquí.
+## Copec · San Pablo con Manuel Rodríguez, Santiago
 
-### Copec · San Pablo con Manuel Rodríguez, Santiago
+[Estación](https://www.openstreetmap.org/node/9587694423) y [cubierta](https://www.openstreetmap.org/way/447523621) de 220,6 m². Los tres ramales proceden de OSM. La [tienda Pronto](https://prontocopec.cl/tiendas/pronto-san-pablo/) coincide con [el punto de tienda](https://www.openstreetmap.org/node/12825024918). Se estima su planta a partir de ese punto y del espacio disponible. El tótem se ancla en la única isleta ajardinada compatible con la observación. Su tamaño y las posiciones de los dos surtidores son estimaciones. La foto permite ubicar las cabezas de dos pilares y medir las bandas centrales. Faltan el retranqueo exacto, el semáforo delantero y la pared ciega del [vecino](https://www.openstreetmap.org/way/448180868). Las alturas del fondo difieren mucho.
 
-[Estación](https://www.openstreetmap.org/node/9587694423) y [cubierta](https://www.openstreetmap.org/way/447523621) de 220,6 m². La [foto de Carlos yo, 2023](https://commons.wikimedia.org/wiki/File:Copec_San_Pablo_con_Manuel_Rodr%C3%ADguez,_Santiago_20230416.jpg) ([CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)) permite estimar dos pilares y comparar el frente azul y blanco. La franja simplifica el retranqueo. Las tres vías de servicio proceden de OSM. El punto Pronto y el cartel visible no bastan para fijar sus volúmenes. La foto muestra surtidores, pero faltan sus posiciones en planta.
+[Fotografía de Carlos yo, 2023](https://commons.wikimedia.org/wiki/File:Copec_San_Pablo_con_Manuel_Rodr%C3%ADguez,_Santiago_20230416.jpg) · [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) · original alojado en Wikimedia Commons.
 
-![Copec, misma cámara antes y después](scl.jpg)
+<img alt="Copec en la esquina de San Pablo" width="560" src="https://upload.wikimedia.org/wikipedia/commons/a/a1/Copec_San_Pablo_con_Manuel_Rodr%C3%ADguez%2C_Santiago_20230416.jpg">
 
-### Shell · Old Street, Londres
+![Copec a pie](scl.jpg)
+![Copec desde arriba](scl-air.jpg)
 
-[Recinto](https://www.openstreetmap.org/way/724787115), [cubierta](https://www.openstreetmap.org/way/155366264) de 298,3 m² y [tienda independiente](https://www.openstreetmap.org/way/724787114). La [foto de Oxyman, 2009](https://commons.wikimedia.org/wiki/File:Shell_petrol_station,_Old_Street_-_geograph.org.uk_-_1248724.jpg) ([CC BY-SA 2.0](https://creativecommons.org/licenses/by-sa/2.0/)) muestra la franja roja bajo el amarillo y dos pilares rojos identificables. Es una referencia histórica. La fachada estimada de la tienda conserva las ventanas superiores del motor base, ausentes en la vista de referencia. No se extrapoló la fila de columnas parcialmente oculta.
+## Shell · Old Street, Londres
 
-![Shell, misma cámara antes y después](lon.jpg)
+[Recinto](https://www.openstreetmap.org/way/724787115), [cubierta](https://www.openstreetmap.org/way/155366264) de 298,3 m² y [tienda](https://www.openstreetmap.org/way/724787114). La referencia **histórica** permite ajustar la banda roja bajo el amarillo, tres soportes rojos (el central parcialmente oculto) y un nivel de tienda. La [ficha de Shell](https://find.shell.com/gb/fuel/10018892-shell-old-street/en_GB) sirve para contrastar la identidad de la tienda. Se desconoce la posición de los cargadores y faltan los rebajes exactos de la acera. El edificio de atrás muestra ventanas donde la foto deja ver una medianera lisa.
 
-### Petrobras · Río de Janeiro
+[Fotografía de Oxyman, Geograph, 2009](https://commons.wikimedia.org/wiki/File:Shell_petrol_station,_Old_Street_-_geograph.org.uk_-_1248724.jpg) · [CC BY-SA 2.0](https://creativecommons.org/licenses/by-sa/2.0/) · original alojado en Wikimedia Commons.
 
-[Punto de estación](https://www.openstreetmap.org/node/2977335333) y [cubierta](https://www.openstreetmap.org/way/920190062) de 523,9 m². OSM indica 5,46 m de altura. El motor conserva el contorno irregular y elimina el parapeto residencial. La [foto de Wilfredor, 2023](https://commons.wikimedia.org/wiki/File:BR_fuel_station_in_Rio_de_Janeiro,_Brazil.jpg) orienta el verde y amarillo de la cadena en la ciudad. No se verificó que corresponda a esta estación. La cubierta queda suspendida por falta de coordenadas de pilares.
+<img alt="Shell en Old Street" width="560" src="https://upload.wikimedia.org/wikipedia/commons/2/29/Shell_petrol_station%2C_Old_Street_-_geograph.org.uk_-_1248724.jpg">
 
-![Petrobras, misma cámara antes y después](rio.jpg)
+![Shell a pie](lon.jpg)
+![Shell desde arriba](lon-air.jpg)
 
-### Tesco · Cranbrook Road, Ilford
+## Tesco · Cranbrook Road, Ilford
 
-[Estación](https://www.openstreetmap.org/node/10100812926), [localizador oficial](https://www.tesco.com/store-locator/ilford/796-cranbrook-road/petrol-filling-station), [cubierta](https://www.openstreetmap.org/way/1103805960) de 433,6 m² y seis nodos de surtidor [12018287859](https://www.openstreetmap.org/node/12018287859) a [12018287864](https://www.openstreetmap.org/node/12018287864). Se verifica el centro de cada cuerpo contra su nodo. La orientación sigue el eje largo de la cubierta por falta de rumbo individual. La paleta es aproximada, sin foto local calibrada. No se añadieron soportes.
+[Estación](https://www.openstreetmap.org/node/10100812926), [localizador oficial](https://www.tesco.com/store-locator/ilford/796-cranbrook-road/petrol-filling-station), [cubierta](https://www.openstreetmap.org/way/1103805960) de 433,6 m² y seis nodos [12018287859](https://www.openstreetmap.org/node/12018287859) a [12018287864](https://www.openstreetmap.org/node/12018287864). Se comprueba la posición de cada surtidor. El [levantamiento de AccessAble](https://www.accessable.co.uk/tesco/access-guides/tesco-ilford-superstore-petrol-station) aporta pantalla a 115–147 cm y boquilla a 153 cm. La [regla local](../../examples/forecourts/photo/uk.json) interpreta la puerta a la derecha y el [volumen adyacente](https://www.openstreetmap.org/way/1103805959) como tienda. La guía se consultó en texto. No se validaron la cámara ni la paleta contra sus fotos. Se estiman los pilares entre parejas de surtidores. Las flechas siguen las vías de sentido único.
 
-![Ilford, misma cámara antes y después](uk.jpg)
+![Tesco a pie](uk.jpg)
+![Tesco desde arriba](uk-air.jpg)
 
-## Evidencia y reglas
+## Petrobras · Río de Janeiro
 
-* Las áreas se calculan en la proyección local antes de simplificar. Una etiqueta de altura no acredita un levantamiento topográfico. Sin altura, niveles ni gálibo explícitos se estiman 5,5 m y 0,4 m de espesor. Se respeta el gálibo ferroviario.
-* Se admiten [man_made=fuel_pump](https://wiki.openstreetmap.org/wiki/Tag:man_made%3Dfuel_pump) y [fuel_column](https://wiki.openstreetmap.org/wiki/Tag:man_made%3Dfuel_column) como surtidores. Los nodos `column` y `pillar` son soportes. Los tótems requieren `advertising=totem`, marca coincidente y ubicación dentro del recinto, fuera de la cubierta. Se estima su altura si falta. No se generan precios ni logos. El tamaño de cada equipo es aproximado. Las vías y tiendas siguen sus generadores habituales.
-* El resumen JSON en `stats.building_details` contabiliza la asociación (`fuel_direct`, `fuel_node`, `fuel_area`), la altura y el color (`tagged`, `estimated` o, para el color, `missing`), equipos, pilares estimados por foto y ausencias. Las paletas son aproximaciones de cadena, sin selección por país. Se puede especificar `mapgen:fascia` o `building:colour` mediante `--rules`. No se infiere una marca por cercanía.
-* [Calibración](../../examples/forecourts/calibrate.py) opcional. En [controls.json](../../examples/forecourts/photo/controls.json), cada terna contiene el índice del vértice de la vía OSM original y su píxel x,y en la cara inferior de la cubierta. Se necesitan cuatro esquinas bien distribuidas como mínimo. La homografía inversa proyecta únicamente las cabezas de pilares en ese mismo plano. Los errores de perspectiva, la fecha de la foto, las esquinas ocultas y el trazado OSM limitan la precisión. No se conoce el error en metros. Las reglas generadas guardan latitud y longitud en `mapgen:photo_pillars`, separando pares con punto y coma. Se descartan puntos fuera de la cubierta o pegados al borde. Si hay soportes OSM, se omite la estimación fotográfica. El generador no descarga estas referencias ni calibra automáticamente nuevas fotografías.
-* La consulta principal de Overpass incorpora las geometrías de estaciones y nodos de equipo. Cambia la clave de caché de esa consulta. Para uso sin conexión hay que generar primero la zona con la nueva versión o usar los recortes incluidos.
+[Estación](https://www.openstreetmap.org/node/2977335333) y [cubierta irregular](https://www.openstreetmap.org/way/920190062) de 523,9 m² con altura OSM de 5,46 m. **Caso de respaldo procedural.** La [foto de Wilfredor, 2023](https://commons.wikimedia.org/wiki/File:BR_fuel_station_in_Rio_de_Janeiro,_Brazil.jpg) solo orienta la paleta de la cadena en Río. No se ha establecido que sea el mismo inmueble. Se estiman tres soportes y tres equipos a partir del espacio útil. Se omiten tienda y tótem. No se conocen las entradas exactas desde las calles.
 
-## Coste y validación
+![Petrobras a pie](rio.jpg)
+![Petrobras desde arriba](rio-air.jpg)
 
-Importación con Godot 4.7.2 en modo headless. Triángulos, materiales utilizados y superficies se refieren al GLB completo. Las superficies aproximan las llamadas de dibujo para una pasada sin instancias. Sombras, oclusión y agrupación del motor pueden cambiar el número real. La última columna mide solo las piezas del módulo, con detalle normal y con `--no-facade-details`. La losa inferior y la franja se agrupan con los sólidos. En detalle reducido se mantiene una franja y se omiten pantallas y remates. Se usa el LOD del exportador existente. No se midieron FPS, transiciones de distancia ni ejecución en SMS2/Merval.
+## Qué procesa el motor
 
-| Caso | Triángulos antes → después | Materiales | Superficies | Piezas en triángulos, normal / reducido |
-|---|---:|---:|---:|---:|
-| Santiago | 4150 → 4190 | 7 → 7 | 7 → 7 | 68 / 48 |
-| Londres | 1290 → 1328 | 13 → 13 | 14 → 14 | 48 / 36 |
-| Río | 1311 → 1287 | 5 → 5 | 5 → 5 | 28 / 16 |
-| Ilford | 1546 → 1742 | 5 → 6 | 5 → 6 | 218 / 82 |
+1. [Asociación](../../mapgen/forecourts.py). Identifica la estación por etiqueta directa, punto interior único o recinto que contiene la cubierta. Descarta coincidencias ambiguas y marcas incompatibles. Un techo auxiliar sin uso identificado dentro de un recinto todavía puede clasificarse mal. Conserva huecos, entrantes, altura y gálibo. Sin datos verticales se usan 5,5 m y una losa de 0,4 m salvo restricciones de despeje.
+2. [Calibración opcional](../../examples/forecourts/calibrate.py). Una persona identifica la foto y registra [controles](../../examples/forecourts/photo/controls.json) por ID de estación, cubierta y, si existe, tienda. El script comprueba el vínculo espacial, resuelve la homografía del intradós con al menos cuatro vértices OSM y sus píxeles y rechaza residuos mayores de ocho píxeles o cabezas de pilares fuera del techo. Se extraen las medianas RGB por fila de una franja seleccionada, se agrupan por color y se estima el espesor relativo con la altura aparente de los pilares. La perspectiva y la exposición introducen error. No se conoce la precisión métrica. Las reglas se aplican por ID con `--rules`. No hay búsqueda automática de fotos ni uso de estas imágenes como texturas.
+3. [Conjunto](../../mapgen/fuel_site.py). Prioridad a equipos OSM y después a soportes fotográficos. Si hay un grupo parcial de surtidores se conserva tal cual. En ausencia de equipos se usa el espacio libre bajo cubierta solo con anclajes o contexto vial. Se amplía el espaciamiento en entornos de pocos vecinos y cubiertas grandes o con indicación de carga pesada. Esa heurística interurbana solo tiene prueba sintética. El pavimento excluye calles, vegetación cartografiada, vecinos y vías ferroviarias. Se conservan los accesos dibujados, sin añadir rutas ni deducir sentidos. Las plazas pintadas representan posiciones de repostaje estimadas. Los rótulos son texto de OSM o reglas verificadas en tipografía de sistema, con posición estimada y sin logos ni precios.
+4. El JSON en `stats.building_details` separa origen, alturas etiquetadas, ausencias, surtidores cartografiados, posiciones y franjas estimadas por foto, equipamiento estimado y autos ilustrativos. Las luminarias son geometría sin luces dinámicas. La consulta Overpass cambia la clave de caché y requiere renovar extractos antiguos.
 
-### Reproducción desde la raíz
+## Coste medido
 
-Con las dependencias del proyecto instaladas, este flujo usa la CLI real y cachés temporales independientes. Solo se inyectan los extractos OSM. El script de Godot lee las mallas de GLTFState, incluso cuando Godot genera nodos ImporterMeshInstance3D.
+Godot 4.7.2 headless, 12 GLB completos. Cada celda sigue el orden **anterior / actual / actual con --no-facade-details**. Las superficies son una aproximación al coste de una pasada. No se midieron llamadas reales de GPU, FPS, transiciones dinámicas de LOD ni ejecución en SMS2 o Merval. El modo reducido afecta a todo el barrio y omite mangueras, luminarias y buena parte de la señalización.
+
+| Escena | Triángulos | Materiales usados | Superficies |
+|---|---:|---:|---:|
+| Santiago | 98707 / 103171 / 91773 | 59 / 61 / 49 | 213 / 216 / 193 |
+| Londres | 94160 / 100899 / 82597 | 70 / 71 / 56 | 210 / 212 / 179 |
+| Ilford | 222197 / 231407 / 221413 | 64 / 65 / 57 | 318 / 321 / 309 |
+| Río | 82648 / 89522 / 71473 | 64 / 66 / 48 | 150 / 153 / 125 |
+
+## Reproducción
+
+Desde la raíz con las dependencias del proyecto instaladas. La primera ejecución requiere acceso a [Terrarium](https://registry.opendata.aws/terrain-tiles/) para poblar la caché. El script carga el extracto local y ejecuta `python -m mapgen generate` en modo offline. Para volver a muestrear los originales de Commons, pasar a calibrate.py un directorio con scl.jpg y lon.jpg. Sin argumento conserva las muestras publicadas.
 
 ```sh
 python -m pytest -q tests/test_forecourts.py tests/test_architecture.py tests/test_typology.py
 export PYTHONPATH=.
 case_dir="$PWD/examples/forecourts"
+cache=$(mktemp -d)
 python "$case_dir/calibrate.py"
-git worktree add --detach ../mapgen-fuel-before 4f2475f6feef82054fc2ff6cf559b3e6af99fe47
-(cd ../mapgen-fuel-before && python "$case_dir/export.py" "$case_dir/pre")
-python "$case_dir/export.py" "$case_dir/post"
-godot --headless --script "$case_dir/check.gd" -- "$case_dir"/pre/*.glb "$case_dir"/post/*.glb
+git worktree add --detach ../mapgen-fuel-before 9e15c79a55000669cb64d73993405bcb23808286
+(cd ../mapgen-fuel-before && python "$case_dir/district.py" "$case_dir/pre" "$cache")
+python "$case_dir/district.py" "$case_dir/post" "$cache"
+python "$case_dir/district.py" "$cache/reduced" "$cache" --reduced
+godot --headless --script "$case_dir/check.gd" -- "$case_dir"/pre/*.glb "$case_dir"/post/*.glb "$cache"/reduced/*.glb
 python -m http.server 8000 --bind 127.0.0.1
 ```
 
-Abrir [el visor local](http://127.0.0.1:8000/examples/forecourts/compare.html). Los GLB se generan localmente. Las capturas del visor están en esta carpeta.
-
-Los extractos JSON de [examples/forecourts](../../examples/forecourts/) contienen una selección de etiquetas y geometrías de [© OpenStreetMap contributors](https://www.openstreetmap.org/copyright), disponibles bajo [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/). Esta atribución también se aplica a los mapas de las capturas.
+[Visor GLB sincronizado](http://127.0.0.1:8000/examples/forecourts/compare.html) · [Vista aérea](http://127.0.0.1:8000/examples/forecourts/compare.html?city=scl&air). Los GLB se generan localmente. Los [extractos](../../examples/forecourts/context/) y las capturas usan datos de [© OpenStreetMap contributors](https://www.openstreetmap.org/copyright) bajo [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/).

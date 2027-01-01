@@ -15,7 +15,7 @@ small{color:#c7d7e6}select{padding:.4em}a{color:#91e5cf}
 <header><a id="mode"></a><a id="real" target="_blank" rel="noopener">Ver referencia</a></header>
 <section><div><h2>Antes · 9e15c79</h2><canvas></canvas></div>
 <div><h2>Después · conjunto reconstruido</h2><canvas></canvas></div></section>
-<p>Arrastra en la vista izquierda para girar ambas cámaras. Usa la rueda para acercarte.</p>
+<p>Arrastra en la vista «Antes» para girar ambas cámaras. Usa la rueda para acercarte.</p>
 <small>Terrarium · 190 × 190 m · equipos y acabados estimados donde faltan datos ·
 <a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors, ODbL</a></small>
 <script type="module">
@@ -35,7 +35,7 @@ document.querySelector('#real').href=({
     rio:'https://www.openstreetmap.org/way/920190062',
     uk:'https://www.accessable.co.uk/tesco/access-guides/tesco-ilford-superstore-petrol-station'
 })[menu.value];
-const [x,z,dx,dy,dz]=({scl:[4,-2,-15,1.72,23],lon:[-3,0,-9,1.65,-26],
+const [x,z,dx,dy,dz]=({scl:[4,-2,-15,1.72,23],lon:[-6,0,-14,1.65,-23],
     rio:[-10,2,19,1.7,-30],uk:[0,0,24,1.75,13]})[menu.value];
 const cam=new T.PerspectiveCamera(aerial?43:45,1.7,.15,380);
 cam.position.set(x+dx*(aerial?1.4:1),aerial?48:dy,z+dz*(aerial?1.4:1));
@@ -59,6 +59,54 @@ const views=await Promise.all([...document.querySelectorAll('canvas')].map(async
     scene.add(sun,new T.HemisphereLight(0xe3f2ff,0xffe0c7,1.12));
     return ()=>renderer.render(scene,cam);
 }));
+// Independent reference from the OSM extract, projected by the same aerial camera.
+// No inferred equipment, widths, parcel boundary, canopy elevation or shop volume.
+if(aerial){
+    const data=await (await fetch('context/'+menu.value+'.json')).json();
+    const panel=document.createElement('div'), title=document.createElement('h2');
+    title.textContent='OSM · suelo y huella sin altura';
+    const map=document.createElement('canvas');
+    map.width=1360;map.height=800;
+    panel.append(title,map);
+    document.querySelector('section').prepend(panel);
+    const ctx=map.getContext("2d");
+    const scale=6378137*Math.PI/180;
+    const project=({lat,lon})=>{
+        const pos=new T.Vector3((lon-data.lon)*scale*Math.cos(data.lat*Math.PI/180),0,(data.lat-lat)*scale).project(cam);
+        return pos.z>1 || pos.z< -1 ? null : [(1+pos.x)*680,(1-pos.y)*400];
+    };
+    views.push(()=>{
+        ctx.fillStyle='#f3f1ea';ctx.fillRect(0,0,1360,800);
+        const priority=t=>t.building==='roof'?4:t.building?3:t.highway?2:t.amenity==='fuel'?1:0;
+        const ways=data.elements.filter(e=>e.geometry && e.tags && priority(e.tags));
+        for(const {geometry,tags} of ways.sort((a,b)=>priority(a.tags)-priority(b.tags))){
+            ctx.beginPath();
+            const i=priority(tags);
+            const points=geometry.map(project);
+            if(i!==2 && points.some(p=>!p)) continue;
+            let start=true;
+            for(const pt of points){
+                if(!pt){start=true;continue;}
+                if(start) ctx.moveTo(...pt);
+                else ctx.lineTo(...pt);
+                start=false;
+            }
+            ctx.lineWidth=i===2?(tags.highway==='service'?6:12):4;
+            ctx.strokeStyle=['','#cc9947','#909fa4','#a5a8a7','#00655a'][i];
+            if(i!==2){
+                ctx.closePath();ctx.fillStyle=['','#ffebc1','','#ccd1d1','#5ac6adac'][i];ctx.fill();
+            }
+            ctx.stroke();
+        }
+        for(const e of data.elements.filter(e=>e.type==='node' && e.tags)){
+            const t=e.tags, colour=t.man_made==='fuel_pump'?'#b52831':t.shop==='convenience'?'#204fb7':null;
+            if(!colour || !project(e)) continue;
+            ctx.beginPath();ctx.arc(...project(e),15,0,Math.PI*2);ctx.fillStyle=colour;ctx.fill();
+        }
+    });
+    document.querySelector('section').insertAdjacentHTML('afterend',
+        '<p>Verde · cubierta &nbsp; Ocre · recinto &nbsp; Gris · vecinos y ejes viales &nbsp; Rojo · surtidores &nbsp; Azul · punto de tienda</p>');
+}
 function draw(){views.forEach(render=>render());}
 controls.addEventListener("change",draw);draw();document.body.dataset.ready="yes";
 </script>

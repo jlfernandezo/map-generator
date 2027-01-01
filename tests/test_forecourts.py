@@ -142,7 +142,7 @@ def test_calibrations_reproduce_rules():
 
     observations = json.loads((FIXTURES / "photo/controls.json").read_text())
     for name, obs in observations.items():
-        data = json.loads((FIXTURES / f"{name}.json").read_text())
+        data = json.loads((FIXTURES / "context" / f"{name}.json").read_text())
         assert rules(data, obs) == json.loads((FIXTURES / "photo" / f"{name}.json").read_text())
         with pytest.raises(ValueError):
             rules(data, {**obs, "controls": obs["controls"][:3]})
