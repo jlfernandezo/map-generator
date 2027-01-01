@@ -43,3 +43,5 @@ Se usan 18 pisos de oficinas, núcleo aproximado de 15 × 15 m y vidrio
 retranqueado 0,90 m. La huella de 38 × 38 m, altura de 75 m, apoyos,
 espesores y demás proporciones son estimaciones visuales. La prueba aísla
 la torre y excluye la placa comercial. Las fotos no se incluyen en el repositorio.
+
+Para analizar lotes de fotos antes de generar el mapa, consulta [Reconocimiento](recognize.md).
