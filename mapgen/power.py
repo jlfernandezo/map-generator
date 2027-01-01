@@ -125,6 +125,8 @@ class Spec:
     strain: bool = False  # torre de anclaje: aisladores horizontales
     bundle: int = 1
     radius: float = 0.02
+    shaft: str = "round"
+    coil: bool = False
 
     def colour(self):
         return WOOD if self.material == "wood" else CONCRETE if self.material == "concrete" else GALVANISED if not self.lattice else LATTICE
@@ -175,6 +177,11 @@ def support_spec(kind: str, line_tags: dict, node_tags: dict | None = None, coun
     lattice = design in ("flat", "delta", "barrel", "donau", "guyed_v", "portal") and structure not in ("tubular", "solid")
     spec = Spec(design, height, vclass, material, lattice, insulator=insulator, bundle=bundle(tags, vclass), radius=radius,
                 strain=end or abs(turn) >= 12.0)  # fmt: skip
+    if design == "pole" and vclass == "distribution":
+        # El perfil explícito prevalece sobre los ejemplos regionales.
+        default = "square" if country == "cl" and material == "concrete" else "round"
+        spec.shaft = str(node_tags.get("mapgen:shaft", default))
+        spec.coil = node_tags.get("mapgen:coil") == "yes"
     _arrange(spec, n)
     return spec
 
@@ -264,6 +271,56 @@ def body_width(spec: Spec) -> tuple[float, float]:
     return float(np.clip(spec.height * 0.085, 1.6, 7.0)), float(np.clip(spec.height * 0.022, 0.5, 1.4))
 
 
+def _distribution(mesh, insulators, spec, point, top, axis):
+    """Fuste ahusado, herrajes y espigas. Compartir las dos primitivas existentes."""
+    from .props import tube
+
+    wood = spec.material == "wood"
+    square = spec.shaft == "square"
+    # Colores lineales. Gradiente de suciedad en el pie y vetas longitudinales
+    # mediante color de vértice, sin una textura o un material por poste.
+    tone = np.asarray((0.145, 0.075, 0.038) if wood else (0.35, 0.31, 0.26) if square
+                      else (0.38, 0.36, 0.33) if spec.material == "concrete" else GALVANISED)
+    metal = (0.145, 0.155, 0.155)
+    h = spec.height
+    sides = 4 if square else 9
+    radius = 0.22 if square else 0.155 if wood else 0.18
+    taper = 0.115 if square else 0.092 if wood else 0.112
+    levels = [-0.35, 0.17, 0.67, h * 0.6, top]
+    shade = np.array([0.62, 0.93, 0.74, 1, 0.85, 0.72, 0.95, 0.82, 1, 0.62]) if wood else np.ones(sides + 1)
+    colors = np.vstack([tone * v * shade[:, None] for v in (0.35, 0.47, 0.83, 1.0, 0.87)])
+    radii = np.interp(levels, [-0.35, top], [radius, taper])
+    tube(mesh, [point(0, 0, z) for z in levels], radii, sides, colors)
+    tube(mesh, [point(0, 0, top - 0.015), point(0, 0, top + 0.02)], taper + 0.004, sides, tone * 0.7, cap=True)
+    # Collar de asiento y bandas de sujeción.
+    if not wood:
+        tube(mesh, [point(0, 0, -0.06), point(0, 0, 0.20), point(0, 0, 0.24)],
+             [0.245, 0.23, radius], 8, tone * 0.77)
+    for z in (h - 0.68, h - 0.22):
+        r = float(np.interp(z, levels, radii)) + 0.016
+        tube(mesh, [point(0, 0, z - 0.038), point(0, 0, z + 0.038)], r, sides, metal)
+    for z, lo, hi in spec.arms:
+        centre = point((lo + hi) / 2, 0, z)
+        _box(mesh, centre[:2], axis, (hi - lo) / 2, 0.068, centre[2] - 0.073, centre[2] + 0.073,
+             (0.205, 0.114, 0.05) if wood else metal)
+        for end in (lo, hi):
+            tube(mesh, [point(0, 0.085, h - 0.68), point(end * 0.77, 0.035, z)], 0.031, 4, metal)
+    for u, z in spec.phases:
+        # Remate del aislador exactamente donde empieza el conductor de attach_points.
+        length = spec.insulator + 0.06
+        if abs(u) > 0.01:
+            tube(mesh, [point(u, 0, z - 0.07), point(u, 0, z + 0.09)], 0.031, 4, metal)
+        tube(insulators, [point(u, 0, z + length * t) for t in (0.16, 0.37, 0.48, 0.66, 0.78, 1)],
+             [0.04, 0.094, 0.046, 0.089, 0.041, 0.052], 6, (0.08, 0.13, 0.12) if wood else (0.115, 0.058, 0.041), cap=True)
+    if spec.coil:
+        # Reserva visible solo cuando el levantamiento la indica. No generar un nuevo vano.
+        z = h - 3.3
+        ring = [point(0.32 + 0.29 * math.cos(t), -0.14, z + 0.37 * math.sin(t))
+                for t in np.linspace(0, 2 * math.pi, 17)]
+        tube(mesh, ring, 0.035, 4, CABLE)
+        tube(mesh, [point(0, 0, z + 0.35), point(0.36, -0.14, z + 0.35)], 0.04, 4, metal)
+
+
 def add_support(mesh: MeshBuilder, x: float, y: float, z: float, across, spec: Spec, insulators: MeshBuilder | None = None) -> None:
     """El apoyo en (x, y) con la cruceta a lo largo de ``across``. Los aisladores van en ``insulators`` si se da."""
     from .props import tube
@@ -279,6 +336,9 @@ def add_support(mesh: MeshBuilder, x: float, y: float, z: float, across, spec: S
         q = o + a * u + along * v
         return [q[0], q[1], z + zz]
 
+    if d == "pole" and spec.vclass == "distribution":
+        _distribution(mesh, ins_mesh, spec, P, top, a)
+        return
     if d in ("pole", "monopole"):
         r0, r1 = (0.15, 0.11) if d == "pole" and spec.material == "wood" else (0.18, 0.12) if d == "pole" else (0.45, 0.22)
         sides = 6 if d == "pole" else 10
@@ -339,9 +399,7 @@ def add_support(mesh: MeshBuilder, x: float, y: float, z: float, across, spec: S
                 tube(mesh, [P(base_u, sv * min(w1, 0.6), base_z), P(gu, 0, gz)], 0.06, 3, colour)
     # Aisladores: cadenas colgando (suspensión), horizontales (anclaje) o de espiga (postes).
     for u, zz in spec.phases:
-        if spec.design == "pole" and spec.vclass == "distribution":
-            _insulator(ins_mesh, P(u, 0, zz + 0.02), P(u, 0, zz + spec.insulator), PORCELAIN if spec.material != "wood" else INSULATOR)
-        elif spec.strain:
+        if spec.strain:
             for s in (-1, 1):
                 _insulator(ins_mesh, P(u, 0, zz), P(u, s * spec.insulator, zz - 0.15))
         else:
@@ -774,7 +832,7 @@ def add_beacon(mesh: MeshBuilder, x: float, y: float, z: float, spec: Spec) -> b
 
 def signature(spec: Spec) -> tuple:
     """Dos apoyos con la misma firma son la misma malla: se dibujan como copias."""
-    return (spec.design, round(spec.height, 1), spec.vclass, spec.material, spec.lattice, spec.strain, spec.bundle,
+    return (spec.design, spec.shaft, spec.coil, round(spec.height, 1), spec.vclass, spec.material, spec.lattice, spec.strain, spec.bundle,
             round(spec.insulator, 2), tuple(spec.phases), tuple(spec.ground), tuple(spec.arms))
 
 
@@ -807,7 +865,7 @@ class RailEnvelope:
 
 
 def add_silhouette(mesh, x, y, z, across, spec):
-    """LOD lejano sin diagonales ni aisladores. Solo el contorno de transmisión."""
+    """LOD lejano de transmisión y distribución, sin diagonales ni aisladores."""
     from .props import tube
 
     axis = np.asarray(across)
@@ -816,6 +874,12 @@ def add_silhouette(mesh, x, y, z, across, spec):
     def point(u, h):
         return [*(centre + u * axis), z + h]
 
+    if spec.design == "pole" and spec.vclass == "distribution":
+        colour = (0.14, 0.077, 0.04) if spec.material == "wood" else (0.35, 0.33, 0.3)
+        tube(mesh, [point(0, 0), point(0, spec.height + 0.40)], [0.18, 0.11], 3, colour)
+        for h, left, right in spec.arms:
+            tube(mesh, [point(left, h), point(right, h)], 0.089, 3, colour)
+        return
     base, tip = body_width(spec)
     if spec.design == "monopole":
         tube(mesh, [point(0, 0), point(0, spec.height)], [0.48, 0.25], 4, spec.colour())
@@ -824,3 +888,41 @@ def add_silhouette(mesh, x, y, z, across, spec):
             tube(mesh, [point(sign * base, 0), point(sign * tip, spec.height)], 0.25, 3, spec.colour())
     for h, left, right in spec.arms:
         tube(mesh, [point(left, h), point(right, h)], 0.21, 3, spec.colour())
+
+
+# Franjas de cromaticidad constante. El eje U conserva la luminosidad continua de
+# cada vértice del fuste, incluso si Godot carga COLOR_0 sin activar su albedo.
+_TINTS = np.array([[1, 1, 1], [1, 0.54, 0.26], [1, 0.88, 0.75], [0.67, 1, 0.91],
+                   [0.84, 0.9, 1], [1, 0.96, 0.89], [1, 0.82, 0.12], [0.91, 1, 0.97]], np.float32)
+
+
+def tint_texture():
+    """Paleta sRGB procedural compartida por los materiales eléctricos."""
+    import io
+    from PIL import Image
+
+    linear = _TINTS[:, None, :] * np.linspace(0, 1, 256)[None, :, None]
+    rgb = np.where(linear <= 0.0031308, linear * 12.92, 1.055 * linear ** (1 / 2.4) - 0.055)
+    out = io.BytesIO()
+    Image.fromarray(np.repeat(np.round(rgb * 255).astype(np.uint8), 16, axis=0)).save(out, format="PNG")
+    return out.getvalue()
+
+
+def tint_uv(mesh):
+    """Solo para mallas sin mapa UV propio. No cambia índices, normales ni superficies."""
+    if mesh.empty:
+        return mesh
+    pos, nrm, uv, col, idx = mesh.arrays()
+    rgb = col[:, :3]
+    value = rgb.max(axis=1)
+    tone = rgb / np.maximum(value[:, None], 1e-6)
+    # Comparar por bloques, sin una matriz de vértices × colores de todo el corredor.
+    for start in range(0, len(pos), 16384):
+        sl = slice(start, start + 16384)
+        dist = ((tone[sl, None, :] - _TINTS[None, :, :]) ** 2).sum(axis=2)
+        uv[sl, 1] = (dist.argmin(axis=1) + 0.5) / len(_TINTS)
+    uv[:, 0] = (np.clip(value, 0, 1) * 255 + 0.5) / 256
+    rgb[:] = 1
+    result = MeshBuilder()
+    result.add(pos, nrm, idx, uv, col)
+    return result

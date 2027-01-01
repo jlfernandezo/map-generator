@@ -38,7 +38,7 @@ from . import pavement
 from . import water as water_levels
 from . import frontages
 from . import rails as railways
-from . import earthworks, overhead, power, railgear, trackside
+from . import earthworks, overhead, pole_streets, power, railgear, trackside
 from . import grime, weathering
 from . import occlusion
 from . import soil
@@ -2866,6 +2866,13 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                 planted_grass += len(pts)
             stats["grass_tufts"] = planted_grass
 
+    # Antes de crear instancias y luces, colocar los brazos en los postes cartografiados.
+    if opts.power_lines:
+        power_data = fetch_power(fetcher, *geo_box, proj, rules=rules)
+        observed_only = rules["overhead_lines"]["observed_only"]
+        if streets is not None:
+            stats.update(pole_streets.align(power_data, streets, features, footprints, track_tree, area, rules, opts.furniture))
+
     # ---- mobiliario urbano
     furniture = {}
     signal_rows: list[dict] = []
@@ -2937,7 +2944,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                 z = np.zeros(len(rows))
                 for style, (ids, scale) in luminaires.groups(rows, rules).items():
                     prims = lamp_prims(style)
-                    z[ids] = seat_z(xy[ids], yaws[ids], prims)
+                    z[ids] = ground_z(xy[ids]) if style == "bracket" else seat_z(xy[ids], yaws[ids], prims)
                     node = Node(luminaires.node_name(style), prims, np.column_stack([xy[ids], z[ids], yaws[ids], np.ones(len(ids)), scale]))
                     nodes.append(node)
                     lamp_nodes[style] = (node, ids)
@@ -3324,7 +3331,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
 
     # ---- tendido eléctrico: postes, torres y cables de las líneas que OSM tiene dibujadas
     if opts.power_lines:
-        power_data = fetch_power(fetcher, *geo_box, proj)
+        first_power_node = len(nodes)
         power_lines, power_poles = power_data.lines, power_data.poles
         rail_reserve = power.RailEnvelope(tracks if streets is not None else [], layers.TRACK_STRIP)
         carriage = streets.carriage if streets is not None else None
@@ -3347,7 +3354,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
         if power_lines or power_poles:
             walls = shapely.STRtree(footprints) if footprints else None
             supports, spans = streetlife.power_layout(power_lines, power_poles, area, own_area,
-                                                      lambda line: crosses_transport(line) or
+                                                      lambda line: observed_only or crosses_transport(line) or
                                                       (walls is not None and len(walls.query(line, predicate="intersects")) > 0))
         if supports or spans:
             say(0.94, "Tendiendo cables")
@@ -3395,7 +3402,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             for x, y, across, style, info in supports:
                 spec = spec_of(info, style)
                 zg = ground1(x, y)
-                if far_power is not None and spec.vclass != "distribution":
+                if far_power is not None:
                     power.add_silhouette(far_power, x, y, zg, across, spec)
                 groups.setdefault(power.signature(spec), [spec, []])[1].append((x, y, zg, math.atan2(across[1], across[0]), across))
             for k_g, (spec, rows) in enumerate(groups.values()):
@@ -3430,11 +3437,13 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                 near = [int(i) for i in house_tree.query(here.buffer(power.DROP_REACH))] if house_tree is not None else []
                 if marked_tree is not None and len(marked_tree.query(here, predicate="dwithin", distance=3.0)):
                     info["transformer"] = True
-                if power.wants_transformer(spec, info, int(abs(x) * 7 + abs(y) * 13), len(near)):
+                if power.wants_transformer(spec, info, int(abs(x) * 7 + abs(y) * 13), 0 if observed_only else len(near)):
                     power.add_transformer(masts, x, y, zg, across, spec)
                     extras_count["transformers"] += 1
                     if not (info.get("transformer") or info["node"].get("transformer")):
                         extras_count["inferred_transformers"] = extras_count.get("inferred_transformers", 0) + 1
+                if observed_only:
+                    continue
                 if power.needs_guy(spec, info) and not crosses_transport(LineString([(x, y), power.guy_anchor(x, y, spec, info["pull"])])):
                     power.add_guy(cables, x, y, zg, spec, info["pull"], ground1)
                     extras_count["guys"] += 1
@@ -3462,7 +3471,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                 drops[x, y] = drops.get((x, y), 0) + 1
             extras_count["service_drops"] = len(served)
             conductors = 0
-            telecom = bool(rules["overhead_lines"].get("telecom", True))
+            telecom = not observed_only and bool(rules["overhead_lines"].get("telecom", True))
             braced: set[tuple[float, float]] = set()
             for a, b, across_a, across_b, style_a, style_b, info_a, info_b in spans:
                 inside = [area.contains(Point(a)), area.contains(Point(b))]
@@ -3479,7 +3488,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                     continue
                 drawn = power.add_span(cables, (a[0], a[1], float(za)), (b[0], b[1], float(zb)), across_a, across_b,
                                        spec_a, spec_b, steps=8 if all(inside) else 24, ceiling=ceiling,
-                                       distant=far_power if all(sp.vclass != "distribution" for sp in (spec_a, spec_b)) else None,
+                                       distant=far_power,
                                        inside=None if all(inside) else lambda x, y: area.contains(Point(x, y)))  # fmt: skip
                 if not drawn:
                     extras_count["omitted_spans"] = extras_count.get("omitted_spans", 0) + 1
@@ -3576,6 +3585,14 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
         if prims:
             nodes.append(Node("PowerPlant", prims))
         stats.update({f"power_{k}": v for k, v in plant_counts.items() if v})
+        # Solo primitivas de color liso de este bloque. Mantener UV de grava, luces y cercos.
+        palette = power.tint_texture() if len(nodes) > first_power_node else None
+        for node in nodes[first_power_node:]:
+            for i, (mesh, index) in enumerate(node.primitives):
+                mat = materials[index]
+                if mat.name in ("PowerPoles", "Insulators", "Cables", "PowerPlant") and mat.image in (None, palette):
+                    mat.image, mat.image_mime = palette, "image/png"
+                    node.primitives[i] = (power.tint_uv(mesh), index)
 
     # ---- grafitis y manchas: un solo material para todas las calcomanías, en piezas para que Godot deje de dibujarlas de lejos
     if grime_site is not None and not grime_site.mesh.empty:

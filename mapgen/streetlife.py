@@ -652,7 +652,8 @@ def power_layout(lines: list[tuple[str, LineString]], poles: list[tuple[Point, s
         links[i].append(j)
         links[j].append(i)
     for i, q in enumerate(lone):
-        across = (1.0, 0.0)
+        yaw = node_tags.get(key(q), {}).get("_street_yaw", 0.0)
+        across = (math.cos(yaw), math.sin(yaw))
         if links[i]:
             heading = sum((lone[j] - q) / np.linalg.norm(lone[j] - q) * (1 if n == 0 else -1) for n, j in enumerate(links[i]))
             norm = float(np.linalg.norm(heading))

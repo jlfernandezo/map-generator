@@ -226,7 +226,7 @@ def plan(ways: list, zones: Zones, rule: dict, free, trunks=None, lamps=None, ac
                 lx, ly = lamp_xy[j]
                 # Mismo lado de la calle: la luminaria se monta en el poste, que toma su lugar.
                 same = ((lx - c.x) * -dy + (ly - c.y) * dx) * side > 0
-                if d[j] <= snap and same and mountable[j] and j not in used_lamps and zones.at(lx, ly):
+                if d[j] <= snap and same and mountable[j] and j not in used_lamps and clear(lx, ly, (dx, dy)) and not hits_trunk(lx, ly, 0.0, 0.35, 0.35, trunks):
                     spot = (float(lx), float(ly))
                     used_lamps.add(j)
             if spot is None:
@@ -338,7 +338,7 @@ def street_poles(rules: dict, country: str, urban: bool, features: list, records
     Devuelve lo mismo que :func:`plan`, vacío si la regla está apagada o no hay calles."""
     rule = rules.get("overhead_lines", {})
     empty = {"lines": [], "poles": [], "lamps": 0, "lamp_ids": []}
-    if rule.get("enabled", "auto") in (False, "no", "off", "false") or streets is None or not getattr(streets, "ways", None):
+    if rule.get("observed_only") or rule.get("enabled", "auto") in (False, "no", "off", "false") or streets is None or not getattr(streets, "ways", None):
         return empty
     overhead_ev = [p for p, kind, *_ in power_data.poles if kind == "pole"]
     overhead_ev += [line for kind, line, *_ in power_data.lines if kind == "minor_line"]
