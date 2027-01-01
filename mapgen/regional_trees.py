@@ -360,7 +360,7 @@ def reconcile_orchards(nodes, planted):
     return planted, omitted
 
 
-def protect_roads(index, primitives, instances):
+def protect_roads(index, primitives, instances, *, clearance=4.2, margin=0.05):
     """Limit the horizontal scale using only geometry below a 4.2 m local road envelope.
 
     The tallest fleet vehicle is 4 m. Allow for the road surface and GLB quantization.
@@ -381,12 +381,12 @@ def protect_roads(index, primitives, instances):
     vertices = tris.reshape(-1, 3)
     radius = np.linalg.norm(vertices[:, :2], axis=1)
     points = shapely.points(instances[:, :2])
-    gap = shapely.distance(points, index.geometries[index.nearest(points)]) - 0.05
+    gap = shapely.distance(points, index.geometries[index.nearest(points)]) - margin
     near = np.flatnonzero((gap > 0) & (gap < radius.max() * instances[:, 4]))
     if not len(near):
         return 0
     # Round upwards in model space to reuse cuts for similar heights.
-    cuts = np.ceil(4.2 / instances[near, 5] * 20) / 20
+    cuts = np.ceil(clearance / instances[near, 5] * 20) / 20
     ends = np.roll(tris, -1, axis=1).reshape(-1, 3)
     changed = 0
     for z in np.unique(cuts):
@@ -450,3 +450,80 @@ def street_batches(index, label, primitives, instances, model_height, lift):
     if len(instances):
         groups.append((label, primitives, instances))
     return groups, count
+
+
+def protect_structures(nodes):
+    """Bound near and distant crowns against static built surfaces in height bands."""
+    import numpy as np
+    groups = [n for n in nodes if n.name.startswith("Trees_") and n.instances is not None and len(n.instances)]
+    if not groups:
+        return 0
+    structures = [n for n in nodes if n.name.startswith(("Buildings_", "Details_", "HouseFront_", "Barriers", "FrontFences_"))]
+    if not structures:
+        return 0
+    # Per-model radial bounds cover every yaw. Keep a high overhang above a low wall.
+    bands = 32
+    profiles, heights = [], []
+    for node in groups:
+        triangles = []
+        for mesh, _ in node.primitives:
+            if not mesh.empty:
+                pos, _, _, _, indices = mesh.arrays()
+                triangles.append(pos[indices.reshape(-1, 3)])
+        faces = np.concatenate(triangles)
+        height = faces[:, :, 2].max()
+        heights.append(height)
+        # Bound each edge through every band it crosses, not just at the endpoints.
+        points = faces.reshape(-1, 3)
+        ends = np.roll(faces, -1, axis=1).reshape(-1, 3)
+        radius = np.linalg.norm(points[:, :2], axis=1)
+        profile = np.zeros(bands)
+        np.maximum.at(profile, np.clip((points[:, 2] * bands / height).astype(int), 0, bands - 1), radius)
+        for i in range(1, bands):
+            z = i * height / bands
+            cross = (points[:, 2] < z) != (ends[:, 2] < z)
+            if cross.any():
+                start = points[cross]
+                delta = ends[cross] - start
+                xy = start[:, :2] + delta[:, :2] * ((z - start[:, 2]) / delta[:, 2])[:, None]
+                profile[i-1:i+1] = np.maximum(profile[i-1:i+1], np.linalg.norm(xy, axis=1).max())
+        if not node.name.startswith("Trees_shrub"):
+            base = 0.71 if node.name.startswith("Trees_palm") else (0.1 if node.name.startswith(("Trees_cypress", "Trees_conifer")) else 0.34)
+            lo = int(base * bands)
+            profile[:lo] = np.maximum(profile[:lo], height * (0.04 if "_stout" in node.name else 0.019))
+            profile[lo:] = np.maximum(profile[lo:], np.ptp(points[:, :2], axis=0).max() * 0.44)
+        profiles.append(profile)
+    inst = np.vstack([n.instances[:, :6] for n in groups])
+    model = np.repeat(np.arange(len(groups)), [len(n.instances) for n in groups])
+    points = shapely.points(inst[:, :2])
+    index = shapely.STRtree(points)
+    heights = np.asarray(heights)[model] * inst[:, 5]
+    profiles = np.asarray(profiles)
+    limits = inst[:, 4].copy()
+    reach = np.max(profiles.max(axis=1)[model] * limits) + 0.05
+    # Stream the static geometry. Never retain a second city-wide mesh.
+    for node in structures:
+        for mesh, _ in node.primitives:
+            if mesh.empty:
+                continue
+            pos, _, _, _, indices = mesh.arrays()
+            for offset in range(0, len(indices), 3 * 8192):
+                tri = pos[indices[offset:offset+3*8192].reshape(-1, 3)]
+                outlines = shapely.convex_hull(shapely.polygons(tri[:, :, :2]))
+                face, tree = index.query(outlines, predicate="dwithin", distance=reach)
+                if not len(tree):
+                    continue
+                dist = shapely.distance(points[tree], outlines[face])
+                low = tri[:, :, 2].min(axis=1)[face] - inst[tree, 2]
+                high = tri[:, :, 2].max(axis=1)[face] - inst[tree, 2]
+                active = (low <= heights[tree]) & (high > 0.05) & (dist > 0.05)
+                for i in range(bands):
+                    use = active & (low * bands <= (i+1) * heights[tree]) & (high * bands >= i * heights[tree])
+                    if use.any():
+                        t = tree[use]
+                        np.minimum.at(limits, t, (dist[use] - 0.04) / np.maximum(profiles[model[t], i], 1e-8))
+    start = 0
+    for node in groups:
+        node.instances[:, 4] = limits[start:start+len(node.instances)]
+        start += len(node.instances)
+    return int(np.count_nonzero(limits < inst[:, 4]))

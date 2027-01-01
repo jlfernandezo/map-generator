@@ -252,3 +252,35 @@ def test_road_variant_keeps_instancing_height_and_distant_clearance():
     far = regional.distant_grove([Node(name, raised, close)], [Material("Test")])
     xyz = far[0].primitives[0][0].arrays()[0]
     assert xyz[:6, 2].min() >= 4.19 and xyz[:, 2].max() == pytest.approx(6)
+
+
+
+@pytest.mark.parametrize("name", ["Buildings_0_0-col", "Details_0", "HouseFront_0", "FrontFences_0", "Barriers-col"])
+def test_clear_built_surfaces_without_clipping_above_low_walls(name):
+    from mapgen.gltf import MeshBuilder, bake_instances
+    crown = MeshBuilder()
+    crown.add([[0, 0, 4], [3, 0, 5], [3, 1, 6]], [0, 0, 1], [0, 1, 2])
+    tree = Node("Trees_broadleaf_1", [(crown, 0)], np.array([[-1., 0., 0., 0., 1., 1.]]))
+    def wall(height):
+        mesh = MeshBuilder()
+        mesh.add([[0, -3, 0], [0, 3, 0], [0, 3, height], [0, -3, height]], [1, 0, 0], [0, 1, 2, 2, 3, 0])
+        return Node(name, [(mesh, 0)])
+    assert regional.protect_structures([wall(1.5), tree]) == 0
+    assert regional.protect_structures([wall(8), tree]) == 1
+    assert tree.instances[0, 5] == 1
+    near = bake_instances(crown, tree.instances)
+    far = regional.distant_grove([tree], [Material("Test")])[0].primitives[0][0]
+    for mesh in (near, far):
+        assert mesh.arrays()[0][:, 0].max() < -0.03
+
+
+def test_entry_and_footway_clearance_without_losing_tall_branches():
+    import shapely
+    from mapgen.gltf import MeshBuilder
+    branch = MeshBuilder()
+    branch.add([[0, 0, 1], [1, 0, 2], [1, 1, 2]], [0, 0, 1], [0, 1, 2])
+    index = shapely.STRtree([Point(0, 0), shapely.LineString([(4, 0), (8, 0)])])
+    inst = np.array([[0., 1., 0., 0., 1., 1.], [6., 1., 0., 1., 1., 1.], [6., 1., 0., 1., 1., 3.]])
+    assert regional.protect_roads(index, [(branch, 0)], inst, clearance=2.4, margin=0.6) == 2
+    assert np.allclose(inst[:2, 4], 0.4 / np.sqrt(2))
+    assert inst[2, 4] == 1

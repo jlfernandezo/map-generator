@@ -157,3 +157,17 @@ encima del límite pueden sobresalir. En frondosas procedurales altas se compart
 tronco despejado cuando estrechar la copa quitaría más del 20 % de su ancho. Para árboles bajos y
 modelos externos se limita el radio. Los puentes y desniveles fuertes requieren una revisión independiente.
 Los 3,6 m reservados al eje ferroviario se aplican también después del ajuste vial.
+
+### Fachadas y pasos peatonales
+
+Se comprueban las superficies estáticas de edificios, detalles, frentes residenciales,
+cierres y medianeros generados. Cada variante de árbol usa 32 intervalos de altura. El radio
+máximo en cada intervalo incluye las aristas que cruzan sus límites y la copa simplificada.
+Así, un muro bajo no obliga por sí solo a recortar las ramas que lo sobrepasan. Los límites
+son conservadores en las esquinas y pueden estrechar el árbol aunque la rama apunte al otro lado.
+
+Se reserva paso junto a puntos de acceso y ejes de senderos trazados a nivel. Se excluyen
+posiciones a 72 cm o menos del eje o la puerta y se limita el radio hasta 2,4 m de altura
+para conservar 60 cm por lado. Son parámetros visuales. Una vereda puede contener alcorques.
+Un eje OSM puede omitir conexiones y el punto de una puerta no describe todo el barrido
+de su hoja. No se certifican accesibilidad ni modelos externos o superficies creadas después.

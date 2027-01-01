@@ -3553,9 +3553,30 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
         road_index = None
         if streets and streets.carriage is not None and not streets.carriage.is_empty:
             road_index = shapely.STRtree(shapely.get_parts(streets.carriage.boundary))
+        # Preserve a passage at mapped doors and paths, not the entire sidewalk:
+        # trees in planting pits are expected between the curb and walking line.
+        passages = [Point(*proj.to_local(el["lat"], el["lon"])) for el in osm.get("elements", [])
+                    if el.get("type") == "node" and "lat" in el and "lon" in el and
+                    ((el.get("tags") or {}).get("entrance") not in (None, "no") or
+                     (el.get("tags") or {}).get("barrier") in ("gate", "lift_gate"))]
+        for rec in records:
+            report = rec.get("house_report", {})
+            door = report.get("estimated", {}).get("door_xy") or report.get("osm", {}).get("door_xy")
+            if door:
+                passages.append(Point(*door))
+        if streets:
+            passages.extend(LineString([(x, -z) for x, _, z in line["points"]]) for line in streets.lines
+                            if line["kind"] == "path" and not line["bridge"] and len(line["points"]) >= 2)
+        passage_index = shapely.STRtree(passages) if passages else None
         clearance = unary_union([blocked.buffer(0.3), *hidden_surfaces, *(line.buffer(3.60) for line in axes)])
         parcels = unary_union([f.geom for f in (*features, *fields) if f.tags.get("landuse") in
                                ("orchard", "vineyard", "farmland", "greenhouse_horticulture")])
+        if passage_index is not None and planted:
+            hits = passage_index.query(shapely.points([p[:2] for p in planted]), predicate="dwithin", distance=0.72)[0]
+            if len(hits):
+                exclude = set(hits)
+                stats["tree_sites_in_passages"] = len(exclude)
+                planted = [p for i, p in enumerate(planted) if i not in exclude]
         planted = regional_trees.clear_sites(planted, clearance, parcels, opts.max_trees)
         if garden_trees:
             stats["house_trees_estimated"] = sum(p[3] == "garden" for p in planted)
@@ -3632,10 +3653,16 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                 if adjusted:
                     stats["road_crowns_trimmed"] = stats.get("road_crowns_trimmed", 0) + adjusted
                 for name, geometry, batch in batches:
+                    adjusted = regional_trees.protect_roads(passage_index, geometry, batch, clearance=2.4, margin=0.6)
+                    if adjusted:
+                        stats["passage_crowns_trimmed"] = stats.get("passage_crowns_trimmed", 0) + adjusted
                     adjusted = regional_trees.protect_crowns(rail_index, geometry, batch)
                     if adjusted:
                         stats["rail_crowns_trimmed"] = stats.get("rail_crowns_trimmed", 0) + adjusted
                     nodes.append(Node(name, geometry, batch[:, :6]))
+            trimmed = regional_trees.protect_structures(nodes)
+            if trimmed:
+                stats["structure_crowns_trimmed"] = trimmed
             stats["trees"] = len(planted)
             if stakes:
                 prims, _ = model_prims("tree_stake", trees.stake)
