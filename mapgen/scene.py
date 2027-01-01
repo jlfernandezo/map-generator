@@ -1748,7 +1748,8 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                         retail_context = supermarkets.Context(osm, proj, features)
                     pieces, store_info = supermarkets.decorate(
                         poly, ref, eave, feat.tags, road_point(poly), retail_context.by_way.get(feat.osm_id, ()),
-                        retail_context.parking(poly), clear_of_buildings(number), opts.facade_details)
+                        retail_context.parking(poly), clear_of_buildings(number), opts.facade_details,
+                        climate=roof_climate, plain=not reference and not rise, night=opts.night_lights)
                     stats.setdefault("supermarkets", []).append({"osm_id": feat.osm_id, **store_info})
                     rec["store_front"] = next((Point(a["xy"]) for a in store_info["accesses"]
                                                if a["source"] not in ("service", "loading")), None)
@@ -1906,7 +1907,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                         streetlife.add_sign(trim(home, sign_material), centre, along, out, wide, sign_z, streetlife.sign_uv(cell, len(texts)))
                     details["shop_signs"] += 1
                     chance = 0.7 if trade in streetlife.AWNING_TRADES else 0.25
-                    if rules["shop_signs"]["awnings"] and _hash(shop_id, 47) < chance:
+                    if not (own_name and icon == "supermarket") and rules["shop_signs"]["awnings"] and _hash(shop_id, 47) < chance:
                         tone = streetlife.AWNING_COLOURS[int(_hash(shop_id, 53) * len(streetlife.AWNING_COLOURS))]
                         cloth = trim(home, material("Awnings", roughness=0.9, double_sided=True))
                         streetlife.add_awning(cloth, centre, along, out, wide + 0.3, sign_z - 0.06, tone, _hash(shop_id, 59) < 0.5)
