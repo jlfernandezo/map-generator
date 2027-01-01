@@ -22,6 +22,8 @@ Nadie mapea los barcos ni los contenedores (se mueven), pero se ven en la imagen
 
 from __future__ import annotations
 
+from . import vessels
+
 import colorsys
 import math
 from dataclasses import dataclass
@@ -50,7 +52,8 @@ class Ship:
     beam: float
     deck: tuple[float, float, float]
     containers: list  # colores de las pilas en cubierta (vacía si no es portacontenedores)
-    kind: str = "cargo"  # container, bulk, cargo, naval o small
+    kind: str = "cargo"
+    draft_m: float | None = None
 
 
 def _pixel_grid(shape, rect):
@@ -310,7 +313,7 @@ def _house(mesh, centre, ax, half_len, half_w, z, floors, colour, paint, bridge=
         front = centre + ax * half_len * 0.35
         art.box(mesh, front, ax, half_len * 0.55, half_w * 0.9, top, top + 2.8, art.tint(colour, paint))
         art.box(mesh, front, ax, half_len * 0.55 + 0.06, half_w * 0.9 + 0.06, top + 1.0, top + 2.2, glass)
-        art.box(mesh, front + ax * (half_len * 0.4), ax, 0.8, half_w * 1.25, top + 0.6, top + 1.0, art.tint(colour, paint))  # alerones
+        art.box(mesh, front + ax * (half_len * 0.4), ax, 0.8, half_w * 1.15, top + 0.6, top + 1.0, art.tint(colour, paint))  # alerones
         top += 2.8
         # mástil del radar
         mast = front - ax * half_len * 0.2
@@ -320,24 +323,32 @@ def _house(mesh, centre, ax, half_len, half_w, z, floors, colour, paint, bridge=
     return top
 
 
-def ship_mesh(metal: MeshBuilder, boxes: MeshBuilder, ship: Ship, level: float, seed: int, paint, box_mean, detail=None) -> None:
+def ship_mesh(metal: MeshBuilder, boxes: MeshBuilder, ship: Ship, level: float, seed: int, paint, box_mean, detail=None, fittings=None) -> None:
     """Casco con obra viva, borda y arrufo; cubierta; y la carga y la superestructura de cada tipo de barco."""
     L, B = ship.length, ship.beam
     kind = ship.kind
+    draft = ship.draft_m if ship.draft_m is not None else vessels.draft(kind, L, B)
     ax = np.asarray(ship.axis, np.float64)
     side = np.array([-ax[1], ax[0]])
     c = np.asarray(ship.centre, np.float64)
-    freeboard = float(np.clip(L * 0.045, 0.8, 9.0))
-    sheer = freeboard * 0.35
-    wall = 1.1 if L >= 40 else 0.5  # borda
+    freeboard, wall = vessels.dimensions(kind,L)
+    sheer = freeboard * .35
     us, half = _hull_profile(L, B)
     enhanced = detail in ("high", "ultra")
+    if kind in vessels.PROFILES:
+        us = np.linspace(0, 1, 16)
+        half = B * .5 * np.interp(us, [0, .1, .24, .59, .8, .92, 1], vessels.PROFILES[kind])
+    if detail == "far" and kind != "naval":
+        us, half = np.r_[us[:-1:2], 1.], np.r_[half[:-1:2], half[-1]]
     if enhanced and kind != "naval":
-        stations = np.linspace(0, 1, 48 if detail == "ultra" else 28)
+        stations = np.linspace(0, 1, (20 if L < 30 else 48) if detail == "ultra" else (14 if L < 30 else 28))
         half = np.interp(stations, us, half)
         us = stations
     x = -L / 2 + us * L
     deck_z = level + freeboard + sheer * np.clip((us - 0.7) / 0.3, 0.0, 1.0) ** 2
+
+    if kind in ("yacht","flybridge"):
+        deck_z -= .39 * np.clip(1. - us / .13, 0., 1.)
 
     def at(i, s):
         return c + ax * x[i] + side * half[i] * s
@@ -348,12 +359,30 @@ def ship_mesh(metal: MeshBuilder, boxes: MeshBuilder, ship: Ship, level: float, 
         hull, boot = HULLS[seed % len(HULLS)], ANTIFOULING
         deck = tuple(float(v) * 0.8 for v in ship.deck)
         house = SUPERSTRUCTURE
+    if kind in ("yacht","flybridge"):
+        hull = (.91, .94, .93) if seed % 3 else (.13, .22, .33)
+        boot, deck = (.05, .12, .17), (.76, .62, .46)
+    elif kind in ("skiff","passenger","research","seiner","fishing"):
+        hull, boot = (.055,.43,.49),(.13,.21,.25)
+    elif kind in ("tug","pilot","harbour_tug"):
+        hull, boot, deck = (.095,.152,.204),(.42,.12,.07),(.34,.405,.42)
+    elif kind == "ferry":
+        hull, boot = (.92, .93, .91), (.09, .27, .37)
     t_hull, t_boot, t_deck = art.tint(hull, paint), art.tint(boot, paint), art.tint(deck, paint)
     # anillo: estribor de popa a proa, babor de proa a popa (afuera queda a la derecha), cerrando por el espejo de popa
     n = len(us)
     ring = [(i, -1) for i in range(n)] + [(i, 1) for i in reversed(range(n))]
     scale = art.PAINT_TILE_M
     run = 0.0
+    rail = art.tint((.77, .8, .82), paint)
+    wear = None
+    if enhanced and kind in ("fishing", "seiner", "research", "harbour_tug", "tug", "bulk", "cargo", "container", "tanker"):
+        # Zonas de trabajo en ambos costados. Ancho mínimo de una cuaderna para LOD alto.
+        contact = np.array([-.31, .29]) if L >= 60 else np.linspace(-.29, .174, 6)
+        rub = np.exp(-((us[:, None] - .5 - contact) / .039)**2).max(axis=1)
+        leads = np.array([-.274, .295, .365]) if L >= 60 else np.array([-.32, .27])
+        runoff = np.exp(-((us[:, None] - .5 - leads) * (n - 1) / .57)**2).max(axis=1)
+        wear = np.array([rub, .63 * runoff])
     water_line = level + 0.4
     for k in range(len(ring)):
         (i0, s0), (i1, s1) = ring[k], ring[(k + 1) % len(ring)]
@@ -365,37 +394,32 @@ def ship_mesh(metal: MeshBuilder, boxes: MeshBuilder, ship: Ship, level: float, 
         if enhanced:
             def section(i, sign):
                 return c+ax*x[i], side*half[i]*sign, deck_z[i]+wall, us[i]
-            dockside.shell(metal, section(i0,s0), section(i1,s1), level, t_boot, t_hull, u0, u1, detail == "ultra")
-            if L > 30:
+            dockside.shell(metal, section(i0,s0), section(i1,s1), level, t_boot, t_hull, u0, u1, detail == "ultra", draft,
+                           wear[:, [i0,i1,i1,i0]] if wear is not None else None)
+            if (L > 30 or kind in vessels.SPECS) and kind != "skiff" and not (kind in ("yacht","flybridge") and us[i0] < .17):
                 a, b = deck_z[i0]+wall, deck_z[i1]+wall
-                art.beam(metal, [*p0,a+.42], [*p1,b+.42], .065, t_deck)
-                art.beam(metal, [*p0,a], [*p0,a+.42], .072, t_deck)
+                art.beam(fittings if fittings is not None else metal, [*p0,a+.42], [*p1,b+.42], .04, rail)
+                art.beam(fittings if fittings is not None else metal, [*p0,a], [*p0,a+.42], .045, rail)
         else:
-            art.quad(metal, p0, p1, level - 1.0, water_line, t_boot, (u0, (level - 1.0) / scale, u1, water_line / scale))
+            art.quad(metal, p0, p1, level - draft, water_line, t_boot, (u0, (level - draft) / scale, u1, water_line / scale))
             art.quad(metal, p0, p1, water_line, deck_z[i0] + wall, t_hull, (u0, water_line / scale, u1, (deck_z[i0] + wall) / scale), deck_z[i1] + wall)
-        art.quad(metal, p1, p0, deck_z[i1], deck_z[i1] + wall, t_hull, (u1, deck_z[i1] / scale, u0, (deck_z[i1] + wall) / scale), deck_z[i0] + wall)  # cara interior de la borda
+        art.quad(metal, p1, p0, deck_z[i1], deck_z[i1] + wall, t_hull, (u1, deck_z[i1] / scale, u0, (deck_z[i1] + wall) / scale), deck_z[i0] + wall, bottom1=deck_z[i0])  # cara interior de la borda
         run += length
     for i in range(n - 1):  # cubierta, en franjas: sube hacia la proa
         a0, a1, b1, b0 = at(i, -1), at(i + 1, -1), at(i + 1, 1), at(i, 1)
         z0, z1 = float(deck_z[i]), float(deck_z[i + 1])
         verts = [[*a0, z0], [*a1, z1], [*b1, z1], [*b0, z0]]
         metal.add(verts, np.array([0.0, 0.0, 1.0], np.float32), [0, 1, 2, 0, 2, 3], [[v[0] / scale, v[1] / scale] for v in verts], t_deck)
+    if fittings is not None:
+        metal = fittings
     z = level + freeboard
-    if kind in ("yacht","cruise"):
-        dockside.passenger(metal,c,ax,L,B,z,paint,kind=="cruise")
+    if enhanced and kind in vessels.SPECS:
+        vessels.Deck(metal,c,ax,L,B,z,paint).ribs(us,half,deck_z,wall,kind)
+    if kind in vessels.PROFILES:
+        vessels.outfit(metal, kind, c, ax, L, B, z, paint, enhanced)
         return
-    if kind in ("tug","fishing"):
-        mid = c + ax*L*.11
-        top = _house(metal,mid,ax,L*.125,B*.33,z,1,house,paint,bridge=kind=="tug")
-        if kind=="tug":
-            for s in (-1,1):
-                for t in np.linspace(-.35,.19,8):
-                    art.box(metal,c+ax*(L*t)+side*s*B*.5,ax,.32,.14,z-.42,z+.34,art.tint((.08,.08,.09),paint))
-        else:
-            for s in (-1,1):
-                foot = c-ax*L*.32+side*s*B*.34
-                art.beam(metal,[*foot,z],[*foot,top+1.5],.15,t_hull)
-            art.box(metal,c-ax*L*.32,ax,.14,B*.36,top+1.35,top+1.59,t_hull)
+    if kind == "cruise":
+        dockside.passenger(metal, c, ax, L, B, z, paint, True)
         return
     if kind == "small":
         _house(metal, c + ax * L * 0.05, ax, L * 0.14, B * 0.36, z, 1, house, paint, bridge=False)
@@ -419,6 +443,8 @@ def ship_mesh(metal: MeshBuilder, boxes: MeshBuilder, ship: Ship, level: float, 
     hc = c + ax * (-L / 2 + L * 0.05 + house_len / 2)
     _house(metal, hc, ax, house_len / 2, B * 0.42, z, floors, house, paint)
     if enhanced:
+        if kind in vessels.SPECS:
+            vessels.Deck(metal,c,ax,L,B,z,paint).commercial(kind,floors*2.8+2.8)
         dockside.bridge_windows(metal, hc, ax, house_len/2, B*.42, z, floors, art.tint(house,paint))
     funnel = (0.12, 0.12, 0.13) if seed % 3 else (0.62, 0.12, 0.1)
     fz = z + floors * 2.8
@@ -426,9 +452,10 @@ def ship_mesh(metal: MeshBuilder, boxes: MeshBuilder, ship: Ship, level: float, 
     art.box(metal, hc - ax * house_len * 0.62, ax, house_len * 0.18 + 0.05, B * 0.12 + 0.05, fz + 2.2, fz + 4.0, art.tint(funnel, paint))
     if L >= 60:
         for s in (-1, 1):
-            art.box(metal, hc - ax * house_len * 0.1 + side * s * (B * 0.42 + 1.2), ax, 3.8, 1.2, z + 3.2, z + 5.0, art.tint(LIFEBOAT, paint))
+            art.box(metal, hc - ax * house_len * 0.1 + side * s * (B * 0.45), ax, 3.8, min(1.2, B * .048), z + 3.2, z + 5.0, art.tint(LIFEBOAT, paint))
     cargo_from, cargo_to = -L / 2 + L * 0.05 + house_len + 3.0, L / 2 - L * 0.12
     if kind=="tanker":
+        vessels.outfit(metal, kind, c, ax, L, B, z, paint, enhanced)
         dockside.pipes(metal,c,ax,cargo_from,cargo_to,z,B,paint)
         return
     if kind == "container":
@@ -436,13 +463,23 @@ def ship_mesh(metal: MeshBuilder, boxes: MeshBuilder, ship: Ship, level: float, 
         bays = max(1, int((cargo_to - cargo_from) // (BOX_L + 1.2)))
         for i in range(bays):
             along = cargo_from + (i + 0.5) * (BOX_L + 1.2)
-            if enhanced:
+            if enhanced or detail == "far":
                 available = 2*np.interp((along+BOX_L/2)/L+.5,us,half) - .4
                 across = int(available // (BOX_W+.08))
                 if across < 1 or along+BOX_L/2 > L*.35:
                     continue
             seen = ship.containers[min(i, len(ship.containers) - 1)] if ship.containers else None
             tiers = 3 + int(_hash01(seed, i) * 4)
+            if enhanced:
+                for sign in (-1, 1):
+                    y = sign * across * (BOX_W + .08) / 2
+                    base = c + ax * (along - BOX_L / 2 - .3) + side * y
+                    art.beam(metal, [*base, z], [*base, z + 2 * BOX_H], .24, t_deck)
+                    art.beam(metal, [*base, z + 2 * BOX_H], [*(base - side * sign * BOX_W), z], .12, t_deck)
+            if detail == "far":
+                art.box(metal, c + ax * along, ax, BOX_L / 2, across * BOX_W / 2, z, z + tiers * BOX_H,
+                        art.tint(_box_colour(seed * 131 + i * 17, seen), paint))
+                continue
             for j in range(across):
                 off = (j - (across - 1) / 2) * (BOX_W + 0.08)
                 for t in range(tiers):
@@ -451,20 +488,31 @@ def ship_mesh(metal: MeshBuilder, boxes: MeshBuilder, ship: Ship, level: float, 
         return
     if kind == "bulk":
         holds = int(np.clip(round((cargo_to - cargo_from) / (0.6 * B + 6.0)), 3, 9))
+        cargo_to = min(cargo_to, .35 * L)  # la última escotilla no sobrepasa la amura
         pitch = (cargo_to - cargo_from) / holds
-        hatch = tuple(float(v) for v in ship.deck)
+        hatch = (.52,.205,.116) if seed%2==0 else tuple(float(v) for v in ship.deck)
         geared = seed % 2 == 0 and L < 210
         for i in range(holds):
             centre = c + ax * (cargo_from + (i + 0.5) * pitch)
             art.box(metal, centre, ax, pitch / 2 - 2.0, B * 0.31, z, z + 1.8, art.tint(hatch, paint))  # tapa de escotilla
             art.box(metal, centre, ax, pitch / 2 - 1.6, B * 0.33, z, z + 1.0, art.tint(deck, paint))  # brazola
             if enhanced and pitch > 5:
+                for sign in (-1,1):
+                    base=centre+side*(sign*B*.318)
+                    for offset in np.linspace(-pitch/2+2.25,pitch/2-2.25,8):
+                        art.box(metal,base+ax*offset,ax,.115,.27,z+.98,z+1.84,art.tint((.59,.23,.12),paint))
                 for offset in np.linspace(-pitch/2+2.25, pitch/2-2.25, 6):
                     art.box(metal, centre+ax*offset, ax, .075, B*.31, z+1.8, z+1.92, t_deck)
             if geared and 0 < i < holds and i <= 4:  # grúa de cubierta entre dos bodegas
                 post = c + ax * (cargo_from + i * pitch)
                 art.box(metal, post, ax, 1.0, 1.0, z, z + 9.0, art.tint(house, paint))
                 art.box(metal, post, ax, 1.6, 1.4, z + 9.0, z + 11.5, art.tint(house, paint))
+                if enhanced:
+                    vessels.Deck(metal,c,ax,L,B,z,paint).boom((cargo_from+i*pitch)/L, min(19.,pitch*.86)/L)
+                    for sign in (-1, 1):
+                        crown = [*(post + side * sign * .75), z + 14]
+                        art.beam(metal, [*(post + side * sign), z + 10], crown, .28, t_deck)
+                        art.beam(metal, crown, [*(post + ax * 19), z + 10.7], .095, t_deck)
                 art.box(metal, post + ax * 10.0, ax, 10.0, 0.4, z + 10.0, z + 10.8, art.tint((0.85, 0.7, 0.1), paint))
         return
     # carga general: dos o tres escotillas bajas y un palo de carga

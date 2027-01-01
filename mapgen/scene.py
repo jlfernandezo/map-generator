@@ -32,7 +32,7 @@ from . import hospitals, hospital_campus, hospital_rhythm
 from . import temples
 from . import luminaires
 from . import supermarkets, store_front, store_site
-from . import boats, brands, colliders, curbside, pedestrians, places, portals as tunnel_portals, roadgraph, stations, streetlife, traffic, trees, vehicle_boxes
+from . import vessels, boats, brands, colliders, curbside, pedestrians, places, portals as tunnel_portals, roadgraph, stations, streetlife, traffic, trees, vehicle_boxes
 from . import vehicles, waterscape
 from . import roofs as roof_styles
 from . import tiles as tile_export
@@ -144,6 +144,9 @@ class Options:
     seed: int = 1
     visual: str | None = None
     fuel_mode: str = "evidence"
+    ais_snapshot: str | None = None
+    ais_at: str | None = None
+    ais_max_age: int = 300
 
 
 Progress = Callable[[float, str], None]
@@ -2609,6 +2612,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
 
     # ---- agua
     water_geom = shapely.Polygon()
+    vessel_surfaces = []
     shelter = []
     if opts.water and levels and levels.bodies and (enhanced or not sea.is_empty or any(
             f.kind in ("pier", "quay") or f.tags.get("industrial") == "port"
@@ -2634,6 +2638,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                 areas = stats.setdefault("water_m2", {})
                 wave_cell = waterscape.wave_spacing(levels.bodies, opts.visual) if rules["water_waves"] else None
                 for name, body in waterscape.surfaces(levels.bodies, features + shelter, harbour.yards(features), enhanced):
+                    vessel_surfaces.append((name, body))
                     areas[name] = round(areas.get(name, 0) + body["geom"].area, 2)
                     blend = "others" in body
                     target = sheets.setdefault((name, blend), MeshBuilder())
@@ -4001,24 +4006,82 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
 
     # ---- botes amarrados: solo donde OSM marca una marina, un borde de amarre o un amarre suelto
     boat_rule = rules["boats"]
-    if opts.water and levels is not None and boat_rule["enabled"] and not levels.geom.is_empty:
+    piers = [f for f in port_features if f.kind == "pier"]
+    pier_masks = [f.geom if f.geom.geom_type == "Polygon" else f.geom.buffer(
+        (layers.parse_length(f.tags.get("width")) or 5.0) / 2, cap_style="flat") for f in piers]
+    occupied = []
+    water_floor = quays.below if quays is not None else hf
+    def boat_material(detailed):
+        if "BoatHull" not in named:
+            material("BoatHull", **(vessels.enamel() if detailed else dict(roughness=.4, metallic=.1)))
+        return named["BoatHull"]
+
+    ais_info = None
+    if opts.ais_snapshot:
+        from . import ais
+
+        if not opts.water or levels is None or not boat_rule["enabled"]:
+            raise ValueError("La importación AIS requiere agua nivelada y barcos habilitados")
+        fixes, ais_info = ais.plan(opts.ais_snapshot, opts.ais_at, opts.ais_max_age, proj,
+                                   levels.geom.intersection(own_area).difference(fixed_port), pier_masks, int(boat_rule["max"]))
+        ais_info["rendered"] = 0
+        for i, fix in enumerate(fixes):
+            mid = boat_material(enhanced)
+            near = [(ais.meshes(fix, enhanced), mid)]
+            far = [(ais.meshes(fix, False), mid)] if enhanced else None
+            sample = list(vessels.float_nodes(
+                f"Ships_{fix.kind}_AIS_{i}", near, far, (fix.x, fix.y, fix.yaw),
+                (fix.length, fix.beam, fix.draft), vessel_surfaces, water_floor,
+                levels.geom.boundary.distance(Point(fix.x, fix.y))))
+            for node in sample:
+                node.extras["mapgen_ais"] = {**fix.metadata, "synthetic": ais_info["synthetic"]}
+            if sample:
+                nodes.extend(sample)
+                ais_info["rendered"] += 1
+        if ais_info["rendered"]:
+            stats["ais_vessels"] = ais_info["rendered"]
+        else:
+            notes.append("Sin observaciones AIS válidas sobre agua. Se usa el modo procedural.")
+    elif opts.ais_at:
+        raise ValueError("--ais-at requiere --ais-snapshot")
+
+    def boat_model(key, shape, tone, detailed):
+        # Compartir una superficie pintada por vértices. Conservar los materiales de modelos externos.
+        if opts.models_dir and (Path(opts.models_dir) / f"{key}.glb").is_file():
+            return model_prims(key, lambda: {})[0]
+        merged = MeshBuilder()
+        for mesh in boats.boat(shape, tone, detailed).values():
+            if not mesh.empty:
+                pos, normals, uv, colors, indices = mesh.arrays()
+                merged.add(pos, normals, indices, uv, colors)
+        return [(merged, boat_material(detailed))]
+
+    observed = bool(ais_info and ais_info["rendered"])
+    if not observed and opts.water and levels is not None and boat_rule["enabled"] and not levels.geom.is_empty:
         moorings = fetch_moorings(fetcher, *geo_box, proj)
+        moorings = vessels.contextual_moorings(moorings, shelter, zip(piers, pier_masks))
         placed_boats = boats.plan(moorings, levels.geom.difference(fixed_port), pier_shapes, own_area,
                                   int(boat_rule["max"])) if moorings else []
         if placed_boats:
             say(0.937, "Amarrando botes")
-            level = levels.surface(np.array([b[0] for b in placed_boats]), np.array([b[1] for b in placed_boats]))
-            groups: dict[tuple, list] = {}
-            for index, (x, y, yaw, shape) in enumerate(placed_boats):
-                if np.isfinite(level[index]):
-                    tone = int(_hash(int(x * 7.0) * 100_003 + int(y * 7.0), 71) * len(boats.HULLS))
-                    groups.setdefault((shape, tone), []).append(index)
-            for (shape, tone), members in sorted(groups.items()):
-                prims, _ = model_prims(f"boat_{shape}_{tone + 1}", lambda: boats.boat(shape, tone, enhanced))
-                nodes.append(Node(f"Boats_{shape}_{tone + 1}", prims,
-                                  np.array([[*placed_boats[i][:2], float(level[i]), placed_boats[i][2], 1.0, 1.0] for i in members])))
-            kept = [i for members in groups.values() for i in members]
-            furniture["boats"] = [_godot(placed_boats[i][0], placed_boats[i][1], float(level[i])) + [round(float(placed_boats[i][2]), 3), placed_boats[i][3]] for i in sorted(kept)]
+            kept = []
+            models = {}
+            shoreline = levels.geom.boundary
+            for i, (x, y, yaw, shape) in enumerate(placed_boats):
+                tone = int(_hash(int(x * 7.0) * 100_003 + int(y * 7.0), 71) * len(boats.HULLS))
+                key = f"boat_{shape}_{tone + 1}"
+                if key not in models:
+                    near = boat_model(key, shape, tone, enhanced)
+                    far = boat_model(key + "_far", shape, tone, False) if enhanced else None
+                    models[key] = near, far
+                length, beam, _, depth = boats.SHAPES[shape]
+                floating = list(vessels.float_nodes(f"Boats_{shape}_{tone + 1}_{i}", *models[key], (x, y, yaw),
+                                (length, beam, depth), vessel_surfaces, water_floor, shoreline.distance(Point(x, y))))
+                if floating:
+                    nodes.extend(floating)
+                    occupied.append(boats.footprint(x, y, yaw, shape))
+                    kept.append(_godot(x, y, floating[0].placement[2]) + [round(float(yaw), 3), shape])
+            furniture["boats"] = kept
             stats["boats"] = len(kept)
 
     # ---- puerto: barcos y contenedores de la imagen satelital, grúas pórtico en los terminales
@@ -4026,6 +4089,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
     if opts.water and levels is not None and port_rule["enabled"] and (not levels.geom.is_empty or terminals):
         yard_polys = terminals
         ship_water = levels.geom.intersection(own_area).difference(fixed_port)
+        ship_water = shapely.Polygon() if observed else harbour.water_for_ships(ship_water, [*pier_masks, *occupied])
         sat_img = None
         if (port_rule["ships"] and not ship_water.is_empty) or (port_rule["containers"] and yard_polys):
             try:
@@ -4038,15 +4102,39 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
         paint = harbour_art.paint_material(library.get("ship_paint"))
         paint_mean = paint["mean"]
         box_atlas = None
-        if sat_img is not None and port_rule["ships"]:
-            ships = harbour.find_ships(sat_img, sat_rect, ship_water, {**port_rule, "vessel_variants": enhanced})
-            ships = [s for s in ships if own_area.covers(dockside.footprint(s.centre, s.axis, s.length, s.beam))]
-            for index, ship in enumerate(ships):
-                level = levels.surface(np.array([ship.centre[0]]), np.array([ship.centre[1]]))[0]
+        if sat_img is not None and port_rule["ships"] and not ship_water.is_empty:
+            candidates = harbour.find_ships(sat_img, sat_rect, ship_water, {**port_rule, "vessel_variants": enhanced})
+            ships, reserved = [], []
+            shoreline = levels.geom.boundary
+            for index, ship in enumerate(candidates):
+                hull = dockside.footprint(ship.centre, ship.axis, ship.length, ship.beam).buffer(.6)
+                if not ship_water.covers(hull) or any(hull.intersects(other) for other in reserved):
+                    continue
                 if ship.kind == "container" and box_atlas is None:
                     box_atlas = harbour_art.container_atlas(library.get("container_steel"))
-                harbour.ship_mesh(metal_mesh, box_mesh, ship, float(level) if np.isfinite(level) else 0.0, index, paint_mean,
-                                  box_atlas["mean"] if box_atlas else None, detail=opts.visual)  # fmt: skip
+                local = replace(ship, centre=(0., 0.), axis=(1., 0.))
+
+                def ship_model(detail):
+                    steel, cargo = MeshBuilder(), MeshBuilder()
+                    harbour.ship_mesh(steel, cargo, local, 0., index, paint_mean,
+                                      box_atlas["mean"] if box_atlas else None, detail=detail)
+                    ship_prims = [(steel, material("ShipPaint", image=paint["image"], normal_image=paint["normal_image"],
+                                   orm_image=paint["orm_image"], repeat=True, roughness=0.6))]
+                    if not cargo.empty:
+                        ship_prims.append((cargo, material("Container", image=box_atlas["image"],
+                                           normal_image=box_atlas["normal_image"], orm_image=box_atlas["orm_image"], roughness=.7)))
+                    return ship_prims
+
+                x, y = ship.centre
+                yaw = math.atan2(ship.axis[1], ship.axis[0])
+                dims = (ship.length, ship.beam, vessels.draft(ship.kind, ship.length, ship.beam))
+                floating = list(vessels.float_nodes(f"Ships_{ship.kind}_{index}", ship_model(opts.visual),
+                                ship_model("far") if enhanced else None, (x, y, yaw), dims,
+                                vessel_surfaces, water_floor, shoreline.distance(Point(x, y))))
+                if floating:
+                    ships.append(ship)
+                    reserved.append(hull)
+                    nodes.extend(floating)
             if ships:
                 stats["ships"] = len(ships)
                 stats["container_ships"] = sum(s.kind == "container" for s in ships)
@@ -4461,6 +4549,8 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
         sources.append("Runway dimensions: OurAirports (public domain, https://ourairports.com/data/)")
     if apron_audit:
         sources.append("Published apron data: " + apron_audit["source"])
+    if observed:
+        sources.append(ais_info["attribution"])
     sources.extend(dict.fromkeys(credit for rec in records for credit in rec.get("survey_credits", [])))
     hospital_rows = hospital_rhythm.report(records)
     if hospital_rows:
@@ -4616,7 +4706,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                      "landmarks[].missing dice qué falta y edit_url abre el editor ahí")  # fmt: skip
     if any(row["reference_photo"] for row in landmark_rows):
         sources.append("Fotos de referencia de Wikimedia Commons (licencia de cada foto en su página)")
-    hidden = ("city_model", "cache_dir", "output", "mapillary_token", "yard_ortho")
+    hidden = ("city_model", "cache_dir", "output", "mapillary_token", "yard_ortho", "ais_snapshot")
     summary = {
         "glb": str(out) if tile_manifest is None else None,
         "origin": {"lat": opts.lat, "lon": opts.lon, "elevation_m": round(elevation, 2)},
@@ -4642,6 +4732,8 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
         "attribution": sources,
         "options": {k: v for k, v in asdict(replace(opts, piece=None)).items() if k not in hidden and k != "piece"},
     }
+    if ais_info:
+        summary["ais"] = ais_info
     if tile_manifest is not None:
         summary["tiles"] = {
             "folder": str(tiles_dir),

@@ -214,7 +214,7 @@ def paint_material(texture: material_catalog.Texture | None) -> dict:
 # ---- piezas con coordenadas de textura
 
 
-def quad(mesh: MeshBuilder, p0, p1, z0: float, z1: float, colour, uv=(0.0, 1.0, 1.0, 0.0), top1: float | None = None) -> None:
+def quad(mesh: MeshBuilder, p0, p1, z0: float, z1: float, colour, uv=(0.0, 1.0, 1.0, 0.0), top1: float | None = None, bottom1: float | None = None) -> None:
     """Pared vertical de ``p0`` a ``p1`` (afuera a la derecha). ``uv``: (u en p0, v abajo, u en p1, v arriba).
     ``top1``: alto distinto en ``p1`` (una borda que sube hacia la proa)."""
     p0, p1 = np.asarray(p0, np.float64), np.asarray(p1, np.float64)
@@ -225,7 +225,7 @@ def quad(mesh: MeshBuilder, p0, p1, z0: float, z1: float, colour, uv=(0.0, 1.0, 
     normal = np.array([d[1] / length, -d[0] / length, 0.0], np.float32)
     z1b = z1 if top1 is None else top1
     u0, vb, u1, vt = uv
-    mesh.add([[*p0, z0], [*p1, z0], [*p1, z1b], [*p0, z1]], normal, [0, 1, 2, 0, 2, 3], [[u0, vb], [u1, vb], [u1, vt], [u0, vt]], colour)
+    mesh.add([[*p0, z0], [*p1, z0 if bottom1 is None else bottom1], [*p1, z1b], [*p0, z1]], normal, [0, 1, 2, 0, 2, 3], [[u0, vb], [u1, vb], [u1, vt], [u0, vt]], colour)
 
 
 def box(mesh: MeshBuilder, centre, axis, half_u: float, half_v: float, z0: float, z1: float, colour, scale: float = PAINT_TILE_M) -> None:
