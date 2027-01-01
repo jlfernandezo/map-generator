@@ -1,0 +1,110 @@
+{
+  "version": 1,
+  "license_url": "https://polyhaven.com/license",
+  "models": {
+    "bench": {
+      "source": "https://polyhaven.com/a/modular_street_seating",
+      "author": "Stuart Attenborrow",
+      "license": "CC0-1.0",
+      "sha256": "fc0832dfaebfe607faaec65bb38e4c2285bd9f857f56ab2410beb940f20e3be5",
+      "unit": "m",
+      "scale": 1,
+      "pivot": "base_center",
+      "bounds": [
+        [
+          -0.8500000238418579,
+          0,
+          -0.3356357216835022
+        ],
+        [
+          0.8500000238418579,
+          0.8651275634765625,
+          0.3356357216835022
+        ]
+      ],
+      "lod": "godot_auto",
+      "triangles": 1344,
+      "uv": "TEXCOORD_0",
+      "materials": 1,
+      "animations": []
+    },
+    "waste_bin": {
+      "source": "https://polyhaven.com/a/metal_trash_can",
+      "author": "GurJas Studios",
+      "license": "CC0-1.0",
+      "sha256": "73f5e63d737e1532d6e58a8789a57fc023464f947abb38ce98aff091c9c4a053",
+      "unit": "m",
+      "scale": 1,
+      "pivot": "base_center",
+      "bounds": [
+        [
+          -0.3232691287994385,
+          0,
+          -0.2768687903881073
+        ],
+        [
+          0.3232691287994385,
+          0.9061605334281921,
+          0.2768687903881073
+        ]
+      ],
+      "lod": "godot_auto",
+      "triangles": 850,
+      "uv": "TEXCOORD_0",
+      "materials": 1,
+      "animations": []
+    },
+    "lamp_heritage": {
+      "source": "https://polyhaven.com/a/street_lamp_01",
+      "author": "Josh Dean",
+      "license": "CC0-1.0",
+      "sha256": "be6ab41372ee5b0ea3f4c9b311a160b9566d6c83ba418f01069f062bb0f51ecc",
+      "unit": "m",
+      "scale": 1,
+      "pivot": "base_center",
+      "bounds": [
+        [
+          -0.35406428575515747,
+          0,
+          -0.19193099439144135
+        ],
+        [
+          0.35406428575515747,
+          3.8692898750305176,
+          0.19193099439144135
+        ]
+      ],
+      "lod": "godot_auto",
+      "triangles": 1800,
+      "uv": "TEXCOORD_0",
+      "materials": 1,
+      "animations": []
+    },
+    "shrub": {
+      "source": "https://polyhaven.com/a/shrub_01",
+      "author": "Rico Cilliers",
+      "license": "CC0-1.0",
+      "sha256": "a96f9e87952a0738f5fadf2e86cb91f5e6b7b464dd91917c467f4185d9216af2",
+      "unit": "m",
+      "scale": 1,
+      "pivot": "base_center",
+      "bounds": [
+        [
+          -0.11548545956611633,
+          0,
+          -0.10295531153678894
+        ],
+        [
+          0.11548545956611633,
+          0.37202000617980957,
+          0.10295531153678894
+        ]
+      ],
+      "lod": "godot_auto",
+      "triangles": 1749,
+      "uv": "TEXCOORD_0",
+      "materials": 1,
+      "animations": []
+    }
+  }
+}

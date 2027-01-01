@@ -220,7 +220,7 @@ en el punto. Opciones más usadas:
 
 | Opción | Para qué | Por omisión |
 |---|---|---|
-| `--visual` | Detalle de vehículos, agua y puertos (`low`, `medium`, `high`, `ultra`) | Medio en la web y Godot. La CLI conserva las reglas si se omite |
+| `--visual` | Detalle de vehículos, agua, puertos y mobiliario (`low`, `medium`, `high`, `ultra`) | Medio en la web y Godot. La CLI conserva las reglas si se omite |
 | `--radius` | Radio en metros (20 a 5000) | 300 |
 | `--resolution` | Metros por píxel de la textura del suelo | 0.3 |
 | `--no-facade-details` | Fachadas planas, sin relieve, planta baja propia, cornisas ni balcones (archivos más livianos) | con detalle |
@@ -1332,8 +1332,9 @@ fierro, alineado con la calle. Se achica para no tocar la calzada ni un edificio
 
 ![Árboles de calle en París con su alcorque de tierra o rejilla](docs/alcorques.jpg)
 
-Los modelos incluidos se generan por código, así que no tienen licencias de terceros. Si prefieres los
-tuyos, deja archivos `.glb` en una carpeta y pásala con `--models`:
+High y ultra usan la [biblioteca CC0 incluida](docs/asset-library/README.md) de Poly Haven.
+Para conservar los modelos por código, usa `"asset_library": false` en las reglas. Tus modelos tienen prioridad.
+Deja archivos `.glb` en una carpeta y pásala con `--models`:
 
 | Archivo | Reemplaza | Orientación esperada |
 |---|---|---|
@@ -2339,6 +2340,7 @@ El modelo generado contiene datos de terceros; si lo publicas, incluye estas atr
   [condiciones de uso de Esri](https://www.esri.com/en-us/legal/terms/full-master-agreement) antes de
   distribuir un juego con ellas, o usa otro proveedor con `--imagery-url`.
 - Texturas de materiales: Poly Haven y ambientCG, licencia CC0 (no exigen atribución).
+- [Mobiliario y arbusto incluidos](docs/asset-library/README.md) de Poly Haven bajo CC0.
 - Edificios que faltan en OSM: Microsoft Global ML Building Footprints, licencia ODbL.
 - Elevación: Mapzen Terrain Tiles (AWS Open Data).
 - Fotos de calle: Panoramax y Mapillary, licencia CC BY-SA. Solo se usa su color; las fotos no se incluyen en el modelo.

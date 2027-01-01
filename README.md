@@ -226,7 +226,7 @@ point. Most used options:
 
 | Option | What it does | Default |
 |---|---|---|
-| `--visual` | Vehicle, water and harbour detail (`low`, `medium`, `high`, `ultra`) | Medium in the web app and Godot. The CLI keeps configured rules when omitted |
+| `--visual` | Vehicle, water, harbour and street furniture detail (`low`, `medium`, `high`, `ultra`) | Medium in the web app and Godot. The CLI keeps configured rules when omitted |
 | `--radius` | Radius in meters (20 to 5000) | 300 |
 | `--resolution` | Meters per pixel of the ground texture | 0.3 |
 | `--no-facade-details` | Flat facades: no relief, no distinct ground floor, cornices or balconies (lighter files) | with detail |
@@ -1351,8 +1351,9 @@ grate, aligned with the street. It shrinks so it does not touch the roadway or a
 
 ![Street trees in Paris with their soil or grate tree pit](docs/alcorques.jpg)
 
-The included models are generated in code, so they carry no third-party licenses. If you prefer your
-own, put `.glb` files in a folder and pass it with `--models`:
+High and ultra can use the [bundled CC0 props](docs/asset-library/README.md) from Poly Haven.
+Set `"asset_library": false` in the rules to keep procedural models. Your models take priority.
+Put `.glb` files in a folder and pass it with `--models`:
 
 | File | Replaces | Expected orientation |
 |---|---|---|
@@ -2332,6 +2333,7 @@ The generated model contains third-party data; if you publish it, include these 
   [Esri terms of use](https://www.esri.com/en-us/legal/terms/full-master-agreement) before
   distributing a game with them, or use another provider with `--imagery-url`.
 - Material textures: Poly Haven and ambientCG, CC0 license (no attribution required).
+- [Bundled street furniture and shrub](docs/asset-library/README.md) from Poly Haven under CC0.
 - Buildings missing from OSM: Microsoft Global ML Building Footprints, ODbL license.
 - Elevation: Mapzen Terrain Tiles (AWS Open Data).
 - Street photos: Panoramax and Mapillary, CC BY-SA license. Only their color is used; the photos are not included in the model.
