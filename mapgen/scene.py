@@ -21,7 +21,7 @@ from shapely.ops import nearest_points, unary_union
 from . import extras as city_extras, footprints as ml_footprints
 from . import catalog as material_catalog
 from . import barriers, climate, facade_types, facades, frontyards, ground, iconic, landmarks, layers, lod, photos, props, textures
-from . import typology, wallcolour
+from . import typology, volumes, wallcolour
 from . import luminaires
 from . import boats, brands, colliders, curbside, pedestrians, places, portals as tunnel_portals, roadgraph, stations, streetlife, traffic, trees, vehicle_boxes
 from . import vehicles, waterscape
@@ -1493,6 +1493,21 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                 if rec["colour_source"] not in ("fotos de calle", "foto de referencia"):
                     colour = weathering.fade(colour, wear)
             home = chunk_at(poly.centroid.x, poly.centroid.y)
+            volume = feat.tags.get("mapgen:volume")
+            if volume:
+                spec = rules["buildings"]["volumes"].get(volume)
+                if spec is not None:
+                    solid, glass = volumes.build(poly, base, top, spec)
+                    if "VolumeGlass" not in named:
+                        material("VolumeGlass", image=volumes.panel(), image_mime="image/png", roughness=.19, metallic=.38)
+                    for mesh, mat in ((solid, material("VolumeConcrete")),
+                                      (glass, named["VolumeGlass"])):
+                        pos, normals, uv, colours, indices = mesh.arrays()
+                        builder(home, mat).add(pos, normals, indices, uv, colours)
+                    rec.update(top=top, rise=0., ref=ref, volume=volume)
+                    stats["buildings"] += 1
+                    stats["volume_buildings"] = stats.get("volume_buildings", 0) + 1
+                    continue
             if rec.get("iconic") == "stadium":
                 stadium_tags = {**(lm.tags if lm and lm.tags else {}), **feat.tags}
                 bowl = bowls.get(id(feat)) if poly.interiors else None

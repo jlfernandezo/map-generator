@@ -330,6 +330,7 @@ DEFAULT_RULES: dict = {
     # Lo correcto a la larga es agregarlo en OpenStreetMap, donde le sirve a todos.
     "tags": {},
     "buildings": {
+        "volumes": {},
         # Forma de techo que se asume por tipo de edificio cuando OSM no trae roof:shape.
         # Formas: flat, gabled (dos aguas), hipped (cuatro aguas), pyramidal, dome, round, skillion.
         # Solo se aplica a plantas simples, de hasta 2.500 m² y 30 m de alto.
@@ -433,7 +434,7 @@ def _merge(base: dict, extra: dict, where: str = "") -> dict:
         if isinstance(value, dict) and isinstance(base.get(key), dict):
             _merge(base[key], value, f"{where}{key}.")
         elif key in base or where.startswith(("roads.", "country_styles.", "vehicles.street.", "vehicles.zones.", "vehicles.country.", "vehicles.taxi.", "vehicles.bus.")) or where in ("buildings.default_roofs.", "country_styles.", "speeds.", "tags.") \
-                or where.startswith("tags."):
+                or where.startswith(("tags.", "buildings.volumes.")):
             base[key] = value
         else:
             raise ValueError(f"Regla desconocida: {where}{key}")
