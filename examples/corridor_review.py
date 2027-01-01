@@ -1,0 +1,77 @@
+"""Review local OSM API XML extracts. See docs/corridors.md for bounds and attribution."""
+import sys
+import time
+import xml.etree.ElementTree as ET
+from pathlib import Path
+from unittest.mock import patch
+
+import shapely
+from PIL import Image, ImageDraw
+from mapgen import scene, streets
+
+CASES = [
+    ("stgo", -33.4455, -70.6525, "CL"),
+    ("valpo", -33.0405, -71.6285, "CL"),
+    ("london", 51.5035, -0.1245, "GB"),
+]
+
+
+def extract(path, country):
+    root = ET.parse(path)
+    nodes = {n.get("id"): dict(lat=float(n.get("lat")), lon=float(n.get("lon"))) for n in root.findall("node")}
+    data = [{"type": "area", "tags": {"ISO3166-1": country}}]
+    for el in root.iterfind("*"):
+        tags = {t.get("k"): t.get("v") for t in el.findall("tag")}
+        if not tags or el.tag not in ("node", "way"):
+            continue
+        row = dict(type=el.tag, id=int(el.get("id")), tags=tags)
+        if el.tag == "way":
+            refs = [n.get("ref") for n in el.findall("nd")]
+            row.update(nodes=list(map(int, refs)), geometry=[nodes[n] for n in refs])
+        else:
+            row.update(nodes[el.get("id")])
+        data.append(row)
+    return {"elements": data}
+
+
+def review(inputs, output, name, lat, lon, country):
+    data = extract(inputs / name, country)
+    opts = scene.Options(lat, lon, radius=150, flat=True, offline=True, output=str(output / (name + ".glb")),
+                         cache_dir=str(output / "cache"), buildings=False, trees=False, photos=False, landmarks=False,
+                         download_textures=False, texture_size=128, furniture=False, barriers=False)
+    results = []
+
+    def measure(*args, **kwargs):
+        start = time.perf_counter()
+        st = streets.build_streets(*args, **kwargs)
+        results.append((st, time.perf_counter() - start))
+        return st
+
+    with patch.object(scene, "fetch_osm", return_value=data), patch.object(scene, "build_streets", measure):
+        meta = scene.generate(opts)
+    st, duration = results[0]
+    im = Image.new("RGB", (1800, 1800), "#859966")
+    draw = ImageDraw.Draw(im)
+    for key, color in [("Sidewalks", "#cabfaf"), ("Roads", "#46484e"), ("ColouredLanes", "#bd6250"), ("Markings", "#fffadc")]:
+        mesh = st.meshes.get(key)
+        if not mesh or mesh.empty:
+            continue
+        p, _, _, _, idx = mesh.arrays()
+        triangles = p[idx.reshape(-1, 3), :2]
+        for tri in triangles:
+            draw.polygon([(900 + x * 6, 900 - y * 6) for x, y in tri], fill=color)
+        if key == "Markings":
+            polys = shapely.polygons(triangles)
+            union = shapely.union_all(polys, grid_size=1e-5)
+            print(name, "duplicate paint m²", round(shapely.area(polys).sum() - union.area, 4),
+                  "outside carriage m²", round((union - st.carriage).area, 4))
+    im.resize((900, 900), Image.Resampling.LANCZOS).save(output / (name + ".png"))
+    print(name, "ways", st.count, "seconds", round(duration, 3), "scene triangles", meta["stats"]["triangles"],
+          "carriage", round(st.carriage.area, 2), "walk", round(st.sidewalks.area, 2))
+
+
+if __name__ == "__main__":
+    source, target = map(Path, sys.argv[1:])
+    target.mkdir(exist_ok=True, parents=True)
+    for case in CASES:
+        review(source, target, *case)
