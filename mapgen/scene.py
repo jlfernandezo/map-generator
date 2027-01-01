@@ -1480,7 +1480,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                 and not feat.tags.get("min_height") and not feat.tags.get("building:min_level")
             height = max(height, min_height + (layers.ROOF_SLAB if open_roof else 2.0))
             lm = rec.get("landmark")
-            ring = np.asarray(poly.exterior.coords)
+            ring = np.asarray(rec.get("apartment_base", poly).exterior.coords)
             ring_z = hf.sample(ring[:, 0], ring[:, 1])
             ref = float(ring_z.max()) if open_roof else layers.floor_level(ring_z, rec.get("hill"))
             top = ref + height if open_roof else max(ref + height, float(ring_z.max()) + 2.0)

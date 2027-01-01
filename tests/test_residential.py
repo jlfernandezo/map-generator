@@ -36,7 +36,8 @@ def test_recess_normal_and_split():
     poly = Polygon([(0, 0), (10, 0), (30, 0), (30, 12), (0, 12)])
     tags = {"mapgen:gallery_faces": "180", "mapgen:facade": "loggias", "mapgen:gallery_depth": "1.6"}
     stats, walls, trim = run(poly, tags)
-    assert stats == {"loggia_rows": 5}
+    assert stats == {"loggia_rows": 5, "gallery_oriented": 1}
+    assert walls.triangle_count == 20  # tres caras + fondo, cuatro jambas, piso y cielo en el LOD
     assert np.any(np.isclose(walls.arrays()[0][:, 1], 1.6))
     assert np.all(trim.arrays()[0][:, 1] >= 0)
     assert not run(poly, tags, blind=lambda a, b: a[1] == b[1] == 0)[0]
@@ -47,7 +48,7 @@ def test_court_and_blockage():
     poly = box(0, 0, 35, 35).difference(box(8, 8, 27, 27))
     tags = {"mapgen:gallery_faces": "court"}
     stats, _, trim = run(poly, tags)
-    assert stats == {"gallery_rows": 20, "balconies": 20}
+    assert stats == {"gallery_rows": 20, "balconies": 20, "gallery_oriented": 4}
     assert np.all((8 <= trim.arrays()[0][:, :2]) & (trim.arrays()[0][:, :2] <= 27))
     assert not run(poly, tags, free=lambda strip: False)[0]
     assert not residential.has_gallery({"balcony": "no", "mapgen:facade": "loggias"}, 5, 6, 1)

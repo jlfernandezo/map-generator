@@ -66,6 +66,7 @@ def setbacks(records):
             tier["apartment_terrace"] = end < levels
             tier.update(poly=section, min_height=start * pitch, height=end * pitch, apartment_pitch=pitch)
             if i:
+                tier["apartment_base"] = poly
                 records.append(tier)
 
 
@@ -77,6 +78,13 @@ def _faces(spec, normal):
         return any(abs((bearing - float(a) + 180) % 360 - 180) <= 22.5 for a in spec.split(","))
     except ValueError:
         return False
+
+
+def _solid(walls, a, b, low, high, colour):
+    # El borde sin ventanas de la lámina evita un material adicional en el LOD.
+    t = (b - a) / np.linalg.norm(b - a)
+    walls.add([[*a, low], [*b, low], [*b, high], [*a, high]], [t[1], -t[0], 0],
+              [0, 1, 2, 0, 2, 3], np.full((4, 2), .004), colour)
 
 
 def _horizontal(mesh, a, b, offset, z, colour, up):
@@ -109,7 +117,7 @@ class Galleries:
         along = (b - a) / length
         out = np.array([along[1], -along[0]])
         if not courtyard and _faces(tags.get("mapgen:blind_faces"), out):
-            layers.add_blind_wall(self.trim(), a, b, self.base, self.top, self.colour)
+            _solid(self.walls, a, b, self.base, self.top, self.colour)
             self.remaining -= 2
             self.stats["apartment_blind"] = self.stats.get("apartment_blind", 0) + 1
             return True
@@ -153,8 +161,9 @@ class Galleries:
         if inset:
             # Cerrar el hueco contra la fachada, incluidos laterales y cielo.
             for p, q in ((a, start), (start, start - delta), (end - delta, end), (end, b)):
-                layers.add_blind_wall(mesh, p, q, low, high, c)
-            _horizontal(mesh, start, end, -delta, high, c * .55, False)
+                _solid(self.walls, p, q, low, high, c)
+            _horizontal(self.walls, start, end, -delta, high, c * .55, False)
+            _horizontal(self.walls, start, end, -delta, low, c, True)
             u, v = bays / layers.FACADE_BAYS, self.rows / layers.FACADE_FLOORS
             self.walls.add([[*(start - delta), low], [*(end - delta), low],
                             [*(end - delta), high], [*(start - delta), high]],
@@ -170,11 +179,14 @@ class Galleries:
         for i in range(self.rows):
             z = low + (high - low) * i / self.rows
             _horizontal(mesh, start, end, -delta, z + .13, c, True)
-            _horizontal(mesh, start, end, -delta, z, c * .55, False)
+            if not inset or i:
+                _horizontal(mesh, start, end, -delta, z, c * .55, False)
             layers.add_blind_wall(mesh, start, end, z, z + .94, c)
             if not inset:
                 for p, q in ((start - delta, start), (end, end - delta)):
                     layers.add_blind_wall(mesh, p, q, z, z + .94, c * .85)
+        evidence = "gallery_oriented" if faces else "gallery_estimated"
+        self.stats[evidence] = self.stats.get(evidence, 0) + 1
         key = "loggia_rows" if inset else "gallery_rows"
         self.stats[key] = self.stats.get(key, 0) + self.rows
         if not inset:
