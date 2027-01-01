@@ -21,7 +21,7 @@ from shapely.ops import nearest_points, unary_union
 from . import extras as city_extras, footprints as ml_footprints
 from . import catalog as material_catalog
 from . import architecture, barriers, civic, climate, facade_types, facades, frontyards, ground, iconic, landmarks, layers, lod, photos, props, textures
-from . import casas, casas_barrio, casas_evidence, typology, volumes, wallcolour
+from . import casas, casas_barrio, casas_evidence, casas_identity, typology, volumes, wallcolour
 from . import luminaires
 from . import boats, brands, colliders, curbside, pedestrians, places, portals as tunnel_portals, roadgraph, stations, streetlife, traffic, trees, vehicle_boxes
 from . import vehicles, waterscape
@@ -937,6 +937,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             found, used_photos, photo_notes = photos.colours_from_photos(
                 fetcher, proj, geo_box, footprints, [rec["height"] for rec in records], token, opts.max_photos,
                 lambda f, m: say(0.54 + 0.1 * f, m),
+                prepare_tracks=casas_identity.sequence_tracks if housing else None,
             )  # fmt: skip
             notes += photo_notes
             for index, info in found.items():

@@ -66,7 +66,8 @@ def _sample(camera, grid, gain, *, prior=False):
     if not prior and np.max(colour * gain) >= 255:
         return None
     shadow = (luma < wall * .64) & (keep | (rgb.max(axis=2) < 45)) & valid
-    return dict(id=camera.id, sequence=camera.collection, xy=np.array([camera.x, camera.y]), raw=colour, gain=gain, rgb=colour * gain, dark=shadow, coverage=float(keep.mean()))
+    return dict(id=camera.id, sequence=camera.collection, centre_clear=float(keep[:, 10:21].mean()),
+                xy=np.array([camera.x, camera.y]), raw=colour, gain=gain, rgb=colour * gain, dark=shadow, coverage=float(keep.mean()))
 
 
 def rectify(front, height, camera, image, obstacles, gain=1.):

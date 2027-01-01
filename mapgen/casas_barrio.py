@@ -8,7 +8,7 @@ from PIL import Image, ImageDraw
 import shapely
 from shapely.geometry import LineString, Point
 
-from . import casas, casas_evidence, casas_views, groundfloor, layers
+from . import casas, casas_evidence, casas_identity, casas_views, groundfloor, layers
 from .gltf import MeshBuilder
 
 
@@ -69,6 +69,7 @@ class Front:
     out: np.ndarray
     width: float
     reach: float
+    road_index: int = -1
 
 
 def frontage(poly, roads, obstacles, lot):
@@ -95,7 +96,7 @@ def frontage(poly, roads, obstacles, lot):
             score = distance - min(width, 10) * .27
             if gate:
                 score += gate.distance(sight)
-            choices.append((score, Front(centre, axis, out, width, distance)))
+            choices.append((score, Front(centre, axis, out, width, distance, int(j))))
     return min(choices, key=lambda pair: pair[0])[1] if choices else None
 
 
@@ -240,8 +241,10 @@ def mapped_door(front, entrances):
 
 def build(records, features, lots, tile_of, carriage, area, reference=lambda x, y: None, doors=(), cameras=(), fetcher=None):
     """Solo mallas cercanas. La fachada original queda disponible para el LOD lejano."""
-    roads = shapely.STRtree([f.geom for f in features if f.kind == "road" and f.tags.get("highway") in casas.STREETS
-                             and f.tags.get("tunnel") in (None, "no") and f.tags.get("bridge") in (None, "no")])
+    streets = [f for f in features if f.kind == "road" and f.tags.get("highway") in casas.STREETS
+               and f.tags.get("tunnel") in (None, "no") and f.tags.get("bridge") in (None, "no")]
+    roads = shapely.STRtree([f.geom for f in streets])
+    photo_index = {cam.id: cam for cam in cameras}
     obstacles = shapely.STRtree([r["poly"] for r in records if r["min_height"] <= 0])
     entrances = shapely.STRtree(doors)
     parcels = {id(lot.house): lot for lot in lots}
@@ -267,12 +270,21 @@ def build(records, features, lots, tile_of, carriage, area, reference=lambda x, 
         poly, feat = r["poly"], r["feat"]
         uid = feat.osm_id
         prior = casas_views.consensus(priors.get(i, []), float(front.width), prior=True, prior_luma=r.get("house_luma"))
-        match = casas_views.choose(prior, casas_views.consensus(views[i], float(front.width)))
+        mapped = mapped_door(front, entrances)
+        street = streets[front.road_index]
+        address = feat.tags.get("addr:street")
+        if address and street.tags.get("name") and address.casefold().strip() != street.tags["name"].casefold().strip():
+            allowed, rejected = {}, {"street_name_conflict": len(priors.get(i, []))}
+        else:
+            allowed, rejected = casas_identity.assess(front, street.geom, priors.get(i, []), photo_index,
+                                                       obstacles, mapped)
+        candidates = [v for v in views[i] if v["id"] in allowed]
+        match = casas_views.choose(prior, casas_views.consensus(candidates, float(front.width)))
+        match["association"] = casas_identity.decision(match, allowed, rejected, mapped, street.osm_id)
         levels = round(layers.parse_length(feat.tags.get("building:levels")) or height / 2.85)
         levels = max(1, min(3, levels, int(height / 2.45)))
         mesh = meshes.setdefault(tile_of(*front.centre), StreetMesh())
         face = Elevation(mesh, front, r["ref"])
-        mapped = mapped_door(front, entrances)
         door, car = access(front, lot, uid, 1.14, mapped)
         tile = reference(*front.centre)
         evidence = r.get("house_evidence", {}).copy()

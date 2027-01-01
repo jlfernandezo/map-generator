@@ -42,6 +42,9 @@ class Photo:
     license: str = ""
     panorama_url: str = ""
     collection: str = ""
+    captured: str = ""
+    seconds: float | None = None
+    track: float | None = None
 
 
 def search_panoramax(fetcher: Fetcher, proj: Projection, south, west, north, east, limit: int = 1000) -> list[Photo]:
@@ -57,7 +60,7 @@ def search_panoramax(fetcher: Fetcher, proj: Projection, south, west, north, eas
         fov = (props.get("pers:interior_orientation") or {}).get("field_of_view") or 70
         x, y = proj.to_local(coords[1], coords[0])
         page = next((link["href"] for link in feat.get("links", []) if link.get("rel") == "self"), "")
-        photos.append(Photo("panoramax", str(feat.get("id")), float(x), float(y), float(heading), float(fov), asset["href"], page, "CC-BY-SA-4.0", (assets.get("sd") or {}).get("href", ""), feat.get("collection") or ""))
+        photos.append(Photo("panoramax", str(feat.get("id")), float(x), float(y), float(heading), float(fov), asset["href"], page, "CC-BY-SA-4.0", (assets.get("sd") or {}).get("href", ""), feat.get("collection") or "", props.get("datetime") or ""))
     return photos
 
 
@@ -253,6 +256,7 @@ def colours_from_photos(
     mapillary_token: str | None = None,
     max_photos: int = 400,
     say=None,
+    prepare_tracks=None,
 ) -> tuple[dict[int, dict], list[Photo], list[str]]:
     """Busca fotos, las analiza y devuelve (colores por edificio, fotos usadas, avisos)."""
     south, west, north, east = bbox
@@ -274,6 +278,8 @@ def colours_from_photos(
     if not photos or not polys:
         return {}, [], notes
     tree = shapely.STRtree(polys)
+    if prepare_tracks:
+        prepare_tracks(photos)
     photos = thin(photos, limit=max_photos)
     samples: dict[int, list[np.ndarray]] = {}
     profiles: dict[int, list] = {}
