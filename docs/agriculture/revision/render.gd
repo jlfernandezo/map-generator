@@ -28,7 +28,7 @@ func render():
         var scene = doc.generate_scene(state)
         root.add_child(scene)
         var code = base.get_file().left(2)
-        var radius = {"hv":100,"fa":80,"fb":80,"gl":100,"ri":100,"vi":124,"ar":104,"tu":32,"po":68,"pd":68,"or":100}.get(code,160)
+        var radius = {"gx":100,"hv":100,"fa":80,"fb":80,"gl":100,"ri":100,"vi":124,"ar":104,"tu":32,"po":68,"pd":68,"or":100}.get(code,160)
         for view in ["cab", "air"]:
             if view == "air":
                 cam.look_at_from_position(Vector3(0,radius*1.735,0),Vector3.ZERO,Vector3.FORWARD)
@@ -40,7 +40,7 @@ func render():
                 cam.look_at_from_position(Vector3(0,3,0),Vector3(28,-2,28))
             elif code=="ar":
                 cam.look_at_from_position(Vector3(0,3,0),Vector3(-25,6,-22))
-            elif code=="gl":
+            elif code in ["gl","gx"]:
                 cam.look_at_from_position(Vector3(0,3,0),Vector3(24,2,-24))
             elif code=="or":
                 cam.look_at_from_position(Vector3(56,3,0),Vector3(62,1,-21))

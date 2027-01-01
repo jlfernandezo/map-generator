@@ -13,7 +13,7 @@ from mapgen.osm import Feature, parse_osm
 from mapgen.terrain import HeightField
 
 
-def build(tags, *, excluded=(), extra=(), visual=None, date=None, lat=45, field=None):
+def build(tags, *, excluded=(), extra=(), visual=None, date=None, lat=45, field=None, trunk_xy=()):
     mats = {}
     nodes = []
 
@@ -39,6 +39,7 @@ def build(tags, *, excluded=(), extra=(), visual=None, date=None, lat=45, field=
         date,
         visual,
         True,
+        trunk_xy,
     )
     return SimpleNamespace(nodes=nodes, mats=mats, report=report, hf=hf)
 
@@ -199,7 +200,7 @@ def test_vines_follow_holes_and_mesh_channels_agree():
 
 def test_greenhouse_glass_and_plastic_are_distinct():
     glass = build({"building": "greenhouse", "roof:material": "glass", "roof:ventilation": "yes"})
-    film = build({"building": "greenhouse"})
+    film = build({"building": "greenhouse", "roof:material": "plastic"})
     g = glass.mats["Cover_glass"]
     f = film.mats["Cover_film"]
     assert g["color"][3] < f["color"][3]
@@ -216,3 +217,43 @@ def test_double_edge_signal_does_not_double_row_density():
     period, bearing = ag._row_pattern(sh.box(*bbox), rgb, bbox, "vineyard")
     assert period == pytest.approx(2.5)
     assert bearing == pytest.approx(0.0)
+
+
+def test_tone_is_not_a_material(tmp_path):
+    photo = np.full((112, 112, 3), 245, dtype=np.uint8)
+    photo[:, :56] = [100, 125, 110]
+    Image.fromarray(photo).save(tmp_path / "photo.png")
+    data = {
+        "source": "test",
+        "license": "CC0-1.0",
+        "features": [],
+        "ortho": {
+            "source": "survey",
+            "license": "CC0-1.0",
+            "year": 2025,
+            "file": "photo.png",
+            "bbox": [0, 0, 0.001, 0.001],
+        },
+    }
+    path = tmp_path / "test.json"
+    path.write_text(json.dumps(data))
+    houses = [Feature("building", sh.box(x, 60, x + 40, 105), {"building": "greenhouse"}, x) for x in (5, 65)]
+    houses[1].tags.update({"roof:material": "glass", "building:material": "plastic"})
+    ag.read(path, Projection(0, 0), sh.box(0, 0, 112, 112), houses)
+    west, east = [build(h.tags).report[0] for h in houses]
+    assert west["roof_rgb"] == [100, 125, 110] and west["cover_style"] == "unknown"
+    assert east["roof_rgb"] == [245] * 3 and east["cover_style"] == "glass"
+    assert east["ortho_year"] == 2025 and east["screen"] == "unknown"
+    assert ag._roof_tone(sh.box(0, 0, 112, 112), photo, (0, 0, 112, 112)) is None
+    assert ag._roof_tone(sh.box(0, 0, 112, 112), photo, (0, 0, 40, 112)) is None
+
+
+def test_orchard_reserves_existing_trunks_and_overflow_rows():
+    t = {"landuse": "orchard", "row_spacing": "0.5"}
+    result = build(t, trunk_xy=np.array([[20, 20]]))
+    row = result.report[0]
+    assert row["reserved_trunks"] == 1 and row["row_segments"] > 0
+    assert row["instances"] == 0
+    foliage = projected(result.nodes[0].primitives[-1][0])
+    assert foliage.distance(sh.Point(20, 20)) > 0.95
+    assert all(foliage.intersects(sh.box(x, y, x + 4, y + 4)) for x in (1, 35) for y in (1, 35))

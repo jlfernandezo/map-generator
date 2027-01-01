@@ -1,5 +1,7 @@
 # Revisión agrícola sobre el terreno de #52
 
+[Verificación posterior de tono, hileras e integración con #55](verification/README.md)
+
 **Antes arriba, después abajo.** A la izquierda se ve la cámara a 3 m sobre el datum local, en el
 centro la vista cenital y a la derecha la ortofoto cuando la hay. Las dos versiones usan la misma
 cámara, luz, extracto y opciones por escena. Comparación temporal sobre `d4d5f42` de #52 con

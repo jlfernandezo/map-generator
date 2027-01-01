@@ -1,4 +1,6 @@
 # Parcelas e invernaderos
+[Verificación de tono de cubiertas y continuidad del peral sobre #52 y #55](revision/verification/README.md)
+
 [Segunda revisión sobre #52 con 14 escenarios, ortofotos y control de densidad](revision/README.md). Esta página conserva la primera comparación con main.
 
 
@@ -31,7 +33,9 @@ mapgen generate 52.0068 4.3045 --radius 160 --agriculture nl.json -o cubiertas.g
   Tienen prioridad las etiquetas explícitas de orientación y ancho. Sin señal se usa el eje largo y un
   módulo aproximado de 6,4 m, o 7,5 m para túneles. `roof:shape=flat|round|barrel`, `roof:height`,
   `height`, `roof:direction`, `bay_width` y material de vidrio permiten corregir el modelo.
-  Cubierta clara de película, altura, número de módulos y marcos son representaciones cuando faltan datos.
+  La cubierta queda en `unknown` sin material explícito. El tono procede de la mediana interior
+  de la ortofoto cuando la señal es suficiente. `ortho.year` opcional corresponde a la campaña.
+  La pantalla interior queda sin determinar. Altura, módulos y marcos son aproximados sin medidas.
   No se inventan túneles individuales dentro de un área agregada.
 - Solo se admiten declaraciones CC0-1.0, PDM-1.0, CC-BY-4.0 u ODbL-1.0. Comprobar procedencia,
   atribución y obligaciones de redistribución antes de importar. El código verifica la declaración,
@@ -44,12 +48,15 @@ mapgen generate 52.0068 4.3045 --radius 160 --agriculture nl.json -o cubiertas.g
   falta color observado. No se supone especie, fenología ni edad.
 - La capa agrícola es dueña de `Crop_orchard*` dentro de sus polígonos recortados. Las capas de árboles
   pueden consultar `agriculture.classify(tags) == "orchard"` para evitar duplicar plantación
-  sintética. No se tocan sus objetos, individuos cartografiados ni su generador global. Posiciones
+  sintética. Agricultura recibe los troncos ya colocados y reserva un metro alrededor de cada uno
+  antes de colocar copas en el huerto. No se tocan sus objetos, individuos cartografiados ni su generador global. Posiciones
   locales en metros este/norte/arriba. `stats.agriculture` lista procedencia, referencia, área visible,
   centroide, orientación y aproximaciones. Un centroide puede caer en un hueco.
 - LOD estático según distancia al ferrocarril o, en su ausencia, al centro (65 m, 120 m en ultra).
   Las instancias distantes usan menos caras. Presupuesto por generación de 4.000 copias, 8.000 en high,
-  12.000 en ultra y ninguna en low. Hasta 3.500 segmentos de caballón cercanos. Cuando el presupuesto
+  12.000 en ultra y ninguna en low. Si la superficie de un huerto excede la capacidad restante,
+  las hileras lejanas pasan a malla continua con otro límite igual de segmentos. Si tampoco caben
+  las copas cercanas se simplifica la parcela completa. Hasta 3.500 segmentos de caballón cercanos. Cuando el presupuesto
   se agota queda el suelo PBR. `--instancing` usa el mecanismo EXT_mesh_gpu_instancing del proyecto.
   La prueba normal utiliza las copias horneadas compatibles con el importador estándar de Godot.
 

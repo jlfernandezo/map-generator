@@ -53,6 +53,29 @@ def _credit(data):
     return f"{data['source']} ({data['license']})"
 
 
+def _roof_tone(poly, rgb, bounds):
+    """Mediana interior de la parte visible. No identifica material ni pantallas."""
+    x0, y0, x1, y1 = bounds
+    h, w = rgb.shape[:2]
+    dx, dy = (x1 - x0) / w, (y1 - y0) / h
+    inner = poly.buffer(-max(1.5, 2 * max(dx, dy)))
+    if inner.area < 30 or inner.intersection(sh.box(*bounds)).area < 0.9 * inner.area:
+        return None
+    a, b, c, d = inner.bounds
+    step = max(1, math.ceil(max((c - a) / dx, (d - b) / dy) / 96))
+    u = np.arange(max(0, int((a - x0) / dx)), min(w, math.ceil((c - x0) / dx)), step)
+    v = np.arange(max(0, int((y1 - d) / dy)), min(h, math.ceil((y1 - b) / dy)), step)
+    u, v = np.meshgrid(u, v)
+    mask = sh.contains_xy(inner, x0 + (u + 0.5) * dx, y1 - (v + 0.5) * dy)
+    pixels = rgb[v[mask], u[mask]]
+    if len(pixels) < 64:
+        return None
+    lo, mid, hi = np.percentile(pixels, [25, 50, 75], axis=0)
+    if (hi - lo).max() > 42 or mid.max() < 45 or mid.min() >= 254:
+        return None
+    return mid.round().astype(int).tolist()
+
+
 def _roof_pattern(poly, rgb, bounds, frame):
     """Buscar una trama repetida en uno de los dos ejes de la huella.
 
@@ -204,6 +227,15 @@ def read(path, proj, area, houses=(), osm_fields=()):
             # Copia local, sin cambiar la ficha de edificio de otras capas.
             if not house.geom.intersects(area):
                 continue
+            tone = _roof_tone(house.geom.intersection(area), rgb, (x0, y0, x1, y1))
+            if tone:
+                year = ortho.get("year")
+                house.tags = dict(
+                    house.tags,
+                    _tone=tone,
+                    _tone_source=credit,
+                    _tone_year=year if type(year) is int and 1000 <= year <= 9999 else None,
+                )
             pattern = _roof_pattern(house.geom, rgb, (x0, y0, x1, y1), axes(house.geom, house.tags))
             if pattern and "row_direction" not in house.tags and "roof:direction" not in house.tags:
                 house.tags = dict(house.tags, _ortho=credit, row_direction=pattern[1])
@@ -276,7 +308,7 @@ def surface(kind):
     grain = rng.normal(0, 1, x.shape)
     clods = noise(128)
     patches = noise(8) * 0.62 + noise(32) * 0.38
-    if kind in ("film", "glass"):
+    if kind in ("film", "glass", "unknown"):
         glass = kind == "glass"
         # Paños, junta de goma y junquillo. Sin ruido de suelo en las superficies lisas.
         grid = np.minimum(abs(np.sin(x * (4 if glass else 2))), abs(np.sin(y * 2)))
@@ -284,12 +316,12 @@ def surface(kind):
         gasket = grid < 0.123
         pane = rng.uniform(0.89, 1.04, (4, 8))[np.arange(size)[:, None] // 128, np.arange(size)[None, :] // 64]
         wave = np.sin(x * 15 + 0.36 * np.sin(y * 4)) + np.sin(x * 35 + np.sin(y))
-        base = pane[..., None] * np.array([136, 180, 187] if glass else [227, 227, 213])
+        base = pane[..., None] * np.array([242, 244, 244])
         base += ((1.4 if glass else 3) * wave + patches * 2)[..., None]
         base[gasket] = [67, 78, 77]
         base[steel] = [176, 183, 180]
         bump = 118 + steel * 13 - gasket * 7 + wave * (0.65 if glass else 2.5)
-        rough = np.where(gasket, 144, (39 if glass else 107) + patches * 6)
+        rough = np.where(gasket, 144, (39 if glass else 107 if kind == "film" else 78) + patches * 6)
     else:
         ridge = np.cos(y * 4 + 0.08 * patches) if kind in ROWS else np.zeros_like(x)
         if kind == "soil":
@@ -430,9 +462,10 @@ def _plants(g, kind, frame, height, spacing, hf, budget):
     return rows
 
 
-def _vines(mesh, stakes, g, frame, spacing, height, hf, near, budget):
+def _canopy_rows(mesh, stakes, g, frame, spacing, height, hf, near, budget):
     """Espalderas continuas. La unidad del presupuesto es un tramo, no una planta."""
-    half = min(0.36, spacing * 0.22)
+    orchard = stakes is None
+    half = min(1.85, spacing * 0.39) if orchard else min(0.36, spacing * 0.22)
     inner = g.buffer(-half - 0.06)
     if inner.is_empty or not budget:
         return 0, 0.0
@@ -467,6 +500,8 @@ def _vines(mesh, stakes, g, frame, spacing, height, hf, near, budget):
         i = 4 * np.arange(parts)[:, None] + np.arange(3)
         idx = i[:, :, None] + np.array([0, 4, 5, 0, 5, 1])
         light = (0.92 + 0.08 * texture[:, None]) * [0.16, 0.76, 0.97, 0.16]
+        if orchard:
+            light *= 0.58
         mesh.add(
             np.dstack([xy, z]),
             np.tile(normal, (parts + 1, 1)),
@@ -474,6 +509,10 @@ def _vines(mesh, stakes, g, frame, spacing, height, hf, near, budget):
             np.stack([np.broadcast_to(u[:, None] / 3, z.shape), z / 2], axis=-1),
             light.reshape(-1, 1) * [0.84, 1.0, 0.73],
         )
+        used += parts
+        total += line.length
+        if orchard:
+            continue
         # Postes de las espalderas, en los extremos y a intervalos regulares.
         at = np.unique(np.r_[np.arange(0, parts, 3), parts])
         feet = centre[at]
@@ -492,8 +531,6 @@ def _vines(mesh, stakes, g, frame, spacing, height, hf, near, budget):
             None,
             (0.29, 0.19, 0.11),
         )
-        used += parts
-        total += line.length
     return used, round(total, 2)
 
 
@@ -527,7 +564,7 @@ def _furrows(mesh, g, frame, spacing, hf, tint, budget):
     return count
 
 
-def _house(mesh, posts, g, original, frame, hf, tags):
+def _house(mesh, posts, tint, g, original, frame, hf, tags):
     """Secciones de cubierta recortadas contra la huella. Los patios permanecen abiertos."""
     tunnel = tags.get("roof:shape") in ("round", "barrel") or "polytunnel" in (
         tags.get("building"),
@@ -567,7 +604,7 @@ def _house(mesh, posts, g, original, frame, hf, tags):
                 normal / np.linalg.norm(normal),
                 idx,
                 (uv - [a, b]) / [8, width],
-                (colour, colour, colour),
+                tuple(colour * tint),
             )
         # Lucernario inclinado en la cumbrera cuando consta ventilación de cubierta.
         if tags.get("roof:ventilation") == "yes" and not tunnel and j % 2 == 0 and rise:
@@ -652,7 +689,7 @@ def _house(mesh, posts, g, original, frame, hf, tags):
     }
 
 
-def build(nodes, material, fields, houses, features, exclude, area, hf, lat, date, visual, collision):
+def build(nodes, material, fields, houses, features, exclude, area, hf, lat, date, visual, collision, trunk_xy=()):
     obstacles = [g for g in exclude if g is not None and not g.is_empty]
     for f in features:
         if f.kind in ("building", "building_part") and not greenhouse(f):
@@ -675,6 +712,8 @@ def build(nodes, material, fields, houses, features, exclude, area, hf, lat, dat
     trellis = MeshBuilder()
     stakes = MeshBuilder()
     segments = budget * 2
+    trunks = sh.STRtree(sh.points(trunk_xy)) if len(trunk_xy) else None
+    orchard_segments = budget
     rails = [f.geom for f in features if f.kind == "rail"]
     focus = sh.union_all(rails) if rails else area.centroid
     near = focus.buffer(65 if visual != "ultra" else 120)
@@ -707,11 +746,18 @@ def build(nodes, material, fields, houses, features, exclude, area, hf, lat, dat
         }
         report.append(row)
         if kind == "greenhouse":
-            cover = (
-                "glass" if t.get("building:material", t.get("material", t.get("roof:material"))) == "glass" else "film"
+            raw = t.get("roof:material", t.get("building:material", t.get("material")))
+            cover = {"glass": "glass", "plastic": "film", "polyethylene": "film", "plastic_film": "film"}.get(
+                raw, "unknown"
             )
-            row.update(_house(meshes[cover], meshes["posts"], g, f.geom, frame, hf, t))
-            row["cover_style"] = cover
+            tint = np.array(
+                {"glass": [0.38, 0.60, 0.65], "film": [0.90, 0.90, 0.80], "unknown": [0.62, 0.65, 0.64]}[cover]
+            )
+            if "_tone" in t:
+                tint = np.clip((np.asarray(t["_tone"]) / 242) ** 2.2, 0.05, 1)
+                row.update(roof_rgb=t["_tone"], ortho=t["_tone_source"], ortho_year=t["_tone_year"])
+            row.update(_house(meshes[cover], meshes["posts"], tint, g, f.geom, frame, hf, t))
+            row.update(cover_style=cover, screen="unknown", roof_tone="observed" if "_tone" in t else "default")
             if "_ortho" in t:
                 row.update(ortho=t["_ortho"], orientation="ortho_estimate")
             continue
@@ -743,12 +789,39 @@ def build(nodes, material, fields, houses, features, exclude, area, hf, lat, dat
             row.update(instances=0, spacing_m=spacing, canopy="unconfirmed")
         elif kind == "vineyard":
             height = _dimension(t, "crop_height", height, 0.1, 12)
-            count, length = _vines(trellis, stakes, g, frame, spacing, height, hf, near, segments)
+            count, length = _canopy_rows(trellis, stakes, g, frame, spacing, height, hf, near, segments)
             segments -= count
             row.update(row_segments=count, row_length_m=length, spacing_m=spacing)
         elif kind in ("orchard", "rows"):
             height = _dimension(t, "crop_height", height, 0.1, 12)
-            rows = _plants(g, kind, frame, height, spacing, hf, budget)
+            # El árbol registrado tiene prioridad. Solo recortamos copas, no el suelo.
+            if kind == "orchard" and trunks is not None:
+                hits = trunks.query(g, predicate="intersects")
+                if len(hits):
+                    g = g.difference(sh.union_all(sh.buffer(trunks.geometries[hits], 1.0)))
+                    row["reserved_trunks"] = len(hits)
+            detail_area = g
+            if kind == "orchard" and orchard_segments:
+                cell = spacing * min(1.85, spacing * 0.39) * 2.35
+                if g.area > budget * cell:
+                    # Evitar una costura curva en mitad de una hilera al cambiar de LOD.
+                    core = g.intersection(near)
+                    detail_area = core
+                    if not core.is_empty:
+                        across = sh.get_coordinates(core) @ frame[:, 1]
+                        b, d = across.min(), across.max()
+                        along = sh.get_coordinates(g) @ frame[:, 0]
+                        a, c = along.min() - 1, along.max() + 1
+                        band = g.intersection(sh.Polygon(np.array([[a, b], [c, b], [c, d], [a, d]]) @ frame.T))
+                        if band.area <= budget * cell:
+                            detail_area = band
+                    if detail_area.area > budget * cell:
+                        detail_area = sh.Polygon()
+                    far = g.difference(detail_area)
+                    count, length = _canopy_rows(trellis, None, far, frame, spacing, height, hf, near, orchard_segments)
+                    orchard_segments -= count
+                    row.update(row_segments=count, row_length_m=length)
+            rows = _plants(detail_area, kind, frame, height, spacing, hf, budget)
             if rows:
                 detail = sh.contains_xy(near, *np.asarray(rows)[:, :2].T)
                 for item, close in zip(rows, detail):
@@ -763,8 +836,8 @@ def build(nodes, material, fields, houses, features, exclude, area, hf, lat, dat
     for kind, mesh in meshes.items():
         if mesh.empty:
             continue
-        if kind in ("film", "glass"):
-            alpha = 0.57 if kind == "glass" else 0.86
+        if kind in ("film", "glass", "unknown"):
+            alpha = 0.63 if kind == "glass" else 0.86 if kind == "film" else 0.76
             covers.append(
                 (
                     mesh,

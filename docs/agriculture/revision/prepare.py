@@ -7,7 +7,8 @@ from pathlib import Path
 
 qa = Path(__file__).resolve().parent
 code = sys.argv[1]
-case = json.loads((qa / "metrics.json").read_text())[code]
+config = qa / "verification/cases.json" if "--verification" in sys.argv else qa / "metrics.json"
+case = json.loads(config.read_text())[code]
 if "url" in case:
     subprocess.run(["curl", "--retry", "2", "-fsSL", case["url"], "-o", code + ".jpg"], check=True)
     data = {

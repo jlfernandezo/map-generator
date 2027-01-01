@@ -3096,19 +3096,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             nodes.append(Node("BuildingOccluders-occonly", [(blockers, material("Occluders", roughness=1.0))]))
             stats["occluders"] = blockers.triangle_count
 
-    # ---- parcelas e invernaderos, una vez conocidas las superficies de transporte
-    fields = [f for f in features if f.kind == "ground" and agriculture.classify(f.tags)] if opts.ground == "tiled" else []
-    if opts.ground == "tiled" and opts.agriculture:
-        fields = [Feature(f.kind, f.geom, f.tags, f.osm_id) for f in fields]
-        fields += agriculture.read(opts.agriculture, proj, own_area, houses, fields)
-    if fields or (houses and opts.buildings):
-        exclude = [*footprints, open_water, water_geom, airfield_geom, track_strip, raised_strip]
-        if streets:
-            exclude.extend([streets.carriage, streets.paths, streets.decks, streets.sidewalks, streets._raised])
-        stats["agriculture"] = agriculture.build(
-            nodes, material, fields, houses if opts.buildings else [], features, exclude, own_area, bed,
-            opts.lat, opts.date, opts.visual, opts.collision)
-
+    agriculture_date = opts.date  # antes de la fecha de referencia del arbolado
     # ---- árboles
     tree_points = []
     trunk_xy = np.zeros((0, 2))  # dónde quedó cada árbol: al pie crece pasto que la cortadora no alcanza
@@ -3309,6 +3297,19 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                             nodes.append(Node("TreePitGrates" if with_grate else "TreePits", prims,
                                               np.column_stack([pit_xy[members], seat[:, 0], pit_yaw[members], pit_size[members], np.ones(len(members)), seat[:, 1:]])))
                         stats["tree_pits"] = placed_pits
+
+    # ---- parcelas e invernaderos, una vez conocidas las superficies de transporte
+    fields = [f for f in features if f.kind == "ground" and agriculture.classify(f.tags)] if opts.ground == "tiled" else []
+    if opts.ground == "tiled" and opts.agriculture:
+        fields = [Feature(f.kind, f.geom, f.tags, f.osm_id) for f in fields]
+        fields += agriculture.read(opts.agriculture, proj, own_area, houses, fields)
+    if fields or (houses and opts.buildings):
+        exclude = [*footprints, open_water, water_geom, airfield_geom, track_strip, raised_strip]
+        if streets:
+            exclude.extend([streets.carriage, streets.paths, streets.decks, streets.sidewalks, streets._raised])
+        stats["agriculture"] = agriculture.build(
+            nodes, material, fields, houses if opts.buildings else [], features, exclude, own_area, bed,
+            opts.lat, agriculture_date, opts.visual, opts.collision, trunk_xy)
 
     # ---- suelo vivo: senderos de tierra, atajos marcados por el uso, maleza y basura en sitios eriazos (ver mapgen.soil)
     if soil_on and opts.ground == "tiled":
