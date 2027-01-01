@@ -27,6 +27,7 @@ import shapely
 from shapely.geometry import LineString, MultiPoint, Point, Polygon, box
 from shapely.ops import nearest_points, substring, unary_union
 
+from . import casas
 from .gltf import MeshBuilder
 from .layers import drape, polygons_of, robust_union
 from .osm import Feature, parse_length
@@ -339,6 +340,7 @@ def plan(records: list[dict], features: list[Feature], rules: dict, area, *, lat
         found = voronoi_cells([polys[g] for g in near], [local[g] for g in mine], extent)
         cells.update({near[n]: c for n, c in found.items()})
 
+    gate_target = casas.gate_target(features)
     lots: list[Lot] = []
     for index, osm_id, tags in houses:
         house = polys[index]
@@ -422,8 +424,7 @@ def plan(records: list[dict], features: list[Feature], rules: dict, area, *, lat
                 if span is not None:
                     gates.append((span, "car"))
                     front = _cut(front, span, 0.0)
-            centre = house.centroid
-            span = _gate_on(front, centre, 1.0)
+            span = _gate_on(front, gate_target(house, front), 1.0)
             if span is not None:
                 gates.append((span, "walk"))
                 front = _cut(front, span, 0.0)

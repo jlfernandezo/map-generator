@@ -1,0 +1,59 @@
+"""Comparación reproducible con pequeños recortes de OSM. Ejecutar desde la raíz."""
+import json
+from pathlib import Path
+import subprocess
+import sys
+
+import requests
+
+from mapgen.fetch import Fetcher
+from mapgen.geo import Projection
+from mapgen.osm import QUERY
+
+# Nombre, centro de descarga, centro de la vista (latitud, longitud).
+CASES = [
+    ("nunoa", -33.45, -70.59, -33.4491, -70.5904),
+    ("anfield", 53.427, -2.957, 53.426, -2.9568),
+    ("sydney", -33.888, 151.215, -33.88705, 151.21325),
+]
+RADIUS = 55
+
+
+def prepare(folder, name, y, x, lat, lon):
+    # © OpenStreetMap contributors, ODbL. No se conservan usuarios ni direcciones.
+    path = folder / (name + ".json")
+    if not path.exists():
+        bbox = f"{x-.003:.5f},{y-.002:.5f},{x+.003:.5f},{y+.002:.5f}"
+        response = requests.get("https://api.openstreetmap.org/api/0.6/map.json",
+                                params={"bbox": bbox}, timeout=60, headers={"User-Agent": "mapgen/casas-example"})
+        response.raise_for_status()
+        elements = response.json()["elements"]
+        nodes = {f["id"]: {k: f[k] for k in ("lat", "lon")} for f in elements if f["type"] == "node"}
+        ways = []
+        for f in elements:
+            tags = {k: v for k, v in f.get("tags", {}).items()
+                    if k.startswith(("building", "roof:", "barrier", "highway", "service", "footway", "height"))}
+            if f["type"] == "way" and any(k in tags for k in ("building", "highway", "barrier")):
+                ways.append(dict(type="way", id=f["id"], tags=tags, geometry=[nodes[i] for i in f["nodes"]]))
+        path.write_text(json.dumps({"elements": ways}))
+    proj = Projection(lat, lon)
+    s, w = proj.to_geo(-RADIUS, -RADIUS)
+    n, e = proj.to_geo(RADIUS, RADIUS)
+    query = QUERY.format(s=f"{s:.6f}", w=f"{w:.6f}", n=f"{n:.6f}", e=f"{e:.6f}",
+                         lat=f"{(s+n)/2:.6f}", lon=f"{(w+e)/2:.6f}")
+    # Caché exclusiva del ensayo para no contaminar consultas de mapas completos.
+    cache = folder / "cache"
+    Fetcher(cache)._write_cache("overpass:" + query, path.read_bytes())
+    return cache
+
+
+if __name__ == "__main__":
+    root = Path(sys.argv[1]).resolve()
+    root.mkdir(parents=True, exist_ok=True)
+    for case in CASES:
+        name, _, _, lat, lon = case
+        cache = prepare(root, *case)
+        subprocess.run([sys.executable, "-m", "mapgen", "generate", str(lat), str(lon), "-r", str(RADIUS),
+                        "--offline", "--cache-dir", str(cache), "--flat", "--no-photos", "--no-download-textures",
+                        "--no-ml-buildings", "--no-landmarks", "--no-furniture", "--no-trees", "--no-urban-details",
+                        "--texture-size", "256", "-o", str(root / sys.argv[2] / (name + ".glb"))], check=True)
