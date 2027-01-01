@@ -24,6 +24,8 @@ SHAPES = {
     "Lamps": "pole",
     "TrafficLights": "pole",
     "Benches": "box",
+    "Hydrant": "box",
+    "Planter": "box",
     "WasteBins": "box",
     "PostBoxes": "box",
     "DrinkingFountains": "box",

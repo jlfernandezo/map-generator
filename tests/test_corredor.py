@@ -301,3 +301,38 @@ def test_restart_forgets_the_previous_run(tmp_path, monkeypatch):
     with pytest.raises(RuntimeError):
         corridor.generate_corridor(opts, [LINE], width=60, chunk=300, restart=True)
     assert not list(folder.glob("parte_*")) and not list((folder / "_estado").glob("*"))
+
+
+def test_reanchor_only_shifts_primary_water_coordinates():
+    pos = np.array([[0., 0., 0.], [2., 0., 0.], [0., 2., 0.]], dtype=np.float32)
+    uv = np.column_stack((pos[:, :2] / 2, [[0., 1.], [.5, .25], [1., 0.]])).astype(np.float32)
+    original = uv.copy()
+    moved = corridor._reanchor_uv(pos, uv, (3., -5.))
+    np.testing.assert_array_equal(moved[:, :2], original[:, :2] + [.5, -.5])
+    np.testing.assert_array_equal(moved[:, 2:], original[:, 2:])
+    np.testing.assert_array_equal(uv, original)
+
+
+@pytest.mark.parametrize("edge", [1, 3])
+def test_clip_preserves_secondary_coordinates_and_tangent_sign(edge):
+    mesh = MeshBuilder()
+    pos = np.array([[0., 0., 0.], [2., 0., 0.], [0., 2., 0.]])
+    mesh.add(pos, [0., 0., 1.], [0, 1, 2], pos[:, :2] / 2,
+             attributes={"TEXCOORD_1": pos[:, :2] / 4, "TANGENT": [[1., 0., 0., -1.]] * 3})
+    clipped = corridor.clip_mesh(mesh, box(-1, -1, edge, 3))
+    points = clipped.arrays()[0]
+    assert len(points) >= 3 and points[:, 0].max() <= edge
+    np.testing.assert_allclose(clipped.attributes()["TEXCOORD_1"], points[:, :2] / 4)
+    np.testing.assert_allclose(clipped.attributes()["TANGENT"], [[1., 0., 0., -1.]] * len(points))
+
+
+def test_reanchor_large_water_section_matches_two_channel_mapping():
+    pos = np.zeros((84322, 3), dtype=np.float32)
+    pos[:, 0] = np.arange(len(pos)) % 50
+    uv = np.column_stack((pos[:, :2] / 4, pos[:, :2] / 64))
+    original = uv.copy()
+    moved = corridor._reanchor_uv(pos, uv, (6, -3))
+    np.testing.assert_array_equal(moved[:, :2], original[:, :2] + [.5, -.75])
+    np.testing.assert_array_equal(moved[:, 2:], original[:, 2:])
+    np.testing.assert_array_equal(uv, original)
+    np.testing.assert_array_equal(corridor._reanchor_uv(pos, uv[:, :2], (6, -3)), moved[:, :2])

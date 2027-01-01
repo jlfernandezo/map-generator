@@ -55,7 +55,7 @@ def test_vertical_pitch_and_onset_from_independent_profiles():
     assert mall_views.rhythm_start({0: [(z, np.tile(tone[:, None], (1, 3)))]}, 3) is None
 
 
-def test_panoramax_uses_full_sphere_and_keeps_rectilinear_thumbnails():
+def test_panoramax_prefers_sd_for_both_projections():
     from mapgen.geo import Projection
     import json
 
@@ -63,12 +63,12 @@ def test_panoramax_uses_full_sphere_and_keeps_rectilinear_thumbnails():
         def get(self, url):
             return json.dumps({"features": [
                 {"id": fov, "geometry": {"coordinates": [0, 0]},
-                 "properties": {"view:azimuth": 23, "pers:interior_orientation": {"field_of_view": fov}},
+                 "properties": {"license": "CC-BY-4.0", "view:azimuth": 23, "pers:interior_orientation": {"field_of_view": fov}},
                  "assets": {"thumb": {"href": "preview"}, "sd": {"href": "sphere"}}}
                 for fov in (360, 70)]})
 
     result = photos.search_panoramax(Catalog(), Projection(0, 0), -1, -1, 1, 1)
-    assert [p.image_url for p in result] == ["sphere", "preview"]
+    assert [p.image_url for p in result] == ["sphere", "sphere"]
 
 
 def test_sustained_shadow_break_needs_three_cameras_and_clear_wall():

@@ -6,7 +6,7 @@ import heapq
 
 import numpy as np
 
-from .gltf import MeshBuilder, Node, weld
+from .gltf import MeshBuilder, Node, weld_attributes
 
 MIN_RATIO = 0.25  # nunca se quita más que esto: bajo ese punto un árbol deja de parecer árbol
 MAX_TRIANGLES = 40000  # los modelos más pesados no se simplifican (el método es exacto pero lento)
@@ -19,7 +19,7 @@ def thin_out(mesh: MeshBuilder, ratio: float) -> MeshBuilder | None:
     repartidas parejo, y las láminas que quedan se agrandan para tapar el hueco de las que salen. La pieza más
     grande (el tronco) no se toca. Devuelve ``None`` si la malla no es de ese tipo.
     """
-    pos, nrm, uv, col, idx = weld(*mesh.arrays())
+    pos, nrm, uv, col, idx, extra = weld_attributes(*mesh.arrays(), mesh.attributes())
     tris = idx.reshape(-1, 3)
     parent = np.arange(len(pos))
 
@@ -56,7 +56,7 @@ def thin_out(mesh: MeshBuilder, ratio: float) -> MeshBuilder | None:
         if k not in keep_whole and len(used) <= 8:  # una lámina: crece en torno a su centro
             centre = points.mean(axis=0)
             points = centre + (points - centre) * grow
-        out.add(points, nrm[used], inverse.reshape(-1), uv[used], col[used])
+        out.add(points, nrm[used], inverse.reshape(-1), uv[used], col[used], {name: v[used] for name, v in extra.items()})
     return out
 
 
@@ -72,7 +72,7 @@ def simplify(mesh: MeshBuilder, ratio: float) -> MeshBuilder:
     thinned = thin_out(mesh, ratio)
     if thinned is not None:
         return thinned
-    pos, nrm, uv, col, idx = weld(*mesh.arrays())
+    pos, nrm, uv, col, idx, extra = weld_attributes(*mesh.arrays(), mesh.attributes())
     points = pos.astype(np.float64)
     tris = [tuple(int(v) for v in t) for t in idx.reshape(-1, 3)]
     target = max(4, int(round(len(tris) * ratio)))
@@ -169,7 +169,7 @@ def simplify(mesh: MeshBuilder, ratio: float) -> MeshBuilder:
     out = MeshBuilder()
     kept = np.array([tri for tri, ok in zip(tris, alive) if ok], dtype=np.int64)
     used, local = np.unique(kept, return_inverse=True)
-    out.add(pos[used], nrm[used], local.reshape(-1), uv[used], col[used])
+    out.add(pos[used], nrm[used], local.reshape(-1), uv[used], col[used], {name: v[used] for name, v in extra.items()})
     return out
 
 

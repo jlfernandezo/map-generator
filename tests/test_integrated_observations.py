@@ -43,3 +43,19 @@ def test_offline_query_is_byte_identical_to_main_before_new_selectors():
 
     expected = "1dfb505a5d2196b53e5c9c459ca8edc98306e23a4d6a52fd1b7550463ef76bd7"
     assert sha256(osm._legacy_query(osm.QUERY).encode()).hexdigest() == expected
+
+
+def test_offline_cache_with_independent_airport_and_prop_selectors(tmp_path):
+    from mapgen import osm
+    from mapgen.fetch import Fetcher
+
+    without_props = osm.QUERY.replace(osm.PROP_SELECTORS, "")
+    versions = (osm.QUERY, without_props, osm.QUERY.replace(osm.AIR_SELECTORS, ""),
+                without_props.replace(osm.AIR_SELECTORS, ""), osm._legacy_query(osm.QUERY))
+    assert len(set(versions)) == 5
+    for index, query in enumerate(versions):
+        fetcher = Fetcher(tmp_path / str(index), offline=True)
+        key = query.format(s="0.000000", w="0.000000", n="0.000000", e="0.000000", lat="0.000000", lon="0.000000")
+        fetcher._write_cache("overpass:" + key, b'{"elements":[]}')
+        assert osm.fetch_osm(fetcher, 0., 0., 0., 0.) == {"elements": []}
+        assert fetcher.stats["from_cache"] == 1 and fetcher.stats["downloaded"] == 0

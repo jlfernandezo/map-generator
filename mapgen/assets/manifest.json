@@ -1,0 +1,350 @@
+{
+  "version": 2,
+  "license_url": "https://polyhaven.com/license",
+  "models": {
+    "bench": {
+      "source": "https://polyhaven.com/a/modular_street_seating",
+      "author": "Stuart Attenborrow",
+      "license": "CC0-1.0",
+      "sha256": "7d0f9a22af8e428a262df826c074a6380849cfadfd660532ad8d0b0b6b23fad0",
+      "unit": "m",
+      "scale": 1,
+      "pivot": "base_center",
+      "bounds": [
+        [
+          -0.8500000238418579,
+          0,
+          -0.3356357216835022
+        ],
+        [
+          0.8500000238418579,
+          0.8651275634765625,
+          0.3356357216835022
+        ]
+      ],
+      "lod": {
+        "sha256": "ca1dcc1a110d4643ee954c6cd2d2aeee516801174085f3577f54458d95c8cfaf",
+        "triangles": 156,
+        "texture": 64,
+        "method": "silhouette"
+      },
+      "triangles": 1344,
+      "uv": "TEXCOORD_0",
+      "materials": 1,
+      "animations": [],
+      "occlusion": "neutral"
+    },
+    "waste_bin": {
+      "source": "https://polyhaven.com/a/metal_trash_can",
+      "author": "GurJas Studios",
+      "license": "CC0-1.0",
+      "sha256": "63f82f623ba7f4a0eeaa37b9a5ca9fedaaeccdd11ddc9b56c1925c7b0676ce1a",
+      "unit": "m",
+      "scale": 1,
+      "pivot": "base_center",
+      "bounds": [
+        [
+          -0.3232691287994385,
+          0,
+          -0.2768687903881073
+        ],
+        [
+          0.3232691287994385,
+          0.9061605334281921,
+          0.2768687903881073
+        ]
+      ],
+      "lod": {
+        "sha256": "80ab9c51514255f1d6c45e0a521679b06c647c31e92bcde4aab2b04cf79aba23",
+        "triangles": 156,
+        "texture": 64,
+        "method": "silhouette"
+      },
+      "triangles": 850,
+      "uv": "TEXCOORD_0",
+      "materials": 1,
+      "animations": [],
+      "occlusion": "neutral"
+    },
+    "lamp_heritage": {
+      "source": "https://polyhaven.com/a/street_lamp_01",
+      "author": "Josh Dean",
+      "license": "CC0-1.0",
+      "sha256": "be6ab41372ee5b0ea3f4c9b311a160b9566d6c83ba418f01069f062bb0f51ecc",
+      "unit": "m",
+      "scale": 1,
+      "pivot": "base_center",
+      "bounds": [
+        [
+          -0.35406428575515747,
+          0,
+          -0.19193099439144135
+        ],
+        [
+          0.35406428575515747,
+          3.8692898750305176,
+          0.19193099439144135
+        ]
+      ],
+      "lod": {
+        "sha256": "39891e8ec414c5ed3e427c49eb61bd7b48b791197be9059644764484e34b7c54",
+        "triangles": 138,
+        "texture": 64,
+        "method": "silhouette"
+      },
+      "triangles": 1800,
+      "uv": "TEXCOORD_0",
+      "materials": 1,
+      "animations": []
+    },
+    "shrub": {
+      "source": "https://polyhaven.com/a/shrub_01",
+      "author": "Rico Cilliers",
+      "license": "CC0-1.0",
+      "sha256": "a96f9e87952a0738f5fadf2e86cb91f5e6b7b464dd91917c467f4185d9216af2",
+      "unit": "m",
+      "scale": 1,
+      "pivot": "base_center",
+      "bounds": [
+        [
+          -0.11548545956611633,
+          0,
+          -0.10295531153678894
+        ],
+        [
+          0.11548545956611633,
+          0.37202000617980957,
+          0.10295531153678894
+        ]
+      ],
+      "lod": {
+        "sha256": "365d72af41ef539cd05f637c50737d120193f50e07eb8d20d6d1a78a015f1104",
+        "triangles": 4,
+        "texture": 64,
+        "method": "crossed_cards"
+      },
+      "triangles": 1749,
+      "uv": "TEXCOORD_0",
+      "materials": 1,
+      "animations": []
+    },
+    "bench_simple": {
+      "source": "https://polyhaven.com/a/modular_street_seating",
+      "author": "Stuart Attenborrow",
+      "license": "CC0-1.0",
+      "sha256": "0463d2c97c491a36c800393a3a2574225b5fb6f5595621797aefbaa69c4ee13c",
+      "unit": "m",
+      "scale": 1,
+      "pivot": "base_center",
+      "bounds": [
+        [
+          -0.8500000238418579,
+          0,
+          -0.3020428419113159
+        ],
+        [
+          0.8500000238418579,
+          0.45000001788139343,
+          0.3020428419113159
+        ]
+      ],
+      "lod": {
+        "sha256": "b1fce8c93a02ef778e29ffdb0426cabf0a2410eaae032a78cc0c7f2e2648ba62",
+        "triangles": 84,
+        "texture": 64,
+        "method": "silhouette"
+      },
+      "triangles": 956,
+      "uv": "TEXCOORD_0",
+      "materials": 1,
+      "animations": [],
+      "occlusion": "neutral"
+    },
+    "hydrant": {
+      "source": "https://polyhaven.com/a/fire_hydrant",
+      "author": "Gon\u00e7alo Fel\u00edcio",
+      "license": "CC0-1.0",
+      "sha256": "a6023a72011481281067eb77a77214f8ebda08962daf731ebbd292f01ebe2cdd",
+      "unit": "m",
+      "scale": 1,
+      "pivot": "base_center",
+      "bounds": [
+        [
+          -0.13886651396751404,
+          0,
+          -0.15864455699920654
+        ],
+        [
+          0.13886651396751404,
+          0.8003846406936646,
+          0.15864455699920654
+        ]
+      ],
+      "lod": {
+        "sha256": "e0104f17ff2baf70a911d729f0c0bde9e75b52a31d53d5a998067f8c91af2250",
+        "triangles": 152,
+        "texture": 64,
+        "method": "silhouette"
+      },
+      "triangles": 1250,
+      "uv": "TEXCOORD_0",
+      "materials": 1,
+      "animations": []
+    },
+    "hydrant_aged": {
+      "source": "https://polyhaven.com/a/fire_hydrant",
+      "author": "Gon\u00e7alo Fel\u00edcio",
+      "license": "CC0-1.0",
+      "sha256": "0a55077a3addf185860dd2ab8f57aea825cd895e8aac58053b36a86007d1ada5",
+      "unit": "m",
+      "scale": 1,
+      "pivot": "base_center",
+      "bounds": [
+        [
+          -0.13886651396751404,
+          0,
+          -0.15864455699920654
+        ],
+        [
+          0.13886651396751404,
+          0.8003846406936646,
+          0.15864455699920654
+        ]
+      ],
+      "lod": {
+        "sha256": "689466011920350a62e6cf61ea120b635f9f28c3aeeae6f9baca9df7856b6994",
+        "triangles": 152,
+        "texture": 64,
+        "method": "silhouette"
+      },
+      "triangles": 1250,
+      "uv": "TEXCOORD_0",
+      "materials": 1,
+      "animations": []
+    },
+    "planter": {
+      "source": "https://polyhaven.com/a/planter_box_01",
+      "author": "James Ray Cock",
+      "license": "CC0-1.0",
+      "sha256": "ca4f4cfb05ee442dc12d7cc1efd13f936c04a11970b7d1f18147a11ac771a334",
+      "unit": "m",
+      "scale": 1,
+      "pivot": "base_center",
+      "bounds": [
+        [
+          -0.45954573154449463,
+          0.0,
+          -0.2100045382976532
+        ],
+        [
+          0.45954573154449463,
+          0.4321867823600769,
+          0.2100045382976532
+        ]
+      ],
+      "lod": {
+        "sha256": "903d2e9686a2469135811e25d1ebd23f6d8cc2a3e08fecedb4dc147f1ffe6761",
+        "triangles": 108,
+        "texture": 64,
+        "method": "silhouette"
+      },
+      "triangles": 660,
+      "uv": "TEXCOORD_0",
+      "materials": 1,
+      "animations": []
+    },
+    "planter_long": {
+      "source": "https://polyhaven.com/a/planter_box_02",
+      "author": "James Ray Cock",
+      "license": "CC0-1.0",
+      "sha256": "2ac26cfe19bff388199e4caf6d2e88c09ec610ecd9f92417ed5397efed23385e",
+      "unit": "m",
+      "scale": 1,
+      "pivot": "base_center",
+      "bounds": [
+        [
+          -0.6258875727653503,
+          0.0,
+          -0.2340749055147171
+        ],
+        [
+          0.6258875727653503,
+          0.4554274380207062,
+          0.2340749055147171
+        ]
+      ],
+      "lod": {
+        "sha256": "82a8173b2e86b788c02dd974e4f52023082fc43b61dc20a560f4bdfcba8c0302",
+        "triangles": 108,
+        "texture": 64,
+        "method": "silhouette"
+      },
+      "triangles": 689,
+      "uv": "TEXCOORD_0",
+      "materials": 1,
+      "animations": []
+    },
+    "shrub_2": {
+      "source": "https://polyhaven.com/a/shrub_02",
+      "author": "Rico Cilliers",
+      "license": "CC0-1.0",
+      "sha256": "dffaa43f155bedf7a66ab9a57dc4ba40e3d84bf6453b0cce5291e496d2964f16",
+      "unit": "m",
+      "scale": 1,
+      "pivot": "base_center",
+      "bounds": [
+        [
+          -0.652745246887207,
+          0,
+          -0.8131555318832397
+        ],
+        [
+          0.652745246887207,
+          1.6879268884658813,
+          0.8131555318832397
+        ]
+      ],
+      "lod": {
+        "sha256": "0ce797fd76e803aa5b7f14f6dc43fa45e31a86b31132b608f5314988947f9bd6",
+        "triangles": 4,
+        "texture": 64,
+        "method": "crossed_cards"
+      },
+      "triangles": 1300,
+      "uv": "TEXCOORD_0",
+      "materials": 1,
+      "animations": []
+    },
+    "shrub_3": {
+      "source": "https://polyhaven.com/a/shrub_03",
+      "author": "Rico Cilliers",
+      "license": "CC0-1.0",
+      "sha256": "9b3299f1931f5367fdc69a98da3fd0f526e734183cef845fc00dfa999b6ed7f0",
+      "unit": "m",
+      "scale": 1,
+      "pivot": "base_center",
+      "bounds": [
+        [
+          -0.10031192004680634,
+          0,
+          -0.07559540867805481
+        ],
+        [
+          0.10031192004680634,
+          0.4027821123600006,
+          0.07559540867805481
+        ]
+      ],
+      "lod": {
+        "sha256": "6c9b9c6fc93d9ead0c726f4941b4384975a24e9747e38eb97f1faafd8a95c135",
+        "triangles": 4,
+        "texture": 64,
+        "method": "crossed_cards"
+      },
+      "triangles": 1100,
+      "uv": "TEXCOORD_0",
+      "materials": 1,
+      "animations": []
+    }
+  }
+}

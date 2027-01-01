@@ -1,0 +1,132 @@
+{
+  "url": "https://api.3dbag.nl/collections/pand/items?bbox=121600,487250,121650,487300&limit=30",
+  "bytes": 207091,
+  "attribution": "3DBAG \u00a9 3D geoinformation research group and 3DGI",
+  "license": "https://creativecommons.org/licenses/by/4.0/",
+  "change": "Roof median minus ground",
+  "buildings": [
+    {
+      "id": "NL.IMBAG.Pand.0363100012165373",
+      "support": "ahn4",
+      "median_roof_above_ground_m": 11.22
+    },
+    {
+      "id": "NL.IMBAG.Pand.0363100012165375",
+      "support": "ahn5",
+      "median_roof_above_ground_m": 11.28
+    },
+    {
+      "id": "NL.IMBAG.Pand.0363100012171207",
+      "support": "ahn4",
+      "median_roof_above_ground_m": 14.47
+    },
+    {
+      "id": "NL.IMBAG.Pand.0363100012171242",
+      "support": "ahn4",
+      "median_roof_above_ground_m": 13.2
+    },
+    {
+      "id": "NL.IMBAG.Pand.0363100012171243",
+      "support": "ahn5",
+      "median_roof_above_ground_m": 9.62
+    },
+    {
+      "id": "NL.IMBAG.Pand.0363100012171244",
+      "support": "ahn5",
+      "median_roof_above_ground_m": 8.31
+    },
+    {
+      "id": "NL.IMBAG.Pand.0363100012171245",
+      "support": "ahn5",
+      "median_roof_above_ground_m": 15.95
+    },
+    {
+      "id": "NL.IMBAG.Pand.0363100012171246",
+      "support": "no_verified_height"
+    },
+    {
+      "id": "NL.IMBAG.Pand.0363100012171247",
+      "support": "ahn5",
+      "median_roof_above_ground_m": 18.73
+    },
+    {
+      "id": "NL.IMBAG.Pand.0363100012171789",
+      "support": "ahn5",
+      "median_roof_above_ground_m": 18.44
+    },
+    {
+      "id": "NL.IMBAG.Pand.0363100012171790",
+      "support": "ahn5",
+      "median_roof_above_ground_m": 9.91
+    },
+    {
+      "id": "NL.IMBAG.Pand.0363100012171792",
+      "support": "ahn5",
+      "median_roof_above_ground_m": 14.27
+    },
+    {
+      "id": "NL.IMBAG.Pand.0363100012178842",
+      "support": "ahn5",
+      "median_roof_above_ground_m": 10.09
+    },
+    {
+      "id": "NL.IMBAG.Pand.0363100012178843",
+      "support": "ahn5",
+      "median_roof_above_ground_m": 11.7
+    },
+    {
+      "id": "NL.IMBAG.Pand.0363100012178910",
+      "support": "ahn5",
+      "median_roof_above_ground_m": 11.51
+    },
+    {
+      "id": "NL.IMBAG.Pand.0363100012178915",
+      "support": "ahn4",
+      "median_roof_above_ground_m": 14.76
+    },
+    {
+      "id": "NL.IMBAG.Pand.0363100012178916",
+      "support": "ahn4",
+      "median_roof_above_ground_m": 17.73
+    },
+    {
+      "id": "NL.IMBAG.Pand.0363100012178917",
+      "support": "ahn4",
+      "median_roof_above_ground_m": 16.88
+    },
+    {
+      "id": "NL.IMBAG.Pand.0363100012178920",
+      "support": "ahn4",
+      "median_roof_above_ground_m": 13.86
+    },
+    {
+      "id": "NL.IMBAG.Pand.0363100012178921",
+      "support": "ahn4",
+      "median_roof_above_ground_m": 15.04
+    },
+    {
+      "id": "NL.IMBAG.Pand.0363100012178923",
+      "support": "ahn4",
+      "median_roof_above_ground_m": 15.31
+    },
+    {
+      "id": "NL.IMBAG.Pand.0363100012178927",
+      "support": "ahn5",
+      "median_roof_above_ground_m": 11.92
+    },
+    {
+      "id": "NL.IMBAG.Pand.0363100012178928",
+      "support": "ahn4",
+      "median_roof_above_ground_m": 13.24
+    },
+    {
+      "id": "NL.IMBAG.Pand.0363100012178929",
+      "support": "ahn5",
+      "median_roof_above_ground_m": 13.53
+    },
+    {
+      "id": "NL.IMBAG.Pand.0363100012178930",
+      "support": "no_verified_height"
+    }
+  ]
+}

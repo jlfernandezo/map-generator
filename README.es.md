@@ -220,7 +220,7 @@ en el punto. Opciones más usadas:
 
 | Opción | Para qué | Por omisión |
 |---|---|---|
-| `--visual` | Detalle de vehículos, agua y puertos (`low`, `medium`, `high`, `ultra`) | Medio en la web y Godot. La CLI conserva las reglas si se omite |
+| `--visual` | Detalle de vehículos, agua, puertos y mobiliario (`low`, `medium`, `high`, `ultra`) | Medio en la web y Godot. La CLI conserva las reglas si se omite |
 | `--radius` | Radio en metros (20 a 5000) | 300 |
 | `--resolution` | Metros por píxel de la textura del suelo | 0.3 |
 | `--no-facade-details` | Fachadas planas, sin relieve, planta baja propia, cornisas ni balcones (archivos más livianos) | con detalle |
@@ -998,6 +998,10 @@ azul). Los nombres son: `grass`, `forest`, `scrub`, `farmland`, `dirt`, `sand`, 
 `paved`, `concrete`, `snow`, `asphalt`, `sidewalk`, `roof_tiles`, `roof_slate`, `roof_metal`,
 `roof_flat`, `container_steel` (contenedores) y `ship_paint` (barcos y grúas). Un archivo `sizes.json` (`{"grass": 3.0}`) indica cuántos metros cubre cada una.
 
+Usa normales OpenGL (+Y). En lugar de `nombre_orm` puedes dar `nombre_ao`, `nombre_roughness`
+y `nombre_metallic` en escala de grises. El ORM tiene prioridad. Los suelos y techos repetibles
+completan los mapas que faltan. Ver [cobertura, excepciones y prueba en Godot](docs/pbr/README.md).
+
 `--ground catalog` vuelve a la versión anterior: una imagen pintada por baldosa, con transiciones más
 suaves entre suelos pero borrosa de cerca.
 
@@ -1332,8 +1336,9 @@ fierro, alineado con la calle. Se achica para no tocar la calzada ni un edificio
 
 ![Árboles de calle en París con su alcorque de tierra o rejilla](docs/alcorques.jpg)
 
-Los modelos incluidos se generan por código, así que no tienen licencias de terceros. Si prefieres los
-tuyos, deja archivos `.glb` en una carpeta y pásala con `--models`:
+High y ultra usan la [biblioteca CC0 incluida](docs/asset-library/README.md) de Poly Haven.
+Para conservar los modelos por código, usa `"asset_library": false` en las reglas. Tus modelos tienen prioridad.
+Deja archivos `.glb` en una carpeta y pásala con `--models`:
 
 | Archivo | Reemplaza | Orientación esperada |
 |---|---|---|
@@ -1351,7 +1356,9 @@ tuyos, deja archivos `.glb` en una carpeta y pásala con `--models`:
 | `tree_pit.glb`, `tree_pit_grate.glb` | Alcorques (1 m de lado, se escalan) | Lados paralelos a X e Y |
 
 Los modelos van con Y hacia arriba, en metros y con la base en el origen. Los árboles se escalan a la
-altura de cada ejemplar. Se lee la geometría con su color o textura base; no animaciones.
+altura de cada ejemplar. Se leen mallas estáticas con texturas PBR PNG/JPEG incrustadas, UV, tangentes,
+alfa y emisión. Se conservan los factores glTF tanto si los mapas de oclusión y rugosidad-metal
+comparten imagen como si van separados. No se importan animaciones ni huesos.
 
 ## Sin conexión y con mala red
 
@@ -1379,6 +1386,8 @@ El `.glb` guarda cada dato en el formato más chico que no cambia lo que se ve:
 - las copias de árboles y mobiliario (fundidas o con `--instancing`) se reparten en grupos de 150 m
   como máximo (bajo un nodo con el nombre de siempre, `Trees_broadleaf_1/Trees_broadleaf_1_00`…): el
   motor deja de dibujar los grupos que quedan fuera de la vista;
+- con `--instancing`, los sectores del mismo modelo de vegetación, mobiliario estático o equipo de azotea comparten una malla en Godot
+  y conservan su visibilidad independiente. Ver [prueba de rendimiento e integración](docs/godot/sectores.md);
 - lo chico lleva en sus `extras` una distancia de dibujo (`mapgen_range`) y si proyecta sombra
   (`mapgen_shadow`): pasto 80 m, alcorques 120 m, bolardos 150 m, basureros y bicicleteros 180 m,
   peatones 160 m, bancas 220 m, autos estacionados 450 m, botes 700 m; pasto, alcorques y bolardos sin sombra. Con el
@@ -2339,6 +2348,7 @@ El modelo generado contiene datos de terceros; si lo publicas, incluye estas atr
   [condiciones de uso de Esri](https://www.esri.com/en-us/legal/terms/full-master-agreement) antes de
   distribuir un juego con ellas, o usa otro proveedor con `--imagery-url`.
 - Texturas de materiales: Poly Haven y ambientCG, licencia CC0 (no exigen atribución).
+- [Mobiliario y arbusto incluidos](docs/asset-library/README.md) de Poly Haven bajo CC0.
 - Edificios que faltan en OSM: Microsoft Global ML Building Footprints, licencia ODbL.
 - Elevación: Mapzen Terrain Tiles (AWS Open Data).
 - Fotos de calle: Panoramax y Mapillary, licencia CC BY-SA. Solo se usa su color; las fotos no se incluyen en el modelo.

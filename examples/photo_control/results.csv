@@ -1,0 +1,166 @@
+site,variant,image,fit_result,method,osm,expected_edges,match,assigned_osm,assigned_edge,abs_u_px,abs_v_px,rgb_mae
+brussels,nominal,fecf21ac-48f1-417b-988e-acfec10a0422,conflicting_edges,nominal,22411052,17 18,correct,22411052,18,47.168,28.755,76.667
+brussels,nominal,fecf21ac-48f1-417b-988e-acfec10a0422,conflicting_edges,nominal,224509926,4 5,abstain,,,53.956,27.686,
+brussels,nominal,fecf21ac-48f1-417b-988e-acfec10a0422,conflicting_edges,nominal,963740327,0 1 2 3,neighbour,224509926,5,59.423,,
+brussels,nominal,fecf21ac-48f1-417b-988e-acfec10a0422,conflicting_edges,nominal,963740326,0 1,neighbour,963740327,0,65.465,,
+brussels,nominal,fecf21ac-48f1-417b-988e-acfec10a0422,conflicting_edges,nominal,1228487152,9 10 11 12 13 14 15 16 17 18,neighbour,963740325,1,146.987,28.527,
+brussels,nominal,fecf21ac-48f1-417b-988e-acfec10a0422,conflicting_edges,nominal,963740325,0 1,abstain,,,145.886,25.572,
+brussels,nominal,dae68e71-a585-472c-a59b-c7a76e2dc7a7,conflicting_edges,nominal,22411052,17 18,abstain,,,57.33,,
+brussels,nominal,dae68e71-a585-472c-a59b-c7a76e2dc7a7,conflicting_edges,nominal,224509926,4 5,abstain,,,54.213,,
+brussels,nominal,dae68e71-a585-472c-a59b-c7a76e2dc7a7,conflicting_edges,nominal,963740327,0 1 2 3,abstain,,,52.756,,
+brussels,nominal,dae68e71-a585-472c-a59b-c7a76e2dc7a7,conflicting_edges,nominal,963740326,0 1,abstain,,,54.02,,
+brussels,nominal,dae68e71-a585-472c-a59b-c7a76e2dc7a7,conflicting_edges,nominal,1228487152,9 10 11 12 13 14 15 16 17 18,correct,1228487152,17,103.297,,29.0
+brussels,nominal,dae68e71-a585-472c-a59b-c7a76e2dc7a7,conflicting_edges,nominal,963740325,0 1,other_face,963740325,8,84.077,,
+brussels,heading-5,fecf21ac-48f1-417b-988e-acfec10a0422,weak_edges_or_boundary,nominal,22411052,17 18,correct,22411052,18,75.613,28.755,75.333
+brussels,heading-5,fecf21ac-48f1-417b-988e-acfec10a0422,weak_edges_or_boundary,nominal,224509926,4 5,neighbour,22411052,17,82.4,27.686,
+brussels,heading-5,fecf21ac-48f1-417b-988e-acfec10a0422,weak_edges_or_boundary,nominal,963740327,0 1 2 3,abstain,,,87.867,,
+brussels,heading-5,fecf21ac-48f1-417b-988e-acfec10a0422,weak_edges_or_boundary,nominal,963740326,0 1,neighbour,224509926,4,93.91,,
+brussels,heading-5,fecf21ac-48f1-417b-988e-acfec10a0422,weak_edges_or_boundary,nominal,1228487152,9 10 11 12 13 14 15 16 17 18,abstain,,,175.432,28.527,
+brussels,heading-5,fecf21ac-48f1-417b-988e-acfec10a0422,weak_edges_or_boundary,nominal,963740325,0 1,abstain,,,174.33,25.572,
+brussels,heading-5,dae68e71-a585-472c-a59b-c7a76e2dc7a7,weak_edges_or_boundary,nominal,22411052,17 18,abstain,,,28.886,,
+brussels,heading-5,dae68e71-a585-472c-a59b-c7a76e2dc7a7,weak_edges_or_boundary,nominal,224509926,4 5,abstain,,,25.769,,
+brussels,heading-5,dae68e71-a585-472c-a59b-c7a76e2dc7a7,weak_edges_or_boundary,nominal,963740327,0 1 2 3,abstain,,,24.312,,
+brussels,heading-5,dae68e71-a585-472c-a59b-c7a76e2dc7a7,weak_edges_or_boundary,nominal,963740326,0 1,abstain,,,25.575,,
+brussels,heading-5,dae68e71-a585-472c-a59b-c7a76e2dc7a7,weak_edges_or_boundary,nominal,1228487152,9 10 11 12 13 14 15 16 17 18,correct,1228487152,17,74.853,,29.5
+brussels,heading-5,dae68e71-a585-472c-a59b-c7a76e2dc7a7,weak_edges_or_boundary,nominal,963740325,0 1,other_face,963740325,8,55.633,,
+brussels,heading+5,fecf21ac-48f1-417b-988e-acfec10a0422,conflicting_edges,nominal,22411052,17 18,correct,22411052,18,18.724,28.755,61.333
+brussels,heading+5,fecf21ac-48f1-417b-988e-acfec10a0422,conflicting_edges,nominal,224509926,4 5,abstain,,,25.511,27.686,
+brussels,heading+5,fecf21ac-48f1-417b-988e-acfec10a0422,conflicting_edges,nominal,963740327,0 1 2 3,neighbour,224509926,4,30.979,,
+brussels,heading+5,fecf21ac-48f1-417b-988e-acfec10a0422,conflicting_edges,nominal,963740326,0 1,neighbour,963740327,3,37.021,,
+brussels,heading+5,fecf21ac-48f1-417b-988e-acfec10a0422,conflicting_edges,nominal,1228487152,9 10 11 12 13 14 15 16 17 18,neighbour,963740325,0,118.543,28.527,
+brussels,heading+5,fecf21ac-48f1-417b-988e-acfec10a0422,conflicting_edges,nominal,963740325,0 1,neighbour,224509522,3,117.442,25.572,
+brussels,heading+5,dae68e71-a585-472c-a59b-c7a76e2dc7a7,conflicting_edges,nominal,22411052,17 18,abstain,,,85.774,,
+brussels,heading+5,dae68e71-a585-472c-a59b-c7a76e2dc7a7,conflicting_edges,nominal,224509926,4 5,abstain,,,82.657,,
+brussels,heading+5,dae68e71-a585-472c-a59b-c7a76e2dc7a7,conflicting_edges,nominal,963740327,0 1 2 3,abstain,,,81.201,,
+brussels,heading+5,dae68e71-a585-472c-a59b-c7a76e2dc7a7,conflicting_edges,nominal,963740326,0 1,abstain,,,82.464,,
+brussels,heading+5,dae68e71-a585-472c-a59b-c7a76e2dc7a7,conflicting_edges,nominal,1228487152,9 10 11 12 13 14 15 16 17 18,correct,1228487152,17,131.742,,29.667
+brussels,heading+5,dae68e71-a585-472c-a59b-c7a76e2dc7a7,conflicting_edges,nominal,963740325,0 1,other_face,963740325,8,112.522,,
+brussels,x-2,fecf21ac-48f1-417b-988e-acfec10a0422,conflicting_edges,nominal,22411052,17 18,correct,22411052,18,59.305,29.792,75.333
+brussels,x-2,fecf21ac-48f1-417b-988e-acfec10a0422,conflicting_edges,nominal,224509926,4 5,neighbour,22411052,17,63.38,28.622,
+brussels,x-2,fecf21ac-48f1-417b-988e-acfec10a0422,conflicting_edges,nominal,963740327,0 1 2 3,neighbour,224509926,5,66.238,,
+brussels,x-2,fecf21ac-48f1-417b-988e-acfec10a0422,conflicting_edges,nominal,963740326,0 1,neighbour,963740327,0,68.802,,
+brussels,x-2,fecf21ac-48f1-417b-988e-acfec10a0422,conflicting_edges,nominal,1228487152,9 10 11 12 13 14 15 16 17 18,neighbour,963740325,0,126.577,29.28,
+brussels,x-2,fecf21ac-48f1-417b-988e-acfec10a0422,conflicting_edges,nominal,963740325,0 1,abstain,,,125.957,25.971,
+brussels,x-2,dae68e71-a585-472c-a59b-c7a76e2dc7a7,conflicting_edges,nominal,22411052,17 18,abstain,,,48.33,,
+brussels,x-2,dae68e71-a585-472c-a59b-c7a76e2dc7a7,conflicting_edges,nominal,224509926,4 5,abstain,,,46.395,,
+brussels,x-2,dae68e71-a585-472c-a59b-c7a76e2dc7a7,conflicting_edges,nominal,963740327,0 1 2 3,abstain,,,46.006,,
+brussels,x-2,dae68e71-a585-472c-a59b-c7a76e2dc7a7,conflicting_edges,nominal,963740326,0 1,abstain,,,48.988,,
+brussels,x-2,dae68e71-a585-472c-a59b-c7a76e2dc7a7,conflicting_edges,nominal,1228487152,9 10 11 12 13 14 15 16 17 18,correct,1228487152,17,161.195,,27.333
+brussels,x-2,dae68e71-a585-472c-a59b-c7a76e2dc7a7,conflicting_edges,nominal,963740325,0 1,neighbour,1228487152,18,126.879,,
+brussels,x+2,fecf21ac-48f1-417b-988e-acfec10a0422,conflicting_edges,nominal,22411052,17 18,correct,22411052,18,33.801,27.648,66.167
+brussels,x+2,fecf21ac-48f1-417b-988e-acfec10a0422,conflicting_edges,nominal,224509926,4 5,abstain,,,43.583,26.677,
+brussels,x+2,fecf21ac-48f1-417b-988e-acfec10a0422,conflicting_edges,nominal,963740327,0 1 2 3,neighbour,224509926,5,51.887,,
+brussels,x+2,fecf21ac-48f1-417b-988e-acfec10a0422,conflicting_edges,nominal,963740326,0 1,neighbour,963740327,0,61.784,,
+brussels,x+2,fecf21ac-48f1-417b-988e-acfec10a0422,conflicting_edges,nominal,1228487152,9 10 11 12 13 14 15 16 17 18,neighbour,59917697,5,166.143,27.732,
+brussels,x+2,fecf21ac-48f1-417b-988e-acfec10a0422,conflicting_edges,nominal,963740325,0 1,abstain,,,165.064,25.108,
+brussels,x+2,dae68e71-a585-472c-a59b-c7a76e2dc7a7,conflicting_edges,nominal,22411052,17 18,abstain,,,66.853,,
+brussels,x+2,dae68e71-a585-472c-a59b-c7a76e2dc7a7,conflicting_edges,nominal,224509926,4 5,abstain,,,62.498,,
+brussels,x+2,dae68e71-a585-472c-a59b-c7a76e2dc7a7,conflicting_edges,nominal,963740327,0 1 2 3,abstain,,,59.944,,
+brussels,x+2,dae68e71-a585-472c-a59b-c7a76e2dc7a7,conflicting_edges,nominal,963740326,0 1,abstain,,,59.395,,
+brussels,x+2,dae68e71-a585-472c-a59b-c7a76e2dc7a7,conflicting_edges,nominal,1228487152,9 10 11 12 13 14 15 16 17 18,correct,1228487152,17,51.169,,31.0
+brussels,x+2,dae68e71-a585-472c-a59b-c7a76e2dc7a7,conflicting_edges,nominal,963740325,0 1,other_face,963740325,8,40.914,,
+brussels,y-2,fecf21ac-48f1-417b-988e-acfec10a0422,conflicting_edges,nominal,22411052,17 18,correct,22411052,18,32.017,29.612,78.333
+brussels,y-2,fecf21ac-48f1-417b-988e-acfec10a0422,conflicting_edges,nominal,224509926,4 5,abstain,,,38.795,28.304,
+brussels,y-2,fecf21ac-48f1-417b-988e-acfec10a0422,conflicting_edges,nominal,963740327,0 1 2 3,neighbour,224509926,4,43.402,,
+brussels,y-2,fecf21ac-48f1-417b-988e-acfec10a0422,conflicting_edges,nominal,963740326,0 1,neighbour,963740327,1,49.645,,
+brussels,y-2,fecf21ac-48f1-417b-988e-acfec10a0422,conflicting_edges,nominal,1228487152,9 10 11 12 13 14 15 16 17 18,neighbour,59917697,4,158.022,30.091,
+brussels,y-2,fecf21ac-48f1-417b-988e-acfec10a0422,conflicting_edges,nominal,963740325,0 1,neighbour,224509531,2,152.567,27.004,
+brussels,y-2,dae68e71-a585-472c-a59b-c7a76e2dc7a7,weak_edges_or_boundary,nominal,22411052,17 18,abstain,,,66.29,,
+brussels,y-2,dae68e71-a585-472c-a59b-c7a76e2dc7a7,weak_edges_or_boundary,nominal,224509926,4 5,abstain,,,63.451,,
+brussels,y-2,dae68e71-a585-472c-a59b-c7a76e2dc7a7,weak_edges_or_boundary,nominal,963740327,0 1 2 3,abstain,,,62.747,,
+brussels,y-2,dae68e71-a585-472c-a59b-c7a76e2dc7a7,weak_edges_or_boundary,nominal,963740326,0 1,abstain,,,64.631,,
+brussels,y-2,dae68e71-a585-472c-a59b-c7a76e2dc7a7,weak_edges_or_boundary,nominal,1228487152,9 10 11 12 13 14 15 16 17 18,correct,1228487152,17,82.34,,29.0
+brussels,y-2,dae68e71-a585-472c-a59b-c7a76e2dc7a7,weak_edges_or_boundary,nominal,963740325,0 1,other_face,963740325,8,85.677,,
+brussels,y+2,fecf21ac-48f1-417b-988e-acfec10a0422,conflicting_edges,nominal,22411052,17 18,correct,22411052,18,63.55,27.883,72.333
+brussels,y+2,fecf21ac-48f1-417b-988e-acfec10a0422,conflicting_edges,nominal,224509926,4 5,neighbour,22411052,17,70.062,27.078,
+brussels,y+2,fecf21ac-48f1-417b-988e-acfec10a0422,conflicting_edges,nominal,963740327,0 1 2 3,abstain,,,76.163,,
+brussels,y+2,fecf21ac-48f1-417b-988e-acfec10a0422,conflicting_edges,nominal,963740326,0 1,neighbour,224509926,4,81.629,,
+brussels,y+2,fecf21ac-48f1-417b-988e-acfec10a0422,conflicting_edges,nominal,1228487152,9 10 11 12 13 14 15 16 17 18,neighbour,963740325,1,137.215,27.118,
+brussels,y+2,fecf21ac-48f1-417b-988e-acfec10a0422,conflicting_edges,nominal,963740325,0 1,abstain,,,139.962,24.294,
+brussels,y+2,dae68e71-a585-472c-a59b-c7a76e2dc7a7,weak_edges_or_boundary,nominal,22411052,17 18,abstain,,,47.846,,
+brussels,y+2,dae68e71-a585-472c-a59b-c7a76e2dc7a7,weak_edges_or_boundary,nominal,224509926,4 5,abstain,,,44.507,,
+brussels,y+2,dae68e71-a585-472c-a59b-c7a76e2dc7a7,weak_edges_or_boundary,nominal,963740327,0 1 2 3,abstain,,,42.33,,
+brussels,y+2,dae68e71-a585-472c-a59b-c7a76e2dc7a7,weak_edges_or_boundary,nominal,963740326,0 1,abstain,,,43.064,,
+brussels,y+2,dae68e71-a585-472c-a59b-c7a76e2dc7a7,weak_edges_or_boundary,nominal,1228487152,9 10 11 12 13 14 15 16 17 18,correct,1228487152,17,118.177,,31.667
+brussels,y+2,dae68e71-a585-472c-a59b-c7a76e2dc7a7,weak_edges_or_boundary,nominal,963740325,0 1,other_face,963740325,8,82.853,,
+brussels,measured_height_m-0.5,fecf21ac-48f1-417b-988e-acfec10a0422,conflicting_edges,nominal,22411052,17 18,correct,22411052,18,47.168,33.8,72.333
+brussels,measured_height_m-0.5,fecf21ac-48f1-417b-988e-acfec10a0422,conflicting_edges,nominal,224509926,4 5,abstain,,,53.956,32.295,
+brussels,measured_height_m-0.5,fecf21ac-48f1-417b-988e-acfec10a0422,conflicting_edges,nominal,963740327,0 1 2 3,neighbour,224509926,5,59.423,,
+brussels,measured_height_m-0.5,fecf21ac-48f1-417b-988e-acfec10a0422,conflicting_edges,nominal,963740326,0 1,neighbour,963740327,0,65.465,,
+brussels,measured_height_m-0.5,fecf21ac-48f1-417b-988e-acfec10a0422,conflicting_edges,nominal,1228487152,9 10 11 12 13 14 15 16 17 18,neighbour,963740325,1,146.987,22.967,
+brussels,measured_height_m-0.5,fecf21ac-48f1-417b-988e-acfec10a0422,conflicting_edges,nominal,963740325,0 1,abstain,,,145.886,20.453,
+brussels,measured_height_m-0.5,dae68e71-a585-472c-a59b-c7a76e2dc7a7,conflicting_edges,nominal,22411052,17 18,abstain,,,57.33,,
+brussels,measured_height_m-0.5,dae68e71-a585-472c-a59b-c7a76e2dc7a7,conflicting_edges,nominal,224509926,4 5,abstain,,,54.213,,
+brussels,measured_height_m-0.5,dae68e71-a585-472c-a59b-c7a76e2dc7a7,conflicting_edges,nominal,963740327,0 1 2 3,abstain,,,52.756,,
+brussels,measured_height_m-0.5,dae68e71-a585-472c-a59b-c7a76e2dc7a7,conflicting_edges,nominal,963740326,0 1,abstain,,,54.02,,
+brussels,measured_height_m-0.5,dae68e71-a585-472c-a59b-c7a76e2dc7a7,conflicting_edges,nominal,1228487152,9 10 11 12 13 14 15 16 17 18,correct,1228487152,17,103.297,,29.0
+brussels,measured_height_m-0.5,dae68e71-a585-472c-a59b-c7a76e2dc7a7,conflicting_edges,nominal,963740325,0 1,other_face,963740325,8,84.077,,
+brussels,measured_height_m+0.5,fecf21ac-48f1-417b-988e-acfec10a0422,conflicting_edges,nominal,22411052,17 18,correct,22411052,18,47.168,23.721,75.5
+brussels,measured_height_m+0.5,fecf21ac-48f1-417b-988e-acfec10a0422,conflicting_edges,nominal,224509926,4 5,abstain,,,53.956,23.086,
+brussels,measured_height_m+0.5,fecf21ac-48f1-417b-988e-acfec10a0422,conflicting_edges,nominal,963740327,0 1 2 3,neighbour,224509926,5,59.423,,
+brussels,measured_height_m+0.5,fecf21ac-48f1-417b-988e-acfec10a0422,conflicting_edges,nominal,963740326,0 1,neighbour,963740327,0,65.465,,
+brussels,measured_height_m+0.5,fecf21ac-48f1-417b-988e-acfec10a0422,conflicting_edges,nominal,1228487152,9 10 11 12 13 14 15 16 17 18,neighbour,963740325,1,146.987,34.072,
+brussels,measured_height_m+0.5,fecf21ac-48f1-417b-988e-acfec10a0422,conflicting_edges,nominal,963740325,0 1,abstain,,,145.886,30.68,
+brussels,measured_height_m+0.5,dae68e71-a585-472c-a59b-c7a76e2dc7a7,conflicting_edges,nominal,22411052,17 18,abstain,,,57.33,,
+brussels,measured_height_m+0.5,dae68e71-a585-472c-a59b-c7a76e2dc7a7,conflicting_edges,nominal,224509926,4 5,abstain,,,54.213,,
+brussels,measured_height_m+0.5,dae68e71-a585-472c-a59b-c7a76e2dc7a7,conflicting_edges,nominal,963740327,0 1 2 3,abstain,,,52.756,,
+brussels,measured_height_m+0.5,dae68e71-a585-472c-a59b-c7a76e2dc7a7,conflicting_edges,nominal,963740326,0 1,abstain,,,54.02,,
+brussels,measured_height_m+0.5,dae68e71-a585-472c-a59b-c7a76e2dc7a7,conflicting_edges,nominal,1228487152,9 10 11 12 13 14 15 16 17 18,correct,1228487152,17,103.297,,29.0
+brussels,measured_height_m+0.5,dae68e71-a585-472c-a59b-c7a76e2dc7a7,conflicting_edges,nominal,963740325,0 1,other_face,963740325,8,84.077,,
+lyon,nominal,883d26ec-38ce-4368-b054-5f8a6aa6bdc8,weak_edges_or_boundary,nominal,1235756,5,other_face,1235756,4,77.248,51.628,
+lyon,nominal,883d26ec-38ce-4368-b054-5f8a6aa6bdc8,weak_edges_or_boundary,nominal,1235756,3 4,neighbour,1235809,13,,,
+lyon,nominal,883d26ec-38ce-4368-b054-5f8a6aa6bdc8,weak_edges_or_boundary,nominal,1235809,9 10 11 12 13 14 15 16,correct,1235809,13,167.303,,4.0
+lyon,nominal,ee13d66b-73a3-4fe1-ad4f-b71ca4d88ca3,weak_edges_or_boundary,nominal,1235756,5,abstain,,,29.41,56.893,
+lyon,nominal,ee13d66b-73a3-4fe1-ad4f-b71ca4d88ca3,weak_edges_or_boundary,nominal,1235756,3 4,neighbour,1235809,13,,,
+lyon,nominal,ee13d66b-73a3-4fe1-ad4f-b71ca4d88ca3,weak_edges_or_boundary,nominal,1235809,9 10 11 12 13 14 15 16,correct,1235809,13,98.605,,15.0
+lyon,heading-5,883d26ec-38ce-4368-b054-5f8a6aa6bdc8,conflicting_edges,nominal,1235756,5,other_face,1235756,4,48.804,51.628,
+lyon,heading-5,883d26ec-38ce-4368-b054-5f8a6aa6bdc8,conflicting_edges,nominal,1235756,3 4,abstain,,,,,
+lyon,heading-5,883d26ec-38ce-4368-b054-5f8a6aa6bdc8,conflicting_edges,nominal,1235809,9 10 11 12 13 14 15 16,correct,1235809,13,138.859,,5.5
+lyon,heading-5,ee13d66b-73a3-4fe1-ad4f-b71ca4d88ca3,weak_edges_or_boundary,nominal,1235756,5,abstain,,,0.966,56.893,
+lyon,heading-5,ee13d66b-73a3-4fe1-ad4f-b71ca4d88ca3,weak_edges_or_boundary,nominal,1235756,3 4,abstain,,,,,
+lyon,heading-5,ee13d66b-73a3-4fe1-ad4f-b71ca4d88ca3,weak_edges_or_boundary,nominal,1235809,9 10 11 12 13 14 15 16,correct,1235809,13,70.16,,18.333
+lyon,heading+5,883d26ec-38ce-4368-b054-5f8a6aa6bdc8,conflicting_edges,nominal,1235756,5,abstain,,,105.693,51.628,
+lyon,heading+5,883d26ec-38ce-4368-b054-5f8a6aa6bdc8,conflicting_edges,nominal,1235756,3 4,neighbour,1235809,13,,,
+lyon,heading+5,883d26ec-38ce-4368-b054-5f8a6aa6bdc8,conflicting_edges,nominal,1235809,9 10 11 12 13 14 15 16,correct,1235809,13,195.748,,4.167
+lyon,heading+5,ee13d66b-73a3-4fe1-ad4f-b71ca4d88ca3,conflicting_edges,nominal,1235756,5,other_face,1235756,4,57.854,56.893,
+lyon,heading+5,ee13d66b-73a3-4fe1-ad4f-b71ca4d88ca3,conflicting_edges,nominal,1235756,3 4,neighbour,1235809,13,,,
+lyon,heading+5,ee13d66b-73a3-4fe1-ad4f-b71ca4d88ca3,conflicting_edges,nominal,1235809,9 10 11 12 13 14 15 16,correct,1235809,13,127.049,,7.333
+lyon,x-2,883d26ec-38ce-4368-b054-5f8a6aa6bdc8,conflicting_edges,nominal,1235756,5,other_face,1235756,4,60.114,54.087,
+lyon,x-2,883d26ec-38ce-4368-b054-5f8a6aa6bdc8,conflicting_edges,nominal,1235756,3 4,neighbour,1235809,13,,,
+lyon,x-2,883d26ec-38ce-4368-b054-5f8a6aa6bdc8,conflicting_edges,nominal,1235809,9 10 11 12 13 14 15 16,correct,1235809,13,136.337,,3.333
+lyon,x-2,ee13d66b-73a3-4fe1-ad4f-b71ca4d88ca3,conflicting_edges,nominal,1235756,5,abstain,,,11.713,58.961,
+lyon,x-2,ee13d66b-73a3-4fe1-ad4f-b71ca4d88ca3,conflicting_edges,nominal,1235756,3 4,neighbour,1235809,15,,,
+lyon,x-2,ee13d66b-73a3-4fe1-ad4f-b71ca4d88ca3,conflicting_edges,nominal,1235809,9 10 11 12 13 14 15 16,correct,1235809,13,68.31,,18.667
+lyon,x+2,883d26ec-38ce-4368-b054-5f8a6aa6bdc8,insufficient_corners,nominal,1235756,5,abstain,,,92.029,49.435,
+lyon,x+2,883d26ec-38ce-4368-b054-5f8a6aa6bdc8,insufficient_corners,nominal,1235756,3 4,neighbour,1235809,13,,,
+lyon,x+2,883d26ec-38ce-4368-b054-5f8a6aa6bdc8,insufficient_corners,nominal,1235809,9 10 11 12 13 14 15 16,correct,1235809,13,192.748,,3.667
+lyon,x+2,ee13d66b-73a3-4fe1-ad4f-b71ca4d88ca3,conflicting_edges,nominal,1235756,5,other_face,1235756,4,44.905,55.008,
+lyon,x+2,ee13d66b-73a3-4fe1-ad4f-b71ca4d88ca3,conflicting_edges,nominal,1235756,3 4,neighbour,1235809,13,,,
+lyon,x+2,ee13d66b-73a3-4fe1-ad4f-b71ca4d88ca3,conflicting_edges,nominal,1235809,9 10 11 12 13 14 15 16,correct,1235809,13,124.315,,6.833
+lyon,y-2,883d26ec-38ce-4368-b054-5f8a6aa6bdc8,6.6796875,nominal,1235756,5,other_face,1235756,4,54.328,50.093,
+lyon,y-2,883d26ec-38ce-4368-b054-5f8a6aa6bdc8,6.6796875,nominal,1235756,3 4,neighbour,1235809,13,,,
+lyon,y-2,883d26ec-38ce-4368-b054-5f8a6aa6bdc8,6.6796875,nominal,1235809,9 10 11 12 13 14 15 16,correct,1235809,13,137.861,,3.667
+lyon,y-2,883d26ec-38ce-4368-b054-5f8a6aa6bdc8,6.6796875,trial,1235756,5,other_face,1235756,4,92.328,50.093,
+lyon,y-2,883d26ec-38ce-4368-b054-5f8a6aa6bdc8,6.6796875,trial,1235756,3 4,neighbour,1235809,13,,,
+lyon,y-2,883d26ec-38ce-4368-b054-5f8a6aa6bdc8,6.6796875,trial,1235809,9 10 11 12 13 14 15 16,correct,1235809,13,175.861,,3.333
+lyon,y-2,ee13d66b-73a3-4fe1-ad4f-b71ca4d88ca3,conflicting_edges,nominal,1235756,5,abstain,,,8.823,55.401,
+lyon,y-2,ee13d66b-73a3-4fe1-ad4f-b71ca4d88ca3,conflicting_edges,nominal,1235756,3 4,neighbour,1235809,15,,,
+lyon,y-2,ee13d66b-73a3-4fe1-ad4f-b71ca4d88ca3,conflicting_edges,nominal,1235809,9 10 11 12 13 14 15 16,correct,1235809,13,73.948,,12.833
+lyon,y+2,883d26ec-38ce-4368-b054-5f8a6aa6bdc8,insufficient_corners,nominal,1235756,5,abstain,,,102.507,53.139,
+lyon,y+2,883d26ec-38ce-4368-b054-5f8a6aa6bdc8,insufficient_corners,nominal,1235756,3 4,neighbour,1235809,13,,,
+lyon,y+2,883d26ec-38ce-4368-b054-5f8a6aa6bdc8,insufficient_corners,nominal,1235809,9 10 11 12 13 14 15 16,correct,1235809,13,202.241,,2.667
+lyon,y+2,ee13d66b-73a3-4fe1-ad4f-b71ca4d88ca3,conflicting_edges,nominal,1235756,5,other_face,1235756,4,52.191,58.405,
+lyon,y+2,ee13d66b-73a3-4fe1-ad4f-b71ca4d88ca3,conflicting_edges,nominal,1235756,3 4,neighbour,1235809,13,,,
+lyon,y+2,ee13d66b-73a3-4fe1-ad4f-b71ca4d88ca3,conflicting_edges,nominal,1235809,9 10 11 12 13 14 15 16,correct,1235809,13,127.852,,17.667
+lyon,measured_height_m-0.5,883d26ec-38ce-4368-b054-5f8a6aa6bdc8,weak_edges_or_boundary,nominal,1235756,5,other_face,1235756,4,77.248,44.471,
+lyon,measured_height_m-0.5,883d26ec-38ce-4368-b054-5f8a6aa6bdc8,weak_edges_or_boundary,nominal,1235756,3 4,neighbour,1235809,13,,,
+lyon,measured_height_m-0.5,883d26ec-38ce-4368-b054-5f8a6aa6bdc8,weak_edges_or_boundary,nominal,1235809,9 10 11 12 13 14 15 16,correct,1235809,13,167.303,,4.0
+lyon,measured_height_m-0.5,ee13d66b-73a3-4fe1-ad4f-b71ca4d88ca3,weak_edges_or_boundary,nominal,1235756,5,abstain,,,29.41,50.125,
+lyon,measured_height_m-0.5,ee13d66b-73a3-4fe1-ad4f-b71ca4d88ca3,weak_edges_or_boundary,nominal,1235756,3 4,neighbour,1235809,13,,,
+lyon,measured_height_m-0.5,ee13d66b-73a3-4fe1-ad4f-b71ca4d88ca3,weak_edges_or_boundary,nominal,1235809,9 10 11 12 13 14 15 16,correct,1235809,13,98.605,,15.0
+lyon,measured_height_m+0.5,883d26ec-38ce-4368-b054-5f8a6aa6bdc8,weak_edges_or_boundary,nominal,1235756,5,other_face,1235756,4,77.248,58.755,
+lyon,measured_height_m+0.5,883d26ec-38ce-4368-b054-5f8a6aa6bdc8,weak_edges_or_boundary,nominal,1235756,3 4,neighbour,1235809,13,,,
+lyon,measured_height_m+0.5,883d26ec-38ce-4368-b054-5f8a6aa6bdc8,weak_edges_or_boundary,nominal,1235809,9 10 11 12 13 14 15 16,correct,1235809,13,167.303,,4.0
+lyon,measured_height_m+0.5,ee13d66b-73a3-4fe1-ad4f-b71ca4d88ca3,weak_edges_or_boundary,nominal,1235756,5,abstain,,,29.41,63.635,
+lyon,measured_height_m+0.5,ee13d66b-73a3-4fe1-ad4f-b71ca4d88ca3,weak_edges_or_boundary,nominal,1235756,3 4,neighbour,1235809,13,,,
+lyon,measured_height_m+0.5,ee13d66b-73a3-4fe1-ad4f-b71ca4d88ca3,weak_edges_or_boundary,nominal,1235809,9 10 11 12 13 14 15 16,correct,1235809,13,98.605,,15.0

@@ -20,6 +20,14 @@ OVERPASS_URLS = [
     "https://maps.mail.ru/osm/tools/overpass/api/interpreter",
 ]
 
+PROP_SELECTORS = """  node["emergency"="fire_hydrant"]["fire_hydrant:type"="pillar"];
+  node["man_made"="planter"];
+"""
+
+AIR_SELECTORS = """  way["aeroway"~"^(jet_bridge|taxilane|hangar|terminal|control_tower)$"];
+  relation["aeroway"~"^(apron|terminal|hangar)$"]["type"="multipolygon"];
+"""
+
 QUERY = """[out:json][timeout:120][bbox:{s},{w},{n},{e}];
 is_in({lat},{lon})->.here;
 area.here["ISO3166-1"];
@@ -68,11 +76,11 @@ out tags;
   way["man_made"="quay"];
   way["barrier"~"^(fence|handrail|wall|retaining_wall|city_wall|jersey_barrier|guard_rail|hedge)$"];
   node["entrance"~"^(main|yes|office|staircase)$"];
-  way["aeroway"="helipad"];
+""" + AIR_SELECTORS + """  way["aeroway"="helipad"];
   node["natural"="tree"];
   node["highway"~"^(crossing|traffic_signals|street_lamp|bus_stop)$"];
   node["amenity"="bench"];
-  node["barrier"="bollard"];
+""" + PROP_SELECTORS + """  node["barrier"="bollard"];
   node["name"]["amenity"];
   node["name"]["shop"];
   node["name"]["tourism"];
@@ -123,6 +131,7 @@ def _complete(raw: bytes) -> bool:
 
 def _legacy_query(query):
     """Recover only the offline cache key from main before the new OSM selectors."""
+    query = query.replace(AIR_SELECTORS, "").replace(PROP_SELECTORS, "")
     start = query.index('(way["building"]["shop"')
     end = query.index('  way["building"];', start)
     old = query[:start] + "(\n" + query[end:]
@@ -140,8 +149,12 @@ def _query(fetcher: Fetcher, south: float, west: float, north: float, east: floa
         if not getattr(fetcher, "offline", False):
             raise
         # Las escenas guardadas antes de incluir accesos siguen disponibles sin conexión.
-        query = _legacy_query(query)
-        return json.loads(fetcher.post_form(OVERPASS_URLS, {"data": query}, cache_key="overpass:" + query, rounds=rounds, check=_complete))
+        for previous in (query.replace(PROP_SELECTORS, ""), query.replace(AIR_SELECTORS, ""),
+                         query.replace(AIR_SELECTORS, "").replace(PROP_SELECTORS, ""), _legacy_query(query)):
+            if fetcher._read_cache("overpass:" + previous, _complete) is not None:
+                return json.loads(fetcher.post_form(OVERPASS_URLS, {"data": previous}, cache_key="overpass:" + previous,
+                                                    rounds=rounds, check=_complete))
+        raise
 
 
 STREET_ITEMS_QUERY = """[out:json][timeout:40][bbox:{s},{w},{n},{e}];
@@ -410,6 +423,10 @@ def _classify(tags: dict, is_node: bool) -> str | None:
             return "tree"
         if tags.get("highway") in ("crossing", "traffic_signals", "street_lamp", "bus_stop"):
             return tags["highway"]
+        if tags.get("emergency") == "fire_hydrant" and tags.get("fire_hydrant:type") == "pillar":
+            return "hydrant"
+        if tags.get("man_made") == "planter":
+            return "planter"
         if tags.get("amenity") == "bench":
             return "bench"
         if tags.get("barrier") == "bollard":
@@ -426,6 +443,12 @@ def _classify(tags: dict, is_node: bool) -> str | None:
     if "building" in tags and tags["building"] != "no":
         return "building"
     aeroway = tags.get("aeroway")
+    if aeroway in ("hangar", "terminal", "control_tower"):
+        return "building"
+    if aeroway == "taxilane":
+        return "taxiway"
+    if aeroway == "jet_bridge" and "highway" not in tags:
+        return "jet_bridge"
     if aeroway in ("runway", "taxiway", "apron", "parking_position"):
         return aeroway
     if tags.get("man_made") == "pier":
@@ -469,7 +492,7 @@ def _classify(tags: dict, is_node: bool) -> str | None:
     return None
 
 
-AREA_KINDS = {"building", "building_part", "water", "wood", "park", "precinct", "apron", "ground", "landuse"}
+AREA_KINDS = {"air_pavement", "building", "building_part", "water", "wood", "park", "precinct", "apron", "ground", "landuse"}
 
 # Qué material de suelo corresponde a cada etiqueta de OSM (ver ``mapgen.ground``).
 _SURFACES = {
@@ -581,6 +604,8 @@ def parse_osm(data: dict, proj: Projection) -> list[Feature]:
             features.append(Feature(kind, Point(float(x), float(y)), tags, osm_id))
         elif etype == "way":
             pts = _coords(el.get("geometry", []), proj)
+            if kind in ("runway", "taxiway") and tags.get("area") == "yes":
+                kind = "air_pavement"
             if kind in ("pier", "platform") and len(pts) >= 4 and pts[0] == pts[-1]:
                 for poly in _valid_polygons(Polygon(pts)):
                     features.append(Feature(kind, poly, tags, osm_id))

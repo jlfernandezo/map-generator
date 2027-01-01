@@ -1,5 +1,5 @@
 shader_type spatial;
-render_mode cull_back, depth_draw_never, specular_schlick_ggx;
+render_mode world_vertex_coords, cull_back, depth_draw_never, specular_schlick_ggx;
 
 uniform sampler2D waves : hint_normal, repeat_enable, filter_linear_mipmap;
 #if CURRENT_RENDERER == RENDERER_FORWARD_PLUS
@@ -11,8 +11,14 @@ uniform vec2 drift = vec2(0.013, 0.006);
 uniform float depth_scale = 1.0;
 uniform float chop = 0.65;
 
+#include "res://addons/mapgen/gerstner.gdshaderinc"
+
+void vertex() {
+    gerstner(VERTEX, NORMAL, UV2, CAMERA_POSITION_WORLD, wave_time);
+}
+
 void fragment() {
-    vec2 flow = TIME * drift;
+    vec2 flow = wave_time * drift;
     vec2 a = texture(waves, UV + flow).xy * 2.0 - 1.0;
     vec2 b = texture(waves, UV * 2.31 + flow.yx * vec2(-0.51, 0.79)).xy * 2.0 - 1.0;
     vec2 ripple = (a + b * 0.48) * chop;

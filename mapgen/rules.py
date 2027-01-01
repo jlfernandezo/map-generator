@@ -14,6 +14,7 @@ import copy
 import json
 
 DEFAULT_RULES: dict = {
+    "asset_library": True,  # modelos CC0 locales en high/ultra, después de los propios
     # Lado por el que se conduce: decide dónde van los semáforos, las señales y las pistas de cada sentido.
     # Entorno: "auto" lo deduce de cuánto hay construido; "urban" o "rural" lo fijan.
     # En entorno rural no hay veredas ni faroles (salvo que OSM los indique) y el suelo sin datos no es pavimento.
@@ -310,6 +311,7 @@ DEFAULT_RULES: dict = {
     "street_trees": {"offset": 1.0, "max": 3000, "pit": 1.2, "grates": 0.3},
     # Cableado aéreo de barrio: postes de distribución por una vereda de las calles residenciales, con sus cables,
     # acometidas, transformadores y cables de telecomunicaciones (ver mapgen/overhead.py).
+    "water_waves": True,  # retícula y máscara Gerstner en high/ultra
     "overhead_lines": {
         "observed_only": False,    # solo apoyos, vanos y transformadores documentados, sin acometidas supuestas
         "enabled": "auto",         # "auto": donde OSM trae postes o el barrio es de casas; true: en todas; false: nunca

@@ -1,0 +1,8 @@
+# Protocolo congelado antes de mirar los píxeles
+
+Bruselas (Bélgica) y Lyon (Francia), dos capturas SD por ciudad de colecciones distintas. Selección por proximidad al centro del recorte y hora diurna. Las cuatro son control. Estrasburgo y Nantes quedan para desarrollo. No usar controles para elegir umbrales ni generar correcciones manuales. Una colección distinta no garantiza independencia del equipo.
+
+- Etiquetar a mano en cada esfera sin superponer el resultado del motor. Usar límites visibles de fachada, coordenada horizontal de esquina y, cuando se distingue, el pie en el suelo. Identificar cara y vecino mediante planta OSM y continuidad visual. Excluir del denominador solo referencias indeterminadas y documentarlas. Tomar una muestra manual de pared por cara identificada para comparar sRGB sobre las mismas caras. Las etiquetas no entran en el motor.
+- Comparar proyección nominal y corrección automática. Informar error absoluto circular de esquina en píxeles SD, error vertical del pie, confusión de inmueble, de cara y abstención. Repetir con ±5° de azimut, ±2 m este y norte por separado y ±0,5 m de altura. Comparar MAE solo en la intersección de caras cubiertas. Mostrar falta de datos por separado.
+- Exigir para geometría al menos tres caras observables validadas por ciudad, cero vecinos equivocados, mediana de error horizontal y vertical ≤ 10 píxeles en cada ciudad, cobertura sin caída y MAE común sin aumento. Exigir estabilidad del umbral de reproyección bajo perturbación o abstención explícita. El color de pared aparente depende de iluminación y material.
+- En la estación de desarrollo separar cubierta, apoyos, surtidores y tienda en la evaluación de oclusión. Ningún componente se considera medido solo por su etiqueta de uso.

@@ -29,6 +29,27 @@ static func apply_view_range(node: Node, extras: Dictionary) -> void:
 		node.set("cast_shadow", GeometryInstance3D.SHADOW_CASTING_SETTING_OFF)
 
 
+## Las copias horneadas tienen extremos distintos al girar las siluetas de cada nivel.
+## Godot mide al centro de la caja. Usar la unión conserva ambas mallas dentro del recorte.
+static func align_baked_props(root: Node) -> void:
+	for near_node in root.find_children("*_near", "MeshInstance3D", true, false):
+		var prop = near_node.get_meta("extras", {}).get("mapgen_prop")
+		if not prop:
+			continue
+		var sibling := String(near_node.name).trim_suffix("_near") + "_far"
+		var far_node := near_node.get_parent().get_node_or_null(sibling) as MeshInstance3D
+		if not far_node or far_node.get_meta("extras", {}).get("mapgen_prop") != prop:
+			continue
+		if near_node.transform != far_node.transform:
+			continue
+		var bounds: AABB = near_node.get_aabb().merge(far_node.get_aabb())
+		near_node.custom_aabb = bounds
+		far_node.custom_aabb = bounds
+		# Ambos límites son inclusivos. El nivel lejano decide el cambio incluso a distancia exacta.
+		near_node.visibility_range_end = 0.0
+		near_node.visibility_parent = near_node.get_path_to(far_node)
+
+
 ## Nombres de los nodos con la extensión, anotados al ir creándose: en Godot 4.5 ``state.get_scene_node()`` ya no
 ## los da en ``_import_post`` y el nodo que llega a ``_import_node`` se reemplaza después. Al final se buscan por
 ## nombre en la escena terminada.
@@ -72,6 +93,8 @@ func _import_post(state: GLTFState, root: Node) -> Error:
 		for found in by_name.get(entry[0], []):
 			apply_view_range(found, entry[1])
 	_ranges.clear()
+	# Todos los sectores de un mismo modelo y nivel comparten la malla estática.
+	var prop_meshes := {}
 	for entry in pending:
 		var matches: Array = by_name.get(entry[0], [])
 		if matches.is_empty():
@@ -87,6 +110,10 @@ func _import_post(state: GLTFState, root: Node) -> Error:
 			mesh = node.mesh
 		if mesh == null:
 			continue
+		var prop: Dictionary = entry[2]
+		if prop.has("mapgen_prop"):
+			var key := str(prop["mapgen_prop"]) + ("_far" if prop.has("mapgen_range_begin") else "_near")
+			mesh = prop_meshes.get_or_add(key, mesh)
 		var places := _floats(state, int(attributes["TRANSLATION"]), 3)
 		var turns := _floats(state, int(attributes.get("ROTATION", -1)), 4)
 		var sizes := _floats(state, int(attributes.get("SCALE", -1)), 3)
@@ -120,6 +147,7 @@ func _import_post(state: GLTFState, root: Node) -> Error:
 		copies.name = name
 		copies.owner = root
 		node.queue_free()
+	align_baked_props(root)
 	return OK
 
 

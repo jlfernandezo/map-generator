@@ -51,6 +51,10 @@ def test_export_water(tmp_path, monkeypatch):
     mats = {m["name"]: m for m in glb["materials"]}
     assert "normalTexture" in mats["WaterLake"]
     assert any(n["name"] == "Water" for n in glb["nodes"])
+    water = next(m for m in glb["meshes"] if m["name"] == "Water")
+    for prim in water["primitives"]:
+        attrs = prim["attributes"]
+        assert glb["accessors"][attrs["TEXCOORD_1"]]["count"] == glb["accessors"][attrs["POSITION"]]["count"]
 
 
 @pytest.mark.parametrize("kind", ["bulk", "cargo", "container", "small"])
@@ -238,3 +242,131 @@ def test_street_correction_preserves_adjoining_slope_and_open_edges():
     np.testing.assert_array_equal(fixed[:, 105:], hill[:, 105:])
     # Sin calles al este no hay evidencia suficiente para tocar el borde.
     np.testing.assert_array_equal(street_ground(z, 4, built, streets & (x < 55)), z)
+
+
+def test_wave_mask_stays_fixed_at_banks_and_survives_tiles():
+    from mapgen.gltf import split_by_tiles
+
+    geom = box(-20, -20, 20, 30).difference(box(-3, -3, 3, 3))
+    xy = np.array([[-20, 0], [-3, 0], [0, 14], [20, 0], [3, 0]], dtype=float)
+    pos = np.column_stack([xy, np.full(len(xy), 12.12)])
+    source = MeshBuilder()
+    source.add(pos, [0, 0, 1], [0, 1, 2, 2, 4, 3], xy / 18)
+    for quality, code in [("high", 0.5), ("ultra", 1.0)]:
+        mesh = MeshBuilder()
+        waterscape.append_waves(mesh, source, geom, quality)
+        xyz, _, uv, _, _ = mesh.arrays()
+        np.testing.assert_allclose(xyz, pos)
+        np.testing.assert_allclose(uv[:, :2], xy / 18)
+        np.testing.assert_allclose(uv[:, 2], [0, 0, 1, 0, 0])
+        pieces = split_by_tiles(mesh, 30)
+        assert len(pieces) == 2
+        for part in pieces.values():
+            p, _, tex, _, _ = part.arrays()
+            np.testing.assert_allclose(tex[p[:, 1] == 14, 2:], [[1, code]])
+
+
+def test_wave_spacing_and_large_map_fallback():
+    bodies = [{"geom": box(0, 0, 200, 200), "level": 0}]
+    assert waterscape.wave_spacing(bodies, "medium") is None
+    assert waterscape.wave_spacing(bodies, "ultra") < waterscape.wave_spacing(bodies, "high")
+    assert waterscape.wave_spacing([{"geom": box(0, 0, 1000, 1000), "level": 0}], "high") is None
+
+
+def test_water_far_lod_preserves_tile_edges_island_and_elevation():
+    from mapgen import tiles
+    from mapgen.gltf import Node
+    import shapely
+
+    pos = np.array([[x, y, 2.12] for y in range(13) for x in range(13)])
+    idx = []
+    for y in range(12):
+        for x in range(12):
+            if 4 <= x < 8 and 4 <= y < 8:
+                continue
+            i = y * 13 + x
+            idx.extend([i, i + 1, i + 13, i + 1, i + 14, i + 13])
+    mesh = MeshBuilder()
+    mesh.add(pos, [0, 0, 1], idx, np.column_stack([pos[:, :2], np.ones((len(pos), 2))]))
+    near = Node("Water", [(mesh, 0)])
+    far = tiles.far_version([near])[0].primitives[0][0]
+    xyz, _, tex, _, indices = far.arrays()
+    assert tex.shape[1] == 2 and far.triangle_count < mesh.triangle_count / 2
+    tris = xyz[indices].reshape(-1, 3, 3)
+    assert np.all(np.cross(tris[:, 1] - tris[:, 0], tris[:, 2] - tris[:, 0])[:, 2] > 0)
+    assert shapely.coverage_union_all(shapely.polygons(tris[:, :, :2])).equals(
+        box(0, 0, 12, 12).difference(box(4, 4, 8, 8)))
+    assert set(xyz[xyz[:, 0] == 0, 1]) == set(range(13))
+    np.testing.assert_allclose(xyz[:, 2], 2.12)
+
+
+@pytest.mark.parametrize("prefix", ["Trees_", "Grass_", "Lamps_Street_", "SignPoles_", "RoofGear_tank_", "BusShelters_"])
+def test_sectors_share_only_the_same_static_model(tmp_path, prefix):
+    from mapgen.gltf import Material, Node, write_glb
+
+    def triangle(height):
+        mesh = MeshBuilder()
+        mesh.add([[0, 0, 0], [1, 0, 0], [0, 0, height]], [0, -1, 0], [0, 1, 2])
+        return mesh
+
+    a, b = triangle(1), triangle(2)
+    rows = np.array([[0, 0, 0, 0, 1, 1], [350, 0, 0, 1, 2, 3]])
+    variants = [[(a, 0), (b, 1)], [(a, 1), (b, 1)], [(b, 1), (a, 0)], [(b, 0), (b, 1)]]
+    nodes = [Node(f"{prefix}{i}", prims, rows, extras={"mapgen_range": 75 + i})
+             for i, prims in enumerate(variants)]
+    path = tmp_path / "sectors.glb"
+    write_glb(str(path), nodes, [Material("leaves", alpha_cutoff=0.5), Material("soft", blend=True)])
+    doc = read_glb(path)
+    assert len(doc["meshes"]) == len(variants)
+    assert [m["alphaMode"] for m in doc["materials"]] == ["MASK", "BLEND"]
+    for i, node in enumerate(nodes):
+        parent = next(n for n in doc["nodes"] if n["name"] == node.name)
+        sectors = [doc["nodes"][j] for j in parent["children"]]
+        assert [s["mesh"] for s in sectors] == [i, i]
+        assert [s["name"] for s in sectors] == [node.name + "_00", node.name + "_01"]
+        assert all(s["extras"]["mapgen_range"] == 75 + i for s in sectors)
+        attrs = [s["extensions"]["EXT_mesh_gpu_instancing"]["attributes"] for s in sectors]
+        for field in ("TRANSLATION", "ROTATION", "SCALE"):
+            assert attrs[0][field] != attrs[1][field]
+
+
+def test_grass_sharing_keeps_ranges_and_lod_policy(tmp_path):
+    from mapgen.gltf import Material, Node, write_glb
+
+    mesh = MeshBuilder()
+    mesh.add([[0, 0, 0], [1, 0, 0], [0, 0, 1]], [0, -1, 0], [0, 1, 2])
+    rows = np.array([[0, 0, 0, 0, 1, 1], [400, 0, 0, 0, 1, 1]])
+    node = Node("Grass_test", [(mesh, 0)], rows)
+    path = tmp_path / "grass.glb"
+    write_glb(str(path), [node], [Material("grass")])
+    doc = read_glb(path)
+    sectors = [n for n in doc["nodes"] if "mesh" in n]
+    assert len(sectors) == 2
+    assert all(n["extras"] == {"mapgen_range": 80.0, "mapgen_shadow": False} for n in sectors)
+    assert (tmp_path / "grass.glb.import").read_text().count('"generate/lods": 2') == 1
+
+    baked = tmp_path / "baked.glb"
+    write_glb(str(baked), [node], [Material("grass")], instancing=False)
+    assert len(read_glb(baked)["meshes"]) == 2
+
+
+def test_shared_primitive_does_not_link_unrelated_instance_families(tmp_path):
+    from mapgen.gltf import Material, Node, write_glb
+
+    mesh = MeshBuilder()
+    mesh.add([[0, 0, 0], [1, 0, 0], [0, 0, 1]], [0, -1, 0], [0, 1, 2])
+    rows = np.array([[0, 0, 0, 0, 1, 1], [400, 0, 0, 0, 1, 1]])
+    static = ["Lamps_Street", "Benches", "Bollards"]
+    independent = ["Pedestrians_walk", "Traffic_bus", "Boats_test", "ContactShadows_Objects_Traffic",
+                   "LampsAnimated", "TrafficLights", "Other"]
+    nodes = [Node(name, [(mesh, 0)], rows) for name in static + independent]
+    path = tmp_path / "mixed.glb"
+    write_glb(str(path), nodes, [Material("props")])
+    doc = read_glb(path)
+    seen = set()
+    for name in static + independent:
+        parent = next(n for n in doc["nodes"] if n["name"] == name)
+        indices = {doc["nodes"][i]["mesh"] for i in parent["children"]}
+        assert len(indices) == (1 if name in static else 2)
+        assert seen.isdisjoint(indices)
+        seen.update(indices)

@@ -586,6 +586,8 @@ OBJECT_SHADOWS = {
     "Traffic": ("box", 0.45),
     "BusShelters": ("box", 0.35),
     "Benches": ("box", 0.25),
+    "Hydrant": ("disc", 0.15),
+    "Planter": ("box", 0.18),
     "Kiosks": ("box", 0.3),
     "PostBoxes": ("box", 0.2),
     "BikeParking": ("box", 0.2),

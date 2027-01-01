@@ -1,0 +1,84 @@
+{
+  "liege": {
+    "pairs": 39,
+    "sectors": 6,
+    "inliers": 2,
+    "rotation_enu_deg": [
+      0.5315991597884847,
+      1.2295765298721812,
+      3.6765084380032103
+    ],
+    "baseline_m": [
+      20.203866140355455,
+      -8.324208885893752,
+      1.0525245168723043
+    ],
+    "inlier_sectors": 1,
+    "rejection": "weak_or_degenerate_pair",
+    "pair_matches": 77,
+    "baseline_prior_m": [
+      19.447905627723767,
+      -10.01875417141082,
+      0.0
+    ],
+    "horizontal_sigma_m": 5.656854249492381,
+    "cycles": 24,
+    "valid_before": 0,
+    "nominal_px": 1024.0,
+    "rejected_diagnostic": {
+      "trial_px": 1024.0,
+      "valid": 0,
+      "nominal_parallax_below_3_deg": 21,
+      "cycle_sectors": 2,
+      "unique_image_locations": 21
+    },
+    "bytes": 1082771,
+    "sha256_acb": [
+      "8d803cbd5792dde2cf7101b8b4c5a6ede7c0f21444e1a8c1a27852a9a68084ae",
+      "ce80f8ed74fbcaebabb5c042a04bd9e8b6309ec3d91fdc9969b547050962e6d5",
+      "fe429ab568ccf723799f16f1df8c3ec91487b2ebb7554c2b1683f9df1c34d228"
+    ],
+    "geometry": "abstain: no independent face certification"
+  },
+  "toulouse": {
+    "pairs": 212,
+    "sectors": 8,
+    "inliers": 106,
+    "rotation_enu_deg": [
+      -1.2433442874649412,
+      1.011755488349433,
+      -2.531060083976284
+    ],
+    "baseline_m": [
+      -2.154326988874661,
+      15.241219817341564,
+      -5.352902802939042
+    ],
+    "inlier_sectors": 8,
+    "rejection": "weak_or_degenerate_pair",
+    "pair_matches": 271,
+    "baseline_prior_m": [
+      -2.4746829273600173,
+      16.10793031777406,
+      0.0
+    ],
+    "horizontal_sigma_m": 5.656854249492381,
+    "cycles": 19,
+    "valid_before": 18,
+    "nominal_px": 9.0,
+    "rejected_diagnostic": {
+      "trial_px": 18.547,
+      "valid": 13,
+      "nominal_parallax_below_3_deg": 0,
+      "cycle_sectors": 5,
+      "unique_image_locations": 19
+    },
+    "bytes": 819801,
+    "sha256_acb": [
+      "2bd967be45298cf012ca122feea3054e12a17ea8fc250c6cb6eaeb0ee6959a83",
+      "ec4596ac3e7b717d33743a468139944a75f83bc252b5b7a2b33bfa73ca917619",
+      "b7bb5d2d40e506a92b14cec542f8068c34f8eb17d16af1f277a4d92f4693461c"
+    ],
+    "geometry": "abstain: no independent face certification"
+  }
+}

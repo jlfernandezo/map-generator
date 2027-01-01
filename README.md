@@ -69,6 +69,7 @@ The program's interface and messages are in Spanish; this README explains every 
 | Ground | OpenStreetMap + satellite imagery as a reference | Catalog textures (grass, dirt, sand, rock, paving…) chosen by the surface at each point; no trees, cars or shadows baked in |
 | Satellite imagery | Esri World Imagery | Not part of the model: only read to find out what the ground is and what color the roofs are |
 | Buildings | OpenStreetMap + street-level photos | Footprints extruded to their height; catalog roof (tiles, corrugated metal, slate, shingles, concrete slab, thatch, glass or flat) in the color seen from above; facades with windows and, where photos exist, their real color |
+| Optional LoD2 | [Local CityJSON or CityGML](docs/citymodel/README.md) | Import closed roof and wall geometry where a building matches unambiguously. Other buildings keep the usual generator. |
 | Landmark buildings | OpenStreetMap + Wikidata + Wikimedia Commons | Churches, hospitals, universities, shopping malls, terminals and others get a facade of their own type, height and color taken from their record and reference photo, and shaped roofs |
 | Airports and ports | OpenStreetMap and satellite imagery | Runways and taxiways with markings; piers raised above the water; ships, containers and gantry cranes |
 | Streets | OpenStreetMap + [rules](docs/reglas.md) | Roadway, sidewalks with curbs and curb ramps, marked lanes, turn arrows, stop lines, pedestrian crossings in the country's style, cycle lanes, bus lanes, parking and medians |
@@ -226,7 +227,7 @@ point. Most used options:
 
 | Option | What it does | Default |
 |---|---|---|
-| `--visual` | Vehicle, water and harbour detail (`low`, `medium`, `high`, `ultra`) | Medium in the web app and Godot. The CLI keeps configured rules when omitted |
+| `--visual` | Vehicle, water, harbour and street furniture detail (`low`, `medium`, `high`, `ultra`) | Medium in the web app and Godot. The CLI keeps configured rules when omitted |
 | `--radius` | Radius in meters (20 to 5000) | 300 |
 | `--resolution` | Meters per pixel of the ground texture | 0.3 |
 | `--no-facade-details` | Flat facades: no relief, no distinct ground floor, cornices or balconies (lighter files) | with detail |
@@ -1013,6 +1014,10 @@ blue). The names are: `grass`, `forest`, `scrub`, `farmland`, `dirt`, `sand`, `r
 `paved`, `concrete`, `snow`, `asphalt`, `sidewalk`, `roof_tiles`, `roof_slate`, `roof_metal`,
 `roof_flat`, `container_steel` (shipping containers) and `ship_paint` (ships and cranes). A `sizes.json` file (`{"grass": 3.0}`) states how many meters each one covers.
 
+Use OpenGL (+Y) normals. Separate grayscale `name_ao`, `name_roughness` and `name_metallic`
+maps are also supported. A packed `name_orm` takes precedence. Repeating ground and roof
+surfaces fill missing maps. See [Godot results and exclusions (Spanish)](docs/pbr/README.md).
+
 `--ground catalog` goes back to the previous version: one painted image per tile, with smoother
 transitions between ground types but blurry up close.
 
@@ -1351,8 +1356,10 @@ grate, aligned with the street. It shrinks so it does not touch the roadway or a
 
 ![Street trees in Paris with their soil or grate tree pit](docs/alcorques.jpg)
 
-The included models are generated in code, so they carry no third-party licenses. If you prefer your
-own, put `.glb` files in a folder and pass it with `--models`:
+High and ultra can use the [bundled CC0 props](docs/asset-library/README.md) from Poly Haven.
+Use the Godot add-on for sector visibility ranges, including baked exports. Other readers may show both detail levels at once.
+Set `"asset_library": false` in the rules to keep procedural models. Your models take priority.
+Put `.glb` files in a folder and pass it with `--models`:
 
 | File | Replaces | Expected orientation |
 |---|---|---|
@@ -1370,7 +1377,9 @@ own, put `.glb` files in a folder and pass it with `--models`:
 | `tree_pit.glb`, `tree_pit_grate.glb` | Tree pits (1 m per side, scaled) | Sides parallel to X and Y |
 
 Models are Y-up, in meters, with the base at the origin. Trees are scaled to the
-height of each individual tree. Geometry is read with its base color or texture; no animations.
+height of each individual tree. Static meshes support embedded PNG/JPEG PBR maps, UV sets, tangents,
+alpha and emission. Factors are preserved for both shared and separate occlusion and
+metallic-roughness images. Animation and skinning are unsupported.
 
 ## Offline and on a poor connection
 
@@ -2332,6 +2341,7 @@ The generated model contains third-party data; if you publish it, include these 
   [Esri terms of use](https://www.esri.com/en-us/legal/terms/full-master-agreement) before
   distributing a game with them, or use another provider with `--imagery-url`.
 - Material textures: Poly Haven and ambientCG, CC0 license (no attribution required).
+- [Bundled street furniture and shrub](docs/asset-library/README.md) from Poly Haven under CC0.
 - Buildings missing from OSM: Microsoft Global ML Building Footprints, ODbL license.
 - Elevation: Mapzen Terrain Tiles (AWS Open Data).
 - Street photos: Panoramax and Mapillary, CC BY-SA license. Only their color is used; the photos are not included in the model.
