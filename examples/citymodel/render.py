@@ -10,6 +10,9 @@ from mathutils import Vector
 def draw(glb, focus, extent):
     bpy.ops.wm.read_factory_settings(use_empty=True)
     bpy.ops.import_scene.gltf(filepath=str(glb.resolve()))
+    for obj in bpy.context.scene.objects:
+        if "-occonly" in obj.name or "-colonly" in obj.name:
+            obj.hide_render = True
     scene = bpy.context.scene
     scene.render.engine = "CYCLES"
     scene.cycles.samples = 8

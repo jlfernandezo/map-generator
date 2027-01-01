@@ -1682,7 +1682,8 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                                           facade=facade, module=module, blind=party_walls(number, solid.footprint))
                 solid_rows[solid.identifier].update(facade="procedural" if textured else "plain",
                                                     facade_triangles=textured, windows_measured=False)
-                rec.update(top=floor + solid.height, rise=0., ref=floor, roof="lod2")
+                # A footprint box up to the ridge could occlude visible space above the eaves.
+                rec.update(top=floor + solid.height, rise=0., ref=floor, roof="lod2", volume="lod2")
                 stats["buildings"] += 1
                 continue
             site = sites.get(feat.osm_id)
