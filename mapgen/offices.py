@@ -17,6 +17,25 @@ def eligible(tags):
             kind in ("yes", "commercial", "skyscraper") and tags.get("building:use") == "office")
 
 
+def finish(tags, photo):
+    """Un paño de hormigón sin ventanas no representa la retícula de una oficina."""
+    if not eligible(tags) or tags.get("mapgen:facade"):
+        return None
+    material = tags.get("building:facade:material") or tags.get("building:material")
+    if material == "glass":
+        return 0
+    if material in ("concrete", "reinforced_concrete") and not (photo and photo.get("glass")):
+        return 2
+    return None
+
+
+def tint(tags, colour):
+    # COLOR_0 es lineal y modula un vidrio que ya es oscuro, no una superficie blanca.
+    if layers.parse_colour(tags.get("building:colour") or tags.get("building:color")) is None:
+        return colour
+    return np.minimum(1, colour / (np.array([100, 117, 127], dtype=np.float32) / 255) ** 2.2)
+
+
 def _meters(tags, key, limit):
     try:
         value = float(tags.get("mapgen:office_" + key, 0))
@@ -94,16 +113,17 @@ class Office:
                     out = np.array([u[1], -u[0]])
                     for fraction in (0.0, 0.5, 1.0):
                         h = top - 0.24 - (self.screen - 0.48) * fraction
-                        layers.add_oriented_box(mesh, (a+b)/2 + out*0.12, u, span/2, 0.14,
-                                                h-0.22, h+0.22, (0.32, 0.41, 0.47), bottom=True)
+                        layers.add_oriented_box(mesh, (a + b) / 2 + out * 0.12, u, span / 2, 0.14,
+                                                h - 0.22, h + 0.22, (0.32, 0.41, 0.47), bottom=True)
                         self.rails += 1
-            if self.pier and straight and (seen or not self.observations) and self.piers + bays - 1 <= MAX_PIERS:
+            if (self.pier and straight and (seen or not self.observations)
+                    and self.piers + bays - 1 <= MAX_PIERS):
                 for j in range(1, bays):
                     i = int(np.searchsorted(ends, pitch * j))
                     if distances[i] < 0.01:
                         continue
-                    u = (points[i+1] - points[i]) / distances[i]
-                    p = points[i+1] - u * (ends[i] - pitch * j)
+                    u = (points[i + 1] - points[i]) / distances[i]
+                    p = points[i + 1] - u * (ends[i] - pitch * j)
                     _pier(mesh, p, u, np.array([u[1], -u[0]]), pitch, base, top, self.pier)
                     self.piers += 1
             return bays

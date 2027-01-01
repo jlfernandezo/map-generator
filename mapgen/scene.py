@@ -1495,6 +1495,9 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             elif opts.facade_details:  # sin material en OSM: ladrillo o hormigón a la vista según tipo y año (ver mapgen.facade_types)
                 style = facade_types.pick_style(feat.tags, height, feat.osm_id, style, photo.get("colour") if photo else None)
             profile = facade_types.PROFILES.get(feat.tags.get("mapgen:facade")) if opts.facade_details and not lm else None
+            office_finish = offices.finish(feat.tags, photo) if opts.facade_details and not lm else None
+            if office_finish is not None:
+                style = "office"
             if profile:
                 style = profile[0]
                 details["reference_facades"] = details.get("reference_facades", 0) + 1
@@ -1632,6 +1635,12 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             if opts.facade_details and not lm and style in facades.VARIANTS:
                 # Variante según tipo, pisos, año y fotos de calle (ver mapgen.facade_types).
                 variant = facade_types.pick_variant(style, feat.tags, height, floors_here, feat.osm_id, photo)
+                if office_finish is not None:
+                    variant = office_finish
+                    if office_finish == 0:
+                        colour = offices.tint(feat.tags, colour)
+                    elif office and not feat.tags.get("mapgen:office_pier"):
+                        office.pier = "concrete"
                 if id(feat) in repeated and style == "residential" and not photo and not profile and not architecture.balconies(feat.tags):
                     variant = facades.SOCIAL_VARIANT
                 if photo and photo.get("window_ratio") is not None and style == "residential":
