@@ -1,3 +1,5 @@
+> Primera iteración histórica. Ver la [evaluación actual con entorno y pruebas sin anotaciones](campus/README.md).
+
 # Hospitales y clínicas
 
 Las imágenes son modelos de huellas reales aisladas. Cada par muestra a la izquierda la base `4f2475f` y a la derecha esta rama, con iguales datos, encuadre ortográfico y resolución de 900 × 540 por vista. No representan el recinto completo ni sirven para orientarse en él. Los archivos *.osm.json son extractos de [OpenStreetMap © sus colaboradores, ODbL 1.0](https://www.openstreetmap.org/copyright), con versión y fecha de cada elemento, obtenidos de la API 0.6. Solo se conservaron la geometría y etiquetas pertinentes. Las fotografías se consultan en sus fuentes y no se distribuyen aquí.

@@ -118,19 +118,29 @@ def run(root, city):
         "tiled",
         "--quiet",
     ]
-    rules = file.with_name(city + ".rules.json")
+    rules = dest / "survey.rules.json"
+    folder = file.parent / "campus"
+    rows = json.loads((folder / "survey.json").read_text())
+    rows = [row for row in rows if row["object"] == f"{obj['type']}/{obj['id']}"]
     if (engine / "hospital_survey.py").exists():
         from PIL import Image
         from mapgen.hospital_survey import compile_rules
 
-        folder = file.parent / "campus"
-        rows = json.loads((folder / "survey.json").read_text())
-        rows = [row for row in rows if row["object"] == f"{obj['type']}/{obj['id']}"]
-        images = {p.name: Image.open(p) for p in folder.glob("*.jpg")}
-        rules = dest / "survey.rules.json"
-        rules.write_text(json.dumps(compile_rules(rows, images)))
-    if rules.exists():
-        args.extend(["--rules", str(rules)])
+        images = {p.name: Image.open(p) for p in folder.glob("*.jpg") if not p.name.endswith("-pair.jpg")}
+        compiled = compile_rules(rows, images)
+    else:
+        # Earlier revisions read only tag overrides. Keep these identical for the comparison.
+        compiled = {
+            "tags": {
+                row["object"]: {
+                    "mapgen:hospital_ref": "survey-" + row["object"].replace("/", "-"),
+                    **row.get("tags", {}),
+                }
+                for row in rows
+            }
+        }
+    rules.write_text(json.dumps(compiled))
+    args.extend(["--rules", str(rules)])
     print("Engine", engine, "rules", rules, flush=True)
     if cli.main(args):
         raise SystemExit(1)
