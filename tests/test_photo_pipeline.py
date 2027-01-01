@@ -70,3 +70,16 @@ def test_pose_perturbation_and_coincident_neighbour():
         pair = [poly, poly]
         assert not photos.sample_photo(camera, image, pair, [6, 6], shapely.STRtree(pair), audit=audit)
         assert audit["ambiguous_rays"] > 0
+
+
+def test_preflight_skips_download_before_sampling():
+    class NoDownload(Fetch):
+        def get_many(self, urls, **opts):
+            raise AssertionError("An out-of-range frame must not be requested")
+
+    audit = []
+    found, used, notes = photos.colours_from_photos(
+        NoDownload(), Projection(0, 0), (-1, -1, 1, 1), [box(100, 100, 101, 101)], [8.],
+        audit=audit, coverage=True)
+    assert not found and not used and not notes
+    assert audit[-1]["rejection"] == "no_hit"

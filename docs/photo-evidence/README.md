@@ -1,5 +1,6 @@
 # Qué respaldan las fotografías
 
+[Control internacional, perturbaciones de pose y coste de descarga](control.md)
 Este borrador añade trazabilidad a la estimación de color y ritmo de fachada de `mapgen generate`. La primera intersección de la planta sigue siendo una hipótesis. No hay segmentación semántica ni ajuste de geometría por fotos. La cobertura baja en los tres ensayos y aún se confunden fondo, sombras y vehículos. Se mantiene pendiente la reconstrucción de cubiertas, incluidas las bencineras.
 
 ## Estrasburgo con la misma cámara
