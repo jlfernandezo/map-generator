@@ -1,5 +1,7 @@
 # El terreno desde la cabina y a pie
 
+**[Revisión posterior con paños métricos, mediciones actualizadas y vistas de Merval y Santiago](revision/README.md)**
+
 En cada par, la izquierda reproduce el código de [#44](https://github.com/jlfernandezo/map-generator/blob/8b62802285bc1a4457cd28a30e82587586cc3946/docs/maritime/yards.md) y la derecha añade solo el cambio de suelos a esa misma revisión temporal. Se conserva así la carga portuaria. El PR de materiales parte de `main` en `c0a1646` y no incorpora #44. Perfil high, modo catalog y biblioteca externa desactivada para aislar el acabado procedural.
 
 ## Valparaíso

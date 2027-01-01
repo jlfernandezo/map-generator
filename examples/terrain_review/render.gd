@@ -44,6 +44,18 @@ func run():
         [Vector3(14,1.1,7), Vector3(14.5,0,7.5)],
         [Vector3(-90.5,1.2,36.6), Vector3(-90.8,0,37)]
     ]
+    if OS.get_cmdline_user_args()[1] == "stgo":
+        views = [
+            [Vector3(10,2.9,5), Vector3(4,0,-24)],
+            [Vector3(10,1.55,5), Vector3(8,0,0)],
+            [Vector3(10,1,5), Vector3(10.6,0,5.4)]
+        ]
+    if OS.get_cmdline_user_args()[1] == "metro":
+        views = [
+            [Vector3(1.5,2.7,-2.4), Vector3(-26,2.6,-31.2)],
+            [Vector3(-12.8,5.45,17.3), Vector3(-9,3.4,21)],
+            [Vector3(-12.8,4.95,17.3), Vector3(-12.2,3.7,17.7)]
+        ]
     print("Device ", RenderingServer.get_video_adapter_name(), " ", RenderingServer.get_current_rendering_method())
     for i in range(views.size()):
         camera.position = views[i][0]
