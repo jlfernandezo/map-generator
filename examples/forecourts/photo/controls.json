@@ -1,0 +1,18 @@
+{
+  "scl": {
+    "way": 447523621,
+    "image": "https://commons.wikimedia.org/wiki/File:Copec_San_Pablo_con_Manuel_Rodr%C3%ADguez,_Santiago_20230416.jpg",
+    "frame": "1200x800, crop origin (110,349)",
+    "controls": [[9,47,107],[2,1031,96],[0,110,119],[1,960,110],[8,201,91],[3,894,86]],
+    "columns": [[207,98],[840,95]],
+    "colour": "#d6dbde"
+  },
+  "lon": {
+    "way": 155366264,
+    "image": "https://commons.wikimedia.org/wiki/File:Shell_petrol_station,_Old_Street_-_geograph.org.uk_-_1248724.jpg",
+    "frame": "640x480, original",
+    "controls": [[2,571,161],[1,628,195],[4,20,197],[5,46,211]],
+    "columns": [[562,187],[167,202]],
+    "colour": "#bb3029"
+  }
+}

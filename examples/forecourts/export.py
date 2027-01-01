@@ -20,11 +20,12 @@ def export(path, out):
                          lat=f"{lat:.6f}", lon=f"{lon:.6f}")
     with TemporaryDirectory() as cache:
         Fetcher(cache)._write_cache("overpass:" + query, path.read_bytes())
+        hints = path.parent / "photo" / path.name
         subprocess.run([sys.executable, "-m", "mapgen", "generate", str(lat), str(lon),
                         "-r", "40", "--cache-dir", cache, "--offline", "--flat", "--no-photos",
                         "--no-ml-buildings", "--no-download-textures", "--no-urban-details",
                         "--no-furniture", "--no-quality", "--ground", "tiled", "--quiet",
-                        "-o", str(out / (path.stem + ".glb"))], check=True)
+                        *(["--rules", str(hints)] if hints.exists() else []), "-o", str(out / (path.stem + ".glb"))], check=True)
 
 
 if __name__ == "__main__":

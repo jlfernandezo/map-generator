@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="es">
+<meta charset="utf-8">
+<title>Estaciones · comparación de GLB</title>
+<style>
+body{background:#192832;color:white;font:15px system-ui;margin:20px auto;width:min(1120px,95vw)}
+nav,section,header{display:flex;gap:12px;justify-content:space-between;align-items:center}
+section>div{flex:1;width:49%}canvas{width:100%;display:block}h2{font-size:15px}
+small{color:#c7d7e6}select{padding:.4em}a{color:#91e5cf}
+</style>
+<script type="importmap">{"imports":{"three":"../../mapgen/web/vendor/three/build/three.module.min.js"}}</script>
+<nav><h1>Estaciones de servicio</h1><select id="city">
+<option value="scl">Copec · Santiago</option><option value="lon">Shell · Londres</option>
+<option value="rio">Petrobras · Río de Janeiro</option><option value="uk">Tesco · Ilford</option></select></nav>
+<section><div><h2>Antes · 4f2475f</h2><canvas></canvas></div>
+<div><h2>Después · OSM y estimaciones</h2><canvas></canvas></div></section>
+<p>Arrastra en la vista izquierda para girar ambas cámaras. Usa la rueda para acercarte.</p>
+<small>Recortes parciales · terreno plano · alturas y colores estimados cuando faltan datos ·
+<a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors, ODbL</a></small>
+<script type="module">
+import * as T from "three";
+import {GLTFLoader} from "../../mapgen/web/vendor/three/examples/jsm/loaders/GLTFLoader.js";
+import {OrbitControls} from "../../mapgen/web/vendor/three/examples/jsm/controls/OrbitControls.js";
+const menu=document.querySelector('select');
+menu.value=new URLSearchParams(location.search).get('city')||'scl';
+menu.onchange=()=>location.search='?city='+menu.value;
+const [x,z,dx,dy,dz]=({scl:[4,-2,-18,4,24],lon:[-2,0,-13,4,-32],
+    rio:[-10,2,32,12,34],uk:[0,0,12,7,32]})[menu.value];
+const cam=new T.PerspectiveCamera(43,560/350,.1,300);
+cam.position.set(x+dx,dy,z+dz);
+const controls=new OrbitControls(cam,document.querySelector('canvas'));
+controls.target.set(x,3,z);controls.update();
+const views=await Promise.all([...document.querySelectorAll('canvas')].map(async(canvas,i)=>{
+    const renderer=new T.WebGLRenderer({canvas,antialias:true,preserveDrawingBuffer:true});
+    renderer.setSize(1120,700,false);
+    const loaded=await new GLTFLoader().loadAsync((i?'post/':'pre/')+menu.value+'.glb');
+    const scene=new T.Scene();scene.add(loaded.scene);
+    scene.background=new T.Color(0xcfe2f0);
+    const sun=new T.DirectionalLight(0xfff6e0,2.1);
+    sun.position.set(dx,40,dz);
+    scene.add(sun,new T.HemisphereLight(0xffffff,0xe2eaf6,1.8));
+    return ()=>renderer.render(scene,cam);
+}));
+function draw(){views.forEach(render=>render());}
+controls.addEventListener("change",draw);draw();document.body.dataset.ready="yes";
+</script>
+</html>

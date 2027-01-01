@@ -26,6 +26,7 @@ area.here["ISO3166-1"];
 out tags;
 (
   nwr["amenity"="fuel"];
+  node["advertising"="totem"]["brand"];
   node["man_made"~"^(fuel_pump|fuel_column|column|pillar)$"];
   way["building"];
   relation["building"]["type"="multipolygon"];
@@ -91,7 +92,7 @@ out geom;
   way["name"]["leisure"][!"building"];
   way["name"]["historic"][!"building"];
   way["public_transport"~"^(platform|station)$"][!"building"];
-  relation["name"]["amenity"]["type"="multipolygon"][!"building"];
+  relation["name"]["amenity"]["amenity"!="fuel"]["type"="multipolygon"][!"building"];
   relation["name"]["tourism"]["type"="multipolygon"][!"building"];
   relation["name"]["leisure"]["type"="multipolygon"][!"building"];
 );

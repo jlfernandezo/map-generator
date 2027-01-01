@@ -324,7 +324,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
     for rec in records:
         rec["architecture"] = architecture.classify(rec["feat"].tags, rec["poly"])
     if opts.buildings:
-        forecourts.associate(records, osm, proj)
+        forecourts.associate(records, osm, proj, area)
     marks: list = []
     if opts.buildings and opts.landmarks and records:
         say(0.05, "Identificando edificios emblemáticos")
@@ -1724,7 +1724,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                     and (rec.get("ground_kind") in groundfloor.HOUSE_KINDS or feat.tags.get("building") in groundfloor.GARAGE_BUILDINGS) \
                     and eave - ref >= 2.2:  # fmt: skip
                 add_garages(number, rec, poly, home, ref, (wall_base if shop_low is not None else eave), blind, bay_width)
-            if wall_base < eave - 0.05:
+            if wall_base < eave - 0.05 and not (rec.get("fuel") and open_roof):
                 details["party_walls"] += layers.add_walls(walls, poly, wall_base, eave, ref, colour, feat.osm_id, style, bay_width, level_height,
                                                            blind, builder(home, blind_material(style)) if blind else None)  # fmt: skip
             details["setbacks"] = details.get("setbacks", 0) + rec.get("setbacks", 0)
@@ -1923,7 +1923,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                         for point, along, width, z in spots:
                             layers.add_balcony(plain, rail, point, along, width, z, colour * 0.9)
                         details["balconies"] += len(spots)
-            if min_height > 0:
+            if min_height > 0 and not rec.get("fuel"):
                 # Parte elevada (un puente entre edificios, un voladizo): se cierra por abajo.
                 verts, idx = layers.triangulate(poly)
                 if len(idx):
@@ -1944,7 +1944,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                     layers.add_roof_gables(walls, poly, profile, eave, colour, roof_cell, faces)
                 rec["roof"] = shape
                 details["pitched_roofs"] += 1
-            elif opts.roof_details and (not lm or icon == "mall") and not (pieces is not None and pieces.counts.get("helipads")):
+            elif opts.roof_details and not rec.get("fuel") and (not lm or icon == "mall") and not (pieces is not None and pieces.counts.get("helipads")):
                 parapet = rooftops.parapet_height(style, height, poly.area, feat.osm_id)  # según uso y altura
                 if parapet > 0:
                     layers.add_parapet(walls, poly, top, parapet, colour * 0.92, thickness=0.2 if opts.facade_details else 0.0)
@@ -2019,7 +2019,8 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                     warm = veg.summary().get("climate") in WARM_CLIMATES or veg.summary().get("climate") in ("mediterranean", "subtropical")
                     kind = ground.flat_finish(feat.tags, poly.area, style, warm, _hash(feat.osm_id, 97))
                 if seen is None and roof_tint is None and kind != "green":
-                    seen = roof_styles.fallback_colour(kind, feat.osm_id)
+                    seen = (np.array([180, 184, 187]) if rec.get("fuel") and kind == "metal"
+                            else roof_styles.fallback_colour(kind, feat.osm_id))
                     details["roofs_estimated"] = details.get("roofs_estimated", 0) + 1
                 rec["roof_material"] = kind
                 details["roof_" + kind] = details.get("roof_" + kind, 0) + 1

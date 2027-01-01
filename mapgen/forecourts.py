@@ -5,6 +5,7 @@ from dataclasses import dataclass
 import numpy as np
 import shapely
 from shapely.geometry import Point, Polygon
+from shapely.geometry.polygon import orient
 
 from . import architecture, iconic, layers, osm
 
@@ -14,6 +15,7 @@ PALETTES = {
     "copec": ("#154997", "#ebeff4"),
     "petrobras": ("#008552", "#ffc632"),
     "br": ("#008552", "#ffc632"),
+    "tesco": ("#16498b", "#dc2033"),
     "bp": ("#80be31", "#007b46"),
     "esso": ("#155598", "#df2334"),
     "totalenergies": ("#f98927", "#df2737"),
@@ -43,26 +45,46 @@ def _brand(tags):
     return (tags.get("brand") or tags.get("name") or "").strip().casefold()
 
 
-def associate(records, data, proj):
+def _photo_pillars(tags, proj, poly):
+    # Coordinates from a user-calibrated soffit. Never use a ground point
+    # projected through this plane (e.g. a dispenser or a vehicle).
+    for pair in tags.get("mapgen:photo_pillars", "").split(";")[:64]:
+        try:
+            lat, lon = map(float, pair.split(","))
+        except ValueError:
+            continue
+        if -90 <= lat <= 90 and -180 <= lon <= 180:
+            point = Point(*proj.to_local(lat, lon))
+            if poly.contains(point) and point.distance(poly.boundary) >= .33:
+                yield point, {"man_made": "pillar", "source": "photo_estimate"}
+
+
+def associate(records, data, proj, area):
     """Attach evidence before rendering. Leave the original OSM and store tags alone."""
     roofs = [r for r in records if r["feat"].tags.get("building") in layers.OPEN_ROOFS
              and not r["feat"].tags.get("shop") and r["feat"].kind == "building"
              and r["feat"].tags.get("amenity") in (None, "fuel")]
     if not roofs:
         return
-    sites, items = [], []
-    for el in data["elements"]:
+    sites, items, signs = [], [], []
+    for el in data.get("elements", []):
         tags = el.get("tags", {})
         if tags.get("amenity") == "fuel" and tags.get("building") in (None, "no"):
             sites.extend((g, tags) for g in _sites(el, proj))
+        elif el["type"] == "node" and tags.get("advertising") == "totem" and tags.get("brand"):
+            signs.extend((g, tags) for g in _sites(el, proj) if area.contains(g))
         elif el["type"] == "node" and tags.get("man_made") in ("fuel_pump", "fuel_column", "column", "pillar"):
             items.extend((g, tags) for g in _sites(el, proj))
 
     tree = shapely.STRtree([g for g, _ in sites])
     points = shapely.STRtree([g for g, _ in items])
+    sign_tree = shapely.STRtree([g for g, _ in signs])
+    used = set()
     for rec in roofs:
         feat = rec["feat"]
         poly, tags = feat.geom, feat.tags
+        if rec.get("skip") or tags.get("railway") or tags.get("public_transport") or tags.get("parking"):
+            continue
         source = "direct"
         if tags.get("amenity") != "fuel":
             matches = [(g, t) for g, t in (sites[i] for i in tree.query(poly, predicate="intersects"))
@@ -70,6 +92,8 @@ def associate(records, data, proj):
             if len(matches) != 1:
                 continue
             site, station = matches[0]
+            if isinstance(site, Polygon) and tags["building"] == "carport":
+                continue
             if tags.get("brand") and _brand(station) and _brand(tags) != _brand(station):
                 continue
             tags = {**station, **tags}
@@ -80,11 +104,19 @@ def associate(records, data, proj):
         low = layers.parse_length(own.get("min_height"))
         height_source = "tagged" if h else "estimated"
         if not own.get("building:levels") and not own.get("building:min_level"):
-            if low and low >= 2.5 and (not h or h > low):
+            if low and low >= 2.5 and (not h or h > low) and abs(rec["min_height"] - low) < .01:
                 rec["height"], rec["min_height"] = h or low + layers.ROOF_SLAB, low
-            elif not h and not low and rec["min_height"] > 0:
+            elif not h and not low and rec["min_height"] > 0 and rec["min_height"] < layers.TRACK_CLEARANCE:
                 rec["height"], rec["min_height"] = 5.5, 5.5 - layers.ROOF_SLAB
         fixtures = [items[i] for i in sorted(points.query(rec["poly"], predicate="contains"))]
+        if not any(t["man_made"] in ("column", "pillar") for _, t in fixtures):
+            fixtures.extend(_photo_pillars(own, proj, rec["poly"]))
+        if source == "area":
+            for i in sign_tree.query(site, predicate="contains"):
+                point, sign = signs[i]
+                if i not in used and _brand(sign) == _brand(tags) and not poly.intersects(point):
+                    fixtures.append((point, sign))
+                    used.add(i)
         rec["fuel"] = Canopy(tags, fixtures, source, height_source)
         rec["architecture"] = architecture.Route("fuel", "fuel " + source, "high")
 
@@ -108,40 +140,67 @@ def decorate(canopy, poly, base, eave, sample, detailed=True):
     tags = canopy.tags
     paint = layers.parse_colour(tags.get("mapgen:fascia") or tags.get("building:colour"))
     palette = PALETTES.get(_brand(tags))
-    if paint is not None or palette:
-        if paint is not None:
-            lower = upper = paint
-            p.count("fuel_colour_tagged")
-        else:
-            lower, upper = map(layers.parse_colour, palette)
-            p.count("fuel_colour_estimated")
-        if eave > base:
-            split = eave - (eave - base) * (0.18 if _brand(tags) in ("br", "petrobras") else 0.74)
-            if detailed and paint is None:
-                layers.add_band(p.trim, poly, base, split, 0.039, lower, top=False)
-            else:
-                split = base
-                if _brand(tags) in ("br", "petrobras"):
-                    upper = lower
-            layers.add_band(p.trim, poly, split, eave, 0.04, upper)
+    if paint is not None:
+        lower = upper = paint
+        p.count("fuel_colour_tagged")
+    elif palette:
+        lower, upper = map(layers.parse_colour, palette)
+        p.count("fuel_colour_estimated")
     else:
+        lower = upper = iconic.CONCRETE
         p.count("fuel_colour_missing")
+
+    # One continuous soffit with the original holes. Replace the facade, so no
+    # duplicate walls, recessed windows, extra roof overhang or coplanar decals.
+    verts, idx = layers.triangulate(poly)
+    if len(idx):
+        p.solid.add(np.column_stack((verts, np.full(len(verts), base))), [0, 0, -1],
+                   idx.reshape(-1, 3)[:, ::-1].ravel(), None, iconic.CONCRETE)
+    green = _brand(tags) in ("br", "petrobras")
+    bands = [(base, eave, lower if green else upper)]
+    if detailed and palette and paint is None:
+        split = base + (eave - base) * (.82 if green else .26)
+        bands = [(base, split, lower), (split, eave, upper)]
+    outline = orient(poly, 1)
+    for ring in (outline.exterior, *outline.interiors):
+        pts = np.array(ring.coords)
+        for a, b in zip(pts, pts[1:]):
+            if np.linalg.norm(a - b) < .001:
+                continue
+            for lo, hi, colour in bands:
+                if hi > lo:
+                    iconic.quad(p.solid, [[*a, lo], [*b, lo], [*b, hi], [*a, hi]], colour)
 
     along = layers._rectangle_axes(poly)[1]
     for point, t in canopy.fixtures:
         xy = np.array(point.coords[0])
         z = float(sample(*xy))
+        axis = _axis(t, along)
+        if axis is along:
+            p.count("fuel_orientations_estimated")
+        if t.get("advertising") == "totem":
+            h = layers.parse_length(t.get("height"))
+            if not h or not 2 <= h <= 20:
+                h = 5.5
+                p.count("fuel_sign_height_estimated")
+            layers.add_oriented_box(p.solid, xy, axis, .66, .18, z - .12, z + .8*h, iconic.DARK)
+            layers.add_oriented_box(p.solid, xy, axis, .67, .19, z + .8*h, z + h, upper)
+            p.count("fuel_signs")
+            continue
         if base - z < 2.4:
             continue
-        axis = _axis(t, along)
         if t["man_made"] in ("column", "pillar"):
-            layers.add_oriented_box(p.solid, xy, axis, .23, .23, z - .15, base, iconic.CONCRETE)
+            colour = layers.parse_colour(t.get("colour") or tags.get("mapgen:pillar_colour"))
+            layers.add_oriented_box(p.solid, xy, axis, .23, .23, z - .15, base,
+                                    iconic.CONCRETE if colour is None else colour)
+            if t.get("source") == "photo_estimate":
+                p.count("fuel_pillars_photo_estimated")
             p.count("fuel_pillars")
         else:
             layers.add_oriented_box(p.solid, xy, axis, .55, .31, z - .06, z + 1.95, iconic.STEEL)
             if detailed:
                 layers.add_oriented_box(p.trim, xy, axis, .45, .32, z + 1.13, z + 1.6, iconic.DARK)
-                layers.add_oriented_box(p.trim, xy, axis, .58, .34, z + 1.95, z + 2.08, upper if palette or paint is not None else iconic.STEEL)
+                layers.add_oriented_box(p.trim, xy, axis, .58, .34, z + 1.95, z + 2.08, upper)
             p.count("fuel_pumps")
     for key in ("fuel_pumps", "fuel_pillars"):
         if not p.counts.get(key):
