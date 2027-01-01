@@ -61,6 +61,13 @@ func _import_post(state: GLTFState, root: Node) -> Error:
 	for material in state.get_materials():
 		if material is BaseMaterial3D and material.resource_name.begins_with("Ground_") and material.resource_name.ends_with("_soft"):
 			material.render_priority = -1
+	# Runtime GLTF import can leave COLOR_0 disabled on shared vehicle materials.
+		# Mapgen stores the actual fleet paint, trim and livery in that channel.
+		if material is BaseMaterial3D and material.resource_name in [
+			"CarPaint", "CarGlass", "CarLights", "TailLights", "CarTint", "Alloy", "Tyres"
+		]:
+			material.vertex_color_use_as_albedo = true
+			material.vertex_color_is_srgb = false
 	var by_name := {}
 	for found in root.find_children("*", "", true, false):
 		if found is ImporterMeshInstance3D or found is MeshInstance3D:

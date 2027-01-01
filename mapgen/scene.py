@@ -2311,7 +2311,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
         # Los modelos propios y la flota sin carrocería detallada conservan su geometría.
         if not enhanced or key in distant:
             return
-        if kind in vehicles.CAR_SPECS and not (opts.models_dir and (Path(opts.models_dir) / f"{key}.glb").is_file()):
+        if (kind in vehicles.CAR_SPECS or kind in ("bus", "van")) and not (opts.models_dir and (Path(opts.models_dir) / f"{key}.glb").is_file()):
             distant[key] = model_prims(key + "_far", lambda: vehicles.build(
                 kind, tone, livery, fleet.curb_side, "full", fleet.liveries))[0]
         else:

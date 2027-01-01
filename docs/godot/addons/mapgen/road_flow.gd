@@ -6,6 +6,8 @@ const Data := preload("mapgen_data.gd")
 const GAP := 2.0
 const BRAKE := 3.0
 var data: Data
+const Visits := preload("road_visits.gd")
+var visits: Visits
 var cars: Array[Dictionary] = []
 var lanes := {}
 var reserved := {}
@@ -21,6 +23,7 @@ var _corner_speed := {}
 func _init(source: Data, light_state: Callable) -> void:
 	data = source
 	clock = light_state
+	visits = Visits.new(data)
 
 
 func _lane(edge: int, forward: bool, number: int) -> Dictionary:
@@ -57,7 +60,13 @@ func _lane(edge: int, forward: bool, number: int) -> Dictionary:
 	elif total == 1:
 		offset = minf(float(e.width) / 4.0, 1.4)
 	var limit := float(e.get("maxspeed_forward" if forward else "maxspeed_backward", e.maxspeed))
-	var lane := {"key":key, "dest":dest, "points":points, "cum":cum, "length":length,
+	var service: bool = e.get("highway") == "service"
+	if service:
+		limit = minf(limit, 10.0 if e.get("subtype") == "parking_aisle" else 15.0)
+		_check_priority = true
+		if total == 1:
+			offset = 0.0
+	var lane := {"service":service, "key":key, "dest":dest, "points":points, "cum":cum, "length":length,
 		"offset":side * offset, "bars":bars, "limit":maxf(1.0, limit / 3.6), "queue":[]}
 	lanes[key] = lane
 	return lane
@@ -71,6 +80,7 @@ func spawn(row: Dictionary) -> Dictionary:
 	var lane := _lane(edge, row.forward, int(row.lane))
 	var d := float(row.s) if row.forward else float(lane.length) - float(row.s)
 	var car := {"id":cars.size(), "lane":lane.key, "d":d, "v":clampf(row.speed, 0, lane.limit),
+		"trim":Vector2.ZERO, "past_trim":Vector2.ZERO, "route":visits.plan(row,lane.key), "bend":INF, "prior_bend":INF,
 		"bus":bus, "shift":0.0, "source":null, "start_offset":0.0,
 		"offset":float(row.offset), "half":float(row.get("length", 4.6)) * 0.5,
 		"tail":{}, "previous":null, "prior_offset":0.0, "passed":-1, "wait":0.0, "next":null, "origin_lane":lane.key, "exited":false}
@@ -115,6 +125,35 @@ func _exit_lane(f: Dictionary, bus := false) -> Variant:
 	return choice
 
 
+func _next(f: Dictionary, car: Dictionary) -> Variant:
+	if not car.route.has(f.key):
+		return _exit_lane(f, car.bus)
+	var key: Vector3i = car.route[f.key]
+	return _lane(key.x, bool(key.y), key.z).key
+
+
+func _choose(f: Dictionary, car: Dictionary) -> void:
+	car.next = _next(f, car)
+	car.bend = _corner_speed.get(_route_key(f.key, car.bus), INF)
+	if car.route.has(f.key):
+		var g: Dictionary = lanes[car.next]
+		var a: Vector3 = f.points[-2].direction_to(f.points[-1])
+		var b: Vector3 = g.points[0].direction_to(g.points[1])
+		var angle := a.angle_to(b)
+		# A driveway starts on the road centreline in OSM. Intersect the
+		# actual lane tangents so a curb turn never doubles back to that axis.
+		if angle > 0.45 and angle < 2.1:
+			var delta := _straight(f, f.length, f.offset).origin - _straight(g, 0, g.offset).origin
+			var dot := a.dot(b)
+			var shorten := delta.dot(a - b * dot) / (1.0 - dot * dot)
+			var skip := delta.dot(b - a * dot) / (1.0 - dot * dot)
+			car.trim = Vector2(
+				clampf(shorten, 0, f.length * 0.75) if f.bars.is_empty() else 0.0,
+				clampf(skip, 0, g.length * 0.8) if g.bars.is_empty() else 0.0)
+
+		car.bend = INF if angle < 0.1 else sqrt(2.5 * maxf(2, minf(_reach(f), _reach(g)) / tan(angle * 0.5)))
+
+
 func _space(g: Dictionary, car: Dictionary) -> bool:
 	for other in g.queue:
 		if other.d - other.half < car.half + GAP:
@@ -130,14 +169,20 @@ func _clear(f: Dictionary, car: Dictionary) -> bool:
 	if car.next == null:
 		return true
 	var g: Dictionary = lanes[car.next]
+	if f.service and not g.service and _priority.has(f.dest) and reserved.get(f.dest) != car.id:
+		return false
+	if car.trim.y > 0:
+		for other in g.queue:
+			if other.d - other.half < car.trim.y + car.half + GAP:
+				return false
 	if not _space(g, car):
 		return false
 	# A short link cannot store a complete vehicle. Check the next node and
 	# queue before entering it, without locking the whole route.
-	if g.length < 2.0 * car.half + GAP:
+	if g.length - car.trim.y < 2.0 * car.half + GAP:
 		if occupied_crossings.has(g.dest) or reserved.get(g.dest, car.id) != car.id:
 			return false
-		var beyond: Variant = _exit_lane(g, car.bus)
+		var beyond: Variant = _next(g, car)
 		if beyond != null and not _space(lanes[beyond], car):
 			return false
 	return true
@@ -193,6 +238,8 @@ func request_lane(car: Dictionary, number: int) -> bool:
 		var closing := maxf(0, follower.v * follower.v - leader.v * leader.v)
 		if leader.d - follower.d < car.half + other.half + GAP + follower.v * 1.5 + closing / (2 * BRAKE):
 			return false
+	car.route.clear()
+	car.trim = Vector2.ZERO
 	car.source = f.key
 	car.start_offset = car.offset
 	car.lane = g.key
@@ -220,7 +267,7 @@ func _step(dt: float) -> void:
 			continue
 		f.queue.sort_custom(func(a, b): return a.d > b.d)
 		active.append(f)
-		if _check_priority and f.bars.is_empty():
+		if _check_priority and not f.service and f.bars.is_empty():
 			var front: Dictionary = f.queue[0]
 			if front.v > 0.5 and f.length - front.d - front.half <= front.v * 3.0:
 				_priority[f.dest] = true
@@ -251,7 +298,9 @@ func _step(dt: float) -> void:
 			var lookahead: float = 15.0 + car.v * car.v / (2.0 * BRAKE) + car.half
 			var pending: bool = car.passed + 1 < f.bars.size()
 			if remaining < lookahead or (pending and f.bars[car.passed + 1].d - car.d < lookahead):
-				car.next = _exit_lane(f, car.bus)
+				if car.next == null:
+					_choose(f, car)
+				remaining -= car.trim.x
 				var approach: float = remaining - car.half - minf(4.0, f.length * 0.3)
 				if pending:
 					var bar: Dictionary = f.bars[car.passed + 1]
@@ -265,10 +314,10 @@ func _step(dt: float) -> void:
 			var target := minf(minf(f.limit, following), sqrt(2.0 * BRAKE * maxf(gap, 0.0)))
 			if car.next != null:
 				var limit: float = lanes[car.next].limit
-				var speed := minf(limit, _corner_speed.get(_route_key(car.lane, car.bus), INF))
+				var speed := minf(limit, car.bend)
 				target = minf(target, sqrt(speed * speed + 2.0 * BRAKE * maxf(0, remaining - _reach(f))))
-			if car.previous != null and car.d < _reach(f):
-				target = minf(target, _corner_speed.get(_route_key(car.previous, car.bus), INF))
+			if car.previous != null and car.d - car.past_trim.y < _reach(f, car.past_trim.y):
+				target = minf(target, car.prior_bend)
 			car.v = move_toward(car.v, target, dt * ((1.1 if car.bus else 2.0) if target > car.v else BRAKE))
 			var step := minf(maxf(0.0, gap), car.v * dt)
 			car.d += step
@@ -283,7 +332,7 @@ func _step(dt: float) -> void:
 			if gap <= 0.01:
 				car.v = 0.0
 			rear = car.d - car.half
-			if car.d >= f.length:
+			if car.d >= f.length - car.trim.x:
 				moving.append(car)
 	for car in completed:
 		lanes[car.source].queue.erase(car)
@@ -295,15 +344,19 @@ func _step(dt: float) -> void:
 		car.exited = car.next == null
 		car.previous = null if car.exited else f.key
 		car.prior_offset = car.offset
+		car.prior_bend = car.bend
+		car.past_trim = car.trim
+		car.trim = Vector2.ZERO
+		var overflow: float = car.d - f.length + car.past_trim.x
 		if car.exited:
 			for node in car.tail.keys() + [f.dest]:
 				if reserved.get(node, -1) == car.id:
 					reserved.erase(node)
 			car.tail.clear()
 		elif reserved.get(f.dest, -1) == car.id:
-			car.tail[f.dest] = car.half + GAP - (car.d - f.length)
+			car.tail[f.dest] = car.half + GAP - overflow
 		car.lane = car.origin_lane if car.exited else car.next
-		car.d = 0.0 if car.exited else car.d - f.length
+		car.d = 0.0 if car.exited else overflow + car.past_trim.y
 		car.next = null
 		car.passed = -1
 		car.wait = 0.0
@@ -331,18 +384,18 @@ func _straight(f: Dictionary, d: float, offset: float) -> Transform3D:
 	return Transform3D(basis, a + basis.x * (d - f.cum[k]) + basis.z * offset)
 
 
-func _reach(f: Dictionary) -> float:
+func _reach(f: Dictionary, trim := 0.0) -> float:
 	# Leave a straight section between adjacent turns, including short links.
-	return minf(7.0, 0.45 * f.length)
+	return minf(7.0, 0.45 * (f.length - trim))
 
 
-func _turn(f: Dictionary, g: Dictionary, offset: float, s: float) -> Transform3D:
+func _turn(f: Dictionary, g: Dictionary, offset: float, s: float, trim: Vector2) -> Transform3D:
 	# One cubic shared by both sides of the transfer. Sample in lane space,
 	# so mirrored traffic, narrowing carriageways and sloping roads agree.
-	var before := _reach(f)
-	var after := _reach(g)
-	var a := _straight(f, f.length - before, offset)
-	var b := _straight(g, after, g.offset)
+	var before := _reach(f, trim.x)
+	var after := _reach(g, trim.y)
+	var a := _straight(f, f.length - trim.x - before, offset)
+	var b := _straight(g, trim.y + after, g.offset)
 	var t := clampf((s + before) / maxf(before + after, 0.001), 0.0, 1.0)
 	var u := a.origin + a.basis.x * before * 0.62
 	var v := b.origin - b.basis.x * after * 0.62
@@ -355,8 +408,8 @@ func _turn(f: Dictionary, g: Dictionary, offset: float, s: float) -> Transform3D
 
 func pose(car: Dictionary) -> Transform3D:
 	var f: Dictionary = lanes[car.lane]
-	if car.previous != null and car.d < _reach(f):
-		return _turn(lanes[car.previous], f, car.prior_offset, car.d)
-	if car.next != null and car.d > f.length - _reach(f):
-		return _turn(f, lanes[car.next], car.offset, car.d - f.length)
+	if car.previous != null and car.d - car.past_trim.y < _reach(f, car.past_trim.y):
+		return _turn(lanes[car.previous], f, car.prior_offset, car.d - car.past_trim.y, car.past_trim)
+	if car.next != null and car.d > f.length - car.trim.x - _reach(f, car.trim.x):
+		return _turn(f, lanes[car.next], car.offset, car.d - f.length + car.trim.x, car.trim)
 	return _straight(f, car.d, car.offset)
