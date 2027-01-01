@@ -62,6 +62,8 @@ out tags;
   way["man_made"="pier"];
   way["man_made"="quay"];
   way["barrier"~"^(fence|handrail|wall|retaining_wall|city_wall|jersey_barrier|guard_rail|hedge)$"];
+  node["entrance"~"^(main|yes|office)$"];
+  way["aeroway"="helipad"];
   node["natural"="tree"];
   node["highway"~"^(crossing|traffic_signals|street_lamp|bus_stop)$"];
   node["amenity"="bench"];

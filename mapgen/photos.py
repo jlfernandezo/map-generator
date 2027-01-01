@@ -251,6 +251,7 @@ def colours_from_photos(
     mapillary_token: str | None = None,
     max_photos: int = 400,
     say=None,
+    office_indices=(),
 ) -> tuple[dict[int, dict], list[Photo], list[str]]:
     """Busca fotos, las analiza y devuelve (colores por edificio, fotos usadas, avisos)."""
     south, west, north, east = bbox
@@ -275,6 +276,7 @@ def colours_from_photos(
     photos = thin(photos, limit=max_photos)
     samples: dict[int, list[np.ndarray]] = {}
     profiles: dict[int, list] = {}
+    office_runs = {}
     used = []
     failed = 0
     for start in range(0, len(photos), 16):
@@ -296,9 +298,16 @@ def colours_from_photos(
                 used.append(photo)
                 for index, pixels in found.items():
                     samples.setdefault(index, []).append(pixels)
+                    if index in office_indices:
+                        from .office_evidence import street_runs
+                        runs = street_runs(photo, image, polys[index], tree, heights[index], CAMERA_HEIGHT)
+                        if runs:
+                            office_runs.setdefault(index, []).extend(runs)
     if failed:
         notes.append(f"No se pudieron bajar {failed} tandas de fotos")
     result = facade_colours(samples)
     for index, info in facade_rhythm(profiles).items():  # pisos, ventanas y letreros; también sin color fiable
         result.setdefault(index, {"colour": None, "glass": False, "samples": 0}).update(info)
+    for index, runs in office_runs.items():
+        result.setdefault(index, {"colour": None, "glass": False, "samples": 0})["office_runs"] = runs
     return result, used, notes

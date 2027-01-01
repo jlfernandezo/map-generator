@@ -1,0 +1,102 @@
+[
+  {
+    "way": 5986754,
+    "name": "One Canada Square",
+    "subject": [
+      51.50493494,
+      -0.01952394
+    ],
+    "extract": "GB.json.gz",
+    "url": "https://images.offices.co.uk/buildings/one-canada-square/one-canada-square_tog-ocs-building-62612ecb3f7d7142026643.jpg",
+    "file": "photoGB0.jpg",
+    "sha256": "649b7afe173e08692ac78f1fe120e3467958377b309966c270fd03e2d5101dbf",
+    "box": [
+      0.505,
+      0.153333,
+      0.66,
+      0.583333
+    ],
+    "median_rgb": [
+      133,
+      143,
+      150
+    ],
+    "cycles": 14.875,
+    "bearing": 100,
+    "span": 42
+  },
+  {
+    "way": 64388609,
+    "name": "Aon Center",
+    "subject": [
+      41.88528139,
+      -87.62154848
+    ],
+    "extract": "US.json.gz",
+    "url": "https://chicagoyimby.com/wp-content/uploads/2021/09/DSCF4120.jpeg",
+    "file": "photoUS3.jpg",
+    "sha256": "3211c45db9a0d88b9c15b35d1f3d12ef2dbeecaff50bd4e9f11752c4ba444e44",
+    "box": [
+      0.26,
+      0.029993,
+      0.735,
+      0.374915
+    ],
+    "median_rgb": [
+      94,
+      120,
+      149
+    ],
+    "cycles": 14.875,
+    "bearing": 180,
+    "span": 42
+  },
+  {
+    "way": 40519640,
+    "name": "Edificio Titanium La Portada",
+    "subject": [
+      -33.41311094,
+      -70.60373267
+    ],
+    "extract": "CL.json.gz",
+    "url": "https://www.propertycbre.cl/public/storage/edificios/imagenes/$2y$10$4Zx5DtLEWQemDdBLcJVTuYyYfwufffhOEczvHVCtzeEmayB4i.jpeg",
+    "file": "photoCL6.jpg",
+    "sha256": "2f4b86c37b0bf2b92208ee047c4a3f66d8106912a5911ca9239c6134767b6418",
+    "box": [
+      0.065,
+      0.045,
+      0.635,
+      0.2475
+    ],
+    "median_rgb": [
+      118,
+      171,
+      186
+    ],
+    "cycles": null
+  },
+  {
+    "way": 40519640,
+    "name": "Edificio Titanium La Portada",
+    "subject": [
+      -33.41311094,
+      -70.60373267
+    ],
+    "extract": "CL.json.gz",
+    "url": "https://www.propertycbre.cl/public/storage/edificios/imagenes/$2y$10$JCKidpt7y7GlIGKcNcbOUjiX1W6EvcsAIJO3zQJ3MMWZ9UlhWXe.jpeg",
+    "file": "photoCL7.jpg",
+    "sha256": "03d3b5c22a8b50925bb372794bb5668ec1ae14dd3901ee9163fe2b83298c081f",
+    "box": [
+      0.1675,
+      0.35625,
+      0.5025,
+      0.45
+    ],
+    "median_rgb": [
+      66,
+      112,
+      133
+    ],
+    "cycles": null
+  }
+]
