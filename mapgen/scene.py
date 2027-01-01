@@ -2406,6 +2406,9 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                 [Point(*proj.to_local(el["lat"], el["lon"])) for el in osm.get("elements", [])
                  if el.get("type") == "node" and el.get("tags", {}).get("entrance") in ("yes", "main", "home")
                  and "lat" in el and "lon" in el])
+            if opts.trees and separate is not None:
+                garden_trees += casas_evidence.verge(separate, streets.carriage, streets.paths, lots,
+                                                     lambda x, y: roof_refs.get(chunk_of(x, y)))
             if fronts:
                 finish = material("HouseStreet", image=casas_barrio.atlas(), double_sided=True)
                 nodes.extend(Node(f"HouseFront_{tile}", [(mesh, finish)]) for tile, mesh in fronts.items())
