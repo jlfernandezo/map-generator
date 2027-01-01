@@ -1662,10 +1662,9 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                 rec["year"] = age.year
                 if rec["colour_source"] not in ("fotos de calle", "foto de referencia"):
                     colour = weathering.fade(colour, wear)
+            home = chunk_at(poly.centroid.x, poly.centroid.y)
             route = rec.get("architecture") or architecture.classify(feat.tags, poly)
             routes = stats.setdefault("architecture", {})
-            routes[route.kind] = routes.get(route.kind, 0) + 1
-            home = chunk_at(poly.centroid.x, poly.centroid.y)
             # Emit verified geometry before procedural envelope planners.
             if number in solids:
                 solid = solids[number]
@@ -1690,7 +1689,9 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                 # A footprint box up to the ridge could occlude visible space above the eaves.
                 rec.update(top=floor + solid.height, rise=0., ref=floor, roof="lod2", volume="lod2")
                 stats["buildings"] += 1
+                routes[route.kind] = routes.get(route.kind, 0) + 1
                 continue
+            routes[route.kind] = routes.get(route.kind, 0) + 1
             site = sites.get(feat.osm_id)
             if site and feat.kind == "building" and not min_height:
                 sign = uv = None
