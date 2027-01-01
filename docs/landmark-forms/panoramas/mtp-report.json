@@ -1,0 +1,53 @@
+{
+  "way/8656870": {
+    "object": "way/8656870",
+    "wikidata": "Q832351",
+    "anchor": [
+      43.61112935294808,
+      3.8724062088244877
+    ],
+    "size": [
+      18.069329523338496,
+      4.684523626599294
+    ],
+    "height": 17.5,
+    "normal": [
+      0.995001479958419,
+      -0.09986017664993424
+    ],
+    "sources": [
+      {
+        "id": "2d40c77a-e974-4bca-a88d-96d044ad51de",
+        "producer": "immergis",
+        "date": "2024-08-03T07:25:31.508000+00:00",
+        "license": "etalab-2.0",
+        "url": "https://panoramax-storage-public-fast.s3.gra.perf.cloud.ovh.net/derivates/2d/40/c7/7a/e974-4bca-a88d-96d044ad51de/sd.jpg"
+      },
+      {
+        "id": "676fcae2-8ec2-467c-9aa0-e8e7de4a781a",
+        "producer": "immergis",
+        "date": "2024-08-03T07:25:32.947000+00:00",
+        "license": "etalab-2.0",
+        "url": "https://panoramax-storage-public-fast.s3.gra.perf.cloud.ovh.net/derivates/67/6f/ca/e2/8ec2-467c-9aa0-e8e7de4a781a/sd.jpg"
+      }
+    ],
+    "agreement": 0.95,
+    "covered_fraction": 0.536,
+    "cornices_from_top": [
+      0.0719,
+      0.2,
+      0.2469
+    ],
+    "panels": {
+      "registered": 0
+    },
+    "remainder": "approximation",
+    "credit": "Panoramax — 2d40c77a-e974-4bca-a88d-96d044ad51de immergis 2024-08-03T07:25:31.508000+00:00 etalab-2.0 https://panoramax-storage-public-fast.s3.gra.perf.cloud.ovh.net/derivates/2d/40/c7/7a/e974-4bca-a88d-96d044ad51de/sd.jpg | 676fcae2-8ec2-467c-9aa0-e8e7de4a781a immergis 2024-08-03T07:25:32.947000+00:00 etalab-2.0 https://panoramax-storage-public-fast.s3.gra.perf.cloud.ovh.net/derivates/67/6f/ca/e2/8ec2-467c-9aa0-e8e7de4a781a/sd.jpg",
+    "holdout": {
+      "id": "83d27b40-8f5e-4954-b578-b93063e66017",
+      "agreement": 0.793,
+      "registered": true
+    },
+    "confidence": "moderate"
+  }
+}
