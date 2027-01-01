@@ -90,8 +90,37 @@ class Views:
         if len(good) < max(60, len(rgb) * .5):
             return None
         wall = np.percentile(good, 85, axis=0)
+        start = rhythm_start(rows, pitch)
         self.rhythms.append(dict(osm_id=self.sites[i].osm_id, xy=mid.round(2).tolist(),
                                  normal=out.round(3).tolist(), pitch_m=round(float(pitch), 2),
-                                 dark_fraction=ratio, confidence=round(len(agreeing) / len(periods), 2),
+                                 start_m=start, dark_fraction=ratio, confidence=round(len(agreeing) / len(periods), 2),
                                  sources=[list(key) for key in agreeing]))
-        return pitch, ratio, (wall / 255.) ** 2.2
+        return pitch, ratio, (wall / 255.) ** 2.2, start
+
+
+def rhythm_start(rows, pitch):
+    """Primera pareja de ventanas verticales consecutivas con repetición entre plantas.
+
+    Una mediana por cámara evita que una única panorámica domine la lectura de la base.
+    """
+    previous = None
+    for base in range(4, 20):
+        votes = []
+        for group in rows.values():
+            scores = []
+            for z, rgb in group:
+                if z[-1] < base + 2 * pitch:
+                    continue
+                grid = np.arange(base, base + pitch, .1)
+                lum = rgb @ [.3, .59, .11]
+                a = np.interp(grid, z, lum)
+                b = np.interp(grid + pitch, z, lum)
+                if min(a.std(), b.std()) > 3:
+                    scores.append(np.corrcoef(a, b)[0, 1])
+            if scores:
+                votes.append(float(np.median(scores)))
+        if len(votes) >= 4 and np.median(votes) > .35:
+            if previous == base - 1:
+                return previous
+            previous = base
+    return None

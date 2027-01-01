@@ -38,3 +38,34 @@ def test_require_agreement_baseline_and_same_face(x, tone, hit, accepted):
         assert bus.report[0]["confidence"] == .67
         assert bus.report[0]["osm_id"] == 41
         assert bus.report[0]["sources"] == [["test", "a"], ["test", "b"]]
+
+
+def test_vertical_pitch_and_onset_from_independent_profiles():
+    bus = mall_views.Views({0: Feature("building", box(-20, 0, 20, 10), osm_id=41)})
+    z = np.arange(.8, 24, .1)
+    tone = np.where((z >= 9) & (z % 3 < 1.2), 60, 160)
+    for x in (-9, -3, 3, 9):
+        camera = photos.Photo("test", str(x), x, -32, 0, 70, "")
+        bus.observe(0, camera, [x, 0], z, np.tile(tone[:, None], (1, 3)))
+    pitch, fraction, wall, start = bus.rhythm(0, np.zeros(2), np.array([1, 0]), np.array([0, -1]), 30)
+    assert pitch == pytest.approx(3, abs=.1)
+    assert .2 < fraction < .5
+    assert 7 <= start <= 10
+    assert len(bus.rhythms[0]["sources"]) == 4
+    assert mall_views.rhythm_start({0: [(z, np.tile(tone[:, None], (1, 3)))]}, 3) is None
+
+
+def test_panoramax_uses_full_sphere_and_keeps_rectilinear_thumbnails():
+    from mapgen.geo import Projection
+    import json
+
+    class Catalog:
+        def get(self, url):
+            return json.dumps({"features": [
+                {"id": fov, "geometry": {"coordinates": [0, 0]},
+                 "properties": {"view:azimuth": 23, "pers:interior_orientation": {"field_of_view": fov}},
+                 "assets": {"thumb": {"href": "preview"}, "sd": {"href": "sphere"}}}
+                for fov in (360, 70)]})
+
+    result = photos.search_panoramax(Catalog(), Projection(0, 0), -1, -1, 1, 1)
+    assert [p.image_url for p in result] == ["sphere", "preview"]

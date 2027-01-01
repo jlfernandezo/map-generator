@@ -58,6 +58,7 @@ def wings(p, poly, parent, tags, top, hf, closed, podium=None, views=None, index
         budget -= n
         step = length / n
         observed = {}
+        spans = {}
         rhythm = None
         if views and podium is None and not tags.get("building:colour"):
             for i in range(n):
@@ -67,14 +68,16 @@ def wings(p, poly, parent, tags, top, hf, closed, podium=None, views=None, index
                 samples = views.span(index, c, axis, out, step, top - low + 4.6)
                 if samples:
                     p.count("mall_bands_observed", len(samples))
+                    spans[i] = samples
                     observed[i] = np.median([v for _, _, v in samples], axis=0)
             if len(observed) >= max(3, n * .35):
                 rhythm = views.rhythm(index, mid, axis, out, length)
         if rhythm:
-            pitch, fraction, wall = rhythm
+            pitch, fraction, wall, start = rhythm
+            sill = min(top, low + max(0., (start or 4.6) - 4.6))
             p.count("mall_rhythm_estimated")
             # El paso y el contraste proceden de vistas. Profundidad y fase son aproximaciones.
-            bands = np.arange(low, top - pitch * .75, pitch)[:22]
+            bands = np.arange(sill, top - pitch * .75, pitch)[:22]
         else:
             bands = np.linspace(low, top, min(14, max(3, round((top - low) / 3.5) + 1)))
         for i in range(n):
@@ -86,17 +89,29 @@ def wings(p, poly, parent, tags, top, hf, closed, podium=None, views=None, index
             if rhythm:
                 # Fachada continua, con paños retraídos entre antepechos de altura variable.
                 shade = observed.get(i, wall * .6)
-                panel(p.trim, c + out * .44, axis, step - .04, low, top, shade * .68)
+                panel(p.trim, c + out * .44, axis, step - .04, low, top, shade)
+                if sill > low + .5:
+                    # Zócalo sin repetición. Mantener el material del cuerpo y su carpintería.
+                    panel(p.trim, c + out * .48, axis, step - .05, low, sill, .6 * shade + .4 * colour)
+                    panel(p.trim, c + out * .56, axis, .09, low, sill, INK)
+                    block(p.trim, c + out * .62 - axis * (step / 2 - .09), axis,
+                          .075, .23, low, sill, wall)
                 for z in bands:
                     lintel = z + pitch * (1 - fraction)
-                    panel(p.trim, c + out * .66, axis, step - .025, z, lintel, wall * .85 + shade * .15)
+                    panel(p.trim, c + out * .66, axis, step - .025, z, lintel, wall * .7 + shade * .3)
                     panel(p.trim, c + out * .53, axis, .13, lintel, min(top, z + pitch), INK)
                 continue
-            if i in observed:
-                colour = .7 * observed[i] + .3 * colour
             panel(p.trim, c + out * .44, axis, step - .06, low, top, colour)
+            # Una muestra aislada no justifica teñir la altura completa de una torre.
+            for z0, z1, rgb in spans.get(i, ()):
+                panel(p.trim, c + out * .48, axis, step - .06, low + z0 - 4.6, low + z1 - 4.6,
+                      .45 * colour + .55 * rgb)
             block(p.trim, c + out * .56 - axis * (step / 2 - .13), axis,
                   .085 if glass else .16, .19, low, top + .22, FRAME if glass else tint * 1.35)
+        if rhythm and sill > low + .5:
+            block(p.trim, mid + out * .64, axis, length / 2, .32, sill - .26, sill, INK, bottom=True)
+            for line in np.arange(low + 1.6, sill - .3, 1.6):
+                panel(p.trim, mid + out * .54, axis, length, line, line + .08, INK)
         for z in bands:
             if rhythm:
                 block(p.trim, mid + out * .55, axis, length / 2, .17, z - .05, z + .05,
