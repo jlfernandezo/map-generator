@@ -1664,6 +1664,9 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             )
             if temple and not observed_walls and (not reference or temple_tags.get("mapgen:survey")) and opts.facade_details and eave-ref >= 2.5:
                 walls = builder(home, blind_material(style))
+                if temple_tags.get("mapgen:survey"):
+                    # El mapa de ladrillos ciegos repite cada cuatro metros.
+                    bay_width, level_height = 4/layers.FACADE_BAYS, 4/layers.FACADE_FLOORS
             fallback = public and opts.facade_details and not (observed_walls or reference or (lm and lm.styles))
             if fallback and route.kind in ("school", "hospital") and style in ("institutional", "brick", "concrete") and number not in with_shop:
                 levels = layers.parse_length(feat.tags.get("building:levels"))
