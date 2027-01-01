@@ -33,6 +33,7 @@ from . import massing, massing_roofs, office_sites, offices
 from . import hospitals, hospital_campus, hospital_rhythm
 from . import temples
 from . import casas, casas_barrio, casas_evidence, casas_identity
+from . import landmark_context, landmark_forms, landmark_views
 from . import luminaires
 from . import supermarkets, store_front, store_site
 from . import vessels, boats, brands, colliders, curbside, pedestrians, places, portals as tunnel_portals, roadgraph, stations, streetlife, traffic, trees, vehicle_boxes
@@ -304,11 +305,27 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
     massings = {}
     if opts.buildings:
         scope = area.intersection(piece.limit) if piece and piece.limit is not None else area
-        surveys = massing_roofs.observations(rules["buildings"].get("roof_observations", []), proj)
-        building_features, massings = massing.collect(building_features, scope, surveys, massing_roofs.viewpoints(osm, proj))
+        roof_surveys = massing_roofs.observations(rules["buildings"].get("roof_observations", []), proj)
+        building_features, massings = massing.collect(building_features, scope, roof_surveys, massing_roofs.viewpoints(osm, proj))
+    stone_parts, datums, surveys, wings = {}, {}, {}, {}
+    if opts.buildings and opts.landmarks and icon_rules.get("enabled", True):
+        surveys, wings = landmark_context.index(building_features, rules, proj, notes)
+        if surveys:
+            building_features = landmark_context.visible_context(building_features, surveys)
+            features = landmark_context.visible_context(features, surveys)
+    registered = {}
+    if opts.buildings and opts.landmarks and icon_rules.get("enabled", True) and icon_rules.get("arches", True):
+        registered = {id(f): gaps for f, _, gaps in landmark_views.gates(building_features)
+                      if f.tags.get("building") in ("city_gate", "triumphal_arch", "gate", "monument")
+                      or "registered" in surveys.get(id(f), {}).get("panels", {})}
+        surveys = {k: s for k, s in surveys.items() if k in registered or "registered" not in s.get("panels", {})}
     kept_features = layers.filter_building_parts(building_features)
     if opts.buildings:
         kept_features = hospital_campus.restore_envelopes(building_features, kept_features)
+    if opts.buildings and opts.landmarks and icon_rules.get("enabled", True) and icon_rules.get("arches", True):
+        stone_parts = landmark_forms.masonry(building_features, kept_features, wings, registered)
+    caps = landmark_forms.exposed_caps(kept_features, stone_parts) if stone_parts else {}
+    openings = landmark_forms.spans(kept_features, stone_parts) if stone_parts else {}
     repeated = set()
     if opts.buildings and opts.landmarks:
         kept_features, repeated = typology.classify(kept_features, features)
@@ -372,7 +389,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                     for poly in layers.polygons_of(sub):
                         # Mantener las esquinas casi colineales que delimitan una vista rectificada.
                         precision = .03 if opts.facade_details and feat.tags.get("mapgen:survey") and public_facades.use(feat.tags) else .15
-                        poly = poly if mass or (part and poly.area < 4.0) else poly.simplify(precision)
+                        poly = poly if mass or id(feat) in stone_parts or (part and poly.area < 4.0) else poly.simplify(precision)
                         if poly.is_empty or poly.area < (0.04 if part else 4.0) or poly.geom_type != "Polygon":
                             continue
                         records.append({"feat": feat, "poly": poly, "height": h, "min_height": low, "skip": context})
@@ -1858,6 +1875,48 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                 continue
             if rec.get("estimated_steps"):
                 stats.setdefault("massing", []).append(dict(id=feat.osm_id, source="estimated_style"))
+            if id(feat) in stone_parts and poly.equals(feat.geom) and min_height == stone_parts[id(feat)][1]:
+                owner, low, high = stone_parts[id(feat)]
+                parent = wings.get(id(owner), owner)
+                survey = surveys.get(id(parent))
+                first_part = id(owner) not in datums
+                if first_part:
+                    edge = np.asarray(owner.geom.exterior.coords)
+                    datums[id(owner)] = layers.floor_level(hf.sample(edge[:, 0], edge[:, 1]))
+                datum = datums[id(owner)]
+                masonry = landmark_forms.monument(feat.geom, feat.tags, owner, datum, low, high, colour, openings.get(id(feat)), caps.get(id(feat)), float(ring_z.min()))
+                if masonry.counts:
+                    if first_part:
+                        stats.setdefault("landmark_evidence", []).append({
+                            "osm_id": owner.osm_id, "source": "osm_parts", "geometry_confidence": "mapped_intervals",
+                            "appearance": "registered" if survey and id(owner) in registered and "registered" in survey.get("panels", {}) else "reviewed_samples" if survey and "mesh" in survey else "estimated"})
+                    if id(feat) in openings:
+                        masonry.count("support_constrained_spans")
+                    coarse = opts.visual == "low"
+                    if survey and "mesh" in survey:
+                        if id(owner) in registered and "registered" in survey.get("panels", {}):
+                            landmark_views.decorate(masonry, owner, datum, survey, registered[id(owner)], first_part, coarse)
+                        else:
+                            landmark_context.classical(masonry, owner, feat.geom, datum, low, high, survey, coarse)
+                        mesh = survey["mesh"]
+                        if not mesh.empty:
+                            pos, nrm, uv, panel_colour, idx = mesh.arrays()
+                            trim(home, material(f"Survey_{parent.osm_id}", image=survey["image"])).add(pos, nrm, idx, uv, panel_colour)
+                            survey["mesh"] = MeshBuilder()
+                        survey["used"] = True
+                    elif first_part and owner.tags.get("historic") == "city_gate" and id(owner) in registered:
+                        landmark_views.vaults(masonry, owner, datum, registered[id(owner)], np.asarray(colour))
+                    if first_part and owner is parent:
+                        if opts.barriers:
+                            landmark_context.forecourt(owner, features, hf.sample, masonry, coarse)
+                        if fetched_details:
+                            sculpture = landmark_context.crown(owner, fetched_details[0], datum, masonry, survey)
+                            if sculpture is not None:
+                                fetched_details[0].remove(sculpture)
+                    add_icon_pieces(masonry, home, "arch")
+                    rec.update(top=datum + high, height=high, rise=0.0, ref=datum, iconic="arch")
+                    stats["buildings"] += 1
+                    continue
             volume = feat.tags.get("mapgen:volume")
             if volume:
                 spec = rules["buildings"]["volumes"].get(volume)
@@ -1890,12 +1949,35 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             if rec.get("iconic") == "stadium":
                 stadium_tags = {**(lm.tags if lm and lm.tags else {}), **feat.tags}
                 bowl = bowls.get(id(feat)) if poly.interiors else None
-                pieces = iconic.stadium(poly, ref, top, stadium_tags, rec.get("pitch_edge"), details=bowl)
+                fixtures = landmark_forms.equipment(poly, fetched_details[0] if fetched_details else [])
+                lights = stadium_tags.get("lit") != "no" and not any(f.kind == "tower" for f in fixtures)
+                survey = surveys.get(id(feat))
+                if survey is None and bowl and opts.facade_details and not min_height:
+                    survey = landmark_context.bowl_profile(poly, stadium_tags, features, top-ref)
+                entrance = landmark_context.entrance(poly, survey, features)
+                rim = ref + (top-ref)*survey["rim"] if entrance else top
+                pieces = iconic.stadium(poly, ref, rim, stadium_tags, rec.get("pitch_edge"), lights=lights, details=bowl,
+                                        low_detail=opts.visual == "low", gallery=bool(entrance), sample=hf.sample)
+                if fixtures:
+                    landmark_forms.install(pieces, poly, fixtures, ref, rim, opts.visual == "low", hf.sample)
+                    used = {id(f) for f in fixtures}
+                    fetched_details[0] = [f for f in fetched_details[0] if id(f) not in used]
                 if pieces.counts:  # las graderías reemplazan al techo; el muro de afuera es hormigón sin ventanas
                     style = "industrial"
                     _, bay_width, level_height, _, _ = textures.FACADE_STYLES[style]
-                    layers.add_walls(builder(home, blind_material(style)), shapely.Polygon(poly.exterior), base, top + 1.0, ref, iconic.CONCRETE,
+                    if entrance:
+                        landmark_context.galleries(pieces, poly, ref, top, rim, entrance, survey, bowl, opts.visual == "low", base)
+                        survey["used"] = True
+                    else:
+                        layers.add_walls(builder(home, blind_material(style)), shapely.Polygon(poly.exterior), base, top + 1.0, ref, colour if tagged else iconic.CONCRETE,
                                      feat.osm_id, style, bay_width, level_height, lambda a, b: True, builder(home, blind_material(style)))  # fmt: skip
+                    stats.setdefault("landmark_evidence", []).append({
+                        "osm_id": feat.osm_id, "source": "osm_footprint", "mapped_equipment": len(fixtures),
+                        "geometry_confidence": "partial" if fixtures or bowl else "fallback",
+                        "rim_above_ground_m": round(float(rim-ref), 3),
+                        "access_part": entrance.osm_id if entrance else None,
+                        "appearance": ("estimated_from_levels" if survey.get("estimated") else "measured_intervals")
+                                      if entrance else "estimated"})
                     add_icon_pieces(pieces, home, "stadium")
                     icon_rows.append({"kind": "stadium", "style": None, "name": (lm.name if lm is not None else feat.tags.get("name", "")),
                                       "osm_id": feat.osm_id, "x": round(float(poly.centroid.x), 1), "y": round(float(poly.centroid.y), 1),
@@ -1920,6 +2002,9 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             if rec.get("iconic") == "arch":
                 pieces = iconic.arch(poly, ref, top, colour)
                 if not pieces.solid.empty:  # el arco, con su vano, reemplaza al bloque
+                    stats.setdefault("landmark_evidence", []).append({
+                        "osm_id": feat.osm_id, "source": "osm_footprint",
+                        "geometry_confidence": "fallback", "appearance": "estimated"})
                     add_icon_pieces(pieces, home, "arch")
                     icon_rows.append({"kind": "arch", "style": rec.get("family"), "name": feat.tags.get("name", ""), "osm_id": feat.osm_id,
                                       "x": round(float(poly.centroid.x), 1), "y": round(float(poly.centroid.y), 1), "ground": round(float(ref), 1),
@@ -4739,6 +4824,10 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
         sources.append("Colores de fachada a partir de fotos de " + " y ".join(sorted({p.source.capitalize() for p in used_photos})) + " (" + ", ".join(sorted({p.license or "sin licencia indicada" for p in used_photos})) + ")")
     out = Path(opts.output)
     out.parent.mkdir(parents=True, exist_ok=True)
+    for survey in surveys.values():
+        if survey.get("used"):
+            sources.append(survey["credit"])
+            stats.setdefault("landmark_surveys", []).append({k: v for k, v in survey.items() if k not in ("image", "atlas", "mesh", "relief")})
     extras = {"origin_lat": opts.lat, "origin_lon": opts.lon, "origin_elevation": round(elevation, 2), "attribution": sources}
     # Cielo y bruma del lugar (ver ``mapgen.atmosphere``): en el .json y en un nodo vacío del .glb para Godot y el visor.
     atmo_rules = rules["atmosphere"]
