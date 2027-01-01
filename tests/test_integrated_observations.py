@@ -45,14 +45,16 @@ def test_offline_query_is_byte_identical_to_main_before_new_selectors():
     assert sha256(osm._legacy_query(osm.QUERY).encode()).hexdigest() == expected
 
 
-def test_offline_cache_with_independent_airport_and_prop_selectors(tmp_path):
+def test_offline_cache_with_independent_airport_prop_crop_and_art_selectors(tmp_path):
     from mapgen import osm
     from mapgen.fetch import Fetcher
 
     without_props = osm.QUERY.replace(osm.PROP_SELECTORS, "")
     versions = (osm.QUERY, without_props, osm.QUERY.replace(osm.AIR_SELECTORS, ""),
                 without_props.replace(osm.AIR_SELECTORS, ""), osm._legacy_query(osm.QUERY))
-    assert len(set(versions)) == 5
+    versions += tuple(key.replace("|greenhouse_horticulture|", "|") for key in versions[:-1])
+    versions += tuple(key.replace(osm.ART_SELECTORS, "") for key in versions if osm.ART_SELECTORS in key)
+    assert len(versions) == len(set(versions)) == 17
     for index, query in enumerate(versions):
         fetcher = Fetcher(tmp_path / str(index), offline=True)
         key = query.format(s="0.000000", w="0.000000", n="0.000000", e="0.000000", lat="0.000000", lon="0.000000")

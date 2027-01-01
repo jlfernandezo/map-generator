@@ -56,8 +56,8 @@ out tags;
   relation["landuse"="forest"]["type"="multipolygon"];
   way["leisure"~"^(park|garden|pitch|golf_course|playground|common)$"];
   relation["leisure"~"^(park|garden|golf_course)$"]["type"="multipolygon"];
-  way["landuse"~"^(grass|meadow|village_green|recreation_ground|cemetery|farmland|orchard|vineyard|allotments|construction|brownfield|quarry|railway|flowerbed)$"];
-  relation["landuse"~"^(grass|meadow|farmland|orchard|vineyard|cemetery)$"]["type"="multipolygon"];
+  way["landuse"~"^(grass|meadow|village_green|recreation_ground|cemetery|farmland|greenhouse_horticulture|orchard|vineyard|allotments|construction|brownfield|quarry|railway|flowerbed)$"];
+  relation["landuse"~"^(grass|meadow|farmland|greenhouse_horticulture|orchard|vineyard|cemetery)$"]["type"="multipolygon"];
   way["natural"~"^(beach|sand|dune|bare_rock|scree|shingle|scrub|heath|grassland|wetland|glacier|shrubbery)$"];
   relation["natural"~"^(beach|sand|bare_rock|scree|scrub|heath|grassland|wetland|glacier)$"]["type"="multipolygon"];
   way["amenity"="parking"]["parking"!~"^(underground|multi-storey)$"];
@@ -521,7 +521,7 @@ _SURFACES = {
 _GROUND_TAGS = {
     "landuse": {
         "grass": "grass", "meadow": "grass", "village_green": "grass", "recreation_ground": "grass", "cemetery": "grass",
-        "farmland": "farmland", "orchard": "farmland", "vineyard": "farmland", "allotments": "farmland",
+        "greenhouse_horticulture": "farmland", "farmland": "farmland", "orchard": "farmland", "vineyard": "farmland", "allotments": "farmland",
         "construction": "dirt", "brownfield": "dirt", "quarry": "rock", "railway": "gravel", "forest": "forest", "flowerbed": "dirt",
     },
     "natural": {

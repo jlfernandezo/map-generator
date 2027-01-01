@@ -1,0 +1,69 @@
+frcsv near.json 236 0 Counter() []
+frcsv far.json 224 0 Counter() []
+frcsv walknear {'Paths-crown-high': 10, 'Paths-wood-high': 6, 'Roads-crown-high': 71, 'Roads-wood-high': 48, 'Sidewalks-crown-high': 98, 'Sidewalks-wood-base': 1, 'Sidewalks-wood-high': 60, 'Sidewalks-wood-low': 2}
+frcsv walkfar {'Paths-crown-high': 10, 'Roads-crown-high': 66, 'Sidewalks-crown-high': 86, 'Sidewalks-wood-base': 1, 'Sidewalks-wood-low': 1}
+frcsv near 2.1736 [] 0
+frcsv far 2.2552 [] 0
+cl near.json 94 0 Counter() []
+cl far.json 81 0 Counter() []
+cl walknear {'Paths-crown-high': 17, 'Paths-wood-high': 2, 'Paths-wood-low': 3, 'Roads-crown-high': 1, 'Sidewalks-crown-high': 2}
+cl walkfar {'Paths-crown-high': 15, 'Paths-wood-low': 1, 'Roads-crown-high': 1, 'Sidewalks-crown-high': 1}
+cl near 0.7472 [] 0
+cl far 0.9038 [] 0
+SG near.json 44 0 Counter() []
+SG far.json 36 0 Counter() []
+SG walknear {'Paths-crown-high': 26, 'Paths-wood-base': 1, 'Paths-wood-high': 10, 'Roads-crown-high': 2}
+SG walkfar {'Paths-crown-high': 26, 'Paths-wood-base': 1, 'Roads-crown-high': 1}
+SG near 1.2418 [] 0
+SG far 1.4114 [] 0
+fr near.json 158 0 Counter() []
+fr far.json 146 0 Counter() []
+fr walknear {'Paths-crown-high': 9, 'Paths-wood-high': 5, 'Roads-crown-high': 75, 'Roads-wood-high': 50, 'Sidewalks-crown-high': 76, 'Sidewalks-wood-base': 2, 'Sidewalks-wood-high': 66, 'Sidewalks-wood-low': 4}
+fr walkfar {'Paths-crown-high': 9, 'Roads-crown-high': 72, 'Sidewalks-crown-high': 75, 'Sidewalks-wood-base': 2, 'Sidewalks-wood-low': 4}
+fr near 0.6303 [] 0
+fr far 0.7437 [] 0
+fr No bypass. Vehicle edges unchanged.
+AU near.json 343 0 Counter() []
+AU far.json 91 0 Counter() []
+AU walknear {'Paths-crown-high': 14, 'Paths-wood-base': 1, 'Paths-wood-high': 8, 'Paths-wood-low': 1, 'Roads-crown-high': 19, 'Roads-wood-high': 9, 'Sidewalks-crown-high': 17, 'Sidewalks-wood-base': 3, 'Sidewalks-wood-high': 10} 4.9204
+AU walkfar {'Paths-crown-high': 14, 'Paths-wood-base': 1, 'Paths-wood-low': 1, 'Roads-crown-high': 17, 'Sidewalks-crown-high': 15, 'Sidewalks-wood-base': 3} 6.3292
+AU near 1.0025 [] 0
+AU far 1.0694 [] 0
+AU No bypass. Vehicle edges unchanged.
+AUcsv near.json 387 0 Counter() []
+AUcsv far.json 135 0 Counter() []
+AUcsv walknear {'Paths-crown-high': 31, 'Paths-wood-base': 2, 'Paths-wood-high': 8, 'Paths-wood-low': 2, 'Paths-wood-pit': 1, 'Roads-crown-high': 35, 'Roads-wood-high': 14, 'Sidewalks-crown-high': 47, 'Sidewalks-wood-base': 9, 'Sidewalks-wood-high': 16, 'Sidewalks-wood-low': 4, 'Sidewalks-wood-pit': 7} 4.3206
+AUcsv walkfar {'Paths-crown-high': 27, 'Paths-wood-base': 2, 'Paths-wood-low': 1, 'Paths-wood-pit': 1, 'Roads-crown-high': 28, 'Sidewalks-crown-high': 44, 'Sidewalks-wood-base': 9, 'Sidewalks-wood-low': 3, 'Sidewalks-wood-pit': 7} 4.8357
+AUcsv near 0.8458 [] 0
+AUcsv far 1.0167 [] 0
+1808998 near edge / fixtures+colliders / trees [0.696  0.7473 0.8439] clear m 1.3921
+1808998 far edge / fixtures+colliders / trees [0.696  0.7473 1.0581] clear m 1.3921
+SGcsv near.json 53 0 Counter() []
+SGcsv far.json 45 0 Counter() []
+SGcsv walknear {'Paths-crown-high': 35, 'Paths-wood-base': 7, 'Paths-wood-high': 8, 'Paths-wood-low': 1, 'Roads-crown-high': 2}
+SGcsv walkfar {'Paths-crown-high': 34, 'Paths-wood-base': 7, 'Paths-wood-low': 1, 'Roads-crown-high': 1}
+SGcsv near 0.6015 [] 0
+SGcsv far 0.6716 [] 0
+HT 2015-264 near edge / fixtures+colliders / trees [0.9445 1.026  1.184 ] clear m 1.8891
+HT 2015-266 near edge / fixtures+colliders / trees [0.947  1.0673 1.3014] clear m 1.894
+HT 2015-265 near edge / fixtures+colliders / trees [0.9497 1.5947 1.8142] clear m 1.8994
+HT 2015-263 near edge / fixtures+colliders / trees [0.65   1.2696 1.4274] clear m 1.3
+HT 2015-264 far edge / fixtures+colliders / trees [0.9445 1.026  1.3661] clear m 1.8891
+HT 2015-266 far edge / fixtures+colliders / trees [0.947  1.0673 1.4221] clear m 1.894
+HT 2015-265 far edge / fixtures+colliders / trees [0.9497 1.5947 1.9018] clear m 1.8994
+HT 2015-263 far edge / fixtures+colliders / trees [0.65   1.2696 1.5652] clear m 1.3
+SGcsv --traffic
+SGcsv near.json 53 0 Counter() []
+SGcsv far.json 45 0 Counter() []
+SGcsv walknear {'Paths-crown-high': 35, 'Paths-wood-base': 7, 'Paths-wood-high': 8, 'Paths-wood-low': 1, 'Roads-crown-high': 2}
+SGcsv walkfar {'Paths-crown-high': 34, 'Paths-wood-base': 7, 'Paths-wood-low': 1, 'Roads-crown-high': 1}
+SGcsv near 0.6015 [] 0
+SGcsv far 0.6716 [] 0
+HT 2015-264 near edge / fixtures+colliders / trees [0.9445 1.026  1.184 ] clear m 1.8891
+HT 2015-266 near edge / fixtures+colliders / trees [0.947  1.0673 1.3014] clear m 1.894
+HT 2015-265 near edge / fixtures+colliders / trees [0.9497 1.5947 1.8142] clear m 1.8994
+HT 2015-263 near edge / fixtures+colliders / trees [0.65   1.2696 1.4274] clear m 1.3
+HT 2015-264 far edge / fixtures+colliders / trees [0.9445 1.026  1.3661] clear m 1.8891
+HT 2015-266 far edge / fixtures+colliders / trees [0.947  1.0673 1.4221] clear m 1.894
+HT 2015-265 far edge / fixtures+colliders / trees [0.9497 1.5947 1.9018] clear m 1.8994
+HT 2015-263 far edge / fixtures+colliders / trees [0.65   1.2696 1.5652] clear m 1.3

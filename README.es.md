@@ -1036,8 +1036,7 @@ En muchas zonas rurales OSM solo trae los caminos. Para que el modelo no salga v
   millones de edificios de todo el mundo, detectados automáticamente en imágenes aéreas). Solo se agregan
   las que no coinciden con un edificio de OSM. Las pequeñas se tratan como casas, con techo a cuatro aguas.
 - **Árboles:** las copas se reconocen en la imagen (verde oscuro y rugoso, frente al pasto, que es liso)
-  y se planta un árbol cada 7 m dentro de ellas (9 m en ciudad). La especie por omisión depende de la
-  latitud: palmeras solo en zonas cálidas y más coníferas lejos del ecuador.
+  y se planta un árbol cada 7 m dentro de ellas (9 m en ciudad). Son posiciones estimadas. El porte depende de observaciones locales y del clima.
 - **Caminos:** fuera de la ciudad, un camino menor sin etiqueta `surface` se mira en la imagen; si se ve
   claro o terroso queda de ripio, sin demarcación.
 - **Entorno rural:** sin veredas ni faroles salvo que OSM los indique (`sidewalk`, `lit=yes`), y el suelo
@@ -1306,16 +1305,14 @@ cada combinación es otra malla con los mismos materiales, compartida por todas 
 `Trees_broadleaf_spreading_light_1`…). El tamaño sigue `height`; si falta, `circumference` (perímetro del
 tronco) da la edad y la altura, y `diameter_crown` el ancho de la copa; sin datos, una edad por semilla dentro
 del rango del clima, con copas más angostas en los jóvenes. Cada `natural=tree_row` y cada cuadra con arbolado
-de calle lleva una sola especie, forma, tono y casi la misma edad, y las hileras van a distancia regular según
+de calle comparte forma, tono y casi la misma edad, y las hileras van a distancia regular según
 el porte (4 m los cipreses, 6 m las palmeras, 8 a 10 m los de hoja ancha), centradas en su tramo.
 
-**Especies, edad y estación.** Sin `species` ni `genus`, la especie sale de una tabla por clima con lo que de
-verdad se planta en veredas y en parques (plátanos, tilos y arces en clima templado; melias, almeces, encinas y
-algunas palmeras en el mediterráneo; jacarandás, lagerstroemias y alcanforeros en el subtropical; palmeras
-datileras y algarrobos en el desierto; abedules y piceas en el frío). Las palmeras solo están en las tablas de
-climas cálidos. Una calle lleva la misma especie en toda la cuadra; los árboles sueltos de OSM sin especie que
-bordean una misma calle (tres o más) se tratan como su hilera; en un parque cada árbol tiene su especie y su
-edad. Algunas hileras de calle (y los árboles con `start_date` reciente, `height` menor de 4 m o en una calle
+**Especies, edad y estación.** Usa `--tree-inventory arboles.csv` para catastros municipales.
+La [guía del arbolado regional](docs/regional-trees.md) detalla el formato WGS84, las fuentes,
+la rejilla climática y las reglas `tree_regions`. Cada árbol lleva un registro paralelo en `tree_evidence`.
+Solo los individuos cartografiados pueden tener especie identificada. Sin etiqueta se elige un porte representativo.
+Algunas hileras de calle (y los árboles con `start_date` reciente, `height` menor de 4 m o en una calle
 con `start_date` reciente) son árboles recién plantados, de 2,6 a 4 m, con tutor de madera (nodo `TreeStakes`).
 Los de hoja caduca (`leaf_cycle`, la especie o el género, o la proporción del clima) cambian con la estación
 del hemisferio: brote verde claro en primavera, amarillo, rojo o pardo en otoño según el género (material

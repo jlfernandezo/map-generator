@@ -1457,8 +1457,9 @@ def test_write_tiles_splits_everything_and_shares_textures(tmp_path):
         names[key] = [n["name"] for n in doc["nodes"]]
         assert "Terrain_0_0-col" in names[key] and "Trees_broadleaf_1" in names[key]
         far = _glb_doc(folder / row["lod"])
-        assert [n["name"] for n in far["nodes"]] == ["Terrain_0_0"]  # de lejos: solo el suelo, sin colisión
-        assert row["lod_triangles"] == 32
+        # De lejos se conservan el suelo y dos árboles simplificados, sin colisión ni mobiliario.
+        assert [n["name"] for n in far["nodes"]] == ["Terrain_0_0", "DistantGrove"]
+        assert row["lod_triangles"] == 32 + 2 * 14
     assert "TrafficLight_j000_p0_000" in names[(0, -1)] and not any("TrafficLight_j000_p0_000" in v for k, v in names.items() if k != (0, -1))
     assert sum(name.startswith("LampLights_") for name in names[(0, 0)]) == 1 and sum(name.startswith("LampLights_") for name in names[(-1, 0)]) == 1
     # Cada triángulo va a la baldosa donde cae su centro.
