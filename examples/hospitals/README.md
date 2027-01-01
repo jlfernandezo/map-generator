@@ -41,6 +41,7 @@ Las siguientes etiquetas opcionales se aplican mediante `--rules` en `tags` por 
 - `mapgen:ward_windows` permite `paired` o `ribbon`. En ausencia de referencia se estiman ventanas pareadas en clínicas o hasta cuatro pisos, y corridas en el resto. Se cuentan como hospital_levels_mapped o hospital_levels_estimated según el origen del número de pisos.
 - `mapgen:atrium` recibe el rumbo exterior en grados horarios desde el norte y el número de pisos superiores vidriados, separados por coma. Requiere building:levels.
 - `mapgen:canopy:public` y `mapgen:canopy:ambulance` reciben rumbo, fracción del segmento desde su inicio en sentido antihorario, ancho, fondo y altura libre en metros, separados por comas. La primera añade puertas exteriores. La segunda representa solo la cubierta. Se descartan coincidencias ambiguas, medianeras e intersecciones con edificios. `mapgen:fascia:public` o `mapgen:fascia:ambulance` permiten el color documentado de la banda. Estas opciones solo se ensayan con polígonos sintéticos en tests. Ninguno de los ejemplos reales incorpora ubicaciones de accesos.
+- `mapgen:sign:H` exige rumbo, fracción del segmento, altura de la base sobre el suelo y tamaño en metros. Solo reproduce una H blanca sobre el color observado indicado en `mapgen:sign:colour`. Se prueba con geometría sintética. Nunca se asigna una H por tipo o país.
 - No se extrae automáticamente información de fotos externas. Faltan letras y señales específicas cuando no hay evidencia localizada, y las bandas de color por sí solas no indican el uso de un acceso.
 
 ## Reproducción

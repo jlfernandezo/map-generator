@@ -94,3 +94,15 @@ def test_clinic_generation_with_exterior_rule(tmp_path, monkeypatch):
     assert detail["hospital_canopy_public"] == detail["hospital_levels_mapped"] == 1
     assert detail["facade_types"] == {"hospital_paired": 1}
     assert not detail.get("covered_dropoff") and not detail["ground_floors"]
+
+
+def test_h_sign_needs_explicit_position_and_colour():
+    tags = {"mapgen:sign:H": "90,.5,6,2"}
+    assert not exterior(tags).counts
+    tags["mapgen:sign:colour"] = "#2064af"
+    pieces = exterior(tags)
+    assert pieces.counts == {"hospital_sign_h": 1}
+    vertices, _, _, _, indices = pieces.trim.arrays()
+    assert len(indices) == 8 * 3
+    assert vertices[:, 0].min() > 30
+    assert not exterior(tags, blind=lambda a, b: True).counts

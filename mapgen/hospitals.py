@@ -55,10 +55,20 @@ def sheet(pattern):
     return data.getvalue()
 
 
+def _match(poly, bearing, minimum, blind):
+    angle = math.radians(bearing)
+    direction = np.array([math.sin(angle), math.cos(angle)])
+    matches = [face for face in civic.faces(poly) if face[3] @ direction > .996 and face[4] >= minimum]
+    if len(matches) != 1 or (blind and blind(*matches[0][:2])):
+        return None
+    return matches[0]
+
+
 def exterior(tags, poly, ref, top, blind, vacant):
     """Match an explicitly documented public exterior to one unambiguous wall."""
     pieces = iconic.Pieces()
     atrium(pieces, tags, poly, ref, top, blind)
+    hospital_sign(pieces, tags, poly, ref, top, blind)
     occupied = []
     for role in ("public", "ambulance"):
         value = tags.get("mapgen:canopy:" + role)
@@ -71,14 +81,10 @@ def exterior(tags, poly, ref, top, blind, vacant):
         if not (0 <= bearing < 360 and 0 < offset < 1 and 3 <= width <= 15
                 and 1 <= depth <= 7 and 2.6 <= clearance <= min(5, top - ref - .4)):
             continue
-        direction = np.array([math.sin(math.radians(bearing)), math.cos(math.radians(bearing))])
-        matches = [face for face in civic.faces(poly) if face[3] @ direction > .996
-                   and min(offset, 1 - offset) * face[4] >= width / 2 + .1]
-        if len(matches) != 1:
+        face = _match(poly, bearing, (width / 2 + .1) / min(offset, 1 - offset), blind)
+        if face is None:
             continue
-        a, b, axis, normal, length = matches[0]
-        if blind and blind(a, b):
-            continue
+        a, b, axis, normal, length = face
         mid = a + axis * length * offset
         side = axis * width / 2
         footprint = Polygon([mid + sign * side + d * normal for sign, d in
@@ -117,13 +123,10 @@ def atrium(pieces, tags, poly, ref, top, blind):
         return
     if not (0 <= bearing < 360 and 1 <= upper <= min(10, levels) and 2.3 <= (top - ref) / levels <= 6):
         return
-    direction = np.array([math.sin(math.radians(bearing)), math.cos(math.radians(bearing))])
-    matches = [face for face in civic.faces(poly) if face[3] @ direction > .996 and face[4] >= 8]
-    if len(matches) != 1:
+    face = _match(poly, bearing, 8, blind)
+    if face is None:
         return
-    a, b, axis, normal, length = matches[0]
-    if blind and blind(a, b):
-        return
+    a, b, axis, normal, length = face
     low = top - upper * (top - ref) / levels
     high = top - .2
     left, right = a + .08 * normal, b + .08 * normal
@@ -151,3 +154,27 @@ def can_estimate(tags):
     """Avoid overwriting a distinctive mapped cladding or an explicit window absence."""
     material = tags.get("building:facade:material") or tags.get("building:material")
     return material in (None, "plaster", "stucco", "concrete") and tags.get("window") != "no"
+
+
+def hospital_sign(pieces, tags, poly, ref, top, blind):
+    """Only reproduce an observed H, with an explicit size, colour and location."""
+    try:
+        bearing, offset, bottom, size = map(float, tags["mapgen:sign:H"].split(","))
+        color = layers.parse_colour(tags["mapgen:sign:colour"])
+    except (KeyError, TypeError, AttributeError, ValueError):
+        return
+    if color is None or not (0 <= bearing < 360 and 0 < offset < 1 and .5 <= size <= 4
+                             and 2 <= bottom <= top - ref - size):
+        return
+    face = _match(poly, bearing, (size / 2 + .1) / min(offset, 1 - offset), blind)
+    if face is None:
+        return
+    a, b, axis, normal, length = face
+    origin = a + axis * offset * length + normal * .23
+    for x, w, h in ((0, 1, 1), (-.22, .14, .74), (.22, .14, .74), (0, .3, .14)):
+        mid = origin + axis * x * size + normal * (.015 if w < 1 else 0)
+        left, right = mid - axis * size * w / 2, mid + axis * size * w / 2
+        z = ref + bottom + size * (.5 - h / 2)
+        iconic.quad(pieces.trim, [[*left, z], [*right, z], [*right, z + size * h], [*left, z + size * h]],
+                    color if w == 1 else [1., 1., 1.])
+    pieces.count("hospital_sign_h")
