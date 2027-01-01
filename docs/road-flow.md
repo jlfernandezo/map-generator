@@ -89,3 +89,18 @@ The following additions are optional. Existing maps keep the same entry point.
   window for moving leaders without controls. These are simulation choices.
   With #20 keep the shared pose calculation. With #21 supply occupancy separately
   per loaded graph and keep its shared light clock. Neither patch is required.
+
+### Mapped turns and ground contact
+
+`road_visits.gd` plans optional curb turns from the directed car graph during
+spawn. It does not infer connections from nearby POIs. Turning demand is a
+deterministic heuristic, not a journey planner or a complete turn restriction
+model. Service roads need an onward exit. Parking occupancy uses static
+`furniture.parked_cars` data. The generator removes synthetic stalls that
+obstruct selected carriageways before export.
+
+The optional `traffic_ground` grid stores row-major centimetre elevations
+with map-space origin and positive spacing. It is omitted above 262144 cells.
+The runtime samples the terrain triangles at axle and lateral offsets.
+Keep the grid and road graph in the same local frame. See the
+[scene comparison and limitations](traffic-scenes.md).

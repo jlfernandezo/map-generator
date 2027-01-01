@@ -1,4 +1,5 @@
 # Tráfico en Godot 4.7.2
+[Segunda revisión con accesos y escenas georreferenciadas](traffic-scenes.md). Las cifras siguientes corresponden a la primera revisión.
 
 Comparamos la base `b07a6ceb` con `e3c1f4c`. Todas las velocidades, colas y
 maniobras son simuladas. Los gráficos vienen de trazas de Godot sin pantalla.

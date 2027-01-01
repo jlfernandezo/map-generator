@@ -1,7 +1,7 @@
 extends "road_flow.gd"
 
 
-func scenario(side: String, blocked: bool, closed: bool) -> Flow:
+func scenario(side: String, blocked: bool, closed: bool, angle := 0.0) -> Flow:
 	var graph := network(side, "stop")
 	graph.edges[0].erase("controls")
 	var sign_side := 1 if side == "right" else -1
@@ -22,6 +22,13 @@ func scenario(side: String, blocked: bool, closed: bool) -> Flow:
 		if closed and pair[0] == 4:
 			e.car = false
 		graph.edges.append(e)
+	if angle != 0.0:
+		for n in graph.nodes:
+			var p := Vector3(n.position[0], 0, n.position[2]).rotated(Vector3.UP, angle) + Vector3(342,0,-71)
+			n.position = [p.x, p.y, p.z]
+		for e in graph.edges:
+			e.points = [graph.nodes[e.from].position, graph.nodes[e.to].position]
+			e.osm_id += 186402
 	var data := Flow.Data.new()
 	data.graph = graph
 	if blocked:
@@ -46,6 +53,9 @@ func run() -> void:
 		var car := flow.spawn(vehicle)
 		check(car.route.size() == 4, "mapped route to curb lane")
 		check(flow.visits.plan(vehicle,car.lane).is_empty(), "one arrival per approach")
+		for angle in [0.37, -1.28, 3.0]:
+			var transformed := scenario(side, false, false, angle)
+			check(transformed.spawn(vehicle).route == car.route, "route invariant under rigid motion and id change")
 		var traversed := {}
 		var previous := flow.pose(car)
 		for i in 780:
