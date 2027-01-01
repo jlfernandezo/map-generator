@@ -61,6 +61,7 @@ def tile_name(key: Key) -> str:
 def _split_mesh(mesh: MeshBuilder, grid: Grid) -> dict[Key, MeshBuilder]:
     """Reparte los triángulos según la baldosa donde cae su centro."""
     pos, nrm, uv, col, idx = mesh.arrays()
+    extra = mesh.attributes()
     tris = idx.reshape(-1, 3)
     keys = grid.keys(pos[tris].mean(axis=1)[:, :2])
     uniq, inverse = np.unique(keys, axis=0, return_inverse=True)
@@ -69,7 +70,7 @@ def _split_mesh(mesh: MeshBuilder, grid: Grid) -> dict[Key, MeshBuilder]:
     for k, key in enumerate(uniq):
         used, local = np.unique(tris[inverse == k], return_inverse=True)
         piece = MeshBuilder()
-        piece.add(pos[used], nrm[used], local.reshape(-1), uv[used], col[used])
+        piece.add(pos[used], nrm[used], local.reshape(-1), uv[used], col[used], {k: v[used] for k, v in extra.items()})
         out[(int(key[0]), int(key[1]))] = piece
     return out
 

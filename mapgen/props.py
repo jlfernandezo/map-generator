@@ -93,7 +93,7 @@ def tube(mesh: MeshBuilder, path, radii, sides: int = 6, colour=(1.0, 1.0, 1.0),
         mesh.add(np.vstack([top, path[-1]]), tangents[-1], [v for s in range(sides) for v in (s, (s + 1) % sides, sides)], None, colour)
 
 
-def box_mesh(mesh: MeshBuilder, lo, hi, colour):
+def box_mesh(mesh: MeshBuilder, lo, hi, colour, *, atlas=None):
     """Caja alineada a los ejes entre las esquinas ``lo`` y ``hi``."""
     (x0, y0, z0), (x1, y1, z1) = lo, hi
     faces = [
@@ -105,7 +105,12 @@ def box_mesh(mesh: MeshBuilder, lo, hi, colour):
         ([x0, y1, z0], [x0, y0, z0], [x0, y0, z1], [x0, y1, z1], [-1, 0, 0]),
     ]
     for a, b, c, d, n in faces:
-        mesh.add([a, b, c, d], np.array(n, dtype=np.float32), [0, 1, 2, 0, 2, 3], None, colour)
+        uv = None
+        if atlas is not None:
+            # Cada cara de la banca usa metros locales antes de instanciarla o girarla.
+            u, v = np.linalg.norm(np.subtract(b, a)), np.linalg.norm(np.subtract(d, a))
+            uv = np.array([[0, 0], [u, 0], [u, v], [0, v]]) / 2 + atlas
+        mesh.add([a, b, c, d], np.array(n, dtype=np.float32), [0, 1, 2, 0, 2, 3], uv, colour)
 
 
 # --------------------------------------------------------------------- árboles
@@ -506,12 +511,12 @@ def bench() -> Model:
     m = MeshBuilder()
     wood = (0.36, 0.22, 0.12)
     for k in range(3):
-        box_mesh(m, [-0.85, -0.24 + k * 0.16, 0.42], [0.85, -0.24 + k * 0.16 + 0.13, 0.46], wood)
+        box_mesh(m, [-0.85, -0.24 + k * 0.16, 0.42], [0.85, -0.24 + k * 0.16 + 0.13, 0.46], wood, atlas=(.075, .05 + .08 * k))
     for k in range(2):
-        box_mesh(m, [-0.85, 0.24, 0.56 + k * 0.17], [0.85, 0.28, 0.56 + k * 0.17 + 0.13], wood)
+        box_mesh(m, [-0.85, 0.24, 0.56 + k * 0.17], [0.85, 0.28, 0.56 + k * 0.17 + 0.13], wood, atlas=(.075, .05 + .08 * k))
     for x in (-0.7, 0.7):
-        box_mesh(m, [x - 0.03, -0.22, 0.0], [x + 0.03, 0.26, 0.42], STEEL)
-        box_mesh(m, [x - 0.03, 0.22, 0.42], [x + 0.03, 0.29, 0.9], STEEL)
+        box_mesh(m, [x - 0.03, -0.22, 0.0], [x + 0.03, 0.26, 0.42], STEEL, atlas=(.1, .6))
+        box_mesh(m, [x - 0.03, 0.22, 0.42], [x + 0.03, 0.29, 0.9], STEEL, atlas=(.1, .6))
     return {"props": m}
 
 

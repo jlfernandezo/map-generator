@@ -6,6 +6,7 @@ convierten al de glTF/Godot al exportar: X este, Y arriba, -Z norte. 1 unidad = 
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import json
 import os
@@ -32,6 +33,12 @@ class Material:
     emissive_image: bytes | None = None  # JPEG: dónde y de qué color brilla
     emissive_strength: float = 1.0
     blend: bool = False  # mezcla con lo de abajo según la opacidad por vértice (cuarta columna del color)
+    # Mapas glTF originales: se multiplican por los factores, incluso si comparten imagen.
+    mr_image: bytes | None = None
+    ao_image: bytes | None = None
+    texture_info: dict[str, dict] = field(default_factory=dict)
+    samplers: dict[str, dict] = field(default_factory=dict)
+    opaque: bool = False
 
 
 class MeshBuilder:
@@ -40,8 +47,12 @@ class MeshBuilder:
     def __init__(self):
         self._pos, self._nrm, self._uv, self._col, self._idx = [], [], [], [], []
         self._count = 0
+        self._extra: dict[str, list[np.ndarray]] = {}
 
-    def add(self, positions, normals, indices, uvs=None, colors=None) -> None:
+    def attributes(self):
+        return {k: np.concatenate(parts) for k, parts in self._extra.items()}
+
+    def add(self, positions, normals, indices, uvs=None, colors=None, attributes=None) -> None:
         positions = np.asarray(positions, dtype=np.float32).reshape(-1, 3)
         n = len(positions)
         if n == 0:
@@ -56,6 +67,8 @@ class MeshBuilder:
             colors = np.asarray(colors, dtype=np.float32)
             if colors.ndim == 1:
                 colors = np.tile(colors, (n, 1))
+        for key, values in (attributes or {}).items():
+            self._extra.setdefault(key, []).append(np.asarray(values, dtype=np.float32))
         self._pos.append(positions)
         self._nrm.append(normals)
         self._uv.append(uvs)
@@ -138,14 +151,32 @@ def _quaternions(rot: np.ndarray) -> np.ndarray:
 GLTF_AXES = np.array([[1.0, 0.0, 0.0], [0.0, 0.0, 1.0], [0.0, -1.0, 0.0]])  # (x, y, z) con Z arriba -> (x, z, -y)
 
 
+def _transform_frame(normals, attributes, matrix, indices):
+    """Normales por la inversa transpuesta, tangentes como vectores y orientación de las caras."""
+    nrm = normals @ np.linalg.inv(matrix)
+    nrm /= np.maximum(1e-9, np.linalg.norm(nrm, axis=1, keepdims=True))
+    mirrored = np.linalg.det(matrix) < 0
+    if mirrored:
+        indices = indices.reshape(-1, 3)[:, [0, 2, 1]].ravel()
+    if "TANGENT" in attributes:
+        tangent = attributes["TANGENT"]
+        xyz = tangent[:, :3] @ matrix.T
+        xyz /= np.maximum(1e-9, np.linalg.norm(xyz, axis=1, keepdims=True))
+        attributes = dict(attributes, TANGENT=np.column_stack((xyz, tangent[:, 3] * (-1 if mirrored else 1))))
+    return nrm, attributes, indices
+
+
 def bake_instances(mesh: MeshBuilder, instances: np.ndarray) -> MeshBuilder:
     """Una sola malla con todas las copias, para motores sin instanciado."""
     pos, nrm, uv, col, idx = mesh.arrays()
     out = MeshBuilder()
     inst = np.asarray(instances, dtype=np.float64)
+    attrs = mesh.attributes()
     for row, rot in zip(inst, instance_rotations(inst)):
         x, y, z, _, sxy, sz = row[:6]
-        out.add((pos * [sxy, sxy, sz]) @ rot.T + [x, y, z], nrm @ rot.T, idx, uv, col)
+        matrix = rot * [sxy, sxy, sz]
+        normals, extra, indices = _transform_frame(nrm, attrs, matrix, idx)
+        out.add(pos @ matrix.T + [x, y, z], normals, indices, uv, col, extra)
     return out
 
 
@@ -220,6 +251,7 @@ def split_by_tiles(mesh: MeshBuilder, tile: float) -> dict[tuple[int, int], Mesh
     Godot): una calle entera en una sola pieza quedaría a oscuras bajo casi todos sus faroles.
     """
     pos, nrm, uv, col, idx = mesh.arrays()
+    extra = mesh.attributes()
     tris = idx.reshape(-1, 3)
     centre = pos[tris].mean(axis=1)
     keys = np.floor(centre[:, :2] / tile).astype(np.int64)
@@ -230,7 +262,7 @@ def split_by_tiles(mesh: MeshBuilder, tile: float) -> dict[tuple[int, int], Mesh
         part = tris[inverse == k]
         used, local = np.unique(part, return_inverse=True)
         piece = MeshBuilder()
-        piece.add(pos[used], nrm[used], local.reshape(-1), uv[used], col[used])
+        piece.add(pos[used], nrm[used], local.reshape(-1), uv[used], col[used], {k: v[used] for k, v in extra.items()})
         out[(int(key[0]), int(key[1]))] = piece
     return out
 
@@ -259,7 +291,12 @@ def _to_gltf_axes(v: np.ndarray) -> np.ndarray:
 
 def weld(pos, nrm, uv, col, idx):
     """Une los vértices idénticos (misma posición, normal, UV y color) y descarta los que nadie usa."""
-    table = np.ascontiguousarray(np.hstack([pos, nrm, uv, col]).astype(np.float32))
+    return weld_attributes(pos, nrm, uv, col, idx, {})[:5]
+
+
+def weld_attributes(pos, nrm, uv, col, idx, extra):
+    """Las costuras de UV secundarias y la orientación tangente también separan vértices."""
+    table = np.ascontiguousarray(np.hstack([pos, nrm, uv, col, *extra.values()]).astype(np.float32))
     table[table == 0] = 0.0  # -0.0 y 0.0 son el mismo vértice
     rows = table.view(np.dtype((np.void, table.dtype.itemsize * table.shape[1]))).ravel()
     idx = np.asarray(idx, dtype=np.int64)
@@ -273,7 +310,7 @@ def weld(pos, nrm, uv, col, idx):
     keep = np.flatnonzero(used)[first[order]]
     remap = np.zeros(len(rows), dtype=np.int64)
     remap[used] = rank[inverse.ravel()]
-    return pos[keep], nrm[keep], uv[keep], col[keep], remap[idx].astype(np.uint32)
+    return pos[keep], nrm[keep], uv[keep], col[keep], remap[idx].astype(np.uint32), {k: v[keep] for k, v in extra.items()}
 
 
 def _safe_name(name: str) -> str:
@@ -346,12 +383,18 @@ def write_glb(
     used_extensions: set[str] = set()
     image_index: dict[bytes, int] = {}
 
-    def add_texture(data: bytes, mime: str, name: str, repeat: bool) -> dict:
+    texture_index = {}
+
+    def add_texture(mat: Material, data: bytes, name: str, slot: str) -> dict:
+        mime = "image/png" if data.startswith(b"\x89PNG") else "image/jpeg"
         key = hashlib.sha1(data).digest()
         if key not in image_index:
             if texture_dir is None:
                 images.append({"bufferView": add_view(data), "mimeType": mime, "name": name})
             else:
+                # Dos modelos pueden usar el mismo nombre de material para imágenes distintas.
+                if mat.texture_info:
+                    name += "_" + key.hex()[:12]
                 filename = _safe_name(name) + (".png" if mime == "image/png" else ".jpg")
                 target = os.path.join(texture_dir, filename)
                 if not os.path.isfile(target) or os.path.getsize(target) != len(data):
@@ -360,8 +403,16 @@ def write_glb(
                         fh.write(data)
                 images.append({"uri": texture_uri + filename, "mimeType": mime, "name": name})
             image_index[key] = len(images) - 1
-        textures.append({"source": image_index[key], "sampler": 1 if repeat else 0})
-        return {"index": len(textures) - 1}
+        sampler = mat.samplers.get(slot, samplers[int(mat.repeat)])
+        if sampler not in samplers:
+            samplers.append(sampler)
+        pair = image_index[key], samplers.index(sampler)
+        if pair not in texture_index:
+            texture_index[pair] = len(textures)
+            textures.append({"source": pair[0], "sampler": pair[1]})
+        info = dict(mat.texture_info.get(slot, {}), index=texture_index[pair])
+        used_extensions.update(info.get("extensions", {}))
+        return info
 
     material_map: dict[int, int] = {}
     if texture_dir is not None:
@@ -386,27 +437,27 @@ def write_glb(
             "roughnessFactor": float(mat.roughness),
             "metallicFactor": float(mat.metallic),
         }
-        if mat.image is not None:
-            pbr["baseColorTexture"] = add_texture(mat.image, mat.image_mime, mat.name, mat.repeat)
-        if mat.orm_image is not None:
-            # La textura manda: los factores quedan en 1 para no atenuarla.
-            pbr["metallicRoughnessTexture"] = add_texture(mat.orm_image, "image/jpeg", mat.name + "_orm", mat.repeat)
-            pbr["roughnessFactor"], pbr["metallicFactor"] = 1.0, 1.0
         entry = {"name": mat.name, "pbrMetallicRoughness": pbr, "doubleSided": bool(mat.double_sided)}
-        if mat.orm_image is not None:
-            entry["occlusionTexture"] = dict(pbr["metallicRoughnessTexture"])
-        if mat.normal_image is not None:
-            entry["normalTexture"] = add_texture(mat.normal_image, "image/jpeg", mat.name + "_normal", mat.repeat)
+        if mat.orm_image is not None and mat.mr_image is None:
+            # ORM generado: los valores ya están en la imagen.
+            pbr["roughnessFactor"], pbr["metallicFactor"] = 1.0, 1.0
+        for target, slot, data, suffix in (
+            (pbr, "baseColorTexture", mat.image, ""),
+            (pbr, "metallicRoughnessTexture", mat.mr_image or mat.orm_image, "_orm"),
+            (entry, "occlusionTexture", mat.ao_image or mat.orm_image, "_ao"),
+            (entry, "normalTexture", mat.normal_image, "_normal"),
+            (entry, "emissiveTexture", mat.emissive_image, "_emissive"),
+        ):
+            if data is not None:
+                target[slot] = add_texture(mat, data, mat.name + suffix, slot)
         if mat.emissive is not None:
             entry["emissiveFactor"] = [float(c) for c in mat.emissive]
-            if mat.emissive_image is not None:
-                entry["emissiveTexture"] = add_texture(mat.emissive_image, "image/jpeg", mat.name + "_emissive", mat.repeat)
             if mat.emissive_strength != 1.0:
                 entry["extensions"] = {"KHR_materials_emissive_strength": {"emissiveStrength": float(mat.emissive_strength)}}
                 used_extensions.add("KHR_materials_emissive_strength")
         if mat.alpha_cutoff is not None:
             entry["alphaMode"], entry["alphaCutoff"] = "MASK", float(mat.alpha_cutoff)
-        elif mat.blend or mat.color[3] < 1.0:
+        elif mat.blend or (not mat.opaque and mat.color[3] < 1.0):
             entry["alphaMode"] = "BLEND"
         gl_materials.append(entry)
 
@@ -469,8 +520,9 @@ def write_glb(
                 mesh = bake_instances(mesh, instances)
             pos, nrm, uv, col, idx = mesh.arrays()
             col = np.clip(col, 0.0, 1.0)
+            extra = mesh.attributes()
             if compact:
-                pos, nrm, uv, col, idx = weld(pos, nrm, uv, col, idx)
+                pos, nrm, uv, col, idx, extra = weld_attributes(pos, nrm, uv, col, idx, extra)
             attributes = {
                 "POSITION": add_accessor(_to_gltf_axes(pos), 5126, "VEC3", 34962, minmax=True),
                 "NORMAL": add_accessor(_to_gltf_axes(nrm), 5126, "VEC3", 34962),
@@ -479,6 +531,10 @@ def write_glb(
             if uv.shape[1] == 4:
                 attributes["TEXCOORD_1"] = add_accessor(uv[:, 2:].astype(np.float32), 5126, "VEC2", 34962)
                 uv = uv[:, :2]
+            for key, values in extra.items():
+                if key == "TANGENT":
+                    values = np.column_stack((_to_gltf_axes(values), values[:, 3]))
+                attributes[key] = add_accessor(values, 5126, f"VEC{values.shape[1]}", 34962)
             if compact and len(uv) and uv.min() >= 0.0 and uv.max() <= 1.0:
                 attributes["TEXCOORD_0"] = add_accessor(np.round(uv * 65535.0).astype(np.uint16), 5123, "VEC2", 34962, normalized=True)
             else:
@@ -657,7 +713,7 @@ def _node_matrix(node: dict) -> np.ndarray:
 def load_glb(path: str) -> list[tuple[MeshBuilder, Material]]:
     """Lee un modelo .glb propio (Y arriba, metros) como lista de (malla, material).
 
-    Solo geometría estática con color o textura base; sin animación ni huesos.
+    Solo geometría estática con mapas PBR PNG/JPEG incrustados; sin animación ni huesos.
     """
     data = open(path, "rb").read()
     if data[:4] != b"glTF":
@@ -684,32 +740,66 @@ def load_glb(path: str) -> list[tuple[MeshBuilder, Material]]:
         )
         arr = np.ascontiguousarray(rows).view(dtype).reshape(acc["count"], width).astype(np.float64)
         if acc.get("normalized") and dtype.kind in "ui":
-            arr /= np.iinfo(dtype).max
+            arr = np.maximum(-1, arr / np.iinfo(dtype).max)
         return arr
+
+    image_cache = {}
+
+    def image_data(index):
+        if index not in image_cache:
+            image = doc["images"][index]
+            if "bufferView" in image:
+                data = view_bytes(image["bufferView"])
+            elif image.get("uri", "").startswith("data:image/"):
+                data = base64.b64decode(image["uri"].split(",", 1)[1])
+            else:
+                raise ValueError(f"{path}: se requieren imágenes incrustadas en el GLB")
+            if not data.startswith((b"\x89PNG", b"\xff\xd8")):
+                raise ValueError(f"{path}: se requiere PNG o JPEG")
+            image_cache[index] = data
+        return image_cache[index]
 
     def material(index: int | None) -> Material:
         if index is None:
-            return Material("Model")
+            return Material("Model", metallic=1, roughness=1)
         src = doc["materials"][index]
         pbr = src.get("pbrMetallicRoughness", {})
         mat = Material(
             src.get("name", f"Model_{index}"),
             color=tuple(pbr.get("baseColorFactor", [1, 1, 1, 1])),
             roughness=pbr.get("roughnessFactor", 1.0),
-            metallic=pbr.get("metallicFactor", 0.0) if "metallicRoughnessTexture" not in pbr else 0.0,
+            metallic=pbr.get("metallicFactor", 1.0),
             repeat=True,
             double_sided=src.get("doubleSided", False),
         )
         if src.get("alphaMode") == "MASK":
             mat.alpha_cutoff = src.get("alphaCutoff", 0.5)
-        tex = pbr.get("baseColorTexture")
-        if tex is not None:
-            image = doc["images"][doc["textures"][tex["index"]]["source"]]
-            if "bufferView" in image:
-                mat.image, mat.image_mime = view_bytes(image["bufferView"]), image.get("mimeType", "image/png")
+        mat.blend = src.get("alphaMode") == "BLEND"
+        mat.opaque = src.get("alphaMode", "OPAQUE") == "OPAQUE"
+        mat.emissive = tuple(src["emissiveFactor"]) if "emissiveFactor" in src else None
+        mat.emissive_strength = src.get("extensions", {}).get("KHR_materials_emissive_strength", {}).get("emissiveStrength", 1)
+        for owner, slot, attr in (
+            (pbr, "baseColorTexture", "image"),
+            (pbr, "metallicRoughnessTexture", "mr_image"),
+            (src, "occlusionTexture", "ao_image"),
+            (src, "normalTexture", "normal_image"),
+            (src, "emissiveTexture", "emissive_image"),
+        ):
+            if slot in owner:
+                info = dict(owner[slot])
+                tex = doc["textures"][info.pop("index")]
+                mat.texture_info[slot] = info
+                mat.samplers[slot] = doc["samplers"][tex["sampler"]] if "sampler" in tex else {}
+                setattr(mat, attr, image_data(tex["source"]))
+        # Exponer también el ORM empaquetado sin duplicar bytes. Los campos glTF
+        # originales mantienen sus factores y sus propios parámetros de muestreo.
+        if mat.mr_image is not None and mat.mr_image is mat.ao_image:
+            mat.orm_image = mat.mr_image
+        if mat.image and mat.image.startswith(b"\x89PNG"):
+            mat.image_mime = "image/png"
         return mat
 
-    out: dict[int | None, MeshBuilder] = {}
+    out = {}
 
     def visit(node_index: int, parent: np.ndarray) -> None:
         node = doc["nodes"][node_index]
@@ -719,23 +809,34 @@ def load_glb(path: str) -> list[tuple[MeshBuilder, Material]]:
                 if prim.get("mode", 4) != 4 or "POSITION" not in prim["attributes"]:
                     continue
                 pos = accessor(prim["attributes"]["POSITION"])
-                pos = pos @ world[:3, :3].T + world[:3, 3]
                 count = len(pos)
-                if "NORMAL" in prim["attributes"]:
-                    nrm = accessor(prim["attributes"]["NORMAL"]) @ np.linalg.inv(world[:3, :3])
-                    nrm /= np.maximum(1e-9, np.linalg.norm(nrm, axis=1, keepdims=True))
-                else:
-                    nrm = np.tile([0.0, 1.0, 0.0], (count, 1))
-                uv = accessor(prim["attributes"]["TEXCOORD_0"])[:, :2] if "TEXCOORD_0" in prim["attributes"] else None
-                col = accessor(prim["attributes"]["COLOR_0"])[:, :3] if "COLOR_0" in prim["attributes"] else None
+                attrs = prim["attributes"]
+                uv = accessor(attrs["TEXCOORD_0"]) if "TEXCOORD_0" in attrs else None
+                col = accessor(attrs["COLOR_0"]) if "COLOR_0" in attrs else None
+                if col is not None and col.shape[1] == 4 and np.all(col[:, 3] == 1):
+                    col = col[:, :3]
                 idx = accessor(prim["indices"]).astype(np.uint32).ravel() if "indices" in prim else np.arange(count, dtype=np.uint32)
-                # glTF (X, Y arriba, Z) -> local (x este, y norte = -Z, z arriba = Y)
-                to_local = lambda v: np.stack([v[:, 0], -v[:, 2], v[:, 1]], axis=1)
-                out.setdefault(prim.get("material"), MeshBuilder()).add(to_local(pos), to_local(nrm), idx, uv, col)
+                extra = {k: accessor(v) for k, v in attrs.items() if k == "TANGENT" or (k.startswith("TEXCOORD_") and k != "TEXCOORD_0")}
+                if "NORMAL" in attrs:
+                    nrm = accessor(attrs["NORMAL"])
+                else:
+                    # glTF sin normales usa caras planas. Duplicar las esquinas también en las UV y el color.
+                    pos = pos[idx]
+                    uv = uv[idx] if uv is not None else None
+                    col = col[idx] if col is not None else None
+                    extra = {k: v[idx] for k, v in extra.items() if k != "TANGENT"}
+                    idx = np.arange(len(pos), dtype=np.uint32)
+                    a, b, c = pos[::3], pos[1::3], pos[2::3]
+                    nrm = np.repeat(np.cross(b - a, c - a), 3, axis=0)
+                pos = pos @ world[:3, :3].T + world[:3, 3]
+                local = np.array([[1, 0, 0], [0, 0, -1], [0, 1, 0]])
+                nrm, extra, idx = _transform_frame(nrm, extra, local @ world[:3, :3], idx)
+                key = prim.get("material"), tuple(sorted(extra)), col.shape[1] if col is not None else 3
+                out.setdefault(key, MeshBuilder()).add(pos @ local.T, nrm, idx, uv, col, extra)
         for child in node.get("children", []):
             visit(child, world)
 
     scene = doc["scenes"][doc.get("scene", 0)]
     for root in scene.get("nodes", []):
         visit(root, np.eye(4))
-    return [(mesh, material(index)) for index, mesh in out.items() if not mesh.empty]
+    return [(mesh, material(index)) for (index, _, _), mesh in out.items() if not mesh.empty]

@@ -1013,6 +1013,10 @@ blue). The names are: `grass`, `forest`, `scrub`, `farmland`, `dirt`, `sand`, `r
 `paved`, `concrete`, `snow`, `asphalt`, `sidewalk`, `roof_tiles`, `roof_slate`, `roof_metal`,
 `roof_flat`, `container_steel` (shipping containers) and `ship_paint` (ships and cranes). A `sizes.json` file (`{"grass": 3.0}`) states how many meters each one covers.
 
+Use OpenGL (+Y) normals. Separate grayscale `name_ao`, `name_roughness` and `name_metallic`
+maps are also supported. A packed `name_orm` takes precedence. Repeating ground and roof
+surfaces fill missing maps. See [Godot results and exclusions (Spanish)](docs/pbr/README.md).
+
 `--ground catalog` goes back to the previous version: one painted image per tile, with smoother
 transitions between ground types but blurry up close.
 
@@ -1370,7 +1374,9 @@ own, put `.glb` files in a folder and pass it with `--models`:
 | `tree_pit.glb`, `tree_pit_grate.glb` | Tree pits (1 m per side, scaled) | Sides parallel to X and Y |
 
 Models are Y-up, in meters, with the base at the origin. Trees are scaled to the
-height of each individual tree. Geometry is read with its base color or texture; no animations.
+height of each individual tree. Static meshes support embedded PNG/JPEG PBR maps, UV sets, tangents,
+alpha and emission. Factors are preserved for both shared and separate occlusion and
+metallic-roughness images. Animation and skinning are unsupported.
 
 ## Offline and on a poor connection
 

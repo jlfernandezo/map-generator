@@ -101,6 +101,13 @@ class Catalog:
         if color is None:
             return None
         normal, orm = find("_normal"), find("_orm")
+        if orm is None:
+            parts = [find(suffix) for suffix in ("_ao", "_roughness", "_metallic")]
+            if any(part is not None for part in parts):
+                size = max((part.size for part in parts if part is not None), key=lambda wh: wh[0] * wh[1])
+                channels = [part.convert("L").resize(size, Image.Resampling.BILINEAR) if part is not None
+                            else Image.new("L", size, value) for part, value in zip(parts, (255, 230, 0))]
+                orm = Image.merge("RGB", channels)
         size_m = SOURCES.get(slot, ("", 2.0))[1]
         meta = self.folder / "sizes.json"  # opcional: {"grass": 3.0, ...} en metros
         if meta.exists():
@@ -165,10 +172,22 @@ class Catalog:
                 rough = Image.eval(rough, lambda v: int(MIN_ROUGHNESS * 255 + v * (1.0 - MIN_ROUGHNESS)))
                 orm = Image.merge("RGB", [occlusion, rough, metal])
         mean = np.asarray(color.convert("RGB").resize((32, 32), Image.BILINEAR), dtype=np.float32).reshape(-1, 3).mean(axis=0)
+        def data_map(image, quality):
+            if image is None:
+                return None
+            if source != "user":
+                return _jpeg(image, self.size, quality)
+            # Canales lineales independientes: evitar que la compresión JPEG mezcle los valores.
+            image = image.convert("RGB")
+            image.thumbnail((self.size, self.size), Image.Resampling.LANCZOS)
+            out = io.BytesIO()
+            image.save(out, "PNG")
+            return out.getvalue()
+
         return Texture(
             _jpeg(color, self.size, 84),
-            _jpeg(normal, self.size, 88) if normal is not None else None,
-            _jpeg(orm, self.size, 80) if orm is not None else None,
+            data_map(normal, 88),
+            data_map(orm, 80),
             size_m, mean, source,
         )  # fmt: skip
 
@@ -182,3 +201,35 @@ def tint_towards(target_rgb, texture_mean: np.ndarray, strength: float = 1.0) ->
     ratio = linear(target_rgb) / np.maximum(linear(texture_mean), 1e-3)
     ratio = ratio / max(1.0, float(ratio.max()))  # se conserva el tono aunque no se pueda aclarar
     return (1.0 + (np.clip(ratio, 0.25, 1.0) - 1.0) * strength).astype(np.float32)
+
+
+def complete_surface(spec: dict, limit: int) -> dict:
+    """Completa solo mapas ausentes de una superficie mate repetible, sin cambiar sus UV.
+
+    El contraste local aproxima poros y juntas. Se descartan los cambios de color
+    a gran escala y se limita la pendiente. El ORM lineal va a media resolución.
+    """
+    normal = spec.get("normal_image")
+    orm = spec.get("orm_image")
+    if normal is not None and orm is not None:
+        return spec
+    grey = Image.open(io.BytesIO(spec["image"])).convert("L")
+    side = min(512, limit)
+    grey.thumbnail((side, side), Image.Resampling.LANCZOS)
+    h = np.asarray(grey, dtype=np.float32)
+    # Vecindad periódica: no sombrear los bordes de la baldosa.
+    mean = sum(np.roll(h, shift, axis) for axis in (0, 1) for shift in (-4, -2, 2, 4)) / 8
+    detail = np.clip(h - mean, -32, 32)
+    if normal is None:
+        normal = normal_from_height(128 + detail, strength=0.65)
+    if orm is None:
+        small = Image.fromarray(detail).resize(tuple(max(1, n // 2) for n in grey.size), Image.Resampling.BOX)
+        relief = np.round(np.asarray(small) / 2) * 2
+        ao = 255 + np.minimum(relief, 0) * 1.5
+        rough = np.clip(spec.get("roughness", .9) - relief * .003, .04, 1)
+        metal = np.full_like(ao, spec.get("metallic", 0))
+        channels = np.stack((ao, rough * 255, metal * 255), axis=-1)
+        out = io.BytesIO()
+        Image.fromarray(np.rint(channels).astype(np.uint8)).save(out, "PNG")
+        orm = out.getvalue()
+    return dict(spec, normal_image=normal, orm_image=orm)
