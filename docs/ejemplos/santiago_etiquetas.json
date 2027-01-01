@@ -1,5 +1,10 @@
 {
   "tags": {
+    "way/1387835690": {"height": "45", "mapgen:form": "recessed_tower"},
+    "way/1387835691": {"height": "45", "min_height": "29", "mapgen:form": "concrete_volume"},
+    "way/1387835692": {"height": "16", "min_height": "4", "mapgen:form": "concrete_volume"},
+    "way/1387835693": {"height": "7", "mapgen:form": "concrete_volume"},
+    "way/1387835694": {"height": "7", "mapgen:form": "concrete_volume"},
     "way/39611831": {"building:material": "brick"},
     "way/157450164": {"building:material": "concrete"},
     "way/156380617": {"building:material": "brick", "building:colour": "#ad644a", "operator:short_name": "INACAP"},

@@ -22,11 +22,16 @@ with the static export. Per-edge driving_side overrides the map default.
 
 The runtime uses longitudinal queues, braking distance, a stop dwell, a
 conservative reservation per node and a check for space at the exit. The
-straightest available continuation is preferred. A dead end recycles a car at
-the start of its original lane when clear. It does not yet implement curved
-connectors, independent turn phases, legal priority tables for each country,
+straightest available continuation is preferred. A cubic joins the actual
+offset lanes, with a bend speed estimated from angle and available length.
+Reservations last until the rear clears the junction plus the queue gap.
+A link shorter than one vehicle plus that gap also checks one downstream
+junction and its exit lane before entry. A dead end recycles a car at
+the start of its original lane when clear. It does not yet implement independent turn phases,
+legal priority tables for each country,
 pedestrian detection or handoff between streamed tiles. A short link can leave
-a vehicle too little braking distance. The controller is for scenery.
+a vehicle too little braking distance. These guards do not
+model swept body envelopes or resolve multi-node gridlock. The controller is for scenery.
 
 ## Reference measurements
 
@@ -49,5 +54,7 @@ shared balcony atlas with relief and roughness. No game textures are required.
 ## Offline checks
 
 Run `python -m pytest` at the repository root. From docs/godot run
-`godot --headless --script tests/road_flow.gd`. Check the log for script errors
+`godot --headless --script tests/road_flow.gd`. Also run
+`godot --headless --script tests/road_turns.gd` for mirrored turns and a
+blocked three-metre link. Check the log for script errors
 as well as the exit status.

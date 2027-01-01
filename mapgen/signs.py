@@ -244,17 +244,12 @@ def draw_tile(shape: str, word: str = "", back: bool = False) -> Image.Image:
     return img.resize((TILE, TILE), Image.LANCZOS)
 
 
-def build(rows: list, z, rules: dict, poles_too: bool = True) -> tuple[MeshBuilder, MeshBuilder, bytes]:
-    """Mallas de las señales: (postes, placas, atlas PNG). ``rows`` son (x, y, giro, tipo, texto) y ``z`` su suelo.
-
-    El giro es el rumbo de quien llega: la placa lo mira de frente. Con ``poles_too`` falso los postes no se
-    funden en una malla (van como copias de ``pole_mesh`` en las filas de ``pole_instances``).
-    """
+def plate_faces(rows: list, rules: dict) -> list[tuple[str, str]]:
+    """Resolve the rendered shape and inscription once for the atlas, poles and road graph."""
     style = country_style(rules)
     rule = rules["signs"]
     shape_style = style.get("signs", "vienna") if rule["style"] == "auto" else rule["style"]
     stop_text = style.get("stop_text", "STOP") if rule["stop_text"] == "auto" else str(rule["stop_text"])
-    height = float(rule["height"])
     stop_shape = "stop_triangle" if style.get("stop_shape") == "triangle" else "stop"
     wanted = []
     for _, _, _, kind, word in rows:
@@ -265,6 +260,17 @@ def build(rows: list, z, rules: dict, poles_too: bool = True) -> tuple[MeshBuild
         if kind == "give_way":
             word = "YIELD" if shape_style == "mutcd" else ""
         wanted.append((shape, stop_text if kind == "stop" else word))
+    return wanted
+
+
+def build(rows: list, z, rules: dict, poles_too: bool = True) -> tuple[MeshBuilder, MeshBuilder, bytes]:
+    """Mallas de las señales: (postes, placas, atlas PNG). ``rows`` son (x, y, giro, tipo, texto) y ``z`` su suelo.
+
+    El giro es el rumbo de quien llega: la placa lo mira de frente. Con ``poles_too`` falso los postes no se
+    funden en una malla (van como copias de ``pole_mesh`` en las filas de ``pole_instances``).
+    """
+    height = float(rules["signs"]["height"])
+    wanted = plate_faces(rows, rules)
     tiles: dict[tuple[str, str, bool], int] = {}
     for shape, word in wanted:
         tiles.setdefault((shape, word, False), len(tiles))
@@ -427,19 +433,8 @@ def number_plates(rows: list, rules: dict) -> tuple[MeshBuilder, bytes]:
 
 def plate_top(rows: list, rules: dict) -> list[float]:
     """Altura sobre el suelo del borde de arriba de cada placa (para el largo de su poste)."""
-    style = country_style(rules)
-    shape_style = style.get("signs", "vienna") if rules["signs"]["style"] == "auto" else rules["signs"]["style"]
-    stop_shape = "stop_triangle" if style.get("stop_shape") == "triangle" else "stop"
     height = float(rules["signs"]["height"])
-    out = []
-    for row in rows:
-        kind = row[3]
-        if kind in SHAPES:
-            shape = SHAPES[kind]["mutcd" if shape_style == "mutcd" else "vienna"]
-        else:
-            shape = stop_shape if kind == "stop" else kind if kind == "give_way" else ("speed_mutcd" if shape_style == "mutcd" else "speed_vienna")
-        out.append(height + SIZES[shape][1] / 2)
-    return out
+    return [height + SIZES[shape][1] / 2 for shape, _ in plate_faces(rows, rules)]
 
 
 def pole_mesh(radius: float = 0.035) -> MeshBuilder:

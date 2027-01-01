@@ -54,6 +54,7 @@ DEFAULT_RULES: dict = {
     },
     # Vías peatonales y ciclovías: ancho en metros.
     "paths": {"pedestrian": 5.0, "footway": 2.0, "path": 1.6, "cycleway": 2.2, "steps": 2.2, "bridleway": 2.0},
+    "curve_limit": 0.8,  # desplazamiento máximo en curvas entre tramos, en metros
     "sidewalk": {
         "curb_height": 0.15,       # altura de la solera sobre la calzada
         "building_gap": 0.0,       # espacio que se deja entre vereda y fachada
@@ -81,7 +82,7 @@ DEFAULT_RULES: dict = {
     # casa con portón cuando el mapa no dibuja accesos). Las rejas de la planta baja van por país: ``window_bars``.
     "ground_floor": {"enabled": True, "closed_shutters": 0.25, "awnings": 0.35, "mixed_use_share": 0.85, "commercial_zone_share": 0.6,
                      "garages": True, "garage_share": 0.35, "max_garages": 600},
-    "shop_signs": {"max": 160, "awnings": True, "logos": True, "brand_bands": True, "institutions": True, "totems": True},  # logos: el de la marca (Wikidata); brand_bands: franja del color de la marca; institutions: logo de universidades, hospitales…
+    "shop_signs": {"branch_photos": True, "catalog": [], "max": 160, "awnings": True, "logos": True, "brand_bands": True, "institutions": True, "totems": True},  # logos: el de la marca (Wikidata); brand_bands: franja del color de la marca; institutions: logo de universidades, hospitales…
     # Autos estacionados (solo con --parked-cars): cuántos como máximo y qué fracción de los puestos se ocupa.
     # ``curbside``: autos junto a la solera (ver ``mapgen.curbside``). Lo que OSM dice manda; sin etiquetas, en las
     # calles de ``roads`` con vereda, si queda al menos ese ancho libre para pasar (``oneway_clear`` en las de sentido
@@ -330,6 +331,9 @@ DEFAULT_RULES: dict = {
     # Lo correcto a la larga es agregarlo en OpenStreetMap, donde le sirve a todos.
     "tags": {},
     "buildings": {
+        "facade_region": "auto",  # clima detectado o nombre de una zona del proyecto
+        "facade_profiles": [],  # reglas ordenadas, ver docs/regional-facades.md
+        "volumes": {},
         # Forma de techo que se asume por tipo de edificio cuando OSM no trae roof:shape.
         # Formas: flat, gabled (dos aguas), hipped (cuatro aguas), pyramidal, dome, round, skillion.
         # Solo se aplica a plantas simples, de hasta 2.500 m² y 30 m de alto.
@@ -433,7 +437,7 @@ def _merge(base: dict, extra: dict, where: str = "") -> dict:
         if isinstance(value, dict) and isinstance(base.get(key), dict):
             _merge(base[key], value, f"{where}{key}.")
         elif key in base or where.startswith(("roads.", "country_styles.", "vehicles.street.", "vehicles.zones.", "vehicles.country.", "vehicles.taxi.", "vehicles.bus.")) or where in ("buildings.default_roofs.", "country_styles.", "speeds.", "tags.") \
-                or where.startswith("tags."):
+                or where.startswith(("tags.", "buildings.volumes.")):
             base[key] = value
         else:
             raise ValueError(f"Regla desconocida: {where}{key}")
