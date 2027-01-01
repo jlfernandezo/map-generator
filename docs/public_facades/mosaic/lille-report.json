@@ -1,0 +1,103 @@
+{
+  "way/61669850": {
+    "start": [
+      50.6323232,
+      3.0734773
+    ],
+    "end": [
+      50.6323254,
+      3.0732487
+    ],
+    "agreement": 0.869,
+    "sources": [
+      {
+        "id": "d6861682-f78a-4a87-90c1-84d925d84d95",
+        "producer": "métropole européenne de lille",
+        "date": "2026-09-23T10:17:56.425000+00:00",
+        "license": "etalab-2.0",
+        "url": "https://panoramax-storage-public-fast.s3.gra.perf.cloud.ovh.net/derivates/d6/86/16/82/f78a-4a87-90c1-84d925d84d95/sd.jpg"
+      },
+      {
+        "id": "4feebf12-029c-4b98-a87f-c53e3cf5a09e",
+        "producer": "métropole européenne de lille",
+        "date": "2026-09-23T10:17:57.645000+00:00",
+        "license": "etalab-2.0",
+        "url": "https://panoramax-storage-public-fast.s3.gra.perf.cloud.ovh.net/derivates/4f/ee/bf/12/029c-4b98-a87f-c53e3cf5a09e/sd.jpg"
+      }
+    ],
+    "width_m": 16.143238041188887,
+    "ridges": [],
+    "coverage": 0.752,
+    "observed_columns": 0.76,
+    "openings": [
+      [
+        0.5546875,
+        0.65625,
+        0,
+        0.2421875
+      ],
+      [
+        0.3489583333333333,
+        0.4401041666666667,
+        0.453125,
+        0.6171875
+      ],
+      [
+        0.3489583333333333,
+        0.4401041666666667,
+        0.7734375,
+        0.9140625
+      ],
+      [
+        0.75,
+        0.8020833333333334,
+        0.328125,
+        0.5078125
+      ]
+    ],
+    "detector": "contours",
+    "median_rgb": [
+      106.8,
+      82.16666666666666,
+      69.71111111111111
+    ],
+    "fill_confidence": "low",
+    "depth": "estimated",
+    "eye": [
+      34.04210877894152,
+      22.097495175221898,
+      2.2
+    ],
+    "target": [
+      32.9050099693581,
+      14.70131688728075,
+      3.45
+    ],
+    "pair_scoring_interval": [
+      0.24,
+      0.76
+    ],
+    "estimated_height_band_m": [
+      0.75,
+      10.443367029033128
+    ],
+    "remainder": "approximation",
+    "holdout": {
+      "id": "f952b82c-33b5-471e-9647-04b0d286ca12",
+      "agreement": 0.828,
+      "ridges": 0,
+      "extension": {
+        "added_area": 0.239,
+        "mosaic_mae": 10.42,
+        "plain_mae": 11.95
+      }
+    },
+    "confidence": "moderate"
+  },
+  "way/61482605": {
+    "status": "approximation: insufficient matching views"
+  },
+  "way/83939092": {
+    "status": "approximation: insufficient matching views"
+  }
+}
