@@ -203,27 +203,37 @@ def fetch_rail_items(fetcher: Fetcher, south: float, west: float, north: float, 
 def fetch_shelter(fetcher, bbox, proj):
     """Datos náuticos opcionales para el acabado. Mantiene la caché de la consulta principal."""
     bounds = ",".join(f"{v:.6f}" for v in bbox)
+    extra = """     nwr["man_made"="crane"];nwr["amenity"="ferry_terminal"];
+     nwr["seamark:harbour:category"];nwr["harbour:category"];way["cargo"]["harbour"];
+     relation["type"="multipolygon"]["man_made"~"^(pier|breakwater)$"];
+"""
     query = f"""[out:json][timeout:25][bbox:{bounds}];
     (way["man_made"="breakwater"];way["harbour"="yes"];way["leisure"="marina"];
-     way["seamark:type"~"^(harbour|harbour_basin|marina|breakwater)$"];
+{extra}     way["seamark:type"~"^(harbour|harbour_basin|marina|breakwater)$"];
      relation["type"="multipolygon"]["harbour"="yes"];relation["type"="multipolygon"]["leisure"="marina"];
      relation["type"="multipolygon"]["seamark:type"~"^(harbour|harbour_basin|marina)$"];);
     out geom;"""
     try:
+        if getattr(fetcher, "offline", False) and not fetcher._read_cache("overpass:" + query, _complete):
+            query = query.replace(extra, "")  # caché anterior a los multipolígonos náuticos
         data = json.loads(fetcher.post_form(OVERPASS_URLS, {"data": query}, cache_key="overpass:" + query,
                                            rounds=1, timeout=30, check=_complete))
     except (FetchError, ValueError, AttributeError):
         return []
     result = []
     for el in data.get("elements", []):
-        if el["type"] == "relation":
+        if el["type"] == "node" and "lat" in el:
+            shapes = [Point(*proj.to_local(el["lat"], el["lon"]))]
+        elif el["type"] == "relation":
             shapes = _relation_polygons(el, proj)
         else:
             pts = _coords(el.get("geometry", []), proj)
             if len(pts) < 2:
                 continue
             shapes = _valid_polygons(Polygon(pts)) if len(pts) >= 4 and pts[0] == pts[-1] else [LineString(pts)]
-        result.extend(Feature("shelter", g, el.get("tags", {}), el.get("id", 0)) for g in shapes)
+        tags = el.get("tags", {})
+        kind = "pier" if el["type"] == "relation" and tags.get("man_made") == "pier" else "shelter"
+        result.extend(Feature(kind, g, tags, el.get("id", 0)) for g in shapes)
     return result
 
 
@@ -591,7 +601,7 @@ def parse_osm(data: dict, proj: Projection) -> list[Feature]:
                         features.append(Feature(kind, poly, tags, osm_id))
             elif len(pts) >= 2:
                 features.append(Feature(kind, LineString(pts), tags, osm_id))
-        elif etype == "relation" and (kind in AREA_KINDS or kind == "platform"):
+        elif etype == "relation" and (kind in AREA_KINDS or kind in ("pier", "platform")):
             for poly in _relation_polygons(el, proj):
                 features.append(Feature(kind, poly, tags, osm_id))
     return features

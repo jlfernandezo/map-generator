@@ -36,7 +36,7 @@ from . import roofs as roof_styles
 from . import tiles as tile_export
 from . import airfield as airfield_marks
 from . import atmosphere
-from . import harbour_art, dockside
+from . import harbour_art, dockside, maritime
 from . import coast
 from . import harbour
 from . import quays as quay_walls
@@ -2516,6 +2516,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
 
     # ---- agua
     water_geom = shapely.Polygon()
+    shelter = fetch_shelter(fetcher, geo_box, proj) if opts.water and levels and levels.bodies else []
     if opts.water:
         shapes = [f.geom for f in features if f.kind == "water"]
         if not sea.is_empty:
@@ -2532,7 +2533,6 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             if levels is not None:
                 # Agua a un solo nivel: un plano por cuerpo. Agua que baja: sigue el cauce ya emparejado,
                 # cortada con la misma grilla del terreno para que en pendiente fuerte no se asome el suelo.
-                shelter = fetch_shelter(fetcher, geo_box, proj) if enhanced and levels.bodies else []
                 areas = stats.setdefault("water_m2", {})
                 for name, body in waterscape.surfaces(levels.bodies, features + shelter, harbour.yards(features), enhanced):
                     areas[name] = round(areas.get(name, 0) + body["geom"].area, 2)
@@ -2545,14 +2545,14 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                                 verts, idx = layers.triangulate(sheet)
                                 if len(idx):
                                     colours = waterscape.gradient(name, body, verts) if blend else None
-                                    positions = np.column_stack([verts, np.full(len(verts), body["level"] + 0.12)])
+                                    positions = np.column_stack([verts, np.full(len(verts), body["level"] + maritime.RENDER_OFFSET)])
                                     mesh.add(positions, layers.UP, idx, verts / (18.0 if blend else scale), colours)
                     else:
                         surface = quays.below if quays is not None else hf  # junto a un muelle, el agua sigue a su nivel
-                        layers.drape(mesh, body["geom"], surface, bounds, step if body["geom"].area < 40000.0 else drape_cell, 0.12, scale)
+                        layers.drape(mesh, body["geom"], surface, bounds, step if body["geom"].area < 40000.0 else drape_cell, maritime.RENDER_OFFSET, scale)
             else:
                 sheets["Water", False] = MeshBuilder()
-                layers.drape(sheets["Water", False], water_geom, hf, bounds, drape_cell, 0.12, 8.0)
+                layers.drape(sheets["Water", False], water_geom, hf, bounds, drape_cell, maritime.RENDER_OFFSET, 8.0)
             if sheets:
                 ripples = textures.water_ripples()
                 wet = []
@@ -2761,19 +2761,18 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                 name = "Markings" if key == "white" else "MarkingsYellow"
                 nodes.append(Node("AirfieldMarkings" + ("" if key == "white" else "Yellow"), [(paint, material(name, color=colour, roughness=0.6))]))
         stats["airfield_marks"] = painted["counts"]
-    piers = [f for f in features if f.kind == "pier"]
-    if opts.water and piers:
-        shapes = [f.geom if f.geom.geom_type == "Polygon" else f.geom.buffer((layers.parse_length(f.tags.get("width")) or 5.0) / 2, cap_style="flat") for f in piers]
-        piers_geom = unary_union(shapes).intersection(area)
+    port_features = features + shelter
+    pier_shapes, fixed_port = [], shapely.Polygon()
+    terminals, fallback = maritime.terminals(port_features) if opts.water else ([], [])
+    port_obstacles = shapely.Polygon()
+    if opts.water and (terminals or fallback or shelter or any(f.kind == "pier" for f in features)):
+        port_obstacles = maritime.obstacles(features, footprints, streets)
         mesh = MeshBuilder()
-        for pier in layers.polygons_of(piers_geom):
-            # La plataforma es plana: a la altura del suelo donde nace (un muelle) o 1,6 m sobre el agua.
-            edge = np.asarray(pier.exterior.segmentize(2.0).coords)
-            under = hf.sample(edge[:, 0], edge[:, 1])
-            deck = max(float(under.min()) + 1.6, float(under.max()) + 0.05)
-            flat = layers.FlatField(deck)
-            layers.drape(mesh, pier, flat, bounds, drape_cell, 0.0, 6.0)
-            _add_curb(mesh, pier, flat, 0.0, float(under.min()) - deck - 1.5, drape_cell)
+        pier_shapes, fixed_port, works = maritime.structures(
+            port_features, area, levels, port_obstacles, hf, elevation, mesh, enhanced)
+        stats["maritime"] = dict(sites=maritime.inventory(port_features, area), works=works,
+                                 triangles=mesh.triangle_count, surfaces=int(not mesh.empty),
+                                 water_render_offset_m=maritime.RENDER_OFFSET)
         if not mesh.empty:
             nodes.append(Node(f"Piers{col}", [(mesh, pbr("Concrete", "concrete", lambda: dict(image=textures.concrete(), repeat=True, roughness=0.9))[0])]))
 
@@ -3818,7 +3817,8 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
     boat_rule = rules["boats"]
     if opts.water and levels is not None and boat_rule["enabled"] and not levels.geom.is_empty:
         moorings = fetch_moorings(fetcher, *geo_box, proj)
-        placed_boats = boats.plan(moorings, levels.geom, [f.geom if f.geom.geom_type == "Polygon" else f.geom.buffer((layers.parse_length(f.tags.get("width")) or 5.0) / 2, cap_style="flat") for f in piers], own_area, int(boat_rule["max"])) if moorings else []
+        placed_boats = boats.plan(moorings, levels.geom.difference(fixed_port), pier_shapes, own_area,
+                                  int(boat_rule["max"])) if moorings else []
         if placed_boats:
             say(0.937, "Amarrando botes")
             level = levels.surface(np.array([b[0] for b in placed_boats]), np.array([b[1] for b in placed_boats]))
@@ -3838,8 +3838,8 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
     # ---- puerto: barcos y contenedores de la imagen satelital, grúas pórtico en los terminales
     port_rule = rules["harbour"]
     if opts.water and levels is not None and port_rule["enabled"] and not levels.geom.is_empty:
-        yard_polys = harbour.yards(features)
-        ship_water = harbour.water_for_ships(levels.geom.intersection(own_area), [f.geom for f in piers if f.geom.geom_type == "Polygon"])
+        yard_polys = terminals + fallback
+        ship_water = levels.geom.intersection(own_area).difference(fixed_port)
         sat_img = None
         if (port_rule["ships"] and not ship_water.is_empty) or (port_rule["containers"] and yard_polys):
             try:
@@ -3865,10 +3865,10 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                 stats["ships"] = len(ships)
                 stats["container_ships"] = sum(s.kind == "container" for s in ships)
                 stats["ship_kinds"] = {k: sum(s.kind == k for s in ships) for k in sorted({s.kind for s in ships})}
+        ship_meshes = metal_mesh, box_mesh
+        metal_mesh, box_mesh = MeshBuilder(), MeshBuilder()
         if sat_img is not None and port_rule["containers"] and yard_polys:
-            rail_lines = [f.geom for f in features if f.kind == "rail" and f.geom.geom_type in ("LineString", "MultiLineString")]
-            port_blocked = unary_union([*footprints, *([streets.carriage] if streets else []), levels.geom.buffer(harbour.APRON, quad_segs=2),
-                                        *([unary_union(rail_lines).buffer(2.5, quad_segs=2)] if rail_lines else [])])
+            port_blocked = unary_union([port_obstacles, fixed_port, levels.geom.buffer(harbour.APRON, quad_segs=2)])
             stacks = harbour.find_containers(sat_img, sat_rect, yard_polys, port_blocked, port_rule, area=own_area)
             stacks = [s for s in stacks if levels.geom.disjoint(dockside.footprint(s[0], s[1], harbour.BOX_L, harbour.BOX_W))]
             if stacks:
@@ -3885,32 +3885,42 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                             gear["rtg"] = gantries
                     if gear:
                         stats["yard_gear"] = gear
-        if port_rule["cranes"]:
-            terminals = [p for f in features if f.tags.get("man_made") == "container_terminal" and f.geom.geom_type in ("Polygon", "MultiPolygon")
-                         for p in layers.polygons_of(f.geom)]  # fmt: skip
-            cranes = harbour.berth_cranes(terminals, levels.geom, float(port_rule["crane_spacing"]), int(port_rule["max_cranes"]))
+        if port_rule["cranes"] and terminals:
+            limit = int(port_rule["max_cranes"])
+            mapped, inferred = [], []
+            for terminal in terminals:
+                points = maritime.mapped_cranes(shelter, [terminal], levels.geom)
+                if points:
+                    mapped.extend(points)
+                else:
+                    inferred.extend(harbour.berth_cranes([terminal], levels.geom, float(port_rule["crane_spacing"]), limit))
             if enhanced:
-                cranes = dockside.refine_cranes(cranes, sat_img, own_area.bounds, levels.geom, terminals)
-            cranes = dockside.inside_map(cranes, own_area, levels.geom)
+                inferred = dockside.refine_cranes(inferred, sat_img, own_area.bounds, levels.geom, terminals)
+            cranes = maritime.safe_cranes(mapped + inferred, terminals, own_area, levels.geom, port_obstacles, limit)
+            if cranes:
+                stats["port_crane_positions"] = [
+                    dict(edge_xy=list(at), seaward=list(axis), source="osm" if (at, axis) in mapped else "estimated")
+                    for at, axis in cranes]
             crane_colour = harbour.crane_colour(cranes)
             for at, seaward in cranes:
                 edge, sea_dir = np.asarray(at), np.asarray(seaward)
                 crane_z = float(ground_z((edge-sea_dir*5)[None,:])[0])
                 harbour.crane_mesh(metal_mesh, at, seaward, crane_z, crane_colour, paint_mean, detail=opts.visual)
                 if enhanced:
-                    dockside.berth(metal_mesh, edge, sea_dir, crane_z, levels.geom, paint_mean, ground_z, own_area)
+                    dockside.berth(metal_mesh, edge, sea_dir, crane_z, levels.geom, paint_mean, ground_z, own_area, port_obstacles)
             if cranes:
                 stats["port_cranes"] = len(cranes)
-        prims = []
-        if not metal_mesh.empty:
-            prims.append((metal_mesh, material("ShipPaint", image=paint["image"], normal_image=paint["normal_image"], orm_image=paint["orm_image"],
-                                               repeat=True, roughness=0.6)))  # fmt: skip
-        if not box_mesh.empty and box_atlas is not None:
-            prims.append((box_mesh, material("Container", image=box_atlas["image"], normal_image=box_atlas["normal_image"],
-                                             orm_image=box_atlas["orm_image"], roughness=0.7)))  # fmt: skip
-        if prims:
-            say(0.938, "Llenando el puerto")
-            nodes.append(Node(f"Harbour{col}", prims))
+        for name, (metal_mesh, box_mesh) in [("Harbour", ship_meshes), ("PortEquipment", (metal_mesh, box_mesh))]:
+            prims = []
+            if not metal_mesh.empty:
+                prims.append((metal_mesh, material("ShipPaint", image=paint["image"], normal_image=paint["normal_image"], orm_image=paint["orm_image"],
+                                                   repeat=True, roughness=0.6)))  # fmt: skip
+            if not box_mesh.empty and box_atlas is not None:
+                prims.append((box_mesh, material("Container", image=box_atlas["image"], normal_image=box_atlas["normal_image"],
+                                                 orm_image=box_atlas["orm_image"], roughness=0.7)))  # fmt: skip
+            if prims:
+                say(0.938, "Llenando el puerto")
+                nodes.append(Node(f"{name}{col}", prims))
 
     # ---- tendido eléctrico: postes, torres y cables de las líneas que OSM tiene dibujadas
     if opts.power_lines:

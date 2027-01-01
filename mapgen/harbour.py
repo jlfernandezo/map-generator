@@ -35,7 +35,6 @@ from shapely.ops import unary_union
 from . import harbour_art as art, dockside
 from .gltf import MeshBuilder
 from .harbour_art import BOX_H, BOX_L, BOX_W, PALETTE
-from .layers import polygons_of
 
 HULLS = [(0.1, 0.1, 0.11), (0.4, 0.09, 0.07), (0.1, 0.17, 0.32), (0.24, 0.26, 0.27), (0.08, 0.22, 0.13)]  # costado (sRGB)
 SUPERSTRUCTURE = (0.88, 0.88, 0.86)
@@ -506,12 +505,10 @@ def container_mesh(boxes: MeshBuilder, stacks: list[tuple], ground, box_mean, de
 
 def yards(features: list) -> list[Polygon]:
     """Patios de contenedores: terminales; si no hay, las áreas de puerto."""
-    terminals = [f.geom for f in features if f.tags.get("man_made") == "container_terminal" and f.geom.geom_type in ("Polygon", "MultiPolygon")]
-    if terminals:
-        return [p for g in terminals for p in polygons_of(g)]
-    ports = [f.geom for f in features if (f.tags.get("industrial") == "port" or f.tags.get("landuse") in ("harbour", "port"))
-             and f.geom.geom_type in ("Polygon", "MultiPolygon")]  # fmt: skip
-    return [p for g in ports for p in polygons_of(g)]
+    from .maritime import terminals
+
+    explicit, fallback = terminals(features)
+    return explicit + fallback
 
 
 def _orientation(poly: Polygon) -> np.ndarray:
@@ -575,6 +572,9 @@ def find_containers(img: np.ndarray, rect, yard_polys: list[Polygon], blocked, r
         keep = (hit & (across >= 1) & (along + across >= 2)).ravel()
         for i in np.flatnonzero(keep):
             x, y = float(cx[i]), float(cy[i])
+            footprint = dockside.footprint((x, y), axis, BOX_L, BOX_W)
+            if not poly.covers(footprint) or (blocked is not None and blocked.intersects(footprint)):
+                continue
             colour = np.median(rgb[py[i], px[i]], axis=0)
             hue, light, satur = colorsys.rgb_to_hls(*colour)
             # La foto vista desde arriba sale deslavada por la bruma: se le devuelve el color de pintura.

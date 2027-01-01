@@ -1,0 +1,63 @@
+extends SceneTree
+func _initialize():
+    run.call_deferred()
+func run():
+    var path = OS.get_cmdline_user_args()[0]
+    var doc = GLTFDocument.new()
+    var state = GLTFState.new()
+    var err = doc.append_from_file(path, state)
+    if err:
+        quit(err)
+        return
+    var scene = doc.generate_scene(state)
+    root.add_child(scene)
+    var env = Environment.new()
+    env.background_mode = Environment.BG_COLOR
+    env.background_color = Color("b0cdd8")
+    env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+    env.ambient_light_color = Color("e1ecff")
+    env.ambient_light_energy = 0.66
+    var sun = DirectionalLight3D.new()
+    root.add_child(sun)
+    sun.rotation_degrees = Vector3(-45,-34,0)
+    sun.shadow_enabled = true
+    sun.directional_shadow_max_distance = 2200
+    sun.light_energy = 1.05
+    var camera = Camera3D.new()
+    root.add_child(camera)
+    camera.environment = env
+    camera.projection = Camera3D.PROJECTION_ORTHOGONAL
+    var chile = OS.get_cmdline_user_args()[1] == "valparaiso"
+    camera.size = 620 if chile else 355
+    camera.far = 4000
+    var target = Vector3(90,0,15) if chile else Vector3.ZERO
+    camera.position = target + Vector3(380,700,660)
+    camera.look_at(target)
+    camera.current = true
+    for i in range(6):
+        await RenderingServer.frame_post_draw
+    print("METRICS ",RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME)," ",RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME))
+    var im = root.get_texture().get_image()
+    print("saved ",im.save_png(path.get_basename() + ".png"))
+    var fixed := {}
+    camera.size = 125 if chile else 110
+    target = Vector3(206,0,-185) if chile else Vector3(32,0,-65)
+    camera.position = target + Vector3(80,50,140)
+    camera.look_at(target)
+    for i in range(3):
+        await RenderingServer.frame_post_draw
+    root.get_texture().get_image().save_png(path.get_basename() + "-near.png")
+    var sheets := []
+    for child in scene.find_children("*","MeshInstance3D",true,false):
+        if child.name.begins_with("Water"):
+            sheets.append(child)
+        if child.name.begins_with("Piers") or child.name.begins_with("PortEquipment") or child.name.begins_with("Quay"):
+            fixed[child] = child.global_transform
+    for y in [0.3,-0.6,0.3]:
+        for sheet in sheets:
+            sheet.position.y += y
+        await process_frame
+        for item in fixed:
+            assert(item.global_transform == fixed[item])
+    print("rigid ",fixed.size()," water ",sheets.size())
+    quit()

@@ -75,7 +75,7 @@ def crane(mesh, p, sea, along, gauge, span, z, boom, trolley, dark, white, yello
             art.box(mesh, ladder, sea, 0.39, 0.055, h, h + 0.055, white)
 
 
-def berth(mesh, edge, sea, z, water, paint, ground=None, area=None):
+def berth(mesh, edge, sea, z, water, paint, ground=None, area=None, blocked=None):
     """Sólo en el frente de atraque, con defensas a la cota local de agua."""
     tangent = np.array([-sea[1], sea[0]])
     black = art.tint((0.09, 0.10, 0.11), paint)
@@ -85,6 +85,8 @@ def berth(mesh, edge, sea, z, water, paint, ground=None, area=None):
         if not shapely.contains_xy(water, *(q + sea * 0.5)) or shapely.contains_xy(water, *(q - sea * 1.4)):
             continue
         if area is not None and not shapely.contains_xy(area, *q):
+            continue
+        if blocked is not None and blocked.intersects(footprint(q - sea * .87, tangent, .84, .64)):
             continue
         if ground is not None:
             z = float(ground((q - sea * 1.25)[None, :])[0])
