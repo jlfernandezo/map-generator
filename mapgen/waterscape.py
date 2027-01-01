@@ -4,6 +4,8 @@ import numpy as np
 import shapely
 from shapely.ops import unary_union
 
+RENDER_OFFSET = 0.12  # render only, never add to hydrological levels or vessel drafts
+
 # Color lineal, rugosidad, tamaño de repetición en metros, intensidad del relieve.
 SURFACES = {
     "Water": ((0.03, 0.07, 0.075), 0.12, 8.0, 0.45),
@@ -88,3 +90,62 @@ def gradient(name, body, xy):
     t = np.clip(distance / BAND, 0, 1)[:, None]
     rgb = np.asarray(SURFACES[name][0])
     return (t * rgb + (1 - t) * SURFACES["Water"][0]) / TINT
+
+
+def wave_spacing(bodies, visual):
+    """Budget the interior grid across the entire export, before splitting tiles."""
+    if visual not in ("high", "ultra"):
+        return None
+    area = sum(b["geom"].area for b in bodies if "level" in b)
+    spacing = max(2.5 if visual == "ultra" else 3.5, np.sqrt(area / 50000))
+    # Do not undersample crests on large exports. Retain the old normal maps.
+    return spacing if spacing <= 4.0 else None
+
+
+def append_waves(target, mesh, geom, visual):
+    """UV2 carries shore attenuation and quality. Keep static positions and UV0."""
+    pos, normal, uv, color, indices = mesh.arrays()
+    # Measure before tile partitioning. Holes and shared material edges must
+    # remain fixed even when the two sides use different spectra.
+    xy, inverse = np.unique(pos[:, :2], axis=0, return_inverse=True)
+    distance = shapely.distance(shapely.points(xy), geom.boundary)
+    t = np.clip((distance - 0.02) / 10.0, 0, 1)
+    mask = (t * t * (3 - 2 * t))[inverse.ravel()]
+    quality = np.full(len(pos), 1.0 if visual == "ultra" else 0.5)
+    target.add(pos, normal, indices, np.column_stack([uv, mask, quality]), color)
+
+
+def distant_mesh(mesh):
+    """Remove interior wave vertices from flat, uniformly tinted far-tile patches.
+
+    Retain every boundary vertex (including islands and neighboring tiles).
+    Never flatten a reach with a slope, resample a coast or bridge disconnected pools.
+    """
+    from .gltf import MeshBuilder
+
+    if mesh.empty:
+        return mesh
+    pos, normal, uv, color, indices = mesh.arrays()
+    if uv.shape[1] != 4:
+        return mesh
+    tris = indices.reshape(-1, 3)
+    core = (uv[tris, 2] == 1).all(axis=1) & (np.ptp(color[tris], axis=1) == 0).all(axis=1)
+    selected = tris[core]
+    if len(selected) >= 16 and np.ptp(pos[selected, 2]) == 0:
+        xy = pos[selected, :2].astype(float)
+        try:
+            patch = shapely.coverage_union_all(shapely.polygons(xy))
+            if patch.is_valid:
+                parts = shapely.constrained_delaunay_triangles(patch)
+                points = shapely.get_coordinates(shapely.orient_polygons(parts)).reshape(-1, 4, 2)[:, :3]
+                if 0 < len(points) < len(selected):
+                    lookup = {tuple(pos[i, :2]): i for i in np.unique(selected)}
+                    replacement = np.array([lookup[tuple(p)] for p in points.reshape(-1, 2)])
+                    indices = np.concatenate([tris[~core].ravel(), replacement])
+        except (shapely.errors.GEOSException, KeyError):
+            # A numeric sliver or an inserted point must not punch a hole in the tile.
+            pass
+    keep, local = np.unique(indices, return_inverse=True)
+    far = MeshBuilder()
+    far.add(pos[keep], normal[keep], local.ravel(), uv[keep, :2], color[keep])
+    return far

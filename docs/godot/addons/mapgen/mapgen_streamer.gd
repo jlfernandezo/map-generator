@@ -325,6 +325,14 @@ func _place(tile: Dictionary, level: int, scene: Node) -> void:
 	scene.name = "Tile_%s%s" % [tile["id"], "_lod" if level == LEVEL_FAR else ""]
 	if scene is Node3D:
 		(scene as Node3D).position = tile["offset"]
+	# Loose GLBs bypass the editor post-import. Work on the main thread.
+	for water in scene.find_children("Water*", "MeshInstance3D", true, false):
+		if not water.has_node("MapgenWaterClock"):
+			preload("water_material.gd").apply_water(water)
+		for i in water.mesh.get_surface_count():
+			var mat := water.get_surface_override_material(i) as ShaderMaterial
+			if mat and mat.shader == preload("water.gdshader"):
+				mat.set_shader_parameter("wave_range", clampf(near_distance * 0.8, 1.0, 480.0))
 	if corridor_traffic and level == LEVEL_FULL and scene is Node3D:
 		_attach_traffic(tile, scene)
 	add_child(scene)

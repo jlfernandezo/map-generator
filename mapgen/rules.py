@@ -310,6 +310,7 @@ DEFAULT_RULES: dict = {
     "street_trees": {"offset": 1.0, "max": 3000, "pit": 1.2, "grates": 0.3},
     # Cableado aéreo de barrio: postes de distribución por una vereda de las calles residenciales, con sus cables,
     # acometidas, transformadores y cables de telecomunicaciones (ver mapgen/overhead.py).
+    "water_waves": True,  # retícula y máscara Gerstner en high/ultra
     "overhead_lines": {
         "observed_only": False,    # solo apoyos, vanos y transformadores documentados, sin acometidas supuestas
         "enabled": "auto",         # "auto": donde OSM trae postes o el barrio es de casas; true: en todas; false: nunca
