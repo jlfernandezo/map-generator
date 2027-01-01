@@ -21,7 +21,7 @@ from shapely.ops import nearest_points, unary_union
 from . import extras as city_extras, footprints as ml_footprints
 from . import catalog as material_catalog
 from . import architecture, barriers, civic, climate, facade_types, facades, frontyards, ground, iconic, landmarks, layers, lod, photos, props, textures
-from . import typology, volumes, wallcolour
+from . import forecourts, fuel_evidence, fuel_site, typology, volumes, wallcolour
 from . import luminaires
 from . import boats, brands, colliders, curbside, pedestrians, places, portals as tunnel_portals, roadgraph, stations, streetlife, traffic, trees, vehicle_boxes
 from . import vehicles, waterscape
@@ -130,6 +130,7 @@ class Options:
     offline: bool = False  # no usar la red: solo lo que ya está en la caché
     seed: int = 1
     visual: str | None = None
+    fuel_mode: str = "evidence"
 
 
 Progress = Callable[[float, str], None]
@@ -323,6 +324,9 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                         records.append({"feat": feat, "poly": poly, "height": h, "min_height": low, "skip": context})
     for rec in records:
         rec["architecture"] = architecture.classify(rec["feat"].tags, rec["poly"])
+    if opts.buildings:
+        forecourts.associate(records, osm, proj, area)
+        fuel_site.prepare(records, features, osm, proj, area, rules, mode=opts.fuel_mode)
     marks: list = []
     if opts.buildings and opts.landmarks and records:
         say(0.05, "Identificando edificios emblemáticos")
@@ -930,11 +934,14 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
         say(0.54, "Buscando fotos de calle")
         token = opts.mapillary_token or os.environ.get("MAPILLARY_TOKEN") or None
         try:
+            strips = fuel_evidence.collectors(records)
             found, used_photos, photo_notes = photos.colours_from_photos(
                 fetcher, proj, geo_box, footprints, [rec["height"] for rec in records], token, opts.max_photos,
-                lambda f, m: say(0.54 + 0.1 * f, m),
+                lambda f, m: say(0.54 + 0.1 * f, m), visible=strips or None,
             )  # fmt: skip
             notes += photo_notes
+            for strip in strips.values():
+                strip.apply()
             for index, info in found.items():
                 records[index]["photo"] = info
         except Exception as exc:  # las fotos son un extra: sin ellas el modelo sale igual
@@ -1319,6 +1326,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
         def trim(chunk_index: int, mat: int) -> MeshBuilder:
             return trims.setdefault((chunk_index, mat), MeshBuilder())
 
+        fuel_labels = fuel_site.Lettering(records)
         roads_for_icons: list = []
         icon_rows: list = []
         brand_rows: list = []  # letreros con logo: dónde quedaron y hacia dónde miran
@@ -1475,7 +1483,10 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             # Un techo suelto sin altura mínima en OSM es una losa delgada sobre lo más alto del suelo que cubre.
             open_roof = feat.tags.get("building") in layers.OPEN_ROOFS and min_height > 0 \
                 and not feat.tags.get("min_height") and not feat.tags.get("building:min_level")
-            height = max(height, min_height + (layers.ROOF_SLAB if open_roof else 2.0))
+            if rec.get("fuel") and min_height > 0:
+                open_roof = True
+            else:
+                height = max(height, min_height + (layers.ROOF_SLAB if open_roof else 2.0))
             lm = rec.get("landmark")
             ring = np.asarray(poly.exterior.coords)
             ring_z = hf.sample(ring[:, 0], ring[:, 1])
@@ -1719,7 +1730,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                     and (rec.get("ground_kind") in groundfloor.HOUSE_KINDS or feat.tags.get("building") in groundfloor.GARAGE_BUILDINGS) \
                     and eave - ref >= 2.2:  # fmt: skip
                 add_garages(number, rec, poly, home, ref, (wall_base if shop_low is not None else eave), blind, bay_width)
-            if wall_base < eave - 0.05:
+            if wall_base < eave - 0.05 and not (rec.get("fuel") and open_roof):
                 details["party_walls"] += layers.add_walls(walls, poly, wall_base, eave, ref, colour, feat.osm_id, style, bay_width, level_height,
                                                            blind, builder(home, blind_material(style)) if blind else None)  # fmt: skip
             details["setbacks"] = details.get("setbacks", 0) + rec.get("setbacks", 0)
@@ -1730,7 +1741,15 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                     blind=blind, shop=number in with_shop and shop_low is not None and style != "residential", variant=variant,
                     level_height=level_height, bay_width=bay_width, wall_base=wall_base, neighbours=near,
                     windows=opts.facade_details and not lm and style == "residential", wear=wear)  # fmt: skip
-            if opts.facade_details and ((route.kind == "fuel" and open_roof) or (fallback and route.kind in ("school", "hospital"))):
+            if rec.get("fuel_site") and open_roof:
+                if "Concrete" not in named:
+                    pbr("Concrete", "concrete", lambda: dict(image=textures.concrete(), repeat=True, roughness=.9))
+                if "FuelSigns" not in named and fuel_labels.rows:
+                    material("FuelSigns", image=fuel_labels.image(), image_mime="image/png", alpha_cutoff=.45)
+                signs = trim(home, named["FuelSigns"]) if fuel_labels.rows else None
+                extra = fuel_site.render(rec, hf, base, eave, builder(home, named["Concrete"]), signs, fuel_labels, opts)
+                add_icon_pieces(extra, home, "fuel")
+            if fallback and route.kind in ("school", "hospital"):
                 extra = iconic.civic(route.kind, poly, ref, eave, road_point(poly), clear_of_buildings(-1))
                 add_icon_pieces(extra, home, route.kind)
             pieces = None
@@ -1915,7 +1934,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                         for point, along, width, z in spots:
                             layers.add_balcony(plain, rail, point, along, width, z, colour * 0.9)
                         details["balconies"] += len(spots)
-            if min_height > 0:
+            if min_height > 0 and not rec.get("fuel"):
                 # Parte elevada (un puente entre edificios, un voladizo): se cierra por abajo.
                 verts, idx = layers.triangulate(poly)
                 if len(idx):
@@ -1936,7 +1955,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                     layers.add_roof_gables(walls, poly, profile, eave, colour, roof_cell, faces)
                 rec["roof"] = shape
                 details["pitched_roofs"] += 1
-            elif opts.roof_details and (not lm or icon == "mall") and not (pieces is not None and pieces.counts.get("helipads")):
+            elif opts.roof_details and not rec.get("fuel") and (not lm or icon == "mall") and not (pieces is not None and pieces.counts.get("helipads")):
                 parapet = rooftops.parapet_height(style, height, poly.area, feat.osm_id)  # según uso y altura
                 if parapet > 0:
                     layers.add_parapet(walls, poly, top, parapet, colour * 0.92, thickness=0.2 if opts.facade_details else 0.0)
@@ -2011,7 +2030,8 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                     warm = veg.summary().get("climate") in WARM_CLIMATES or veg.summary().get("climate") in ("mediterranean", "subtropical")
                     kind = ground.flat_finish(feat.tags, poly.area, style, warm, _hash(feat.osm_id, 97))
                 if seen is None and roof_tint is None and kind != "green":
-                    seen = roof_styles.fallback_colour(kind, feat.osm_id)
+                    seen = (np.array([180, 184, 187]) if rec.get("fuel") and kind == "metal"
+                            else roof_styles.fallback_colour(kind, feat.osm_id))
                     details["roofs_estimated"] = details.get("roofs_estimated", 0) + 1
                 rec["roof_material"] = kind
                 details["roof_" + kind] = details.get("roof_" + kind, 0) + 1
@@ -2071,6 +2091,8 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             nodes.extend(roof_gear.nodes(material("RoofGear", roughness=0.6, metallic=0.3)))
             details.update(roof_gear.counts())
         stats["building_details"] = details
+        if any("fuel_site" in rec for rec in records):
+            stats["fuel_evidence"] = [fuel_evidence.report(rec) for rec in records if "fuel_site" in rec]
         stats["iconic_buildings"] = icon_rows
         if brand_rows:
             stats["brand_signs"] = brand_rows
@@ -2081,6 +2103,16 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
 
     drape_cell = max(step * 2, 6.0)
     own_area = piece.clip if piece else area  # donde se planta y se cierra: en un corredor, solo la parte del tramo
+
+    if opts.buildings:
+        detached = fuel_site.detached(records, osm, proj, own_area)
+        if detached:
+            pumps = fuel_site.standalone_mesh(detached, hf, opts.facade_details)
+            prims = [(pumps.solid, material("Iconic", roughness=0.75))]
+            if not pumps.trim.empty:
+                prims.append((pumps.trim, material("BuildingTrim", roughness=0.85)))
+            nodes.append(Node("MappedFuelPumps", prims))
+            stats["fuel_without_roof"] = [osm_id for osm_id, _, _ in detached]
 
     # ---- agua
     water_geom = shapely.Polygon()
@@ -3666,7 +3698,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
     if used_logos:
         sources.append(brands.attribution(used_logos))
     if used_photos:
-        sources.append("Colores de fachada a partir de fotos de " + " y ".join(sorted({p.source.capitalize() for p in used_photos})) + " (CC BY-SA)")
+        sources.append("Colores de fachada a partir de fotos de " + " y ".join(sorted({p.source.capitalize() for p in used_photos})) + " (" + ", ".join(sorted({p.license or "sin licencia indicada" for p in used_photos})) + ")")
     out = Path(opts.output)
     out.parent.mkdir(parents=True, exist_ok=True)
     extras = {"origin_lat": opts.lat, "origin_lon": opts.lon, "origin_elevation": round(elevation, 2), "attribution": sources}
@@ -3841,7 +3873,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             "styles": [l["style"] for l in lamp_lights],  # estilo de cada luz (ver ``mapgen.luminaires``), en el mismo orden
         },
         "landmarks": landmark_rows,
-        "photos": [{"source": p.source, "id": p.id, "url": p.page_url, "position": _godot(p.x, p.y, 0.0), "heading": p.heading} for p in used_photos],
+        "photos": [{"source": p.source, "id": p.id, "url": p.page_url, "license": p.license, "producer": p.producer, "position": _godot(p.x, p.y, 0.0), "heading": p.heading} for p in used_photos],
     }
     if opts.roads and opts.rails and rules["rails"].get("cab_views"):
         meta["cab_views"] = railways.cab_views(tracks, piece.clip if piece else area, float(rules["rails"]["cab_eye_m"]))

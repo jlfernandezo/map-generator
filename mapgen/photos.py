@@ -40,6 +40,7 @@ class Photo:
     image_url: str
     page_url: str = ""
     license: str = ""
+    producer: str = ""
 
 
 def search_panoramax(fetcher: Fetcher, proj: Projection, south, west, north, east, limit: int = 1000) -> list[Photo]:
@@ -53,9 +54,11 @@ def search_panoramax(fetcher: Fetcher, proj: Projection, south, west, north, eas
         if not coords or heading is None or not asset:
             continue
         fov = (props.get("pers:interior_orientation") or {}).get("field_of_view") or 70
+        if float(fov) >= 300:
+            asset = assets.get("sd") or asset
         x, y = proj.to_local(coords[1], coords[0])
         page = next((link["href"] for link in feat.get("links", []) if link.get("rel") == "self"), "")
-        photos.append(Photo("panoramax", str(feat.get("id")), float(x), float(y), float(heading), float(fov), asset["href"], page, "CC-BY-SA-4.0"))
+        photos.append(Photo("panoramax", str(feat.get("id")), float(x), float(y), float(heading), float(fov), asset["href"], page, props.get("license") or "", props.get("geovisio:producer") or ""))
     return photos
 
 
@@ -98,12 +101,14 @@ def _useful(rgb: np.ndarray) -> np.ndarray:
     return ~(sky | plant | dark)
 
 
-def sample_photo(photo: Photo, image: np.ndarray, polys: list, heights: list[float], tree, profiles: dict | None = None) -> dict[int, np.ndarray]:
+def sample_photo(photo: Photo, image: np.ndarray, polys: list, heights: list[float], tree, profiles: dict | None = None, visible=None) -> dict[int, np.ndarray]:
     """Píxeles de fachada por edificio: {índice de edificio: muestras RGB}.
 
     Con ``profiles``, agrega por edificio perfiles verticales de la fachada: (alturas en m sobre el suelo, píxeles RGB)
     a lo largo de una columna de la foto, para ``facade_rhythm``."""
     h, w = image.shape[:2]
+    if photo.fov >= 300 and abs(w / h - 2) > 0.08:
+        return {}  # una miniatura frontal no es una panorámica equirectangular
     origin = Point(photo.x, photo.y)
     panorama = photo.fov >= 300
     half = 180.0 if panorama else photo.fov / 2 * 0.9
@@ -133,6 +138,8 @@ def sample_photo(photo: Photo, image: np.ndarray, polys: list, heights: list[flo
         else:
             col = (0.5 + math.tan(math.radians(offsets[r])) / (2 * math.tan(math.radians(photo.fov / 2)))) * w
             rows = h / 2 - np.tan(np.radians(elevations)) / tan_half_v * h / 2
+        if visible is not None and p in visible:
+            visible[p](photo, image, d, bearings[r], col)
         rows = rows[(rows >= 0) & (rows < h)].astype(int)
         cols = np.clip(np.array([col - 1, col, col + 1]).astype(int), 0, w - 1)
         if len(rows):
@@ -251,6 +258,7 @@ def colours_from_photos(
     mapillary_token: str | None = None,
     max_photos: int = 400,
     say=None,
+    visible=None,
 ) -> tuple[dict[int, dict], list[Photo], list[str]]:
     """Busca fotos, las analiza y devuelve (colores por edificio, fotos usadas, avisos)."""
     south, west, north, east = bbox
@@ -272,7 +280,32 @@ def colours_from_photos(
     if not photos or not polys:
         return {}, [], notes
     tree = shapely.STRtree(polys)
-    photos = thin(photos, limit=max_photos)
+    if visible:
+        # Panoramas near a canopy need denser angular coverage. Round-robin
+        # across targets so one busy block cannot exhaust the global budget.
+        candidates = [polys[i] for i in visible]
+        targets = shapely.STRtree(candidates)
+        near = [[] for _ in candidates]
+        other = []
+        for p in photos:
+            if p.fov >= 300 and p.source == "panoramax":
+                eye = Point(p.x, p.y)
+                index = targets.nearest(eye)
+                distance = candidates[index].distance(eye)
+                if 5 < distance < 22:
+                    near[index].append(p)
+                    continue
+            other.append(p)
+        groups = []
+        for poly, views in zip(candidates, near):
+            if views:
+                selected = thin(views, cell=5, limit=len(views))
+                groups.append(sorted(selected, key=lambda p: abs(poly.distance(Point(p.x, p.y)) - 10)))
+        photos = [group[i] for i in range(12) for group in groups if i < len(group)][:max_photos]
+        if len(photos) < max_photos:
+            photos += thin(other, limit=max_photos - len(photos))
+    else:
+        photos = thin(photos, limit=max_photos)
     samples: dict[int, list[np.ndarray]] = {}
     profiles: dict[int, list] = {}
     used = []
@@ -291,7 +324,7 @@ def colours_from_photos(
                 image = np.asarray(Image.open(io.BytesIO(blob)).convert("RGB"))
             except OSError:
                 continue
-            found = sample_photo(photo, image, polys, heights, tree, profiles)
+            found = sample_photo(photo, image, polys, heights, tree, profiles, visible)
             if found:
                 used.append(photo)
                 for index, pixels in found.items():

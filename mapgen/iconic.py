@@ -1391,29 +1391,6 @@ def civic(kind, poly, ref, top, street, free):
     p = Pieces()
     if poly.interiors or poly.area < 70 or top - ref < 3.8:
         return p
-    if kind == "fuel":
-        if (
-            poly.area < 0.95 * poly.minimum_rotated_rectangle.area
-            or not 4 <= top - ref <= 9
-        ):
-            return p
-        centre, along, _, half, span = _rectangle_axes(poly)
-        if span < 3 or half < 5:
-            return p
-        for sign in (-1, 1):
-            mid = centre + along * half * sign * 0.46
-            add_oriented_box(p.solid, mid, along, 1.65, 0.62, ref, ref + 0.16, CONCRETE)
-            add_oriented_box(p.solid, mid, along, 0.24, 0.24, ref + 0.16, top - 0.12, STEEL)
-            for offset in (-1, 1):
-                pump = mid + along * offset
-                add_oriented_box(
-                    p.solid, pump, along, 0.39, 0.32, ref + 0.16, ref + 1.75, STEEL
-                )
-                add_oriented_box(
-                    p.trim, pump, along, 0.31, 0.34, ref + 1.05, ref + 1.49, DARK
-                )
-                p.count("fuel_pumps")
-        return p
     if street is None or kind not in ("school", "hospital"):
         return p
     hospital = kind == "hospital"
