@@ -19,7 +19,8 @@ MANIFEST = "tiles.json"
 TEXTURES = "textures"
 # Lo que se ve de lejos: el suelo, el agua, las calles y los volúmenes construidos. Árboles, mobiliario,
 # cierres, demarcación y luces solo existen en la versión completa.
-FAR_LAYERS = ("AirfieldSurface", "PowerDistant", "Terrain", "Ground", "Buildings", "Water", "Roads", "Sidewalks", "Bridges", "Piers")
+DISTANT_ONLY = ("PowerDistant", "PortDistant")
+FAR_LAYERS = (*DISTANT_ONLY, "AirfieldSurface", "Terrain", "Ground", "Buildings", "Water", "Roads", "Sidewalks", "Bridges", "Piers")
 
 Key = tuple[int, int]
 
@@ -174,7 +175,7 @@ def _write_tile(root: Path, name: str, tile_id: str, key: Key, box, tile_nodes: 
     kx, ky = key
     west, south, east, north = box
     distant = far_version(tile_nodes) if far else []
-    tile_nodes = [n for n in tile_nodes if not n.name.startswith("PowerDistant")]
+    tile_nodes = [n for n in tile_nodes if not n.name.startswith(DISTANT_ONLY)]
     low, high = _height_range(tile_nodes)
     if not np.isfinite(low):
         low = high = 0.0
@@ -281,7 +282,7 @@ def write_part(path: str, nodes: list[Node], materials: list[Material], extras: 
     out.parent.mkdir(parents=True, exist_ok=True)
     texture_dir = str(out.parent / TEXTURES)
     distant = far_version(nodes) if far else []
-    nodes = [n for n in nodes if not n.name.startswith("PowerDistant")]
+    nodes = [n for n in nodes if not n.name.startswith(DISTANT_ONLY)]
     low, high = _height_range(nodes)
     if not np.isfinite(low):
         low = high = 0.0

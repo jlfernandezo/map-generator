@@ -10,12 +10,12 @@ Nadie mapea los barcos ni los contenedores (se mueven), pero se ven en la imagen
   un barco atraca de costado. Se dibuja del largo, ancho y rumbo de la mancha, con la proa en la punta más
   angosta, y de un tipo que sale de la forma y del color (``ship_kind``): portacontenedores, granelero,
   buque gris, carga general o bote. Las piezas y las texturas están en ``harbour_art``.
-* **Contenedores.** Dentro de un terminal de contenedores (``man_made=container_terminal``) o un puerto
-  (``industrial=port``, ``landuse=harbour|port``), el patio se divide en celdas de un contenedor de 40 pies,
+* **Contenedores.** En los terminales identificados como tales por OSM, el patio se divide en celdas de 40 pies,
   alineadas con el terminal. Va una pila donde la celda tiene color de contenedor (saturado) o es blanca y
   bastante más clara que el pavimento de ese patio, y no hay edificio, calle, vía férrea ni agua, ni está en
   los 35 m junto al agua, bajo el pórtico de las grúas. Las pilas vienen en bloques: una celda suelta o una franja
-  de una sola caja de ancho (una raya pintada, el riel de una grúa) no cuenta.
+  de una sola caja de ancho (una raya pintada, el riel de una grúa) no cuenta. Sin imagen,
+  ``container_yard`` estima bloques de carga y reserva carriles sólo en los terminales confirmados.
 * **Grúas pórtico.** A lo largo del frente de atraque de un terminal de contenedores (su borde junto al agua),
   una grúa cada ``crane_spacing`` metros: pórtico de cuatro patas, viga y pluma sobre el agua.
 """
@@ -35,7 +35,6 @@ from shapely.ops import unary_union
 from . import harbour_art as art, dockside
 from .gltf import MeshBuilder
 from .harbour_art import BOX_H, BOX_L, BOX_W, PALETTE
-from .layers import polygons_of
 
 HULLS = [(0.1, 0.1, 0.11), (0.4, 0.09, 0.07), (0.1, 0.17, 0.32), (0.24, 0.26, 0.27), (0.08, 0.22, 0.13)]  # costado (sRGB)
 SUPERSTRUCTURE = (0.88, 0.88, 0.86)
@@ -506,12 +505,10 @@ def container_mesh(boxes: MeshBuilder, stacks: list[tuple], ground, box_mean, de
 
 def yards(features: list) -> list[Polygon]:
     """Patios de contenedores: terminales; si no hay, las áreas de puerto."""
-    terminals = [f.geom for f in features if f.tags.get("man_made") == "container_terminal" and f.geom.geom_type in ("Polygon", "MultiPolygon")]
-    if terminals:
-        return [p for g in terminals for p in polygons_of(g)]
-    ports = [f.geom for f in features if (f.tags.get("industrial") == "port" or f.tags.get("landuse") in ("harbour", "port"))
-             and f.geom.geom_type in ("Polygon", "MultiPolygon")]  # fmt: skip
-    return [p for g in ports for p in polygons_of(g)]
+    from .maritime import terminals
+
+    explicit, fallback = terminals(features)
+    return explicit + fallback
 
 
 def _orientation(poly: Polygon) -> np.ndarray:
@@ -575,6 +572,9 @@ def find_containers(img: np.ndarray, rect, yard_polys: list[Polygon], blocked, r
         keep = (hit & (across >= 1) & (along + across >= 2)).ravel()
         for i in np.flatnonzero(keep):
             x, y = float(cx[i]), float(cy[i])
+            footprint = dockside.footprint((x, y), axis, BOX_L, BOX_W)
+            if not poly.covers(footprint) or (blocked is not None and blocked.intersects(footprint)):
+                continue
             colour = np.median(rgb[py[i], px[i]], axis=0)
             hue, light, satur = colorsys.rgb_to_hls(*colour)
             # La foto vista desde arriba sale deslavada por la bruma: se le devuelve el color de pintura.
