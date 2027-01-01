@@ -99,3 +99,30 @@ def test_evidence_precedence_and_mapped_totem():
     assert "fuel_pillars_photo_estimated" not in mesh.counts
     assert mesh.counts["fuel_colour_tagged"] == 1
     assert not list(forecourts._photo_pillars({"mapgen:photo_pillars": "bad;nan,0;2,3"}, proj, AREA))
+
+
+def test_calibrations_reproduce_rules():
+    from examples.forecourts.calibrate import rules
+
+    observations = json.loads((FIXTURES / "photo/controls.json").read_text())
+    for name, obs in observations.items():
+        data = json.loads((FIXTURES / f"{name}.json").read_text())
+        assert rules(data, obs) == json.loads((FIXTURES / "photo" / f"{name}.json").read_text())
+        with pytest.raises(ValueError):
+            rules(data, {**obs, "controls": obs["controls"][:3]})
+
+
+def test_holes_clearance_and_compass():
+    roof = box(-12, -10, 12, 10) - box(-2, -2, 2, 2)
+    feat = osm.Feature("building", roof, dict(building="roof", amenity="fuel"))
+    rec = record(feat)
+    rec.update(height=6.4, min_height=6.)
+    data = {"elements": [dict(type="node", lat=0, lon=0, tags=dict(man_made="fuel_pump"))]}
+    forecourts.associate([rec], data, Projection(0, 0), AREA)
+    assert rec["fuel"].fixtures == []
+    assert rec["min_height"] == 6
+    xyz, _, _, _, indices = draw(rec).solid.arrays()
+    tris = xyz[indices.reshape(-1, 3)]
+    area = np.abs(np.cross(tris[:, 1] - tris[:, 0], tris[:, 2] - tris[:, 0])[:, 2]).sum() / 2
+    assert area == pytest.approx(roof.area)
+    np.testing.assert_allclose(forecourts._axis({"direction": "90"}, (1, 0)), (0, -1), atol=1e-6)
