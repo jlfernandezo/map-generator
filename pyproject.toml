@@ -19,6 +19,7 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = ["pytest>=7"]
+recognition = ["opencv-python-headless>=4.10"]
 
 [project.scripts]
 mapgen = "mapgen.cli:main"
