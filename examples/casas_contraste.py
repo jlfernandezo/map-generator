@@ -43,7 +43,7 @@ def panel_colour(path, front, floor):
     raise ValueError("No se encontró el panel")
 
 
-def compare(root, scene_path, lat, lon, radius):
+def reserved(root, scene_path, lat, lon, radius):
     proj = Projection(lat, lon)
     fetch = Fetcher(root / "test", offline=True)
     cameras = thin(search_panoramax(fetch, proj, *proj.to_geo(-radius, -radius), *proj.to_geo(radius, radius)), cell=4)
@@ -56,7 +56,11 @@ def compare(root, scene_path, lat, lon, radius):
         x, y = h["axis_xy"]
         front = Front(np.array(h["front_xy"]), np.array([x, y]), np.array([y, -x]), h["front_m"], 0)
         fronts.append((front, h["wall_m"]))
-    held = collect(fronts, tree, cameras, fetch)
+    return scene, fronts, cameras, collect(fronts, tree, cameras, fetch)
+
+
+def compare(root, scene_path, lat, lon, radius):
+    scene, fronts, _, held = reserved(root, scene_path, lat, lon, radius)
     for i, h in enumerate(scene["houses"]):
         match = h["facade_match"]
         print(h["osm_id"], match["status"], len(held[i]))
