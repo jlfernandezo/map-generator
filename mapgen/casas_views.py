@@ -45,7 +45,7 @@ def rectify(front, height, camera, image, obstacles):
     return dict(id=camera.id, xy=eye, rgb=colour, dark=shadow, coverage=float(keep.mean()))
 
 
-def consensus(views, width):
+def consensus(views, width, prior_luma=None):
     report = dict(status="estimated_fallback", usable_views=len(views), support=[], score=0.)
     if len(views) < 2:
         return report
@@ -72,8 +72,17 @@ def consensus(views, width):
     pitch = .82 * width / 30
     spans = [[round(((a+b-1)/2-15)*pitch, 2), round((b-a)*pitch, 2)]
              for a, b in edges if a and b < len(mask) and .55 <= (b-a)*pitch <= 2.55]
+    # El acuerdo de un subconjunto no acredita la exposición de toda la serie.
+    # Si cambia la luz, separar la cromaticidad del paño del brillo de la muestra amplia.
+    colour = np.median(rgb, axis=0)
+    light = np.stack([v["rgb"] for v in views]) @ [.30, .59, .11]
+    report["raw_srgb"] = colour.round().astype(int).tolist()
+    report["luma_source"] = "multi_view"
+    if np.ptp(light) > 38 and prior_luma is not None:
+        colour *= 255 * prior_luma / max(1., colour @ [.30, .59, .11])
+        report["luma_source"] = "building_samples_fallback"
     report.update(status="multi_view_estimate", support=[v["id"] for v in group], score=round(float(score), 3),
-                  srgb=np.median(rgb, axis=0).round().astype(int).tolist(), dark_spans_m=spans)
+                  srgb=np.clip(colour, 0, 255).round().astype(int).tolist(), dark_spans_m=spans)
     return report
 
 

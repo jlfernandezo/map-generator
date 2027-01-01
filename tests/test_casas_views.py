@@ -35,3 +35,20 @@ def test_wrap_consensus_and_dark_span():
     assert match["srgb"] == [170, 154, 137]
     assert match["dark_spans_m"] == [[0, 1.09]]
     assert 0 < match["score"] <= 1
+
+
+def test_exclude_shadow_over_door():
+    from mapgen.casas_barrio import Elevation, StreetMesh
+    front = Front(np.zeros(2), np.array([1., 0]), np.array([0., -1]), 8, 10)
+    face = Elevation(StreetMesh(), front, 0)
+    applied = face.facade(5.6, 2, 0., 3, np.ones(3), False, None, [[0., 1.2], [2., 1.]])
+    assert applied == [(2., 1.)]
+
+
+def test_exposure_changes_preserve_chromaticity():
+    views = [sample(), sample(4), sample(-3, rgb=(60, 64, 67))]
+    match = consensus(views, 8, prior_luma=.42)
+    assert match["luma_source"] == "building_samples_fallback"
+    assert match["raw_srgb"] == [170, 154, 137]
+    assert abs(np.array(match["srgb"]) @ [.30, .59, .11] / 255 - .42) < .003
+    assert consensus(views[:2], 8, prior_luma=.42)["srgb"] == [170, 154, 137]
