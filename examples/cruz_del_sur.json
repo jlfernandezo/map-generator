@@ -1,0 +1,21 @@
+{
+  "buildings": {
+    "volumes": {
+      "tower": {
+        "core": [15, 15],
+        "entrances": true,
+        "stem": 4.6,
+        "transfer": 7.2,
+        "bays": [13, 13],
+        "recess": 0.9,
+        "column": 0.43,
+        "slab": 0.4,
+        "sections": [
+          {"size": [0.80, 0.80]},
+          {"size": [1, 1], "floors": 18}
+        ]
+      }
+    }
+  },
+  "tags": {"way/83": {"mapgen:volume": "tower"}}
+}
