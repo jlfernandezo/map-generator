@@ -320,7 +320,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                 # Sobre una vía a nivel el edificio queda en alto (el tren pasa por debajo) o no se pone.
                 for sub, h, low in layers.split_over_tracks(shape, height, min_height, feat.tags, track_strip, raised_strip):
                     for poly in layers.polygons_of(sub):
-                        poly = poly if part and poly.area < 4.0 else poly.simplify(0.15)
+                        poly = poly if id(feat) in stone_parts or (part and poly.area < 4.0) else poly.simplify(0.15)
                         if poly.is_empty or poly.area < (0.04 if part else 4.0) or poly.geom_type != "Polygon":
                             continue
                         records.append({"feat": feat, "poly": poly, "height": h, "min_height": low, "skip": context})
@@ -1536,7 +1536,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             route = rec.get("architecture") or architecture.classify(feat.tags, poly)
             routes = stats.setdefault("architecture", {})
             routes[route.kind] = routes.get(route.kind, 0) + 1
-            if id(feat) in stone_parts and poly.equals(feat.geom.simplify(0.15)) and min_height == stone_parts[id(feat)][1]:
+            if id(feat) in stone_parts and poly.equals(feat.geom) and min_height == stone_parts[id(feat)][1]:
                 owner, low, high = stone_parts[id(feat)]
                 if id(owner) not in datums:
                     edge = np.asarray(owner.geom.exterior.coords)
@@ -1582,9 +1582,9 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                 bowl = bowls.get(id(feat)) if poly.interiors else None
                 fixtures = landmark_forms.equipment(poly, fetched_details[0] if fetched_details else [])
                 lights = stadium_tags.get("lit") != "no" and not any(f.kind == "tower" for f in fixtures)
-                pieces = iconic.stadium(poly, ref, top, stadium_tags, rec.get("pitch_edge"), lights=lights, details=bowl)
+                pieces = iconic.stadium(poly, ref, top, stadium_tags, rec.get("pitch_edge"), lights=lights, details=bowl, low_detail=opts.visual == "low")
                 if fixtures:
-                    landmark_forms.install(pieces, poly, fixtures, ref, top, opts.visual == "low")
+                    landmark_forms.install(pieces, poly, fixtures, ref, top, opts.visual == "low", hf.sample)
                     used = {id(f) for f in fixtures}
                     fetched_details[0] = [f for f in fetched_details[0] if id(f) not in used]
                 if pieces.counts:  # las graderías reemplazan al techo; el muro de afuera es hormigón sin ventanas

@@ -28,11 +28,12 @@ from . import layers, props
 from .fetch import FetchError, Fetcher
 from .geo import Projection
 from .gltf import MeshBuilder
-from .osm import OVERPASS_URLS, Feature, _complete
+from .osm import OVERPASS_URLS, Feature, _complete, _relation_polygons
 from .streetlife import lot_spots, parking_aisles
 
 DETAILS_QUERY = """[out:json][timeout:40][bbox:{s},{w},{n},{e}];
 (
+  relation["leisure"="track"]["sport"~"athletics|running"]["type"="multipolygon"];
   node["traffic_calming"];
   node["railway"~"^(level_crossing|crossing|subway_entrance)$"];
   node["emergency"="fire_hydrant"];
@@ -84,6 +85,10 @@ def fetch_details(fetcher: Fetcher, south: float, west: float, north: float, eas
     out = []
     for el in data.get("elements", []):
         tags = el.get("tags") or {}
+        if el.get("type") == "relation" and tags.get("leisure") == "track":
+            for track in _relation_polygons(el, proj):
+                out.append(Feature("running_track", track, tags, int(el["id"])))
+            continue
         kind = detail_kind(tags)
         if kind is None:
             continue

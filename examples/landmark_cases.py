@@ -1,4 +1,5 @@
 """Isolated OpenStreetMap case studies. Run with PYTHONPATH=. from the checkout."""
+
 import json
 from pathlib import Path
 import subprocess
@@ -20,6 +21,7 @@ CASES = {
 
 def extract(path, case):
     lat, lon, r, bbox, target = CASES[case]
+    path.parent.mkdir(exist_ok=True, parents=True)
     if not path.exists():
         response = requests.get("https://api.openstreetmap.org/api/0.6/map.json", params={"bbox": bbox}, timeout=60)
         response.raise_for_status()
@@ -31,8 +33,12 @@ def extract(path, case):
     selected = []
     for item in items:
         tags = item.get("tags", {})
-        if item["id"] != target and not ("building:part" in tags or tags.get("leisure") in ("pitch", "track")
-                                         or tags.get("tower:type") == "lighting" or tags.get("man_made") == "video_wall"):
+        if item["id"] != target and not (
+            "building:part" in tags
+            or tags.get("leisure") in ("pitch", "track")
+            or tags.get("tower:type") == "lighting"
+            or tags.get("man_made") == "video_wall"
+        ):
             continue
         if item["type"] == "way":
             item["geometry"] = ways[item["id"]]
@@ -42,9 +48,12 @@ def extract(path, case):
         selected.append(item)
     features = osm.parse_osm({"elements": selected}, proj)
     outline = next(f.geom for f in features if f.osm_id == target)
-    ids = {f.osm_id for f in features if outline.buffer(2).covers(f.geom.representative_point())
-           or (f.tags.get("leisure") and outline.envelope.covers(f.geom))}
-    return [e for e in selected if e["id"] in ids or e["type"] == "node"]
+    ids = {
+        f.osm_id
+        for f in features
+        if outline.covers(f.geom.representative_point()) or (f.tags.get("leisure") and outline.envelope.covers(f.geom))
+    }
+    return [e for e in selected if e["id"] in ids or e["type"] == "node" or e.get("tags", {}).get("leisure") == "track"]
 
 
 def generate(case, directory, path):
@@ -58,10 +67,34 @@ def generate(case, directory, path):
         fetch = Fetcher(cache)
         for query in (osm.QUERY, extras.DETAILS_QUERY):
             fetch._write_cache("overpass:" + query.format(**args), json.dumps({"elements": elements}).encode())
-        subprocess.run([sys.executable, "-m", "mapgen", "generate", str(lat), str(lon), "-r", str(r),
-                        "-o", str(directory / f"{case}.glb"), "--cache-dir", cache, "--offline", "--flat",
-                        "--no-photos", "--no-ml-buildings", "--no-download-textures", "--no-trees",
-                        "--no-roads", "--resolution", "2", "--rules", str(Path(__file__).with_name("landmark_reference.json"))], check=True)
+        subprocess.run(
+            [
+                sys.executable,
+                "-m",
+                "mapgen",
+                "generate",
+                str(lat),
+                str(lon),
+                "-r",
+                str(r),
+                "-o",
+                str(directory / f"{case}.glb"),
+                "--cache-dir",
+                cache,
+                "--offline",
+                "--flat",
+                "--no-photos",
+                "--no-ml-buildings",
+                "--no-download-textures",
+                "--no-trees",
+                "--no-roads",
+                "--resolution",
+                "2",
+                "--rules",
+                str(Path(__file__).with_name("landmark_reference.json")),
+            ],
+            check=True,
+        )
 
 
 if __name__ == "__main__":
