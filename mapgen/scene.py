@@ -22,7 +22,7 @@ from . import extras as city_extras, footprints as ml_footprints
 from . import catalog as material_catalog
 from . import architecture, barriers, civic, climate, facade_types, facades, frontyards, ground, iconic, landmarks, layers, lod, photos, props, textures
 from . import typology, volumes, wallcolour
-from . import hospitals
+from . import hospitals, hospital_campus
 from . import luminaires
 from . import boats, brands, colliders, curbside, pedestrians, places, portals as tunnel_portals, roadgraph, stations, streetlife, traffic, trees, vehicle_boxes
 from . import vehicles, waterscape
@@ -277,6 +277,8 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
     if opts.buildings and opts.landmarks and icon_rules.get("enabled", True) and icon_rules.get("stadiums", True):
         building_features, bowls = typology.stadiums(features)
     kept_features = layers.filter_building_parts(building_features)
+    if opts.buildings:
+        kept_features = hospital_campus.restore_envelopes(building_features, kept_features)
     repeated = set()
     if opts.buildings and opts.landmarks:
         kept_features, repeated = typology.classify(kept_features, features)
@@ -324,6 +326,8 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                         records.append({"feat": feat, "poly": poly, "height": h, "min_height": low, "skip": context})
     for rec in records:
         rec["architecture"] = architecture.classify(rec["feat"].tags, rec["poly"])
+    if opts.buildings and opts.facade_details:
+        hospital_campus.prepare(fetcher, geo_box, proj, records, features, rules["buildings"]["volumes"])
     marks: list = []
     if opts.buildings and opts.landmarks and records:
         say(0.05, "Identificando edificios emblemáticos")
@@ -1674,6 +1678,17 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                         details[key] = details.get(key, 0) + 1
                 canopy = hospitals.exterior(feat.tags, poly, ref, eave, blind,
                                             lambda shape: not len(footprint_tree.query(shape, predicate="intersects")))
+                hospital_campus.public_details(canopy, rec, ref, eave, blind, hf.sample)
+                match = rec.get("hospital_survey")
+                if match and not reference:
+                    sampled = hospital_campus.reconstruct(canopy, match, poly, ref, eave, blind)
+                    if sampled:
+                        mesh, atlas = sampled
+                        mat = material("HospitalSurvey_" + str(feat.osm_id), image=atlas, roughness=.75)
+                        pos, nrm, uv, tint, idx = mesh.arrays()
+                        trim(home, mat).add(pos, nrm, idx, uv, tint)
+                        rec["survey_credits"] = match[0]["sources"]
+                        canopy.count("hospital_surveyed")
                 add_icon_pieces(canopy, home, route.kind)
             if facade_label:
                 kinds = details.setdefault("facade_types", {})
@@ -3678,6 +3693,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
         opts.imagery_attribution if not catalog else "Imagen satelital usada solo como referencia de materiales y colores (no va dentro del modelo): " + opts.imagery_attribution,
         "Elevación: Mapzen Terrain Tiles (AWS Open Data)",
     ]
+    sources.extend(dict.fromkeys(credit for rec in records for credit in rec.get("survey_credits", [])))
     if library.used_online:
         sources.append(material_catalog.ATTRIBUTION)
     if added_buildings:

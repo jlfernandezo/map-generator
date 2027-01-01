@@ -30,7 +30,7 @@ def extract(data, country):
         entry = {key: obj[key] for key in ("type", "id", "tags")}
         if obj["type"] == "node":
             entry.update(lat=obj["lat"], lon=obj["lon"])
-            if tags.get("entrance") == "main" and tags.get("access") in (None, "yes", "public"):
+            if (tags.get("entrance") == "main" or tags.get("man_made") == "flagpole") and tags.get("access") in (None, "yes", "public"):
                 public.append(entry)
             if not osm._classify(tags, True) and tags.get("amenity") not in osm.STREET_ITEMS:
                 continue
@@ -71,15 +71,24 @@ def run(root, city):
                lat=f"{(s+n)/2:.6f}", lon=f"{(w+e)/2:.6f}")
     for template, rows in [(osm.QUERY, elements), (osm.STREET_ITEMS_QUERY, elements)]:
         fetch._write_cache("overpass:" + template.format(**fmt), json.dumps({"elements": rows}).encode())
-    from mapgen import hospitals
-    if hasattr(hospitals, "MAIN_QUERY"):
+    from importlib.util import find_spec
+    if find_spec("mapgen.hospital_campus"):
+        from mapgen import hospital_campus as hospitals
         fetch._write_cache("overpass:" + hospitals.MAIN_QUERY.format(**fmt), json.dumps({"elements": public}).encode())
     cells = round(2 * radius / 4)
     terrain.fetch_heightfield(fetch, proj, -radius, -radius, cells + 1, cells + 1, 2 * radius / cells, 2 * radius / cells)
     args = ["generate", str(lat), str(lon), "-r", str(radius), "-o", str(dest / "model.glb"),
             "--cache-dir", str(cache), "--offline", "--no-photos", "--no-landmarks", "--no-ml-buildings",
             "--no-download-textures", "--parked-cars", "--pedestrians", "--ground", "tiled", "--quiet"]
-    rules = file.with_name(city + ".campus.json")
+    rules = file.with_name(city + ".rules.json")
+    if find_spec("mapgen.hospital_survey"):
+        from PIL import Image
+        from mapgen.hospital_survey import compile_rules
+        folder = file.parent / "campus"
+        rows = json.loads((folder / "survey.json").read_text())
+        images = {p.name: Image.open(p) for p in folder.glob("*.jpg")}
+        rules = dest / "survey.rules.json"
+        rules.write_text(json.dumps(compile_rules(rows, images)))
     if rules.exists():
         args.extend(["--rules", str(rules)])
     if cli.main(args):

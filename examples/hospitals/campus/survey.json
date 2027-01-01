@@ -1,0 +1,361 @@
+[
+  {
+    "object": "relation/10137438",
+    "wall_latlon": [
+      -33.4201754,
+      -70.6531201
+    ],
+    "bearing": 187,
+    "span": 25,
+    "pixel_frame": [
+      850,
+      567
+    ],
+    "source": "santiago.jpg",
+    "license": "CC BY-SA 4.0",
+    "patches": {
+      "hall": [
+        [
+          316,
+          187
+        ],
+        [
+          607,
+          177
+        ],
+        [
+          607,
+          358
+        ],
+        [
+          316,
+          359
+        ]
+      ],
+      "inscription": [
+        [
+          316,
+          228
+        ],
+        [
+          606,
+          221
+        ],
+        [
+          606,
+          244
+        ],
+        [
+          316,
+          249
+        ]
+      ],
+      "stairs": [
+        [
+          626,
+          186
+        ],
+        [
+          653,
+          185
+        ],
+        [
+          654,
+          338
+        ],
+        [
+          627,
+          338
+        ]
+      ],
+      "membrane": [
+        [
+          393,
+          343
+        ],
+        [
+          523,
+          339
+        ],
+        [
+          519,
+          354
+        ],
+        [
+          398,
+          355
+        ]
+      ],
+      "bay": [
+        [
+          42,
+          239
+        ],
+        [
+          158,
+          237
+        ],
+        [
+          158,
+          321
+        ],
+        [
+          42,
+          324
+        ]
+      ]
+    },
+    "dimensions": {
+      "front": [
+        311,
+        610
+      ],
+      "tower": [
+        610,
+        668
+      ],
+      "sail": [
+        292,
+        604
+      ],
+      "height": [
+        181,
+        414
+      ],
+      "floor": [
+        255,
+        297
+      ]
+    },
+    "calibration": "Pixel spans estimated on a near-frontal view. Absolute scale comes from the OSM wall.",
+    "tags": {
+      "mapgen:ward_windows": "paired",
+      "building:colour": "#e0e0d8"
+    },
+    "credit": "[santiago.jpg](https://commons.wikimedia.org/wiki/File:Hospital_Cl%C3%ADnico_de_la_Universidad_de_Chile,_Independencia,_Santiago_20230817_06.jpg) · Carlos Figueroa Rojas · [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0)"
+  },
+  {
+    "object": "way/26211974",
+    "wall_latlon": [
+      52.5264679,
+      13.3796811
+    ],
+    "bearing": 174,
+    "span": 35,
+    "pixel_frame": [
+      850,
+      576
+    ],
+    "source": "berlin.jpg",
+    "license": "CC BY-SA 4.0",
+    "patches": {
+      "pier": [
+        [
+          346,
+          200
+        ],
+        [
+          416,
+          192
+        ],
+        [
+          416,
+          222
+        ],
+        [
+          346,
+          229
+        ]
+      ],
+      "crown": [
+        [
+          349,
+          147
+        ],
+        [
+          513,
+          125
+        ],
+        [
+          513,
+          177
+        ],
+        [
+          349,
+          198
+        ]
+      ],
+      "loggia": [
+        [
+          606,
+          160
+        ],
+        [
+          652,
+          155
+        ],
+        [
+          652,
+          185
+        ],
+        [
+          606,
+          191
+        ]
+      ]
+    },
+    "dimensions": {
+      "front": [
+        99,
+        719
+      ],
+      "recess": [
+        606,
+        652
+      ],
+      "nameplate": [
+        349,
+        513
+      ],
+      "interval": [
+        157,
+        192
+      ]
+    },
+    "tags": {
+      "mapgen:ward_windows": "paired"
+    },
+    "credit": "[berlin.jpg](https://commons.wikimedia.org/wiki/File:1ChariteBerlin2022.jpg) · Vysotsky · [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0)"
+  },
+  {
+    "object": "way/116629214",
+    "wall_latlon": [
+      51.4982696,
+      -0.1179037
+    ],
+    "bearing": 130,
+    "span": 44,
+    "pixel_frame": [
+      500,
+      667
+    ],
+    "source": "london.jpg",
+    "license": "CC BY-SA 2.0",
+    "patches": {
+      "glazing": [
+        [
+          252,
+          121
+        ],
+        [
+          377,
+          28
+        ],
+        [
+          398,
+          485
+        ],
+        [
+          248,
+          494
+        ]
+      ],
+      "clay": [
+        [
+          222,
+          137
+        ],
+        [
+          247,
+          132
+        ],
+        [
+          244,
+          474
+        ],
+        [
+          218,
+          472
+        ]
+      ],
+      "drum": [
+        [
+          173,
+          149
+        ],
+        [
+          217,
+          147
+        ],
+        [
+          205,
+          546
+        ],
+        [
+          149,
+          552
+        ]
+      ]
+    },
+    "dimensions": {
+      "front": [
+        61,
+        400
+      ],
+      "cylinder": [
+        164,
+        219
+      ],
+      "vent": [
+        239,
+        252
+      ],
+      "span": [
+        241,
+        399
+      ],
+      "sill": [
+        496,
+        560
+      ],
+      "height": [
+        110,
+        560
+      ]
+    },
+    "secondary": {
+      "source": "london-corner.jpg",
+      "license": "CC BY 2.0",
+      "pixel_frame": [
+        850,
+        638
+      ],
+      "patches": {
+        "corner": [
+          [
+            377,
+            92
+          ],
+          [
+            528,
+            184
+          ],
+          [
+            538,
+            482
+          ],
+          [
+            394,
+            417
+          ]
+        ]
+      },
+      "credit": "[london-corner.jpg](https://commons.wikimedia.org/wiki/File:Evelina_London_2024-02-15.jpg) · Matt Brown · [CC BY 2.0](https://creativecommons.org/licenses/by/2.0)"
+    },
+    "tags": {
+      "building:colour": "#bd765b",
+      "mapgen:ward_windows": "ribbon"
+    },
+    "credit": "[london.jpg](https://commons.wikimedia.org/wiki/File:Evelina_Children%27s_Hospital,_Lambeth_-_geograph.org.uk_-_2706274.jpg) · David Anstiss · [CC BY-SA 2.0](https://creativecommons.org/licenses/by-sa/2.0)"
+  }
+]
