@@ -13,8 +13,10 @@ func run() -> void:
 		var graph := network(side, "traffic_signals")
 		graph.edges[0].erase("controls")
 		graph.edges[0].merge({"lanes":4, "lanes_forward":2, "lanes_backward":2, "width":12}, true)
-		graph.edges[1].maxspeed = 18
+		graph.edges[1].maxspeed_forward = 18
+		graph.edges[1].maxspeed_backward = 27
 		var f := build(graph)
+		check(is_equal_approx(f._lane(1, false, 0).limit, 7.5), "reverse speed")
 		var start := row(20)
 		var sign_side := -1.0 if side == "left" else 1.0
 		start.offset *= sign_side
@@ -37,6 +39,14 @@ func run() -> void:
 		check(car.lane.x == 0 and car.v < 6, "anticipate lower limit")
 		f.advance(2)
 		check(car.lane.x == 1 and car.v <= 5, "lower limit")
+		f = build(graph)
+		car = f.spawn(start)
+		var slow := row(30)
+		slow.speed = 0
+		var leader := f.spawn(slow)
+		check(f.request_lane(car, 1), "adjacent lane free")
+		f.advance(2.5)
+		check(leader.d - car.d >= 5.99, "keep source leader gap")
 		f = build(graph)
 		f.occupied_crossings[1] = true
 		car = f.spawn(start)

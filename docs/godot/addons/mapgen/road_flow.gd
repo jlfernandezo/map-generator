@@ -14,6 +14,7 @@ var _routes := {}
 ## Occupied graph node IDs supplied by the pedestrian controller.
 var occupied_crossings := {}
 var _priority := {}
+var _check_priority := false
 var _corner_speed := {}
 
 
@@ -38,6 +39,8 @@ func _lane(edge: int, forward: bool, number: int) -> Dictionary:
 	var bars := []
 	for c in e.get("controls", []):
 		if bool(c.forward) == forward:
+			if c.kind in ["stop", "give_way"]:
+				_check_priority = true
 			bars.append({"d": float(c.s) if forward else length - float(c.s), "rule": c})
 	# Older graphs may have only the phase on the end node.
 	var signal_id := int(data.nodes[dest].get("signal", -1))
@@ -53,8 +56,9 @@ func _lane(edge: int, forward: bool, number: int) -> Dictionary:
 		offset = (number - (total - 1) * 0.5) * width
 	elif total == 1:
 		offset = minf(float(e.width) / 4.0, 1.4)
+	var limit := float(e.get("maxspeed_forward" if forward else "maxspeed_backward", e.maxspeed))
 	var lane := {"key":key, "dest":dest, "points":points, "cum":cum, "length":length,
-		"offset":side * offset, "bars":bars, "limit":maxf(1.0, float(e.maxspeed) / 3.6), "queue":[]}
+		"offset":side * offset, "bars":bars, "limit":maxf(1.0, limit / 3.6), "queue":[]}
 	lanes[key] = lane
 	return lane
 
@@ -131,7 +135,7 @@ func _clear(f: Dictionary, car: Dictionary) -> bool:
 	# A short link cannot store a complete vehicle. Check the next node and
 	# queue before entering it, without locking the whole route.
 	if g.length < 2.0 * car.half + GAP:
-		if reserved.get(g.dest, car.id) != car.id:
+		if occupied_crossings.has(g.dest) or reserved.get(g.dest, car.id) != car.id:
 			return false
 		var beyond: Variant = _exit_lane(g, car.bus)
 		if beyond != null and not _space(lanes[beyond], car):
@@ -142,8 +146,8 @@ func _clear(f: Dictionary, car: Dictionary) -> bool:
 func _hold(car: Dictionary, f: Dictionary, bar: Dictionary, gap: float, dt: float) -> bool:
 	var rule: Dictionary = bar.rule
 	if rule.kind == "bus_stop":
-		if car.bus and car.wait < float(rule.get("dwell", 8.0)):
-			if gap <= 0.25 and car.v < 0.1:
+		if car.bus and car.wait + 0.000001 < float(rule.get("dwell", 8.0)):
+			if gap <= 0.01 and car.v == 0.0:
 				car.wait += dt
 			return true
 		car.passed += 1
@@ -216,7 +220,7 @@ func _step(dt: float) -> void:
 			continue
 		f.queue.sort_custom(func(a, b): return a.d > b.d)
 		active.append(f)
-		if f.bars.is_empty():
+		if _check_priority and f.bars.is_empty():
 			var front: Dictionary = f.queue[0]
 			if front.v > 0.5 and f.length - front.d - front.half <= front.v * 3.0:
 				_priority[f.dest] = true
@@ -231,11 +235,18 @@ func _step(dt: float) -> void:
 				continue
 			if car.source != null:
 				car.shift = minf(3.0, car.shift + dt)
+				if car.shift > 2.999999:
+					car.shift = 3.0
 				car.offset = lerpf(car.start_offset, f.offset, smoothstep(0, 3, car.shift))
 				if car.shift >= 3:
 					completed.append(car)
 			var remaining: float = f.length - car.d
 			var gap: float = rear - car.d - car.half - GAP
+			if car.source != null:
+				# Keep following the old leader while still straddling the line.
+				for old in lanes[car.source].queue:
+					if old.d > car.d:
+						gap = minf(gap, old.d - old.half - car.d - car.half - GAP)
 			var following := 1.5 + maxf(0.0, gap) / (1.6 if car.bus else 1.2)
 			var lookahead: float = 15.0 + car.v * car.v / (2.0 * BRAKE) + car.half
 			var pending: bool = car.passed + 1 < f.bars.size()

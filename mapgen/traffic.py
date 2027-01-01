@@ -618,7 +618,8 @@ def _vehicle(run: _Run, d: float, along_run: bool, lane: int, offset: float, kin
     ahead = _at(run.xy, run.z, run.s, float(np.clip(d + 2.0, 0.0, run.length)))[2] - _at(run.xy, run.z, run.s, float(np.clip(d - 2.0, 0.0, run.length)))[2]
     grade = (ahead / 4.0) * (1.0 if along_run else -1.0)  # pendiente en el sentido de la marcha (dz por metro)
     edge, rev, local = run.part(d)
-    speed = 0.0 if stopped else round(float(edge.get("maxspeed") or 30) / 3.6 * (0.6 + 0.3 * _hash(edge["id"], lane, round(d))), 1)
+    limit = edge.get("maxspeed_forward" if along_run != rev else "maxspeed_backward") or edge.get("maxspeed") or 30
+    speed = 0.0 if stopped else round(float(limit) / 3.6 * (0.6 + 0.3 * _hash(edge["id"], lane, round(d))), 1)
     return {"x": x, "y": y, "z": height, "dx": dx, "dy": dy, "yaw": math.atan2(dy, dx), "kind": kind, "colour": colour, "edge": int(edge["id"]),
             "forward": along_run != rev, "lane": lane, "offset": round(offset, 2), "s": round(local, 2), "stopped": stopped, "speed": speed,
             "bridge": bool(edge.get("bridge")), "grade": round(float(grade), 4)}  # fmt: skip
