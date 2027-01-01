@@ -141,6 +141,14 @@ func _clear(f: Dictionary, car: Dictionary) -> bool:
 
 func _hold(car: Dictionary, f: Dictionary, bar: Dictionary, gap: float, dt: float) -> bool:
 	var rule: Dictionary = bar.rule
+	if rule.kind == "bus_stop":
+		if car.bus and car.wait < float(rule.get("dwell", 8.0)):
+			if gap <= 0.25 and car.v < 0.1:
+				car.wait += dt
+			return true
+		car.passed += 1
+		car.wait = 0.0
+		return false
 	if rule.kind in ["give_way", "stop"] and _priority.has(f.dest):
 		return true
 	if rule.kind == "traffic_signals":
@@ -228,6 +236,7 @@ func _step(dt: float) -> void:
 					completed.append(car)
 			var remaining: float = f.length - car.d
 			var gap: float = rear - car.d - car.half - GAP
+			var following := 1.5 + maxf(0.0, gap) / (1.6 if car.bus else 1.2)
 			var lookahead: float = 15.0 + car.v * car.v / (2.0 * BRAKE) + car.half
 			var pending: bool = car.passed + 1 < f.bars.size()
 			if remaining < lookahead or (pending and f.bars[car.passed + 1].d - car.d < lookahead):
@@ -242,7 +251,7 @@ func _step(dt: float) -> void:
 					gap = minf(gap, approach)
 				elif approach <= car.v * dt + 0.5 and car.next != null:
 					reserved[f.dest] = car.id
-			var target := minf(f.limit, sqrt(2.0 * BRAKE * maxf(gap, 0.0)))
+			var target := minf(minf(f.limit, following), sqrt(2.0 * BRAKE * maxf(gap, 0.0)))
 			if car.next != null:
 				var limit: float = lanes[car.next].limit
 				var speed := minf(limit, _corner_speed.get(_route_key(car.lane, car.bus), INF))
