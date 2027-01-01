@@ -2839,8 +2839,8 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
         obstacles = unary_union([*footprints, water_geom, *([streets.carriage] if streets else [])])
         aircraft = airparking.plan(air_items, mapped, own_area, runway_strip, aprons, hf, opts.seed, obstacles)
         if aircraft:
-            finish = material("AircraftEnamel", metallic=.16, roughness=.36)
-            nodes.extend(airparking.nodes(aircraft, finish, enhanced, opts.instancing))
+            aircraft_material = material("AircraftEnamel", metallic=.16, roughness=.36)
+            nodes.extend(airparking.nodes(aircraft, aircraft_material, enhanced, opts.instancing))
             stats["illustrative_aircraft"] = [
                 dict(kind=kind, anchor_osm_id=osm_id, position=_godot(*transform[:3]), yaw=round(transform[3], 5))
                 for kind, transform, osm_id in aircraft

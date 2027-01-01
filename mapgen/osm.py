@@ -20,6 +20,10 @@ OVERPASS_URLS = [
     "https://maps.mail.ru/osm/tools/overpass/api/interpreter",
 ]
 
+PROP_SELECTORS = """  node["emergency"="fire_hydrant"]["fire_hydrant:type"="pillar"];
+  node["man_made"="planter"];
+"""
+
 AIR_SELECTORS = """  way["aeroway"~"^(jet_bridge|taxilane|hangar|terminal|control_tower)$"];
   relation["aeroway"~"^(apron|terminal|hangar)$"]["type"="multipolygon"];
 """
@@ -76,9 +80,7 @@ out tags;
   node["natural"="tree"];
   node["highway"~"^(crossing|traffic_signals|street_lamp|bus_stop)$"];
   node["amenity"="bench"];
-  node["emergency"="fire_hydrant"]["fire_hydrant:type"="pillar"];
-  node["man_made"="planter"];
-  node["barrier"="bollard"];
+""" + PROP_SELECTORS + """  node["barrier"="bollard"];
   node["name"]["amenity"];
   node["name"]["shop"];
   node["name"]["tourism"];
@@ -129,7 +131,7 @@ def _complete(raw: bytes) -> bool:
 
 def _legacy_query(query):
     """Recover only the offline cache key from main before the new OSM selectors."""
-    query = query.replace(AIR_SELECTORS, "")
+    query = query.replace(AIR_SELECTORS, "").replace(PROP_SELECTORS, "")
     start = query.index('(way["building"]["shop"')
     end = query.index('  way["building"];', start)
     old = query[:start] + "(\n" + query[end:]
@@ -147,10 +149,12 @@ def _query(fetcher: Fetcher, south: float, west: float, north: float, east: floa
         if not getattr(fetcher, "offline", False):
             raise
         # Las escenas guardadas antes de incluir accesos siguen disponibles sin conexión.
-        query = query.replace(AIR_SELECTORS, "")
-        if fetcher._read_cache("overpass:" + query, _complete) is None:
-            query = _legacy_query(query)
-        return json.loads(fetcher.post_form(OVERPASS_URLS, {"data": query}, cache_key="overpass:" + query, rounds=rounds, check=_complete))
+        for previous in (query.replace(PROP_SELECTORS, ""), query.replace(AIR_SELECTORS, ""),
+                         query.replace(AIR_SELECTORS, "").replace(PROP_SELECTORS, ""), _legacy_query(query)):
+            if fetcher._read_cache("overpass:" + previous, _complete) is not None:
+                return json.loads(fetcher.post_form(OVERPASS_URLS, {"data": previous}, cache_key="overpass:" + previous,
+                                                    rounds=rounds, check=_complete))
+        raise
 
 
 STREET_ITEMS_QUERY = """[out:json][timeout:40][bbox:{s},{w},{n},{e}];
