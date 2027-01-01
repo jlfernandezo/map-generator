@@ -1,0 +1,392 @@
+"""Podios y coronaciones a partir de las secciones horizontales de un edificio OSM."""
+
+from dataclasses import dataclass
+from math import radians, sin, cos, sqrt
+
+import numpy as np
+import shapely
+from shapely.geometry import Point, Polygon, LineString
+from shapely.geometry.polygon import orient
+from shapely.ops import unary_union
+
+from . import iconic, layers, offices, props, streetlife
+from .osm import parse_length
+
+STEEL = (0.52, 0.56, 0.59)
+PALE = (0.81, 0.79, 0.74)
+DARK = (0.055, 0.075, 0.09)
+COLD = (0.18, 0.29, 0.34)
+
+
+@dataclass
+class Site:
+    sections: list
+    pyramid: tuple | None
+    pads: list
+    gate: Point
+    source: str
+    spec: dict
+    obstacles: object
+    paths: object
+    parcel: object
+
+
+def dimension(spec, key, default, lo, hi):
+    try:
+        value = float(spec.get(key, default))
+    except (TypeError, ValueError):
+        return default
+    return value if lo <= value <= hi else default
+
+
+def sections(parent, parts):
+    """La sección de cada cota es la unión de las partes que siguen subiendo."""
+    h = parse_length(parent.tags.get("height"))
+    if not h or not 20 <= h <= 750 or parent.geom.interiors:
+        return None
+    bands, pyramid = [], None
+    for part in parts:
+        t = part.tags
+        z = parse_length(t.get("height"))
+        shape = t.get("roof:shape", "flat")
+        if (not z or not 5 <= z <= h * 1.1 or t.get("building:min_level") or parse_length(t.get("min_height"))
+                or part.geom.interiors or shape not in ("flat", "pyramidal")):
+            return None
+        if shape == "pyramidal":
+            rise = parse_length(t.get("roof:height"))
+            if not rise or not 0 < rise < z / 2 or pyramid or len(part.geom.exterior.coords) != 5:
+                return None
+            pyramid = (part.geom, z - rise, z)
+            z -= rise
+        bands.append((part.geom, z))
+    if not bands or unary_union([p for p, _ in bands]).area < parent.geom.area * 0.8:
+        if parent.tags.get("roof:shape", "flat") != "flat":
+            return None
+        bands.append((parent.geom, h))
+    result = []
+    for z in sorted({v for _, v in bands}):
+        section = unary_union([p for p, v in bands if v >= z]).simplify(0.12)
+        if section.geom_type != "Polygon" or section.interiors or section.length > 800:
+            return None
+        result.append((orient(section, 1), z))
+    if pyramid and (abs(pyramid[1] - result[-1][1]) > 0.01 or not result[-1][0].buffer(.2).covers(pyramid[0])):
+        return None
+    if not pyramid and abs(result[-1][1] - h) > 0.1 * h:
+        return None
+    return result, pyramid
+
+
+def collect(features, osm, proj, profiles, area):
+    candidates = [f for f in features if f.kind == "building" and offices.eligible(f.tags)
+                  and (parse_length(f.tags.get("height")) or 0) >= 20 and not f.tags.get("mapgen:volume")
+                  and not (f.tags.get("mapgen:elevations") or f.tags.get("min_height") or f.tags.get("building:min_level"))
+                  and area.contains(f.geom)]
+    if not candidates:
+        return features, {}
+    doors, pads = [], []
+    for e in osm.get("elements", ()):
+        t = e.get("tags", {})
+        if e["type"] == "node" and t.get("entrance") in ("main", "yes", "office"):
+            doors.append((Point(*proj.to_local(e["lat"], e["lon"])), t["entrance"]))
+        if e["type"] == "way" and t.get("aeroway") == "helipad" and len(e.get("geometry", [])) >= 4:
+            points = [proj.to_local(p["lat"], p["lon"]) for p in e["geometry"] if p]
+            if len(points) >= 4:
+                pads.append(Polygon(points))
+    tree = shapely.STRtree([f.geom for f in features])
+    sites, used = {}, set()
+    for f in candidates:
+        tag = f.tags.get("mapgen:office_site")
+        spec = profiles.get(tag, {}) if tag else {}
+        if not isinstance(spec, dict):
+            continue
+        nearby = [features[int(i)] for i in sorted(tree.query(f.geom.buffer(65)))]
+        parts = [g for g in nearby if g.kind == "building_part" and f.geom.buffer(.35).covers(g.geom)]
+        if len(parts) > 12 or any(id(g) in used or g.tags.get("mapgen:volume") for g in parts):
+            continue
+        entries = [(kind != "main", p) for p, kind in doors if f.geom.boundary.distance(p) < .55]
+        if not spec and (not entries or not parts or f.tags.get("mapgen:facade")):
+            continue
+        plan = sections(f, parts)
+        if plan is None:
+            continue
+        bands, pyramid = plan
+        bearing = dimension(spec, "entrance", None, 0, 360)
+        if entries:
+            def priority(item):
+                v = np.array(item[1].coords[0]) - f.geom.centroid.coords[0]
+                return item[0], -v @ np.array([sin(radians(bearing or 0)), cos(radians(bearing or 0))])
+            gate, source = min(entries, key=priority)[1], "osm"
+        elif bearing is not None:
+            a = radians(bearing)
+            c = np.array(f.geom.representative_point().coords[0])
+            ray = LineString([c, c + 800 * np.array([sin(a), cos(a)])])
+            gate = shapely.shortest_line(Point(c), ray.intersection(f.geom.boundary))
+            gate, source = Point(gate.coords[-1]), "bearing"
+        else:
+            continue
+        obstacles, paths, plazas = [], [], []
+        for g in nearby:
+            if g is f or any(g is part for part in parts):
+                continue
+            if g.kind in ("water", "building", "building_part", "tree", "bench", "bollard", "barrier"):
+                obstacles.append(g.geom.buffer(.75))
+            elif g.kind == "road" and g.tags.get("tunnel") != "yes" and not g.tags.get("layer", "").startswith("-"):
+                if g.tags.get("highway") in ("path", "footway", "steps", "pedestrian", "cycleway"):
+                    paths.append(g.geom.buffer(1.4))
+                elif g.tags.get("highway") != "corridor":
+                    obstacles.append(g.geom.buffer((parse_length(g.tags.get("width")) or 8) / 2 + .8))
+            elif g.kind == "ground" and g.tags.get("highway") == "pedestrian" and g.geom.distance(gate) < 3:
+                plazas.append(g.geom)
+        valid_pads = [p for p in pads if p.is_valid and 40 <= p.area <= 700 and bands[-1][0].contains(p)]
+        sites[f.osm_id] = Site(bands, pyramid, valid_pads, gate, source, spec, unary_union(obstacles),
+                               unary_union(paths), unary_union(plazas))
+        used.update(map(id, parts))
+    return [g for g in features if id(g) not in used], sites
+
+
+def slab(mesh, geom, z, colour, down=False):
+    for p in layers.polygons_of(geom):
+        xy, idx = layers.triangulate(p)
+        if len(idx):
+            mesh.add(np.column_stack([xy, np.full(len(xy), z)]), (0, 0, -1 if down else 1),
+                     idx[::-1] if down else idx, colors=colour)
+
+
+def perimeter(mesh, poly, z, depth, height, colour):
+    points = np.array(poly.exterior.coords)
+    for a, b in zip(points, points[1:]):
+        length = np.linalg.norm(b - a)
+        if length > .05:
+            layers.add_oriented_box(mesh, (a + b) / 2, (b - a) / length, length / 2, depth / 2,
+                                    z, z + height, colour, bottom=True)
+
+
+def crown(site, ref, body, trim, glazing):
+    shape, z = site.sections[-1]
+    base = ref + z
+    if site.pyramid:
+        poly, _, apex = site.pyramid
+        centre = np.array([*poly.centroid.coords[0], ref + apex])
+        ring = np.array(orient(poly, 1).exterior.coords)
+        for a, b in zip(ring, ring[1:]):
+            a, b = np.r_[a, base], np.r_[b, base]
+            normal = np.cross(b - a, centre - a)
+            normal /= np.linalg.norm(normal)
+            glazing.add([a, b, centre], normal, [0, 1, 2], [(0, 1), (4, 1), (2, 0)], (.48, .61, .82))
+            for j in range(9):
+                props.tube(trim, [a + (b - a) * j / 9, centre], .11 if j else .32, 4, STEEL)
+            for f in np.arange(1, 8) / 8:
+                props.tube(trim, [a + (centre - a) * f, b + (centre - b) * f], .10, 4, STEEL)
+    elif site.pads:
+        deck = unary_union(site.pads).convex_hull.buffer(3, quad_segs=3).intersection(shape.buffer(-1))
+        if deck.geom_type == "Polygon" and not deck.is_empty:
+            slab(body, deck, base + .12, PALE)
+            perimeter(trim, deck, base, .28, .22, DARK)
+            for pad in site.pads:
+                iconic.helipad(trim, pad.centroid.coords[0], base + .16, sqrt(pad.area / np.pi))
+    else:
+        perimeter(trim, shape, base - 1.3, .35, 1.3, PALE)
+
+
+def lobby_wall(mesh, poly, base, top, tint):
+    """Paños de doble altura con antepecho, dintel y montantes en el plano retranqueado."""
+    ring = np.array(orient(poly, 1).exterior.coords)
+    for a, b in zip(ring, ring[1:]):
+        delta = b - a
+        length = np.linalg.norm(delta)
+        if length < .01:
+            continue
+        u = delta / length
+        normal = (u[1], -u[0], 0)
+        n = max(1, round(length / 1.55))
+        for j in range(n):
+            l, r = a + delta * j / n, a + delta * (j + 1) / n
+            mid = base + .42 * (top - base)
+            for z0, z1, v0, v1, low, high in ((base, mid, .17, .02, .35, 1), (mid, top, .17, .02, .95, .27)):
+                mesh.add([[*l, z0], [*r, z0], [*r, z1], [*l, z1]], normal, [0, 1, 2, 0, 2, 3],
+                         [(j / 8, v0), ((j + 1) / 8, v0), ((j + 1) / 8, v1), (j / 8, v1)],
+                         np.array([low, low, high, high])[:, None] * tint)
+
+
+def portal(site, wall, trim, sign, uv, top, ground):
+    """Alineación sobre la entrada cartografiada, incluso con fachadas curvas."""
+    pos = streetlife.wall_spot(wall, site.gate, 8, anywhere=True)
+    if pos is None:
+        return
+    c, u, out, width = pos
+    width = min(8, max(3.2, width))
+    z = float(ground(*c)) + .12
+    if top < z + 3.6:
+        return
+    steel = STEEL if site.spec.get("finish") != "teal" else DARK
+
+    def box(x, y, w, d, low, high, tone, target=trim):
+        layers.add_oriented_box(target, c + u * x + out * y, u, w / 2, d / 2, z + low, z + high, tone, bottom=True)
+
+    # Pares de puertas, tiradores, travesaño y franja de seguridad.
+    n = 4 if width > 5 else 2
+    for i in range(n + 1):
+        x = (i / n - .5) * width
+        box(x, .20, .12, .22, 0, 3.2, steel)
+        if i < n:
+            sign_x = x + width / n * (.8 if i % 2 == 0 else .2)
+            box(sign_x, .34, .045, .08, .75, 1.75, PALE)
+    for h in (.08, 1.24, 2.92):
+        box(0, .19, width, .13, h, h + .065, steel)
+    box(0, .16, width + .35, .45, 3.02, 3.72, DARK)
+    if sign is not None:
+        streetlife.add_sign(sign, c + out * .40, u, out, min(4.8, width), z + 3.09, uv, tall=.55)
+    canopy = dimension(site.spec, "canopy", 0, .5, 6)
+    if canopy and top - z >= 4.8:
+        span = min(24, width * 3)
+        box(0, canopy / 2, span, canopy, 4.45, 4.54, COLD)
+        for x in np.linspace(-span / 2, span / 2, 13):
+            box(x, canopy / 2, .09, canopy, 4.36, 4.57, STEEL)
+            props.tube(trim, [[*(c + u * x), z + 6], [*(c + u * x + out * canopy), z + 4.55]], .025, 5, STEEL)
+        box(0, canopy, span, .15, 4.3, 4.61, STEEL)
+    return c, u, out
+
+
+def paving(mesh, geom, ground, colour, offset):
+    if geom.is_empty:
+        return
+    for p in layers.split_by_grid(geom, geom.bounds, 4):
+        xy, idx = layers.triangulate(p)
+        if len(idx):
+            mesh.add(np.column_stack([xy, ground(xy[:, 0], xy[:, 1]) + offset]), (0, 0, 1), idx, colors=colour)
+
+
+def approach(site, frame, trim, ground):
+    c, u, out = frame
+    length = dimension(site.spec, "garden", 0, 10, 55)
+    depth, width = (length, min(55, length * 1.4)) if length else (10, 24)
+
+    def at(x, y):
+        return c + u * x + out * y
+
+    def rect(x, y, w, h):
+        return Polygon([at(x + dx, y + dy) for dx, dy in [(0, 0), (w, 0), (w, h), (0, h)]])
+
+    front = rect(-width / 2, 0, width, depth).difference(site.obstacles)
+    if not site.parcel.is_empty:
+        front = front.intersection(site.parcel.buffer(3).union(rect(-width / 2, 0, width, 4)))
+    paving(trim, front, ground, (.43, .42, .395), .095)
+    for y in np.arange(1.5, depth, 2.5):
+        paving(trim, front.intersection(rect(-width / 2, y, width, .085)), ground, (.18, .18, .17), .105)
+    free = front.difference(site.paths).difference(site.sections[0][0])
+    if length:
+        # Eje libre y caminos diagonales desde las esquinas hasta el acceso.
+        for side in (-1, 1):
+            x = 4 if side > 0 else -width / 2 + 2
+            bed = rect(x, 10, width / 2 - 6, depth - 13)
+            diagonal = LineString([at(side * 3, 8), at(side * width / 2, depth - 2)])
+            bed = bed.difference(diagonal.buffer(1.3)).intersection(free)
+            paving(trim, bed, ground, (.11, .245, .045), .14)
+            paving(trim, bed.boundary.buffer(.22, quad_segs=1), ground, PALE, .16)
+    rng = np.random.default_rng(51)
+    for side in (-1, 1):
+        for y in ([6, depth - 2] if length else [5]):
+            pt = at(side * (width / 2 - 4), y)
+            if free.contains(Point(pt).buffer(1.9)):
+                z = float(ground(*pt))
+                layers.add_oriented_box(trim, pt, u, 1.7, .65, z - .25, z + .55, PALE)
+                layers.add_oriented_box(trim, pt, u, 1.59, .55, z + .55, z + .59, DARK)
+                for j in range(6):
+                    props.blob(trim, [*(pt + u * (j - 2.5) * .5), z + .77], (.44, .55, .39), rng,
+                               (.07, .18, .025), sphere=props._icosphere(0))
+                bench = props.bench()["props"]
+                v, n, tex, col, idx = bench.arrays()
+                axes = np.array([[*u, 0], [*(-out), 0], [0, 0, 1]])
+                trim.add(v @ axes + [*(pt + out * .96), z + .10], n @ axes, idx, tex, col)
+        if site.spec.get("bollards"):
+            for x in (3, 5, 7):
+                pt = at(side * x, 6)
+                if free.contains(Point(pt).buffer(.35)):
+                    z = float(ground(*pt))
+                    layers.add_cylinder(trim, pt, .19, z, z + .81, STEEL)
+                    layers.add_cylinder(trim, pt, .20, z + .7, z + .75, PALE)
+
+
+def build(site, feat, base, ref, ground, body, glass, trim, sign=None, uv=None):
+    shape, first = site.sections[0]
+    spec = site.spec
+    tags = feat.tags
+    finish = spec.get("finish")
+    bay = dimension(spec, "bay", 3, 1, 8)
+    podium = ref + min(first * .65, dimension(spec, "lobby", 5, 3.8, 19))
+    recess = dimension(spec, "recess", 0, 0, 5)
+    wall = shape.buffer(-recess, join_style="mitre")
+    if wall.geom_type != "Polygon" or wall.is_empty or wall.area < .5 * shape.area:
+        wall = shape
+    tints = {"teal": (.55, .93, .89), "steel": (.85, .9, .97), "stone": (.27, .28, .30)}
+    tint = np.array(tints.get(finish, (.8, .87, .93)))
+    lobby_wall(glass, wall, base, podium, tint)
+    slab(body, shape.difference(wall), podium, (.26, .25, .22), down=True)
+    perimeter(trim, shape, podium - .32, .32, .43, STEEL)
+    frame = portal(site, wall, trim, sign, uv, podium, ground)
+    if frame:
+        approach(site, frame, trim, ground)
+
+    height = parse_length(tags.get("height"))
+    levels = parse_length(tags.get("building:levels"))
+    wall_top = min(height, site.sections[-1][1])
+    floor = (wall_top - (podium - ref)) / (levels - 1) if levels and levels > 1 else 3.7
+    if not 2 <= floor <= 8:
+        floor = 3.7
+    observations = offices.views(tags)
+    lower = podium
+    piers = 0
+    for i, (poly, h) in enumerate(site.sections):
+        z = ref + h
+        roof = poly.difference(site.sections[i + 1][0]) if i + 1 < len(site.sections) else poly
+        slab(body, roof, z, (.49, .51, .50))
+        perimeter(trim, poly, z - .55, .36, .55, PALE if finish == "stone" else STEEL)
+        if z - lower < 7 and i:
+            layers.add_walls(body, poly, lower, z, lower, PALE, feat.osm_id, "office")
+            for band in range(3):
+                perimeter(trim, poly, lower + (z - lower) * (.26 + band * .16), .15, .32, DARK)
+        else:
+            def frame_run(points, length, default):
+                nonlocal piers
+                delta = points[-1] - points[0]
+                angle = np.degrees(np.arctan2(delta[1], -delta[0]))
+                seen = offices.match(observations, angle, length)
+                count = seen or default
+                if not spec or piers + count > 130:
+                    return count
+                line = LineString(points)
+                for j in range(1, count):
+                    at = j * length / count
+                    p = np.array(line.interpolate(at).coords[0])
+                    u = np.array(line.interpolate(at + .02).coords[0]) - line.interpolate(at - .02).coords[0]
+                    u /= max(np.linalg.norm(u), 1e-6)
+                    out = np.array([u[1], -u[0]])
+                    if finish == "stone" and seen:
+                        offices._pier(trim, p, u, out, length / count, base, z, "triangle")
+                    elif finish == "steel":
+                        layers.add_oriented_box(trim, p, u, .22, .21, lower, z, STEEL)
+                        if i == 0:
+                            layers.add_cylinder(trim, p, .35, base, podium, STEEL, 12)
+                    elif finish == "teal":
+                        layers.add_oriented_box(trim, p, u, .073, .13, lower, z, DARK)
+                    else:
+                        continue
+                    piers += 1
+                return count
+
+            layers.add_walls(glass, poly, lower, z, lower, tint, feat.osm_id, "office", bay, floor,
+                             exterior_run=frame_run)
+            if finish == "stone":
+                ring = np.array(poly.exterior.coords)
+                for a, b in zip(ring, ring[1:]):
+                    span = np.linalg.norm(b - a)
+                    if .5 < span < 6:
+                        layers.add_oriented_box(trim, (a + b) / 2, (b - a) / span, span / 2, .14, base, z, PALE)
+            if finish == "teal":
+                for frac in (.06, .50, .94):
+                    perimeter(trim, poly, lower + frac * (z - lower), .29, .6, STEEL)
+        lower = z
+    crown(site, ref, body, trim, glass)
+    return {"id": feat.osm_id, "entry": site.source, "steps_m": [h for _, h in site.sections],
+            "pyramid": bool(site.pyramid), "helipads": len(site.pads), "piers": piers,
+            "estimated": list(spec), "mapped_levels": levels}

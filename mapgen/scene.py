@@ -21,7 +21,7 @@ from shapely.ops import nearest_points, unary_union
 from . import extras as city_extras, footprints as ml_footprints
 from . import catalog as material_catalog
 from . import architecture, barriers, civic, climate, facade_types, facades, frontyards, ground, iconic, landmarks, layers, lod, photos, props, textures
-from . import offices, typology, volumes, wallcolour
+from . import office_sites, offices, typology, volumes, wallcolour
 from . import luminaires
 from . import boats, brands, colliders, curbside, pedestrians, places, portals as tunnel_portals, roadgraph, stations, streetlife, traffic, trees, vehicle_boxes
 from . import vehicles, waterscape
@@ -275,6 +275,9 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
     building_features, bowls = features, {}
     if opts.buildings and opts.landmarks and icon_rules.get("enabled", True) and icon_rules.get("stadiums", True):
         building_features, bowls = typology.stadiums(features)
+    sites = {}
+    if opts.buildings and opts.facade_details:
+        building_features, sites = office_sites.collect(building_features, osm, proj, rules["buildings"]["volumes"], area)
     kept_features = layers.filter_building_parts(building_features)
     repeated = set()
     if opts.buildings and opts.landmarks:
@@ -386,7 +389,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                 continue
             merged = lm.tags if lm is not None and lm.tags else tags
             k = iconic.kind(merged, lm.category if lm is not None else None, rec["height"], rec["poly"].area, country)
-            if k == "skyscraper" and rec["architecture"].preserve:
+            if k == "skyscraper" and (rec["architecture"].preserve or rec["feat"].osm_id in sites):
                 continue
             if k is None or not icon_rules.get(wanted[k], True):
                 continue
@@ -571,7 +574,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             plain = not rec.get("skip") and rec["min_height"] <= 0 and rec["feat"].kind == "building" \
                 and "building:part" not in rec["feat"].tags and not rec.get("landmark") and not rec.get("iconic") \
                 and not rec.get("total_height")  # fmt: skip
-            steps = layers.step_on_slope(rec["poly"], hills.sample) if plain else [rec["poly"]]
+            steps = layers.step_on_slope(rec["poly"], hills.sample) if plain and rec["feat"].osm_id not in sites else [rec["poly"]]
             slope_buildings += len(steps) > 1
             rec["poly"] = steps[0]
             stepped += [{**rec, "poly": extra} for extra in steps[1:]]
@@ -1468,6 +1471,11 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
         panel_tree = shapely.STRtree(roof_panels) if roof_panels else None
         mast_tree = shapely.STRtree(roof_masts) if roof_masts else None
         roof_climate = veg.summary().get("climate")  # para variar forma y material de los techos sin dato (mapgen.roofs)
+        office_names = {r["feat"].osm_id: r["feat"].tags["name"] for r in records
+                        if r["feat"].osm_id in sites and r["feat"].tags.get("name")}
+        if office_names:
+            sheet, _ = streetlife.sign_atlas(list(office_names.values()), [(0.03, 0.045, 0.05)] * len(office_names))
+            office_sign = material("OfficeEntry", image=sheet, image_mime="image/png")
         for number, rec in enumerate(records):
             if rec.get("skip"):
                 continue
@@ -1536,6 +1544,19 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             route = rec.get("architecture") or architecture.classify(feat.tags, poly)
             routes = stats.setdefault("architecture", {})
             routes[route.kind] = routes.get(route.kind, 0) + 1
+            site = sites.get(feat.osm_id)
+            if site and feat.kind == "building" and not min_height:
+                sign = uv = None
+                if feat.osm_id in office_names:
+                    sign = trim(home, office_sign)
+                    uv = streetlife.sign_uv(list(office_names).index(feat.osm_id), len(office_names))
+                info = office_sites.build(site, feat, base, ref, hf.sample,
+                                          builder(home, material("VolumeConcrete")), builder(home, facade_material("office")),
+                                          trim(home, material("BuildingTrim", roughness=.85)), sign, uv)
+                stats.setdefault("office_sites", []).append(info)
+                rec.update(top=ref + max(height, site.sections[-1][1]), rise=0., ref=ref, volume="office_site")
+                stats["buildings"] += 1
+                continue
             volume = feat.tags.get("mapgen:volume")
             if volume:
                 spec = rules["buildings"]["volumes"].get(volume)
