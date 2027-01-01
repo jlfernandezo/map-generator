@@ -52,7 +52,8 @@ def test_offline_cache_with_independent_airport_and_prop_selectors(tmp_path):
     without_props = osm.QUERY.replace(osm.PROP_SELECTORS, "")
     versions = (osm.QUERY, without_props, osm.QUERY.replace(osm.AIR_SELECTORS, ""),
                 without_props.replace(osm.AIR_SELECTORS, ""), osm._legacy_query(osm.QUERY))
-    assert len(set(versions)) == 5
+    versions += tuple(key.replace("|greenhouse_horticulture|", "|") for key in versions[:-1])
+    assert len(set(versions)) == 9
     for index, query in enumerate(versions):
         fetcher = Fetcher(tmp_path / str(index), offline=True)
         key = query.format(s="0.000000", w="0.000000", n="0.000000", e="0.000000", lat="0.000000", lon="0.000000")

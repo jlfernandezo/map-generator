@@ -78,6 +78,7 @@ def _add_extend(sub) -> None:
 
 
 def _add_options(p) -> None:
+    p.add_argument("--agriculture", help="Parcelas agrícolas GeoJSON con procedencia y licencia (docs/agriculture)")
     p.add_argument("--resolution", type=float, default=0.3, help="Metros por píxel de la textura del suelo (0.3)")
     p.add_argument("--visual", choices=("low", "medium", "high", "ultra"), help="Detalle de vehículos, agua, puertos y mobiliario")
     p.add_argument("--ground", choices=("tiled", "catalog", "satellite"), default="tiled",
@@ -252,6 +253,7 @@ def options_from_args(args) -> Options:
         lon=args.lon,
         radius=args.radius,
         output=args.output,
+        agriculture=args.agriculture,
         resolution=args.resolution,
         ground=args.ground, visual=args.visual,
         textures_dir=args.textures,
