@@ -45,10 +45,24 @@ def test_exclude_shadow_over_door():
     assert applied == [(2., 1.)]
 
 
-def test_exposure_changes_preserve_chromaticity():
+def test_normalization_without_thumbnail_or_clipped_reflections():
+    from mapgen.casas_views import exposure
+    assert sample(rgb=(253, 253, 251)) is None
+    assert sample(x=11) is None
+    assert 1 < exposure(np.full((100, 200, 3), 65)) <= 2**(1/2.2)
+    assert exposure(np.full((100, 200, 3), 185)) < 1
+    assert exposure(np.full((100, 200, 3), (115, 163, 94))) == 1
     views = [sample(), sample(4), sample(-3, rgb=(60, 64, 67))]
-    match = consensus(views, 8, prior_luma=.42)
-    assert match["luma_source"] == "building_samples_fallback"
-    assert match["raw_srgb"] == [170, 154, 137]
-    assert abs(np.array(match["srgb"]) @ [.30, .59, .11] / 255 - .42) < .003
-    assert consensus(views[:2], 8, prior_luma=.42)["srgb"] == [170, 154, 137]
+    assert consensus(views, 8)["srgb"] == [170, 154, 137]
+    views += [sample(7), sample(-7, rgb=(84, 70, 64))]
+    assert consensus(views, 8)["status"] == "inconsistent_fallback"
+
+
+def test_bearing_and_elevation_hit_expected_patch():
+    front = Front(np.array([10., 0]), np.array([0., -1]), np.array([-1., 0]), 6, 10)
+    cam = Photo("test", "east", 0, 0, 0, 360, "")
+    image = np.zeros((512, 1024, 3), dtype="uint8")
+    image[205:277, 721:815] = (161, 143, 102)
+    assert rectify(front, 5, cam, image, shapely.STRtree([]))["rgb"].tolist() == [161, 143, 102]
+    cam.heading = 90
+    assert rectify(front, 5, cam, image, shapely.STRtree([])) is None

@@ -943,8 +943,6 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                 rec = records[index]
                 if id(rec["feat"]) in housing and opts.facade_details and opts.front_yards and opts.barriers:
                     rec["house_candidates"] = info.get("candidate_photo_ids", [])
-                    if info.get("colour") is not None:
-                        rec["house_luma"] = float((info["colour"] ** (1/2.2)) @ [.30, .59, .11])
                 else:
                     rec["photo"] = info
         except Exception as exc:  # las fotos son un extra: sin ellas el modelo sale igual
