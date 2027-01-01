@@ -2177,6 +2177,10 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             "PlatformRoofs": ("PlatformRoofs", dict(roughness=0.5, metallic=0.4, double_sided=True), True),
         }
         stats["bridges"], stats["rail_bridges"] = len(streets.spans), len(railway.spans) if opts.rails else 0
+        from .street_finish import paving as street_paving
+        for key in ("RoadsSetts", "RoadsSlabs"):
+            if key in streets.meshes and not streets.meshes[key].empty:
+                mat_args[key] = (key, street_paving(key == "RoadsSetts"), True)
         for name, mesh in streets.meshes.items():
             if not mesh.empty:
                 mat_name, spec, solid = mat_args[name]
