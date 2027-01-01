@@ -1,0 +1,46 @@
+"""Desde el checkout a evaluar: python /ruta/a/generate.py /tmp/despues"""
+import json
+import subprocess
+import sys
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from shapely.geometry import Polygon
+
+sys.path.insert(0, str(Path.cwd()))
+from mapgen.fetch import Fetcher
+from mapgen.geo import Projection
+from mapgen.osm import QUERY
+
+
+def generate(path, folder):
+    data = json.loads(path.read_text())
+    geom = data["elements"][0]["geometry"]
+    poly = Polygon([(p["lon"], p["lat"]) for p in geom])
+    lon, lat = poly.centroid.coords[0]
+    proj = Projection(lat, lon)
+    radius = 90
+    south, west = proj.to_geo(-radius, -radius)
+    north, east = proj.to_geo(radius, radius)
+    query = QUERY.format(s=f"{south:.6f}", w=f"{west:.6f}", n=f"{north:.6f}",
+                         e=f"{east:.6f}", lat=f"{lat:.6f}", lon=f"{lon:.6f}")
+    with TemporaryDirectory() as cache:
+        Fetcher(cache)._write_cache("overpass:" + query, path.read_bytes())
+        args = [sys.executable, "-m", "mapgen", "generate", str(lat), str(lon),
+                "-r", str(radius), "--offline", "--cache-dir", cache, "--flat",
+                "--no-download-textures", "--no-ml-buildings", "--no-photos",
+                "--no-roads", "--no-trees", "--no-furniture", "--no-clouds",
+                "--no-haze", "--no-collision", "--texture-size", "256", "--resolution", "2",
+                "-o", str(folder / (path.stem + ".glb")), "--quiet"]
+        if "rules" in data:
+            rules = Path(cache) / "rules.json"
+            rules.write_text(json.dumps(data["rules"]))
+            args.extend(["--rules", str(rules)])
+        subprocess.run(args, check=True)
+
+
+if __name__ == "__main__":
+    out = Path(sys.argv[1]).resolve()
+    out.mkdir(exist_ok=True, parents=True)
+    for path in sorted(Path(__file__).parent.glob("*.json")):
+        generate(path, out)

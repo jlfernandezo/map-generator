@@ -1,0 +1,91 @@
+{
+  "elements": [
+    {
+      "type": "way",
+      "id": 173295662,
+      "version": 9,
+      "tags": {
+        "amenity": "library",
+        "building": "yes",
+        "name": "Biblioteca de Santiago"
+      },
+      "geometry": [
+        {
+          "lat": -33.444765,
+          "lon": -70.679419
+        },
+        {
+          "lat": -33.4449511,
+          "lon": -70.6794032
+        },
+        {
+          "lat": -33.4449624,
+          "lon": -70.6793653
+        },
+        {
+          "lat": -33.4448942,
+          "lon": -70.678519
+        },
+        {
+          "lat": -33.4447071,
+          "lon": -70.6785414
+        },
+        {
+          "lat": -33.4441729,
+          "lon": -70.6785827
+        },
+        {
+          "lat": -33.4441879,
+          "lon": -70.6788099
+        },
+        {
+          "lat": -33.4447241,
+          "lon": -70.6787484
+        },
+        {
+          "lat": -33.444765,
+          "lon": -70.679419
+        }
+      ]
+    },
+    {
+      "type": "way",
+      "id": 1197590040,
+      "version": 3,
+      "tags": {
+        "highway": "tertiary"
+      },
+      "geometry": [
+        {
+          "lat": -33.4448856,
+          "lon": -70.6772906
+        },
+        {
+          "lat": -33.4449563,
+          "lon": -70.6783816
+        },
+        {
+          "lat": -33.4450197,
+          "lon": -70.6793253
+        },
+        {
+          "lat": -33.4450308,
+          "lon": -70.67949
+        }
+      ]
+    }
+  ],
+  "rules": {
+    "tags": {
+      "way/173295662": {
+        "building:material": "concrete",
+        "mapgen:front_azimuth": "265",
+        "mapgen:front_width": "60",
+        "mapgen:front_bays": "12",
+        "mapgen:entry_bay": "6",
+        "mapgen:pilasters": "yes",
+        "building:colour": "#dcb891"
+      }
+    }
+  }
+}

@@ -116,14 +116,14 @@ def _complete(raw: bytes) -> bool:
 
 def _query(fetcher: Fetcher, south: float, west: float, north: float, east: float, lat: float, lon: float, rounds: int) -> dict:
     query = QUERY.format(s=f"{south:.6f}", w=f"{west:.6f}", n=f"{north:.6f}", e=f"{east:.6f}", lat=f"{lat:.6f}", lon=f"{lon:.6f}")
-    if getattr(fetcher, "offline", False):
-        cached = fetcher._read_cache("overpass:" + query, _complete)
-        if cached:
-            fetcher._count("from_cache")
-            return json.loads(cached)
+    try:
+        return json.loads(fetcher.post_form(OVERPASS_URLS, {"data": query}, cache_key="overpass:" + query, rounds=rounds, check=_complete))
+    except FetchError:
+        if not getattr(fetcher, "offline", False):
+            raise
         # Las escenas guardadas antes de incluir accesos siguen disponibles sin conexión.
         query = query.replace('  node["entrance"="main"];\n', "")
-    return json.loads(fetcher.post_form(OVERPASS_URLS, {"data": query}, cache_key="overpass:" + query, rounds=rounds, check=_complete))
+        return json.loads(fetcher.post_form(OVERPASS_URLS, {"data": query}, cache_key="overpass:" + query, rounds=rounds, check=_complete))
 
 
 STREET_ITEMS_QUERY = """[out:json][timeout:40][bbox:{s},{w},{n},{e}];

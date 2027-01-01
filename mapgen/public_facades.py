@@ -10,12 +10,12 @@ from shapely.geometry.polygon import orient
 from . import iconic, layers
 
 USES = {"school", "library", "townhall"}
-MAX_BAYS = 180
+MAX_BAYS = 320
 
 
 def use(tags):
     building, amenity = tags.get("building"), tags.get("amenity")
-    if tags.get("building:part") not in (None, "no") or tags.get("shop") or tags.get("religion"):
+    if tags.get("building:part") not in (None, "no") or tags.get("shop"):
         return None
     if building in USES and amenity in (None, building):
         return building
@@ -126,6 +126,11 @@ def build(kind, poly, ref, top, levels, blind, tree, street, style, climate, lat
         pitch = length / n
         # Aleros de sombra hacia el ecuador. Profundidad estimada, sin tocar el patio.
         shade = warm and not inner and not masonry and normal[1] * latitude < 0
+        if framed and tags.get("mapgen:cornice") == "yes":
+            for height in (top, top - step) if levels > 1 else (top,):
+                layers.add_oriented_box(p.trim, a + axis * length / 2 + normal * 0.16, axis,
+                                        length / 2, 0.16, height - 0.18, height, trim, bottom=True)
+                p.count("public_cornices")
         if framed and tags.get("mapgen:pilasters") == "yes":
             for j in range(1, n):
                 mid = a + axis * (pitch * j) + normal * 0.12
@@ -134,8 +139,14 @@ def build(kind, poly, ref, top, levels, blind, tree, street, style, climate, lat
                 p.count("public_pilasters")
         for floor in range(levels):
             z = ref + floor * step
-            low = z + step * (0.15 if kind == "library" and not floor else 0.26)
+            low = z + step * (0.15 if kind == "library" and not floor and not framed else 0.26)
             high = z + step * 0.82
+            if framed and floor == levels - 1 and levels > 1:
+                upper = tags.get("mapgen:upper_windows")
+                if upper == "tall":
+                    low, high = z + step * 0.1, z + step * 0.89
+                elif upper == "short":
+                    low, high = z + step * 0.37, z + step * 0.76
             for j in range(n):
                 x = pitch * (j + 0.5)
                 mid = a + axis * x
@@ -145,15 +156,15 @@ def build(kind, poly, ref, top, levels, blind, tree, street, style, climate, lat
                 _panel(p.glass, mid, axis, normal, width, low, high, [0.063, 0.14, 0.2], 0.05)
                 for k in ((-0.25, 0, 0.25) if width > 3 else (0,)):
                     _panel(p.trim, mid + axis * k * width, axis, normal, 0.07, low, high, trim, 0.075)
-                depth = 0.46 if shade and free(*(mid + normal * 0.5)) else 0.13
-                ledge = high if depth > 0.2 else low - 0.12
-                layers.add_oriented_box(p.trim, mid + normal * depth / 2, axis,
-                                        width / 2 + 0.12, depth / 2, ledge, ledge + 0.12, trim, bottom=True)
+                if shade and not framed and free(*(mid + normal * 0.5)):
+                    layers.add_oriented_box(p.trim, mid + normal * 0.23, axis,
+                                            width / 2 + 0.12, 0.23, high, high + 0.12, trim, bottom=True)
+                    p.count("public_sunshades")
+                else:
+                    _panel(p.trim, mid, axis, normal, width + 0.18, low - 0.12, low, trim, 0.09)
                 p.count("classroom_bays" if kind == "school" else kind + "_bays")
                 if inner:
                     p.count("public_courtyard_bays")
-                if depth > 0.2:
-                    p.count("public_sunshades")
         if door and i == door[0]:
             mid = a + axis * door[1]
             high = ref + min(3, step * 0.88)
