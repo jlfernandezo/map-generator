@@ -3432,6 +3432,8 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
     tree_points = []
     tree_evidence = []
     tree_conflicts = []
+    tree_passages = []
+    road_graph = None
     habitat = veg
     planted_mix = veg.planted_mix()
     trunk_xy = np.zeros((0, 2))  # dónde quedó cada árbol: al pie crece pasto que la cortadora no alcanza
@@ -3564,19 +3566,35 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             door = report.get("estimated", {}).get("door_xy") or report.get("osm", {}).get("door_xy")
             if door:
                 passages.append(Point(*door))
-        if streets:
-            passages.extend(LineString([(x, -z) for x, _, z in line["points"]]) for line in streets.lines
-                            if line["kind"] == "path" and not line["bridge"] and len(line["points"]) >= 2)
-        passage_index = shapely.STRtree(passages) if passages else None
+        from . import tree_passages as passage_plan
+
+        def passage_graph():
+            nonlocal road_graph
+            if road_graph is None:
+                road_graph = roadgraph.build(osm, proj, bounds, tunnel_portals.Field(hf, portal_plan) if portal_plan is not None else hf,
+                                             rules, country, urban, streets, clip=piece.clip if piece else None)
+            return road_graph
+
+        def trunk_radius(entry):
+            # Circumscribe the square gameplay collider regardless of final yaw.
+            seed = entry[5]
+            family, tags = regional_trees.resolve(entry[2], _hash(entry[4] if entry[4] is not None else seed, 7), opts.lat, planted_mix)
+            lo, hi = habitat.heights(family)
+            if family == "broadleaf" and trees.genus_of(tags) == "samanea":
+                lo, hi = 12., 24.
+            if family == "palm" and trees.genus_of(tags) == "jubaea":
+                lo, hi = 10., 17.
+            height = trees.size(family, tags, lo, hi, entry[4], seed)[0]
+            return max(.20, .025 * min(45., height) * 2**.5)
+
+        routes = [line for line in streets.lines if line["kind"] == "path" and not line["bridge"] and len(line["points"]) >= 2] if streets else []
         clearance = unary_union([blocked.buffer(0.3), *hidden_surfaces, *(line.buffer(3.60) for line in axes)])
         parcels = unary_union([f.geom for f in (*features, *fields) if f.tags.get("landuse") in
                                ("orchard", "vineyard", "farmland", "greenhouse_horticulture")])
-        if passage_index is not None and planted:
-            hits = passage_index.query(shapely.points([p[:2] for p in planted]), predicate="dwithin", distance=0.72)[0]
-            if len(hits):
-                exclude = set(hits)
-                stats["tree_sites_in_passages"] = len(exclude)
-                planted = [p for i, p in enumerate(planted) if i not in exclude]
+        planted, passage_index, dropped = passage_plan.reserve(
+            planted, passages, routes, clearance, nodes, passage_graph, trunk_radius, tree_passages)
+        if dropped:
+            stats["tree_sites_in_passages"] = dropped
         planted = regional_trees.clear_sites(planted, clearance, parcels, opts.max_trees)
         if garden_trees:
             stats["house_trees_estimated"] = sum(p[3] == "garden" for p in planted)
@@ -3588,7 +3606,12 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             chosen = []
             stakes = []  # tutores de los árboles recién plantados
             states: dict[str, int] = {}
-            for index, (entry, pz) in enumerate(zip(planted, z)):
+            # Las observaciones recuperadas no deben cambiar las semillas del resto del arbolado.
+            recovered = {tuple(p["position"]) for p in tree_passages if p["reason"] == "lateral_route"}
+            index = -1
+            for entry, pz in zip(planted, z):
+                if (entry[0], -entry[1]) not in recovered:
+                    index += 1
                 px, py, tags, origin, key = entry[:5]
                 seed = entry[5] if len(entry) > 5 and entry[5] else index
                 # Lo plantado a mano (calles, parques, árboles sueltos) nunca es matorral; el monte sí puede serlo.
@@ -4020,8 +4043,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
         furniture["signs"] = [_godot(px, py, pz) + [round(float(row[2]), 3), row[3], row[4]] for (px, py), pz, row in zip(xy, z, streets.signs)]
         stats["signs"] = len(streets.signs)
 
-    road_graph = None
-    if opts.traffic and streets is not None:
+    if opts.traffic and streets is not None and road_graph is None:
         road_graph = roadgraph.build(osm, proj, bounds, tunnel_portals.Field(hf, portal_plan) if portal_plan is not None else hf, rules, country, urban, streets,
                                      clip=piece.clip if piece else None)  # fmt: skip
 
@@ -4064,7 +4086,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
         car_kind = [fleet.parked((int(x * 7.0) * 100_003 + int(y * 7.0), 67)) for x, y, _ in kept]
         stop_boxes = [vehicle_boxes.box(float(r[0]), float(r[1]), float(r[2]), 4.2, 1.6, "shelter") for r in (streets.props.get("bus_shelters", []) if streets else [])]
         alone, overlapped = curbside.untangle(kept, [vehicles.SIZES[k[0]] for k in car_kind], stop_boxes)
-        if road_graph is not None:
+        if opts.traffic and road_graph is not None:
             blocked = traffic.obstructed_stalls(road_graph, kept, car_kind)
             overlapped += sum(i in blocked for i in alone)
             alone = [i for i in alone if i not in blocked]
@@ -4091,7 +4113,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                             for (x, y, yaw), k, h in zip(kept, car_kind, z)]  # fmt: skip
 
     # ---- tránsito: vehículos en las pistas, sacados del grafo de calles (el mismo que va en «_grafo.json»)
-    if road_graph is not None:
+    if opts.traffic and road_graph is not None:
         way_tags = {int(el["id"]): el["tags"] for el in osm.get("elements", []) if el.get("type") == "way" and "highway" in (el.get("tags") or {})}
         # Obstáculos de la revisión final con cajas orientadas: autos estacionados de verdad, paraderos y tableros
         # de puentes y viaductos (los de calle y los ferroviarios) bajo los que no cabe un vehículo.
@@ -5023,6 +5045,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
         "trees": tree_points,
         "tree_evidence": tree_evidence,
         "tree_conflicts": tree_conflicts,
+        "tree_passages": tree_passages,
         "furniture": furniture,
         "traffic_signals": signal_rows,
         # Todas las luces de farol, estén o no dentro del modelo: sirven para crearlas en Godot solo cerca del jugador.
