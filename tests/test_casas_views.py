@@ -66,3 +66,21 @@ def test_bearing_and_elevation_hit_expected_patch():
     assert rectify(front, 5, cam, image, shapely.STRtree([]))["rgb"].tolist() == [161, 143, 102]
     cam.heading = 90
     assert rectify(front, 5, cam, image, shapely.STRtree([])) is None
+
+
+def test_residential_update_requires_independent_support_and_retains_layout():
+    from mapgen.casas_views import choose
+    prior = consensus([sample(), sample(3)], 8, prior=True)
+    prior["dark_spans_m"] = [[1., 1.2]]
+    views = [dict(sample(x, rgb=(102, 96, 90)), sequence="run") for x in (-4, 0, 4)]
+    for candidate in ([], views, [views[0], dict(views[1], sequence="other")]):
+        kept = choose(prior, consensus(candidate, 8))
+        assert kept["decision"] == "prior_retained"
+        assert kept["srgb"] == prior["srgb"]
+        assert kept["layout_spans_m"] == prior["dark_spans_m"]
+    views[0]["sequence"] = "other"
+    updated = choose(prior, consensus(views, 8))
+    assert updated["decision"] == "updated"
+    assert updated["srgb"] == [102, 96, 90]
+    assert updated["layout_spans_m"] == prior["dark_spans_m"]
+    assert choose(consensus([], 8), consensus([], 8))["decision"] == "fallback"

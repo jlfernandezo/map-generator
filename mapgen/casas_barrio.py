@@ -261,11 +261,13 @@ def build(records, features, lots, tile_of, carriage, area, reference=lambda x, 
         if height < 2.48 or height > 10:
             continue
         selected.append((r, front, height, lot))
-    views = casas_views.collect([(f, h) for _, f, h, _ in selected], obstacles, cameras, fetcher)
+    priors = {}
+    views = casas_views.collect([(f, h) for _, f, h, _ in selected], obstacles, cameras, fetcher, priors=priors)
     for i, (r, front, height, lot) in enumerate(selected):
         poly, feat = r["poly"], r["feat"]
         uid = feat.osm_id
-        match = casas_views.consensus(views[i], float(front.width))
+        prior = casas_views.consensus(priors.get(i, []), float(front.width), prior=True, prior_luma=r.get("house_luma"))
+        match = casas_views.choose(prior, casas_views.consensus(views[i], float(front.width)))
         levels = round(layers.parse_length(feat.tags.get("building:levels")) or height / 2.85)
         levels = max(1, min(3, levels, int(height / 2.45)))
         mesh = meshes.setdefault(tile_of(*front.centre), StreetMesh())
@@ -302,12 +304,12 @@ def build(records, features, lots, tile_of, carriage, area, reference=lambda x, 
         brick = material == "brick"
         tint = r["house_finish"]
         if "srgb" in match:
-            stats["house_multi_view"] += 1
+            stats["house_multi_view" if match["decision"] == "updated" else "house_prior_retained"] += 1
             if r.get("colour_source") != "osm" and not brick:
                 tint = (np.array(match["srgb"]) / 255.) ** 2.2
-                r["house_report"]["facade_colour_source"] = "multi_view_estimate"
+                r["house_report"]["facade_colour_source"] = match["status"]
         match["applied_spans_m"] = face.facade(height, levels, door, uid, np.array(tint), brick, garage,
-                                               match.get("dark_spans_m", ()))
+                                               match["layout_spans_m"])
         stats["house_fronts_estimated"] += 1
         # Los porches y balcones siempre quedan antes del borde de calzada.
         clearance = lot.setback if lot else 0

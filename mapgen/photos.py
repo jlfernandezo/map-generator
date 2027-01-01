@@ -41,6 +41,7 @@ class Photo:
     page_url: str = ""
     license: str = ""
     panorama_url: str = ""
+    collection: str = ""
 
 
 def search_panoramax(fetcher: Fetcher, proj: Projection, south, west, north, east, limit: int = 1000) -> list[Photo]:
@@ -56,7 +57,7 @@ def search_panoramax(fetcher: Fetcher, proj: Projection, south, west, north, eas
         fov = (props.get("pers:interior_orientation") or {}).get("field_of_view") or 70
         x, y = proj.to_local(coords[1], coords[0])
         page = next((link["href"] for link in feat.get("links", []) if link.get("rel") == "self"), "")
-        photos.append(Photo("panoramax", str(feat.get("id")), float(x), float(y), float(heading), float(fov), asset["href"], page, "CC-BY-SA-4.0", (assets.get("sd") or {}).get("href", "")))
+        photos.append(Photo("panoramax", str(feat.get("id")), float(x), float(y), float(heading), float(fov), asset["href"], page, "CC-BY-SA-4.0", (assets.get("sd") or {}).get("href", ""), feat.get("collection") or ""))
     return photos
 
 
