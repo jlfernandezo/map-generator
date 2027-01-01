@@ -1,0 +1,113 @@
+{
+  "tags": {
+    "way/25107317": {
+      "mapgen:facade": "wide",
+      "mapgen:balconies": "continuous",
+      "mapgen:gallery_faces": "95,275",
+      "mapgen:gallery_depth": "0.55",
+      "mapgen:bay_width": "3.0",
+      "building:colour": "#d9d5c9",
+      "roof:shape": "flat",
+      "mapgen:balustrade": "open",
+      "mapgen:arcade": "2.3",
+      "mapgen:penthouse": "4.2"
+    },
+    "way/5051212": {
+      "building:use": "apartments",
+      "building:levels": "18",
+      "roof:shape": "flat",
+      "mapgen:facade": "loggias",
+      "mapgen:gallery_faces": "90,180,270",
+      "mapgen:blind_faces": "0",
+      "mapgen:bay_width": "3.66",
+      "mapgen:gallery_depth": "1.6",
+      "mapgen:partition_colours": "#b64531,#dfaf45,#225070,#477a58",
+      "building:colour": "#b7b2ae",
+      "mapgen:pilotis": "5.5",
+      "mapgen:pier_spacing": "8.38",
+      "mapgen:balustrade": "panel",
+      "mapgen:roof_stacks": "2",
+      "mapgen:observed_face": "90",
+      "mapgen:panel_grid": "G.....R............R..R.....Y/Y...YY.GG...................Y/....Y.......................Y/............................Y/............GRR........R....G/............................G/............................./........G..................../.............RR............../...B...Y...........RR.RG..Y.Y/............................./............B.RRR............/.Y...B............YG........./..................Y........../............................B/..............B...........Y../.............................",
+      "mapgen:panel_span": "0.1,1,0",
+      "mapgen:reference": "https://archeyes.com/es/la-unite-dhabitation-de-marsella-de-le-corbusier-redefiniendo-la-vida-urbana/",
+      "mapgen:vertical_core": "90,0.42,12,14",
+      "mapgen:service_band": "90,6,0.48,1"
+    },
+    "way/8080757": {
+      "building:levels": "17",
+      "mapgen:facade": "loggias",
+      "mapgen:gallery_faces": "90,270",
+      "mapgen:bay_width": "4.1",
+      "mapgen:gallery_depth": "1.25",
+      "mapgen:partition_colours": "#ca4030,#e1b840,#368267,#285da0",
+      "building:colour": "#e2ded9",
+      "mapgen:pilotis": "5.5",
+      "mapgen:pier_spacing": "8.2",
+      "mapgen:balustrade": "panel",
+      "mapgen:observed_face": "270",
+      "mapgen:panel_grid": "R.....B.BBBB....../.RB....RBB.R..BBBY/BG....BBBBBBRB.BBB/.......BB.BBBBBB.B/Y.................",
+      "mapgen:panel_span": "0.23,0.78,0",
+      "mapgen:reference": "https://divisare.com/projects/336972-le-corbusier-federico-covre-corbusierhaus",
+      "mapgen:blind_faces": "0,180",
+      "mapgen:vertical_core": "90,0.64,10,5",
+      "mapgen:glazed_hall": "270,.49,16"
+    },
+    "way/25107300": {
+      "mapgen:facade": "wide",
+      "mapgen:balconies": "continuous",
+      "mapgen:gallery_faces": "95,275",
+      "mapgen:gallery_depth": "0.55",
+      "mapgen:bay_width": "3.0",
+      "building:colour": "#949598",
+      "roof:shape": "flat",
+      "mapgen:balustrade": "open",
+      "mapgen:observed_face": "95",
+      "mapgen:panel_grid": "........../........../........../........../........../........../..........",
+      "mapgen:panel_span": "0,1,11",
+      "mapgen:reference": "https://commons.wikimedia.org/wiki/File:Torres_de_Tajamar_-_Torres_C_y_D.jpg",
+      "mapgen:arcade": "2.3",
+      "mapgen:penthouse": "4.2"
+    },
+    "way/25107309": {
+      "mapgen:facade": "wide",
+      "mapgen:balconies": "continuous",
+      "mapgen:gallery_faces": "5,185",
+      "mapgen:gallery_depth": "0.55",
+      "mapgen:bay_width": "3.0",
+      "building:colour": "#d9d5c9",
+      "roof:shape": "flat",
+      "mapgen:balustrade": "open",
+      "mapgen:arcade": "2.3",
+      "mapgen:penthouse": "4.2",
+      "mapgen:terrace": "185,4,9"
+    },
+    "way/25107311": {
+      "mapgen:facade": "wide",
+      "mapgen:balconies": "continuous",
+      "mapgen:gallery_faces": "5,185",
+      "mapgen:gallery_depth": "0.55",
+      "mapgen:bay_width": "3.0",
+      "building:colour": "#d9d5c9",
+      "roof:shape": "flat",
+      "mapgen:balustrade": "open",
+      "mapgen:arcade": "2.3",
+      "mapgen:penthouse": "4.2"
+    },
+    "way/154572440": {
+      "building": "yes",
+      "building:use": "apartments",
+      "building:levels": "1",
+      "roof:shape": "flat",
+      "height": "3.9",
+      "mapgen:residential_annex": "lobby",
+      "building:colour": "#b7b2ae"
+    },
+    "way/359360781": {
+      "height": "4.25",
+      "mapgen:residential_annex": "portico",
+      "roof:shape": "flat",
+      "building:colour": "#b7b2ae"
+    }
+  }
+}

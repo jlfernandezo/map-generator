@@ -122,6 +122,8 @@ def _add_options(p) -> None:
     p.add_argument("--pedestrians", action="store_true",
                    help="Peatones en veredas, cruces, paraderos, plazas y andenes; más donde hay comercio y estaciones")
     p.add_argument("--no-power-lines", action="store_true", help="Sin postes, torres ni cables de las líneas eléctricas")
+    p.add_argument("--fuel-mode", choices=("evidence", "illustrative"), default="evidence",
+                   help="Bencineras con equipos observados (evidence) o con distribución de respaldo (illustrative)")
     p.add_argument("--no-facade-details", action="store_true",
                    help="Fachadas como antes: planas, sin relieve, planta baja propia, cornisas ni balcones")
     p.add_argument("--no-roof-details", action="store_true",
@@ -272,6 +274,7 @@ def options_from_args(args) -> Options:
         light_temperature=min(8000.0, max(1800.0, args.light_temperature)),
         roof_details=not args.no_roof_details,
         facade_details=not args.no_facade_details,
+        fuel_mode=args.fuel_mode,
         urban_details=not args.no_urban_details,
         parked_cars=args.parked_cars,
         traffic=args.traffic,

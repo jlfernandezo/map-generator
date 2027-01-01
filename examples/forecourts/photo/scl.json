@@ -1,0 +1,12 @@
+{
+  "tags": {
+    "way/447523621": {
+      "mapgen:photo_pillars": "-33.43434470,-70.65996605;-33.43442513,-70.65982889",
+      "mapgen:pillar_colour": "#d6dbde",
+      "mapgen:strip": "15,#13569e;12,#15232f;9,#9db8d9",
+      "mapgen:strip_axis": "127.97",
+      "mapgen:strip_ratio": "0.166",
+      "mapgen:totem": "green_island"
+    }
+  }
+}

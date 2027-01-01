@@ -1,0 +1,90 @@
+{
+  "elements": [
+    {
+      "type": "way",
+      "id": 41981763,
+      "version": 7,
+      "tags": {
+        "amenity": "townhall",
+        "building": "yes",
+        "building:levels": "2",
+        "building:material": "stone",
+        "name": "St Georges Town Hall"
+      },
+      "geometry": [
+        {
+          "lat": 51.5110194,
+          "lon": -0.0586199
+        },
+        {
+          "lat": 51.5110235,
+          "lon": -0.0584923
+        },
+        {
+          "lat": 51.5110303,
+          "lon": -0.0582792
+        },
+        {
+          "lat": 51.5110316,
+          "lon": -0.0582373
+        },
+        {
+          "lat": 51.5108352,
+          "lon": -0.0582211
+        },
+        {
+          "lat": 51.5108281,
+          "lon": -0.0584428
+        },
+        {
+          "lat": 51.5108574,
+          "lon": -0.0584453
+        },
+        {
+          "lat": 51.5108523,
+          "lon": -0.0586061
+        },
+        {
+          "lat": 51.5109376,
+          "lon": -0.0586132
+        },
+        {
+          "lat": 51.5110194,
+          "lon": -0.0586199
+        }
+      ]
+    },
+    {
+      "type": "way",
+      "id": 10370859,
+      "version": 29,
+      "tags": {
+        "highway": "secondary"
+      },
+      "geometry": [
+        {
+          "lat": 51.5111076,
+          "lon": -0.0578507
+        },
+        {
+          "lat": 51.5110881,
+          "lon": -0.0585719
+        }
+      ]
+    }
+  ],
+  "rules": {
+    "tags": {
+      "way/41981763": {
+        "mapgen:front_azimuth": "357",
+        "mapgen:front_width": "26.5",
+        "mapgen:front_bays": "8",
+        "mapgen:entry_bay": "1",
+        "mapgen:pilasters": "yes",
+        "building:colour": "#ded3be",
+        "mapgen:cornice": "yes",
+        "mapgen:upper_windows": "tall"
+      }
+    }
+  }
+}

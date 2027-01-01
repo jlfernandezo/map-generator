@@ -1,0 +1,529 @@
+{
+  "features": [
+    {
+      "id": "7097a260-309b-4477-8eb5-7bc029665256",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          3.067347644,
+          50.635507278
+        ]
+      },
+      "properties": {
+        "view:azimuth": 242,
+        "quality:horizontal_accuracy": 2.0,
+        "license": "etalab-2.0",
+        "datetime": "2026-09-23T11:28:42.785000+00:00",
+        "geovisio:producer": "métropole européenne de lille",
+        "pers:interior_orientation": {
+          "field_of_view": 360
+        }
+      },
+      "assets": {
+        "sd": {
+          "href": "https://panoramax-storage-public-fast.s3.gra.perf.cloud.ovh.net/derivates/70/97/a2/60/309b-4477-8eb5-7bc029665256/sd.jpg"
+        }
+      }
+    },
+    {
+      "id": "21da1f8e-9a91-4d94-a350-8317968fe338",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          3.067316631,
+          50.635495787
+        ]
+      },
+      "properties": {
+        "view:azimuth": 242,
+        "quality:horizontal_accuracy": 2.0,
+        "license": "etalab-2.0",
+        "datetime": "2026-09-23T11:28:43.225000+00:00",
+        "geovisio:producer": "métropole européenne de lille",
+        "pers:interior_orientation": {
+          "field_of_view": 360
+        }
+      },
+      "assets": {
+        "sd": {
+          "href": "https://panoramax-storage-public-fast.s3.gra.perf.cloud.ovh.net/derivates/21/da/1f/8e/9a91-4d94-a350-8317968fe338/sd.jpg"
+        }
+      }
+    },
+    {
+      "id": "a57eabb6-7cb7-4cb1-a559-0baafe7f1d95",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          3.067286483,
+          50.63548465
+        ]
+      },
+      "properties": {
+        "view:azimuth": 242,
+        "quality:horizontal_accuracy": 2.0,
+        "license": "etalab-2.0",
+        "datetime": "2026-09-23T11:28:43.665000+00:00",
+        "geovisio:producer": "métropole européenne de lille",
+        "pers:interior_orientation": {
+          "field_of_view": 360
+        }
+      },
+      "assets": {
+        "sd": {
+          "href": "https://panoramax-storage-public-fast.s3.gra.perf.cloud.ovh.net/derivates/a5/7e/ab/b6/7cb7-4cb1-a559-0baafe7f1d95/sd.jpg"
+        }
+      }
+    },
+    {
+      "id": "a1750ccc-6d22-480c-b183-268556e35a63",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          3.067256481,
+          50.635473672
+        ]
+      },
+      "properties": {
+        "view:azimuth": 242,
+        "quality:horizontal_accuracy": 2.0,
+        "license": "etalab-2.0",
+        "datetime": "2026-09-23T11:28:44.125000+00:00",
+        "geovisio:producer": "métropole européenne de lille",
+        "pers:interior_orientation": {
+          "field_of_view": 360
+        }
+      },
+      "assets": {
+        "sd": {
+          "href": "https://panoramax-storage-public-fast.s3.gra.perf.cloud.ovh.net/derivates/a1/75/0c/cc/6d22-480c-b183-268556e35a63/sd.jpg"
+        }
+      }
+    },
+    {
+      "id": "eac9ea4b-520c-4721-a4e7-cbc9b4cad352",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          3.067502651,
+          50.635564113
+        ]
+      },
+      "properties": {
+        "view:azimuth": 242,
+        "quality:horizontal_accuracy": 2.0,
+        "license": "etalab-2.0",
+        "datetime": "2026-09-23T11:28:40.645000+00:00",
+        "geovisio:producer": "métropole européenne de lille",
+        "pers:interior_orientation": {
+          "field_of_view": 360
+        }
+      },
+      "assets": {
+        "sd": {
+          "href": "https://panoramax-storage-public-fast.s3.gra.perf.cloud.ovh.net/derivates/ea/c9/ea/4b/520c-4721-a4e7-cbc9b4cad352/sd.jpg"
+        }
+      }
+    },
+    {
+      "id": "669f8c10-5a70-4d72-86dd-6ad0bca23634",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          3.067227196,
+          50.635463026
+        ]
+      },
+      "properties": {
+        "view:azimuth": 242,
+        "quality:horizontal_accuracy": 2.0,
+        "license": "etalab-2.0",
+        "datetime": "2026-09-23T11:28:44.625000+00:00",
+        "geovisio:producer": "métropole européenne de lille",
+        "pers:interior_orientation": {
+          "field_of_view": 360
+        }
+      },
+      "assets": {
+        "sd": {
+          "href": "https://panoramax-storage-public-fast.s3.gra.perf.cloud.ovh.net/derivates/66/9f/8c/10/5a70-4d72-86dd-6ad0bca23634/sd.jpg"
+        }
+      }
+    },
+    {
+      "id": "e6f9a948-72d0-4715-aaba-c11031e6a3a0",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          3.067533846,
+          50.635575288
+        ]
+      },
+      "properties": {
+        "view:azimuth": 242,
+        "quality:horizontal_accuracy": 2.0,
+        "license": "etalab-2.0",
+        "datetime": "2026-09-23T11:28:40.225000+00:00",
+        "geovisio:producer": "métropole européenne de lille",
+        "pers:interior_orientation": {
+          "field_of_view": 360
+        }
+      },
+      "assets": {
+        "sd": {
+          "href": "https://panoramax-storage-public-fast.s3.gra.perf.cloud.ovh.net/derivates/e6/f9/a9/48/72d0-4715-aaba-c11031e6a3a0/sd.jpg"
+        }
+      }
+    },
+    {
+      "id": "58f9e7b8-8be2-48c0-af67-16985253b095",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          3.067564714,
+          50.635586295
+        ]
+      },
+      "properties": {
+        "view:azimuth": 243,
+        "quality:horizontal_accuracy": 2.0,
+        "license": "etalab-2.0",
+        "datetime": "2026-09-23T11:28:39.815000+00:00",
+        "geovisio:producer": "métropole européenne de lille",
+        "pers:interior_orientation": {
+          "field_of_view": 360
+        }
+      },
+      "assets": {
+        "sd": {
+          "href": "https://panoramax-storage-public-fast.s3.gra.perf.cloud.ovh.net/derivates/58/f9/e7/b8/8be2-48c0-af67-16985253b095/sd.jpg"
+        }
+      }
+    },
+    {
+      "id": "c8fe648b-2ac7-4119-abd2-360a1aba7aa2",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          3.06759608,
+          50.63559746
+        ]
+      },
+      "properties": {
+        "view:azimuth": 242,
+        "quality:horizontal_accuracy": 2.0,
+        "license": "etalab-2.0",
+        "datetime": "2026-09-23T11:28:39.405000+00:00",
+        "geovisio:producer": "métropole européenne de lille",
+        "pers:interior_orientation": {
+          "field_of_view": 360
+        }
+      },
+      "assets": {
+        "sd": {
+          "href": "https://panoramax-storage-public-fast.s3.gra.perf.cloud.ovh.net/derivates/c8/fe/64/8b/2ac7-4119-abd2-360a1aba7aa2/sd.jpg"
+        }
+      }
+    },
+    {
+      "id": "090980f6-acb5-48f6-b931-135e833b432f",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          3.067815884,
+          50.635675187
+        ]
+      },
+      "properties": {
+        "view:azimuth": 243,
+        "quality:horizontal_accuracy": 2.0,
+        "license": "etalab-2.0",
+        "datetime": "2026-09-23T11:28:36.586000+00:00",
+        "geovisio:producer": "métropole européenne de lille",
+        "pers:interior_orientation": {
+          "field_of_view": 360
+        }
+      },
+      "assets": {
+        "sd": {
+          "href": "https://panoramax-storage-public-fast.s3.gra.perf.cloud.ovh.net/derivates/09/09/80/f6/acb5-48f6-b931-135e833b432f/sd.jpg"
+        }
+      }
+    },
+    {
+      "id": "90a4c518-7fe4-4cea-9d0d-a389e54e9553",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          3.067847543,
+          50.635686096
+        ]
+      },
+      "properties": {
+        "view:azimuth": 243,
+        "quality:horizontal_accuracy": 2.0,
+        "license": "etalab-2.0",
+        "datetime": "2026-09-23T11:28:36.166000+00:00",
+        "geovisio:producer": "métropole européenne de lille",
+        "pers:interior_orientation": {
+          "field_of_view": 360
+        }
+      },
+      "assets": {
+        "sd": {
+          "href": "https://panoramax-storage-public-fast.s3.gra.perf.cloud.ovh.net/derivates/90/a4/c5/18/7fe4-4cea-9d0d-a389e54e9553/sd.jpg"
+        }
+      }
+    },
+    {
+      "id": "c4e1be28-b52e-4ecf-b41a-7c73ae85e3fe",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          3.067879315,
+          50.635697021
+        ]
+      },
+      "properties": {
+        "view:azimuth": 243,
+        "quality:horizontal_accuracy": 2.0,
+        "license": "etalab-2.0",
+        "datetime": "2026-09-23T11:28:35.736000+00:00",
+        "geovisio:producer": "métropole européenne de lille",
+        "pers:interior_orientation": {
+          "field_of_view": 360
+        }
+      },
+      "assets": {
+        "sd": {
+          "href": "https://panoramax-storage-public-fast.s3.gra.perf.cloud.ovh.net/derivates/c4/e1/be/28/b52e-4ecf-b41a-7c73ae85e3fe/sd.jpg"
+        }
+      }
+    },
+    {
+      "id": "b3842211-02ab-4f88-8d4a-d5759431a6b6",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          3.067911651,
+          50.635708172
+        ]
+      },
+      "properties": {
+        "view:azimuth": 243,
+        "quality:horizontal_accuracy": 2.0,
+        "license": "etalab-2.0",
+        "datetime": "2026-09-23T11:28:35.285000+00:00",
+        "geovisio:producer": "métropole européenne de lille",
+        "pers:interior_orientation": {
+          "field_of_view": 360
+        }
+      },
+      "assets": {
+        "sd": {
+          "href": "https://panoramax-storage-public-fast.s3.gra.perf.cloud.ovh.net/derivates/b3/84/22/11/02ab-4f88-8d4a-d5759431a6b6/sd.jpg"
+        }
+      }
+    },
+    {
+      "id": "80cf3530-cbe6-478f-91fd-535e125459d3",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          3.066762997,
+          50.635551562
+        ]
+      },
+      "properties": {
+        "view:azimuth": 327,
+        "quality:horizontal_accuracy": 2.0,
+        "license": "etalab-2.0",
+        "datetime": "2026-09-23T11:23:20.486000+00:00",
+        "geovisio:producer": "métropole européenne de lille",
+        "pers:interior_orientation": {
+          "field_of_view": 360
+        }
+      },
+      "assets": {
+        "sd": {
+          "href": "https://panoramax-storage-public-fast.s3.gra.perf.cloud.ovh.net/derivates/80/cf/35/30/cbe6-478f-91fd-535e125459d3/sd.jpg"
+        }
+      }
+    },
+    {
+      "id": "f54d4cb7-7d90-47e6-894b-f3ea1819e4d5",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          3.06674191,
+          50.635570147
+        ]
+      },
+      "properties": {
+        "view:azimuth": 326,
+        "quality:horizontal_accuracy": 2.0,
+        "license": "etalab-2.0",
+        "datetime": "2026-09-23T11:23:20.917000+00:00",
+        "geovisio:producer": "métropole européenne de lille",
+        "pers:interior_orientation": {
+          "field_of_view": 360
+        }
+      },
+      "assets": {
+        "sd": {
+          "href": "https://panoramax-storage-public-fast.s3.gra.perf.cloud.ovh.net/derivates/f5/4d/4c/b7/7d90-47e6-894b-f3ea1819e4d5/sd.jpg"
+        }
+      }
+    },
+    {
+      "id": "f2823cd1-a55f-4b2b-a3f4-22eb70161d8d",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          3.066720905,
+          50.635588687
+        ]
+      },
+      "properties": {
+        "view:azimuth": 326,
+        "quality:horizontal_accuracy": 2.0,
+        "license": "etalab-2.0",
+        "datetime": "2026-09-23T11:23:21.347000+00:00",
+        "geovisio:producer": "métropole européenne de lille",
+        "pers:interior_orientation": {
+          "field_of_view": 360
+        }
+      },
+      "assets": {
+        "sd": {
+          "href": "https://panoramax-storage-public-fast.s3.gra.perf.cloud.ovh.net/derivates/f2/82/3c/d1/a55f-4b2b-a3f4-22eb70161d8d/sd.jpg"
+        }
+      }
+    },
+    {
+      "id": "0cbe1483-8e47-4367-8239-086117425c13",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          3.066700143,
+          50.63560665
+        ]
+      },
+      "properties": {
+        "view:azimuth": 325,
+        "quality:horizontal_accuracy": 2.0,
+        "license": "etalab-2.0",
+        "datetime": "2026-09-23T11:23:21.767000+00:00",
+        "geovisio:producer": "métropole européenne de lille",
+        "pers:interior_orientation": {
+          "field_of_view": 360
+        }
+      },
+      "assets": {
+        "sd": {
+          "href": "https://panoramax-storage-public-fast.s3.gra.perf.cloud.ovh.net/derivates/0c/be/14/83/8e47-4367-8239-086117425c13/sd.jpg"
+        }
+      }
+    },
+    {
+      "id": "1f1b56e8-f0d3-4425-bd83-92b1fd3a94b9",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          3.066678367,
+          50.635624704
+        ]
+      },
+      "properties": {
+        "view:azimuth": 325,
+        "quality:horizontal_accuracy": 2.0,
+        "license": "etalab-2.0",
+        "datetime": "2026-09-23T11:23:22.207000+00:00",
+        "geovisio:producer": "métropole européenne de lille",
+        "pers:interior_orientation": {
+          "field_of_view": 360
+        }
+      },
+      "assets": {
+        "sd": {
+          "href": "https://panoramax-storage-public-fast.s3.gra.perf.cloud.ovh.net/derivates/1f/1b/56/e8/f0d3-4425-bd83-92b1fd3a94b9/sd.jpg"
+        }
+      }
+    },
+    {
+      "id": "92f806fc-2e81-474d-afa7-4ed0d9e76853",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          3.066657002,
+          50.635642288
+        ]
+      },
+      "properties": {
+        "view:azimuth": 324,
+        "quality:horizontal_accuracy": 2.0,
+        "license": "etalab-2.0",
+        "datetime": "2026-09-23T11:23:22.647000+00:00",
+        "geovisio:producer": "métropole européenne de lille",
+        "pers:interior_orientation": {
+          "field_of_view": 360
+        }
+      },
+      "assets": {
+        "sd": {
+          "href": "https://panoramax-storage-public-fast.s3.gra.perf.cloud.ovh.net/derivates/92/f8/06/fc/2e81-474d-afa7-4ed0d9e76853/sd.jpg"
+        }
+      }
+    },
+    {
+      "id": "f007eaa5-5fe2-4c0a-81da-c2f7c922e941",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          3.066635134,
+          50.635659913
+        ]
+      },
+      "properties": {
+        "view:azimuth": 324,
+        "quality:horizontal_accuracy": 2.0,
+        "license": "etalab-2.0",
+        "datetime": "2026-09-23T11:23:23.107000+00:00",
+        "geovisio:producer": "métropole européenne de lille",
+        "pers:interior_orientation": {
+          "field_of_view": 360
+        }
+      },
+      "assets": {
+        "sd": {
+          "href": "https://panoramax-storage-public-fast.s3.gra.perf.cloud.ovh.net/derivates/f0/07/ea/a5/5fe2-4c0a-81da-c2f7c922e941/sd.jpg"
+        }
+      }
+    },
+    {
+      "id": "c3e6c12f-4c24-4df5-9933-ade8a257b88d",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          3.066612993,
+          50.635677408
+        ]
+      },
+      "properties": {
+        "view:azimuth": 323,
+        "quality:horizontal_accuracy": 2.0,
+        "license": "etalab-2.0",
+        "datetime": "2026-09-23T11:23:23.577000+00:00",
+        "geovisio:producer": "métropole européenne de lille",
+        "pers:interior_orientation": {
+          "field_of_view": 360
+        }
+      },
+      "assets": {
+        "sd": {
+          "href": "https://panoramax-storage-public-fast.s3.gra.perf.cloud.ovh.net/derivates/c3/e6/c1/2f/4c24-4df5-9933-ade8a257b88d/sd.jpg"
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,170 @@
+[
+  {
+    "way": 82254733,
+    "name": "Basilique Saint-Martin d'Ainay",
+    "length": 17.8,
+    "views": [
+      "98b578c1-32d1-43c6-97d8-3e63446f7c6b",
+      "7a676e3b-93f8-4fe0-add1-ee5468917bfc",
+      "717a7018-75d8-4e0e-b4ed-b6562b34b156",
+      "70a6dcb7-eb80-49b6-9a06-58d316b51e78",
+      "e7aaaf2e-b80e-42bf-82cd-a97eece3562e"
+    ],
+    "result": "partial",
+    "proposed": [
+      [
+        -3.875,
+        1.805,
+        0.805,
+        1.915,
+        0.575
+      ],
+      [
+        -1.39,
+        1.89,
+        0.78,
+        1.78,
+        0.5
+      ],
+      [
+        1.0,
+        1.835,
+        0.75,
+        1.885,
+        0.575
+      ],
+      [
+        3.22,
+        1.83,
+        0.67,
+        1.83,
+        0.5
+      ]
+    ],
+    "control": [
+      [
+        -4.25,
+        1.89,
+        0.83,
+        1.89,
+        0.58
+      ],
+      [
+        -1.78,
+        1.89,
+        0.78,
+        1.89,
+        0.54
+      ],
+      [
+        0.64,
+        1.89,
+        0.72,
+        1.89,
+        0.58
+      ],
+      [
+        3.06,
+        1.89,
+        0.67,
+        1.89,
+        0.71
+      ]
+    ],
+    "accepted": [
+      [
+        -3.875,
+        1.805,
+        0.805,
+        1.915,
+        0.575
+      ],
+      [
+        -1.39,
+        1.89,
+        0.78,
+        1.78,
+        0.5
+      ],
+      [
+        1.0,
+        1.835,
+        0.75,
+        1.885,
+        0.575
+      ],
+      [
+        3.22,
+        1.83,
+        0.67,
+        1.83,
+        0.5
+      ]
+    ],
+    "horizontal_residual_m": [
+      0.375,
+      0.39,
+      0.36,
+      0.16
+    ],
+    "confidence": "moderate",
+    "stem": "82254733-1"
+  },
+  {
+    "way": 82254733,
+    "name": "Basilique Saint-Martin d'Ainay",
+    "length": 10.03,
+    "views": [
+      "34e8a038-07e2-4985-b7d2-6e4d15b28d34",
+      "5aad4351-685b-4e3a-bb0c-4656a2eca327",
+      "430f3d55-a5f8-45ab-8a8a-6297cfb7552c",
+      "6736d1e7-420d-467c-8794-2651492668db",
+      "ed8751ac-a512-4c6e-8eb9-b9a714eb408d",
+      "86803c4e-de17-4ddf-a254-a1f3e15b3fc8"
+    ],
+    "result": "abstain",
+    "proposed": [
+      [
+        3.19,
+        1.33,
+        0.83,
+        1.17,
+        0.53
+      ]
+    ],
+    "control": [],
+    "reason": "control_disagrees"
+  },
+  {
+    "way": 82254733,
+    "name": "Basilique Saint-Martin d'Ainay",
+    "length": 6.06,
+    "views": [
+      "a629a433-7cad-461d-a48c-e2f35d341f60",
+      "1204aef2-c5d1-427b-9a2d-765d66647d37",
+      "6ce9695e-4619-40b5-a684-11f98da41d30",
+      "d2567305-12c6-43c4-81f7-4846cffa402d",
+      "df7417a1-a576-40f2-800c-f3f81d576c50",
+      "b7db1612-a968-4be5-b199-0938767339e5"
+    ],
+    "result": "abstain",
+    "proposed": [],
+    "reason": "no_consensus"
+  },
+  {
+    "way": 82254733,
+    "name": "Basilique Saint-Martin d'Ainay",
+    "length": 16.92,
+    "views": [
+      "954b9758-74b1-4e55-baf0-2d4b204d55b8",
+      "f4808a86-3251-4d77-abfa-b637e6a38e17",
+      "c096ac66-0a63-498a-bd2b-183f7a9a5679",
+      "1c63cddf-d66f-4cb1-b869-997a83d3263b",
+      "add4a0c7-38a7-44db-8aa2-270370635932",
+      "63743cdb-4608-4ec1-9d60-1afea8ce8066"
+    ],
+    "result": "abstain",
+    "proposed": [],
+    "reason": "no_consensus"
+  }
+]

@@ -21,6 +21,10 @@ def classify(tags, poly=None):
     for use in ("school", "hospital"):
         if building == use or tags.get("amenity") == use and building == "yes":
             return Route(use, "building or amenity", "high")
+    if building == "clinic" or (building in ("yes", "public", "civic") and (
+        tags.get("healthcare") in ("hospital", "clinic") or tags.get("amenity") in ("hospital", "clinic")
+    )):
+        return Route("hospital", "clinical building or use", "high")
     if building in ("church", "chapel", "cathedral", "basilica"):
         return Route("church", "building", "high")
     if building in ("stadium", "grandstand") or tags.get("leisure") == "stadium":

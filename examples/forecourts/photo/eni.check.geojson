@@ -1,0 +1,131 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "id": "a3bbc8e4-154d-44d8-ad21-4d8357a29b54",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          7.760677529,
+          48.587005436
+        ]
+      },
+      "assets": {
+        "sd": {
+          "href": "https://panoramax-storage-public-fast.s3.gra.perf.cloud.ovh.net/derivates/a3/bb/c8/e4/154d-44d8-ad21-4d8357a29b54/sd.jpg"
+        }
+      },
+      "properties": {
+        "license": "etalab-2.0",
+        "view:azimuth": 290,
+        "pers:interior_orientation": {
+          "camera_model": "imajbox 360 HD",
+          "field_of_view": 360,
+          "camera_manufacturer": "IMAJING",
+          "sensor_array_dimensions": [
+            12288,
+            6144
+          ]
+        },
+        "geovisio:producer": "eurométropole de strasbourg",
+        "datetime": "2024-10-30T07:52:23.224000+00:00"
+      },
+      "links": [
+        {
+          "rel": "license",
+          "href": "https://alliance.numerique.gouv.fr/licence-ouverte-open-licence/",
+          "title": "License for this object (etalab-2.0)"
+        },
+        {
+          "rel": "self",
+          "href": "https://api.panoramax.xyz/api/collections/49a27e59-04c5-4cfc-a0e3-5f676b4c6973/items/a3bbc8e4-154d-44d8-ad21-4d8357a29b54",
+          "type": "application/geo+json"
+        }
+      ],
+      "type": "Feature"
+    },
+    {
+      "id": "61b5a4ae-5f0f-4f45-bf51-84b263a1b0e5",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          7.76066,
+          48.586979
+        ]
+      },
+      "assets": {
+        "sd": {
+          "href": "https://panoramax-storage-public-fast.s3.gra.perf.cloud.ovh.net/derivates/61/b5/a4/ae/5f0f-4f45-bf51-84b263a1b0e5/sd.jpg"
+        }
+      },
+      "properties": {
+        "license": "etalab-2.0",
+        "view:azimuth": 289,
+        "pers:interior_orientation": {
+          "field_of_view": 360,
+          "sensor_array_dimensions": [
+            7680,
+            3840
+          ]
+        },
+        "geovisio:producer": "eurométropole de strasbourg",
+        "datetime": "2023-06-08T11:55:20.403000+00:00"
+      },
+      "links": [
+        {
+          "rel": "license",
+          "href": "https://alliance.numerique.gouv.fr/licence-ouverte-open-licence/",
+          "title": "License for this object (etalab-2.0)"
+        },
+        {
+          "rel": "self",
+          "href": "https://api.panoramax.xyz/api/collections/a7674739-92ca-44f6-92b7-804057be805f/items/61b5a4ae-5f0f-4f45-bf51-84b263a1b0e5",
+          "type": "application/geo+json"
+        }
+      ],
+      "type": "Feature"
+    },
+    {
+      "id": "d17b2412-5b92-4da2-958e-ab034d4b342d",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          7.760678,
+          48.587009
+        ]
+      },
+      "assets": {
+        "sd": {
+          "href": "https://panoramax-storage-public-fast.s3.gra.perf.cloud.ovh.net/derivates/d1/7b/24/12/5b92-4da2-958e-ab034d4b342d/sd.jpg"
+        }
+      },
+      "properties": {
+        "license": "etalab-2.0",
+        "view:azimuth": 286,
+        "pers:interior_orientation": {
+          "camera_model": "PULSAR",
+          "field_of_view": 360,
+          "sensor_array_dimensions": [
+            11000,
+            5500
+          ]
+        },
+        "geovisio:producer": "eurométropole de strasbourg",
+        "datetime": "2020-11-26T12:41:41.406000+00:00"
+      },
+      "links": [
+        {
+          "rel": "license",
+          "href": "https://alliance.numerique.gouv.fr/licence-ouverte-open-licence/",
+          "title": "License for this object (etalab-2.0)"
+        },
+        {
+          "rel": "self",
+          "href": "https://api.panoramax.xyz/api/collections/04ad7281-f509-4451-a6a7-3bd8e4dde84d/items/d17b2412-5b92-4da2-958e-ab034d4b342d",
+          "type": "application/geo+json"
+        }
+      ],
+      "type": "Feature"
+    }
+  ]
+}

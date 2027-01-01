@@ -527,7 +527,8 @@ def add_span(mesh: MeshBuilder, a, b, across_a, across_b, style_a: str, style_b:
             tube(mesh, path, radius, 3, CABLE)
 
 
-def power_layout(lines: list[tuple[str, LineString]], poles: list[tuple[Point, str]], area, own, blocked=None) -> tuple[list, list]:
+def power_layout(lines: list[tuple[str, LineString]], poles: list[tuple[Point, str]], area, own, blocked=None, *,
+                 observed_only=False) -> tuple[list, list]:
     """Apoyos y vanos de las líneas eléctricas.
 
     ``poles`` son los nodos de OSM: (punto, "pole" | "tower"). Devuelve (apoyos, vanos): cada apoyo es
@@ -545,6 +546,11 @@ def power_layout(lines: list[tuple[str, LineString]], poles: list[tuple[Point, s
     def key(p) -> tuple[int, int]:
         return round(float(p[0]) * 2), round(float(p[1]) * 2)
 
+    def owns(p):
+        # Un punto sobre la costura no está en el interior de ninguna pieza. Resolver
+        # empates siempre hacia el mismo lado, sin mover el poste ni el cable.
+        return own.contains(Point(p.x + 1e-5, p.y + 3e-6))
+
     tagged = {key((p[0].x, p[0].y)): p[1] for p in poles}
     node_tags = {key((p[0].x, p[0].y)): (p[2] if len(p) > 2 else {}) for p in poles}
     for kind, line, *rest in lines:
@@ -553,7 +559,7 @@ def power_layout(lines: list[tuple[str, LineString]], poles: list[tuple[Point, s
         if len(pts) < 2:
             continue
         marked = [key(p) in tagged for p in pts]
-        if not any(marked):
+        if not observed_only and not any(marked):
             gap = np.linalg.norm(np.diff(pts, axis=0), axis=1)
             near = np.minimum(np.r_[np.inf, gap], np.r_[gap, np.inf])
             marked = list(near >= 15.0)
@@ -594,27 +600,62 @@ def power_layout(lines: list[tuple[str, LineString]], poles: list[tuple[Point, s
             # Basta un apoyo dentro del mapa: el cable sigue hasta el borde, hacia el apoyo que quedó fuera.
             ends = [area.contains(Point(stops[i])), area.contains(Point(stops[i + 1]))]
             anchor = Point((stops[i] + stops[i + 1]) / 2) if all(ends) else Point(stops[i] if ends[0] else stops[i + 1])
-            if any(ends) and own.contains(anchor):
+            if any(ends) and owns(anchor):
                 spans.append((stops[i], stops[i + 1], across[i], across[i + 1], styles[i], styles[i + 1], infos[i], infos[i + 1]))
+
+    # En una unión de ways hay una sola cruceta física. Reutilizar su orientación y ficha
+    # también en el segundo way y evitar vanos superpuestos en trazados duplicados.
+    unique = {}
+    for a, b, ua, ub, sa, sb, ia, ib in spans:
+        ka, kb = key(a), key(b)
+        if ka in supports:
+            x, y, ua, sa, ia = supports[ka]
+            a = np.array([x, y])
+        if kb in supports:
+            x, y, ub, sb, ib = supports[kb]
+            b = np.array([x, y])
+        unique.setdefault(tuple(sorted((ka, kb))), (a, b, np.asarray(ua), np.asarray(ub), sa, sb, ia, ib))
+    spans = list(unique.values())
 
     # Postes dibujados sin su línea: se unen con sus vecinos como en una calle cualquiera, de poste en poste.
     lone: list[np.ndarray] = []
+    # Una celda por alcance máximo. Solo se comparan los nueve cuadros vecinos.
+    buckets = {}
+
+    def cell(x, y):
+        return math.floor(x / LONE_SPAN[1]), math.floor(y / LONE_SPAN[1])
+
+    for x, y, *_ in supports.values():
+        buckets.setdefault(cell(x, y), []).append((x, y, None))
+    pairs = []
     for p, kind, *_ in poles:
-        q = np.array([p.x, p.y])
-        if kind == "pole" and area.contains(p) and key(q) not in supports and all(np.linalg.norm(q - o) > 4.0 for o in lone):
-            if all(math.hypot(q[0] - s[0], q[1] - s[1]) > 4.0 for s in supports.values()):
-                lone.append(q)
+        if kind != "pole" or not area.contains(p):
+            continue
+        x, y = p.x, p.y
+        cx, cy = cell(x, y)
+        nearby = [(math.hypot(x - u, y - v), i) for a in range(cx - 1, cx + 2) for b in range(cy - 1, cy + 2)
+                  for u, v, i in buckets.get((a, b), ())]
+        if any(d <= 4.0 for d, _ in nearby):
+            continue
+        j = len(lone)
+        if not observed_only:
+            pairs.extend((d, i, j) for d, i in nearby if i is not None and LONE_SPAN[0] <= d <= LONE_SPAN[1])
+        buckets.setdefault((cx, cy), []).append((x, y, j))
+        lone.append(np.array([x, y]))
     links: dict[int, list[int]] = {i: [] for i in range(len(lone))}
-    pairs = sorted((float(np.linalg.norm(lone[i] - lone[j])), i, j) for i in range(len(lone)) for j in range(i + 1, len(lone)))
-    for dist, i, j in pairs:
-        if not LONE_SPAN[0] <= dist <= LONE_SPAN[1] or len(links[i]) >= 2 or len(links[j]) >= 2:
+    for _, i, j in sorted(pairs):
+        if len(links[i]) >= 2 or len(links[j]) >= 2:
+            continue
+        # No volver sobre una fila ya unida (tres postes no forman un triángulo).
+        if any((lone[k] - lone[a]) @ (lone[b] - lone[a]) > 0 for a, b in ((i, j), (j, i)) for k in links[a]):
             continue
         if blocked is not None and blocked(LineString([lone[i], lone[j]])):
             continue  # un cable no atraviesa un edificio
         links[i].append(j)
         links[j].append(i)
     for i, q in enumerate(lone):
-        across = (1.0, 0.0)
+        yaw = node_tags.get(key(q), {}).get("_street_yaw", 0.0)
+        across = (math.cos(yaw), math.sin(yaw))
         if links[i]:
             heading = sum((lone[j] - q) / np.linalg.norm(lone[j] - q) * (1 if n == 0 else -1) for n, j in enumerate(links[i]))
             norm = float(np.linalg.norm(heading))
@@ -625,17 +666,17 @@ def power_layout(lines: list[tuple[str, LineString]], poles: list[tuple[Point, s
         if len(links[i]) == 2:
             u0, u1 = (q - lone[links[i][0]]), (lone[links[i][1]] - q)
             turn = math.degrees(math.acos(float(np.clip(u0 @ u1 / (np.linalg.norm(u0) * np.linalg.norm(u1)), -1, 1))))
-        supports[key(q)] = (float(q[0]), float(q[1]), across, "pole", {"kind": "minor_line", "line": {}, "node": node_tags.get(key(q), {}),
+        supports[key(q)] = (float(q[0]), float(q[1]), across, "pole", {"kind": "minor_line", "line": {"inferred": True}, "node": node_tags.get(key(q), {}),
                                                                        "turn": turn, "end": len(links[i]) == 1,
                                                                        "pull": (float(pull[0]), float(pull[1]))})  # fmt: skip
     for i, q in enumerate(lone):
         for j in links[i]:
-            if i < j and own.contains(Point((q + lone[j]) / 2)):
+            if i < j and owns(Point((q + lone[j]) / 2)):
                 a_across, b_across = np.array(supports[key(q)][2]), np.array(supports[key(lone[j])][2])
                 if a_across @ b_across < 0:  # que los cables no se crucen entre un poste y el siguiente
                     b_across = -b_across
                 spans.append((q, lone[j], a_across, b_across, "pole", "pole", supports[key(q)][4], supports[key(lone[j])][4]))
-    return [s for s in supports.values() if own.contains(Point(s[0], s[1]))], spans
+    return [s for s in supports.values() if owns(Point(s[0], s[1]))], spans
 
 
 # ------------------------------------------------------------------ mobiliario menor
@@ -675,9 +716,10 @@ def bicycle(m: MeshBuilder, x: float, tone) -> None:
 BIKE_TONES = [(0.08, 0.08, 0.09), (0.55, 0.06, 0.05), (0.1, 0.2, 0.45), (0.7, 0.7, 0.72), (0.12, 0.3, 0.16)]
 
 
-def bike_rack(bikes: int, seed: int) -> dict:
+def bike_rack(bikes: int, seed: int, enhanced: bool = False) -> dict:
     """Bicicletero de arcos con ``bikes`` bicicletas, una por arco; los arcos van a lo largo de +x."""
     from .props import STEEL, tube
+    from . import fleet_art
 
     m = MeshBuilder()
     rng = np.random.default_rng(seed)
@@ -685,9 +727,16 @@ def bike_rack(bikes: int, seed: int) -> dict:
     for k in range(slots):
         x = (k - (slots - 1) / 2) * 0.75
         arc = [[x, -0.3, -0.1], [x, -0.3, 0.6], [x, -0.18, 0.78], [x, 0.18, 0.78], [x, 0.3, 0.6], [x, 0.3, -0.1]]
-        tube(m, arc, 0.025, 5, STEEL)
+        if enhanced:
+            fleet_art.tube(m, arc, 0.025, 5, STEEL)
+        else:
+            tube(m, arc, 0.025, 5, STEEL)
         if k < bikes:
-            bicycle(m, x + 0.12, BIKE_TONES[int(rng.integers(len(BIKE_TONES)))])
+            tone = BIKE_TONES[int(rng.integers(len(BIKE_TONES)))]
+            if enhanced:
+                fleet_art.cycle(m, x + 0.06, tone, k % 2 == 0)
+            else:
+                bicycle(m, x + 0.12, tone)
     return {"props": m}
 
 

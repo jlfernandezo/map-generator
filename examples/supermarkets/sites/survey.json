@@ -1,0 +1,21 @@
+{
+  "tags": {
+    "way/106631409": {
+      "mapgen:store:front": "236.402",
+      "mapgen:store:source": "https://panoramax.xyz/#pic=43654ef7-caa7-4648-9caa-6bc8895b79e4",
+      "mapgen:store:band": "no",
+      "mapgen:store:method": "multiview",
+      "mapgen:store:views": "5",
+      "mapgen:store:accent": "#1c2d3e",
+      "mapgen:store:wall": "#3b3636",
+      "mapgen:store:glass": "#2b3237",
+      "mapgen:store:canopy": "3.688",
+      "mapgen:store:panel_top": "6.812",
+      "mapgen:store:panel_left": "4.625",
+      "mapgen:store:panel_right": "15.125",
+      "mapgen:store:sign_x": "9.844",
+      "mapgen:store:sign_width": "4.592",
+      "building:colour": "#3b3636"
+    }
+  }
+}

@@ -108,6 +108,10 @@ func edge_allows(edge: int, mode: String, reversed := false) -> bool:
 		return false
 	if mode == "":
 		return true
+	if mode == "bus" and e.get("highway") == "busway":
+		return not reversed or not bool(e.get("oneway", false))
+	if mode == "bus":
+		mode = "car"
 	if not bool(e.get(mode, false)):
 		return false
 	if not reversed or mode == "foot":

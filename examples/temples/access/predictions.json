@@ -1,0 +1,345 @@
+{
+  "254079854": {
+    "area": "Aarhus",
+    "paths": [],
+    "rendered": 0,
+    "references": 4,
+    "matches": 0
+  },
+  "23919629": {
+    "area": "Auckland",
+    "paths": [
+      {
+        "path": 1211002971,
+        "position_m": [
+          -3.9,
+          -12.57
+        ],
+        "gap_m": 0.02,
+        "width_estimate_m": 1.64,
+        "azimuth": 289.8,
+        "source": "walkway",
+        "confidence": "high",
+        "distance_to_reference_m": 0.019
+      }
+    ],
+    "rendered": 1,
+    "references": 1,
+    "matches": 1
+  },
+  "292667916": {
+    "area": "Auckland",
+    "paths": [],
+    "rendered": 0,
+    "references": 0,
+    "matches": 0
+  },
+  "313670734": {
+    "area": "Berlin",
+    "paths": [
+      {
+        "path": 902976858,
+        "position_m": [
+          -27.92,
+          -13.63
+        ],
+        "gap_m": 0.0,
+        "width_estimate_m": 1.8,
+        "azimuth": 237.6,
+        "source": "steps",
+        "confidence": "high"
+      }
+    ],
+    "rendered": 1,
+    "references": 0,
+    "matches": 0
+  },
+  "141281671": {
+    "area": "CapeTown",
+    "paths": [],
+    "rendered": 0,
+    "references": 0,
+    "matches": 0
+  },
+  "23040893": {
+    "area": "Dresden",
+    "paths": [],
+    "rendered": 0,
+    "references": 7,
+    "matches": 0
+  },
+  "30779529": {
+    "area": "Helsinki",
+    "paths": [
+      {
+        "path": 30779528,
+        "position_m": [
+          -14.36,
+          -0.91
+        ],
+        "gap_m": 0.0,
+        "width_estimate_m": 1.8,
+        "azimuth": 266.3,
+        "source": "steps",
+        "confidence": "high",
+        "distance_to_reference_m": 0.005
+      }
+    ],
+    "rendered": 0,
+    "references": 1,
+    "matches": 1
+  },
+  "1542850662": {
+    "area": "Helsinki",
+    "paths": [
+      {
+        "path": 643455999,
+        "position_m": [
+          -30.51,
+          -1.64
+        ],
+        "gap_m": 0.0,
+        "width_estimate_m": 3.6,
+        "azimuth": 267.6,
+        "source": "walkway",
+        "confidence": "high",
+        "distance_to_reference_m": 0.001
+      }
+    ],
+    "rendered": 1,
+    "references": 1,
+    "matches": 1
+  },
+  "148133843": {
+    "area": "Lund",
+    "paths": [],
+    "rendered": 0,
+    "references": 4,
+    "matches": 0
+  },
+  "13127644": {
+    "area": "Melbourne",
+    "paths": [
+      {
+        "path": 700017172,
+        "position_m": [
+          13.59,
+          -37.57
+        ],
+        "gap_m": 0.0,
+        "width_estimate_m": 1.64,
+        "azimuth": 160.4,
+        "source": "walkway",
+        "confidence": "high",
+        "distance_to_reference_m": 0.005
+      },
+      {
+        "path": 326745780,
+        "position_m": [
+          -21.6,
+          16.27
+        ],
+        "gap_m": 0.01,
+        "width_estimate_m": 1.64,
+        "azimuth": 250.4,
+        "source": "walkway",
+        "confidence": "high",
+        "distance_to_reference_m": 0.009
+      }
+    ],
+    "rendered": 2,
+    "references": 2,
+    "matches": 2
+  },
+  "4320792": {
+    "area": "Montreal",
+    "paths": [],
+    "rendered": 0,
+    "references": 0,
+    "matches": 0
+  },
+  "266010379": {
+    "area": "NewYork",
+    "paths": [],
+    "rendered": 0,
+    "references": 0,
+    "matches": 0
+  },
+  "266010403": {
+    "area": "NewYork",
+    "paths": [],
+    "rendered": 0,
+    "references": 0,
+    "matches": 0
+  },
+  "33204291": {
+    "area": "Oslo",
+    "paths": [
+      {
+        "path": 949865941,
+        "position_m": [
+          -29.58,
+          15.17
+        ],
+        "gap_m": 0.09,
+        "width_estimate_m": 1.64,
+        "azimuth": 295.5,
+        "source": "walkway",
+        "confidence": "high",
+        "distance_to_reference_m": 0.085
+      }
+    ],
+    "rendered": 1,
+    "references": 1,
+    "matches": 1
+  },
+  "163737287": {
+    "area": "Santiago",
+    "paths": [],
+    "rendered": 0,
+    "references": 0,
+    "matches": 0
+  },
+  "421291100": {
+    "area": "Santiago",
+    "paths": [],
+    "rendered": 0,
+    "references": 0,
+    "matches": 0
+  },
+  "741796065": {
+    "area": "Santiago",
+    "paths": [],
+    "rendered": 0,
+    "references": 0,
+    "matches": 0
+  },
+  "741796067": {
+    "area": "Santiago",
+    "paths": [],
+    "rendered": 0,
+    "references": 0,
+    "matches": 0
+  },
+  "16749128": {
+    "area": "Sydney",
+    "paths": [
+      {
+        "path": 1353505192,
+        "position_m": [
+          -25.5,
+          -30.75
+        ],
+        "gap_m": 0.0,
+        "width_estimate_m": 1.8,
+        "azimuth": 276.6,
+        "source": "steps",
+        "confidence": "high",
+        "distance_to_reference_m": 0.002
+      },
+      {
+        "path": 1353505191,
+        "position_m": [
+          16.3,
+          33.98
+        ],
+        "gap_m": 0.01,
+        "width_estimate_m": 1.64,
+        "azimuth": 6.5,
+        "source": "walkway",
+        "confidence": "high",
+        "distance_to_reference_m": 0.004
+      },
+      {
+        "path": 1111502631,
+        "position_m": [
+          -21.04,
+          9.63
+        ],
+        "gap_m": 0.01,
+        "width_estimate_m": 1.8,
+        "azimuth": 276.6,
+        "source": "steps",
+        "confidence": "high",
+        "distance_to_reference_m": 0.006
+      },
+      {
+        "path": 1314952745,
+        "position_m": [
+          -9.76,
+          -60.17
+        ],
+        "gap_m": 0.01,
+        "width_estimate_m": 1.64,
+        "azimuth": 186.6,
+        "source": "walkway",
+        "confidence": "high",
+        "distance_to_reference_m": 0.003
+      }
+    ],
+    "rendered": 4,
+    "references": 6,
+    "matches": 4
+  },
+  "47125282": {
+    "area": "Uppsala",
+    "paths": [],
+    "rendered": 0,
+    "references": 0,
+    "matches": 0
+  },
+  "769941546": {
+    "area": "Uppsala",
+    "paths": [
+      {
+        "path": 47126485,
+        "position_m": [
+          4.63,
+          -23.86
+        ],
+        "gap_m": 0.0,
+        "width_estimate_m": 1.64,
+        "azimuth": 180.3,
+        "source": "walkway",
+        "confidence": "high",
+        "distance_to_reference_m": 0.002
+      },
+      {
+        "path": 47126590,
+        "position_m": [
+          4.06,
+          23.13
+        ],
+        "gap_m": 0.01,
+        "width_estimate_m": 1.64,
+        "azimuth": 359.8,
+        "source": "walkway",
+        "confidence": "high",
+        "distance_to_reference_m": 0.01
+      }
+    ],
+    "rendered": 2,
+    "references": 3,
+    "matches": 2
+  },
+  "67828909": {
+    "area": "Washington",
+    "paths": [
+      {
+        "path": 1176354462,
+        "position_m": [
+          17.36,
+          -11.96
+        ],
+        "gap_m": 0.0,
+        "width_estimate_m": 1.64,
+        "azimuth": 174.6,
+        "source": "walkway",
+        "confidence": "high"
+      }
+    ],
+    "rendered": 1,
+    "references": 0,
+    "matches": 0
+  }
+}

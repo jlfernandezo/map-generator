@@ -671,3 +671,14 @@ def test_painted_controls_follow_approach(side, kind):
             assert bar["signal"] == 0 and bar["phase"] == edge["signal_phase"][end]
         else:
             assert edge["osm_id"] == 2
+
+
+def test_directional_limits_follow_graph_orientation():
+    osm = Osm()
+    tags = {"highway": "primary", "maxspeed": "50", "maxspeed:forward": "20 mph", "maxspeed:backward": "40"}
+    osm.way(1, [(-100, 0), (100, 0)], **tags)
+    osm.way(2, [(-100, 50), (100, 50)], oneway="-1", **tags)
+    graph = _graph(osm)
+    road, reverse = _edges(graph, 1)[0], _edges(graph, 2)[0]
+    assert (road["maxspeed"], road["maxspeed_forward"], road["maxspeed_backward"]) == (50, 32, 40)
+    assert reverse["maxspeed_forward"] == 40 and "maxspeed_backward" not in reverse

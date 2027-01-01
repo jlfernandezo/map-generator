@@ -1,0 +1,233 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "id": "5948e082-1455-4c32-b21e-125ce2874a87",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          4.86114,
+          45.79195
+        ]
+      },
+      "properties": {
+        "license": "etalab-2.0",
+        "datetime": "2020-08-05T08:33:33.595000+00:00",
+        "view:azimuth": 141,
+        "geovisio:producer": "grand lyon",
+        "pers:interior_orientation": {
+          "camera_model": "Ladybug",
+          "field_of_view": 360,
+          "camera_manufacturer": "Point Grey Research",
+          "sensor_array_dimensions": [
+            8192,
+            4096
+          ]
+        },
+        "quality:horizontal_accuracy": 2.0
+      },
+      "assets": {
+        "sd": {
+          "href": "https://panoramax-storage-public-fast.s3.gra.perf.cloud.ovh.net/derivates/59/48/e0/82/1455-4c32-b21e-125ce2874a87/sd.jpg",
+          "type": "image/jpeg",
+          "roles": [
+            "visual"
+          ],
+          "title": "SD picture",
+          "description": "Picture in standard definition (fixed width of 2048px)"
+        }
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "27b5fa45-2895-4539-9dc3-d717a92c8de3",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          4.86112,
+          45.79196
+        ]
+      },
+      "properties": {
+        "license": "etalab-2.0",
+        "datetime": "2020-08-05T08:33:33.928000+00:00",
+        "view:azimuth": 140,
+        "geovisio:producer": "grand lyon",
+        "pers:interior_orientation": {
+          "camera_model": "Ladybug",
+          "field_of_view": 360,
+          "camera_manufacturer": "Point Grey Research",
+          "sensor_array_dimensions": [
+            8192,
+            4096
+          ]
+        },
+        "quality:horizontal_accuracy": 2.0
+      },
+      "assets": {
+        "sd": {
+          "href": "https://panoramax-storage-public-fast.s3.gra.perf.cloud.ovh.net/derivates/27/b5/fa/45/2895-4539-9dc3-d717a92c8de3/sd.jpg",
+          "type": "image/jpeg",
+          "roles": [
+            "visual"
+          ],
+          "title": "SD picture",
+          "description": "Picture in standard definition (fixed width of 2048px)"
+        }
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "38c0abf2-323b-4eb1-b152-c5aea01098dd",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          4.8611,
+          45.79198
+        ]
+      },
+      "properties": {
+        "license": "etalab-2.0",
+        "datetime": "2020-08-05T08:33:34.261000+00:00",
+        "view:azimuth": 140,
+        "geovisio:producer": "grand lyon",
+        "pers:interior_orientation": {
+          "camera_model": "Ladybug",
+          "field_of_view": 360,
+          "camera_manufacturer": "Point Grey Research",
+          "sensor_array_dimensions": [
+            8192,
+            4096
+          ]
+        },
+        "quality:horizontal_accuracy": 2.0
+      },
+      "assets": {
+        "sd": {
+          "href": "https://panoramax-storage-public-fast.s3.gra.perf.cloud.ovh.net/derivates/38/c0/ab/f2/323b-4eb1-b152-c5aea01098dd/sd.jpg",
+          "type": "image/jpeg",
+          "roles": [
+            "visual"
+          ],
+          "title": "SD picture",
+          "description": "Picture in standard definition (fixed width of 2048px)"
+        }
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "43654ef7-caa7-4648-9caa-6bc8895b79e4",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          4.86108,
+          45.792
+        ]
+      },
+      "properties": {
+        "license": "etalab-2.0",
+        "datetime": "2020-08-05T08:33:34.595000+00:00",
+        "view:azimuth": 140,
+        "geovisio:producer": "grand lyon",
+        "pers:interior_orientation": {
+          "camera_model": "Ladybug",
+          "field_of_view": 360,
+          "camera_manufacturer": "Point Grey Research",
+          "sensor_array_dimensions": [
+            8192,
+            4096
+          ]
+        },
+        "quality:horizontal_accuracy": 2.0
+      },
+      "assets": {
+        "sd": {
+          "href": "https://panoramax-storage-public-fast.s3.gra.perf.cloud.ovh.net/derivates/43/65/4e/f7/caa7-4648-9caa-6bc8895b79e4/sd.jpg",
+          "type": "image/jpeg",
+          "roles": [
+            "visual"
+          ],
+          "title": "SD picture",
+          "description": "Picture in standard definition (fixed width of 2048px)"
+        }
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "330803a4-5f9b-49f2-b144-0d96f1845271",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          4.86106,
+          45.79202
+        ]
+      },
+      "properties": {
+        "license": "etalab-2.0",
+        "datetime": "2020-08-05T08:33:34.928000+00:00",
+        "view:azimuth": 140,
+        "geovisio:producer": "grand lyon",
+        "pers:interior_orientation": {
+          "camera_model": "Ladybug",
+          "field_of_view": 360,
+          "camera_manufacturer": "Point Grey Research",
+          "sensor_array_dimensions": [
+            8192,
+            4096
+          ]
+        },
+        "quality:horizontal_accuracy": 2.0
+      },
+      "assets": {
+        "sd": {
+          "href": "https://panoramax-storage-public-fast.s3.gra.perf.cloud.ovh.net/derivates/33/08/03/a4/5f9b-49f2-b144-0d96f1845271/sd.jpg",
+          "type": "image/jpeg",
+          "roles": [
+            "visual"
+          ],
+          "title": "SD picture",
+          "description": "Picture in standard definition (fixed width of 2048px)"
+        }
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "10dcd249-a3cb-4307-a282-4add1f72ac06",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          4.86103,
+          45.79203
+        ]
+      },
+      "properties": {
+        "license": "etalab-2.0",
+        "datetime": "2020-08-05T08:33:35.261000+00:00",
+        "view:azimuth": 140,
+        "geovisio:producer": "grand lyon",
+        "pers:interior_orientation": {
+          "camera_model": "Ladybug",
+          "field_of_view": 360,
+          "camera_manufacturer": "Point Grey Research",
+          "sensor_array_dimensions": [
+            8192,
+            4096
+          ]
+        },
+        "quality:horizontal_accuracy": 2.0
+      },
+      "assets": {
+        "sd": {
+          "href": "https://panoramax-storage-public-fast.s3.gra.perf.cloud.ovh.net/derivates/10/dc/d2/49/a3cb-4307-a282-4add1f72ac06/sd.jpg",
+          "type": "image/jpeg",
+          "roles": [
+            "visual"
+          ],
+          "title": "SD picture",
+          "description": "Picture in standard definition (fixed width of 2048px)"
+        }
+      }
+    }
+  ]
+}

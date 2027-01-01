@@ -1,0 +1,13 @@
+{
+  "context": "urban",
+  "tags": {
+    "way/5986754": {"building:use": "office", "mapgen:office_site": "arcade"},
+    "way/64388609": {"mapgen:office_site": "garden", "mapgen:office_pier": "triangle", "mapgen:office_views": "0:42:15,90:43:15,180:42:15,270:42:15"},
+    "way/40519640": {"mapgen:office_site": "curved"}
+  },
+  "buildings": {"volumes": {
+    "arcade": {"lobby": 9, "recess": 1.4, "canopy": 3, "bay": 3.7, "finish": "steel"},
+    "garden": {"lobby": 11, "recess": 2.8, "garden": 41, "finish": "stone", "entrance": 180, "bay": 2.84},
+    "curved": {"lobby": 8, "recess": 1.6, "entrance": 90, "bay": 3.1, "finish": "teal"}
+  }}
+}
