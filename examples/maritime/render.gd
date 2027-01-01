@@ -36,6 +36,10 @@ func run():
         camera.size = 370 if chile else 660
         target = Vector3(0,0,145) if chile else Vector3.ZERO
     camera.position = target + Vector3(380,700,660)
+    if OS.get_cmdline_user_args()[1] == "pier-access":
+        target = Vector3(-26,0,-141)
+        camera.size = 43
+        camera.position = target + Vector3(3,62,4)
     camera.look_at(target)
     camera.current = true
     for i in range(6):
@@ -62,6 +66,11 @@ func run():
             camera.position = Vector3(-398.97,1.37,-197.35)
             target = Vector3(-245,4,0)
             camera.fov = 72
+    if OS.get_cmdline_user_args()[1] == "pier-access":
+        camera.projection = Camera3D.PROJECTION_PERSPECTIVE
+        camera.fov = 58
+        camera.position = Vector3(-48,3.2,-138)
+        target = Vector3(-24,0,-143)
     camera.look_at(target)
     for i in range(3):
         await RenderingServer.frame_post_draw

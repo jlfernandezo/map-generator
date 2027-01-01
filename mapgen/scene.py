@@ -2783,7 +2783,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
         port_obstacles = maritime.obstacles(features, footprints, streets)
         mesh = MeshBuilder()
         pier_shapes, fixed_port, works = maritime.structures(
-            port_features, area, levels, port_obstacles, hf, elevation, mesh, enhanced)
+            port_features, area, levels, port_obstacles, hf, elevation, mesh, enhanced, streets)
         stats["maritime"] = dict(sites=maritime.inventory(port_features, area), works=works,
                                  triangles=mesh.triangle_count, surfaces=int(not mesh.empty),
                                  water_render_offset_m=maritime.RENDER_OFFSET)

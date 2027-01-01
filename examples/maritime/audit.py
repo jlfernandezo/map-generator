@@ -16,7 +16,7 @@ from mapgen import dockside, maritime, yard_photo
 from mapgen.osm import fetch_shelter, fetch_osm, parse_osm, sea_polygons
 
 
-def footprint(path, yard=False):
+def footprint(path, yard=False, access=None):
     with path.open("rb") as file:
         file.seek(12)
         size, kind = struct.unpack("<I4s", file.read(8))
@@ -34,8 +34,9 @@ def footprint(path, yard=False):
         return np.frombuffer(raw, dtype=dtype, offset=offset, count=count).reshape(-1, 3)
 
     faces = []
+    prefix = access or ("PortEquipment" if yard else "Piers")
     for node in gltf["nodes"]:
-        if not node.get("name", "").startswith("PortEquipment" if yard else "Piers"):
+        if not node.get("name", "").startswith(prefix):
             continue
         for prim in gltf["meshes"][node["mesh"]]["primitives"]:
             if yard:
@@ -46,8 +47,12 @@ def footprint(path, yard=False):
             pts = read(prim["attributes"]["POSITION"])
             triangles = read(prim["indices"])
             print(node["name"], "triangles", len(triangles), "local Y", [pts[:, 1].min(), pts[:, 1].max()])
-            faces.extend(Polygon(t[:, [0, 2]] * [1, -1]) for t in pts[triangles] if np.ptp(t[:, 1]) < 1e-6)
-    return unary_union(faces)
+            if access:
+                projected = shapely.polygons(pts[triangles][:, :, [0, 2]] * [1, -1])
+                faces.extend(projected[shapely.area(projected) > 1e-7])
+            else:
+                faces.extend(Polygon(t[:, [0, 2]] * [1, -1]) for t in pts[triangles] if np.ptp(t[:, 1]) < 1e-6)
+    return shapely.STRtree(faces) if access else unary_union(faces)
 
 
 def contrast(manifest, proj, r, site, layer):
@@ -74,8 +79,17 @@ def main():
     parser.add_argument("glb", type=Path)
     parser.add_argument("cache", type=Path, help="Caché de la generación nueva")
     parser.add_argument("--ortho", type=Path)
+    parser.add_argument("--access", action="store_true", help="Cruce en planta de losas con aceras y calzadas")
     parser.add_argument("--yard", action="store_true")
     args = parser.parse_args()
+    if args.access:
+        deck = footprint(args.glb)
+        for prefix in ("Roads", "Sidewalks"):
+            index = footprint(args.glb, access=prefix)
+            indices = index.query(deck, predicate="intersects")
+            overlap = unary_union(index.geometries[indices]).intersection(deck)
+            print(prefix, "projected overlap m²", round(overlap.area, 4))
+        return
     data = json.loads(args.glb.with_suffix(".json").read_text(encoding="utf8"))
     origin = data["origin"]
     proj = Projection(origin["lat"], origin["lon"])

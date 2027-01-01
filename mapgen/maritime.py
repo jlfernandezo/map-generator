@@ -136,9 +136,14 @@ def safe_cranes(candidates, terminals, area, water, blocked, limit):
     return accepted
 
 
-def structures(features, area, levels, blocked, hf, elevation, mesh, enhanced):
+def structures(features, area, levels, blocked, hf, elevation, mesh, enhanced, streets=None):
     """Polígonos prevalecen sobre anchos estimados. La obra húmeda se reserva para la flota."""
     marinas = unary_union([f.geom for f in features if f.geom.area and "marina" in uses(f.tags)])
+    # Conservar la huella náutica aun donde la losa cede la superficie a los accesos.
+    access = None
+    if streets:
+        access = unary_union([g for g in (streets.carriage, streets.sidewalks) if g is not None])
+        shapely.prepare(access)
     groups = []
     for f in features:
         wall = "breakwater" in (f.tags.get("man_made"), f.tags.get("seamark:type"))
@@ -190,7 +195,10 @@ def structures(features, area, levels, blocked, hf, elevation, mesh, enhanced):
             # Una solera hundida hasta el lecho y una coronación retranqueada, sin ampliar la huella.
             inset = poly.buffer(-min(1.4, poly.area / poly.length * .45), join_style="bevel") if wall and enhanced else None
             base = z - .45 if inset is not None and inset.area else z
-            for shape, top, bottom, tint in [(poly, base, water - 1.5, (.55, .56, .58) if wall else (.94, .90, .8)),
+            deck = poly
+            if not wall and not floating and f.geom.area and access is not None and access.intersects(poly):
+                deck = poly.difference(access)
+            for shape, top, bottom, tint in [(deck, base, water - 1.5, (.55, .56, .58) if wall else (.94, .90, .8)),
                                              (inset, z, base, (.8, .8, .78))]:
                 for part in layers.polygons_of(shape):
                     xy, idx = layers.triangulate(part)
@@ -200,7 +208,8 @@ def structures(features, area, levels, blocked, hf, elevation, mesh, enhanced):
             if not wall:
                 piers.append(poly)
             rows.append(dict(osm_id=f.osm_id, kind="breakwater" if wall else "pontoon" if floating else "pier",
-                             area_m2=round(poly.area, 2), elevation_m=round(z + elevation, 2),
+                             area_m2=round(poly.area, 2), access_m2=round(poly.area - deck.area, 2),
+                             elevation_m=round(z + elevation, 2),
                              water_m=round(water + elevation, 2), freeboard_m=round(z - water, 2),
                              visible_clearance_m=round(z - water - RENDER_OFFSET, 2), source=source, line=not bool(f.geom.area)))
         accepted[i] = unary_union(solids[start:])

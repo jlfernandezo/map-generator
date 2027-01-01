@@ -120,3 +120,19 @@ def test_crane_lod_preserves_height_and_excludes_detail():
     high = Node("PortEquipment-col", [(mesh, 0)])
     low = Node("PortDistant", [(mesh, 0)])
     assert [n.name for n in tiles.far_version([high, low])] == ["PortDistant"]
+
+
+def test_fixed_pier_keeps_navigation_mask_but_yields_to_ground_access():
+    site = box(-20, -20, 20, 20)
+    pier = box(-10, -10, 10, 10)
+    streets = SimpleNamespace(carriage=box(-3, -15, 3, 0), sidewalks=box(3, -15, 5, 0))
+    access = streets.carriage.union(streets.sidewalks)
+    mesh = MeshBuilder()
+    piers, reserved, rows = maritime.structures(
+        [Feature("pier", pier, {}, 12)], site, None, access, FlatField(0), 0, mesh, True, streets)
+    assert reserved.equals(pier) and piers[0].equals(pier)
+    assert rows[0]["access_m2"] == 80
+    pos, _, _, _, indices = mesh.arrays()
+    triangles = pos[indices.reshape(-1, 3)]
+    deck = shapely.union_all(shapely.polygons(triangles[np.ptp(triangles[:, :, 2], axis=1) == 0, :, :2]))
+    assert deck.equals(pier.difference(access))
