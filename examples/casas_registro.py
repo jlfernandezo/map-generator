@@ -20,6 +20,9 @@ def bag(model, buildings, units, proj):
     if len(by_id) != len(buildings) or len(by_unit) != len(units):
         raise ValueError("duplicate_registry_id")
     for item in model["features"]:
+        buildings_in_feature = [o for o in item["CityObjects"].values() if o["type"] == "Building"]
+        if len(buildings_in_feature) != 1:
+            continue
         for key, obj in item["CityObjects"].items():
             if obj["type"] != "Building" or not key.startswith("NL.IMBAG.Pand."):
                 continue
@@ -34,11 +37,11 @@ def bag(model, buildings, units, proj):
                     else "nonresidential" if p["gebruiksdoel"] else "unknown")
             for link in p.get("verblijfsobject.href") or []:
                 unit = by_unit.get(link.split("/")[-1])
-                if not unit:
+                if not unit or not unit.get("geometry") or unit["geometry"]["type"] != "Point":
                     continue
                 u = unit["properties"]
                 if (u["status"] != "Verblijfsobject in gebruik" or u["hoofdadres_status"] != "Naamgeving uitgegeven"
-                        or [h.split("/")[-1] for h in u["pand.href"]] != [b["id"]]
+                        or [h.split("/")[-1] for h in (u.get("pand.href") or [])] != [b["id"]]
                         or (kind == "residential" and u["gebruiksdoel"] != "woonfunctie")):
                     continue
                 addresses.append(u["hoofdadres_identificatie"])
@@ -93,8 +96,11 @@ def select(folder, name, provider):
     features = {f.osm_id: f for f in osm.parse_osm(data, proj) if f.kind == "building"}
     if provider == "bag":
         def pages(prefix):
-            return [f for path in sorted(folder.glob(prefix + "*.json"))
-                    for f in json.loads(path.read_text())["features"]]
+            pages = [json.loads((folder / (prefix + ".json")).read_text())]
+            while any(link["rel"] == "next" for link in pages[-1]["links"]):
+                path = folder / f"{prefix}.{len(pages)+1}.json"
+                pages.append(json.loads(path.read_text()))
+            return [f for page in pages for f in page["features"]]
         doc = json.loads(model.read_text())
         records = dict(bag(doc, pages("pand"), pages("verblijfsobject"), proj))
     else:

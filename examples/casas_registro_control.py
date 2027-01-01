@@ -63,8 +63,12 @@ def compare(root, name):
             else:
                 c = controls[f.osm_id]
                 h = c.get("laser_height_m")
-                area = read("gwr-"+code)["feature"]["attributes"]["garea"]
-                item.update(identity=c["identity"], roof_mae=c.get("roof_mae_m"))
+                attrs = read("gwr-"+code)["feature"]["attributes"]
+                area = attrs["garea"]
+                number = f.tags.get("addr:housenumber")
+                conflict = f.tags.get("addr:street") not in attrs["strname"] or number != attrs["deinr"]
+                identity = "unverified" if not number else "conflict" if conflict else "street_number"
+                item.update(identity=identity, point_check=c["identity"], roof_mae=c.get("roof_mae_m"))
             item.update(osm_iou=row["iou"], previous_area=round(f.geom.area, 2), model_area=round(p.area, 2),
                         control_area=round(area, 2) if area else None, previous_h=row["previous_height_m"],
                         model_h=row["height_m"], control_h=round(h, 3) if h is not None else None)
