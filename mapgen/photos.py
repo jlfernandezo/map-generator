@@ -53,6 +53,9 @@ def search_panoramax(fetcher: Fetcher, proj: Projection, south, west, north, eas
         if not coords or heading is None or not asset:
             continue
         fov = (props.get("pers:interior_orientation") or {}).get("field_of_view") or 70
+        # Panoramax recorta la miniatura a una vista frontal incluso en cámaras 360°.
+        if float(fov) >= 300:
+            asset = assets.get("sd") or asset
         x, y = proj.to_local(coords[1], coords[0])
         page = next((link["href"] for link in feat.get("links", []) if link.get("rel") == "self"), "")
         photos.append(Photo("panoramax", str(feat.get("id")), float(x), float(y), float(heading), float(fov), asset["href"], page, "CC-BY-SA-4.0"))
@@ -98,12 +101,14 @@ def _useful(rgb: np.ndarray) -> np.ndarray:
     return ~(sky | plant | dark)
 
 
-def sample_photo(photo: Photo, image: np.ndarray, polys: list, heights: list[float], tree, profiles: dict | None = None) -> dict[int, np.ndarray]:
+def sample_photo(photo: Photo, image: np.ndarray, polys: list, heights: list[float], tree, profiles: dict | None = None, observer=None) -> dict[int, np.ndarray]:
     """Píxeles de fachada por edificio: {índice de edificio: muestras RGB}.
 
     Con ``profiles``, agrega por edificio perfiles verticales de la fachada: (alturas en m sobre el suelo, píxeles RGB)
     a lo largo de una columna de la foto, para ``facade_rhythm``."""
     h, w = image.shape[:2]
+    if photo.fov >= 300 and abs(w / h - 2) > .08:
+        return {}  # un recorte frontal no da cobertura equirectangular
     origin = Point(photo.x, photo.y)
     panorama = photo.fov >= 300
     half = 180.0 if panorama else photo.fov / 2 * 0.9
@@ -146,7 +151,11 @@ def sample_photo(photo: Photo, image: np.ndarray, polys: list, heights: list[flo
             vrows = h / 2 - (elev / 180.0 * h if panorama else np.tan(np.radians(elev)) / tan_half_v * h / 2)
             ok = (vrows >= 0) & (vrows < h)
             if ok.sum() >= 30:
-                profiles.setdefault(p, []).append((z[ok], image[vrows[ok].astype(int), int(np.clip(col, 0, w - 1))].astype(np.float64)))
+                profile = z[ok], image[vrows[ok].astype(int), int(np.clip(col, 0, w - 1))].astype(np.float64)
+                profiles.setdefault(p, []).append(profile)
+                if observer is not None:
+                    hit = (photo.x + d * math.sin(bearings[r]), photo.y + d * math.cos(bearings[r]))
+                    observer(p, photo, hit, *profile)
     return {p: np.concatenate(chunks) for p, chunks in out.items()}
 
 
@@ -251,6 +260,7 @@ def colours_from_photos(
     mapillary_token: str | None = None,
     max_photos: int = 400,
     say=None,
+    observer=None,
 ) -> tuple[dict[int, dict], list[Photo], list[str]]:
     """Busca fotos, las analiza y devuelve (colores por edificio, fotos usadas, avisos)."""
     south, west, north, east = bbox
@@ -291,7 +301,7 @@ def colours_from_photos(
                 image = np.asarray(Image.open(io.BytesIO(blob)).convert("RGB"))
             except OSError:
                 continue
-            found = sample_photo(photo, image, polys, heights, tree, profiles)
+            found = sample_photo(photo, image, polys, heights, tree, profiles, observer)
             if found:
                 used.append(photo)
                 for index, pixels in found.items():

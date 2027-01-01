@@ -22,6 +22,7 @@ from . import extras as city_extras, footprints as ml_footprints
 from . import catalog as material_catalog
 from . import architecture, barriers, civic, climate, facade_types, facades, frontyards, ground, iconic, landmarks, layers, lod, photos, props, textures
 from . import typology, volumes, wallcolour
+from . import mall_access, mall_district
 from . import luminaires
 from . import boats, brands, colliders, curbside, pedestrians, places, portals as tunnel_portals, roadgraph, stations, streetlife, traffic, trees, vehicle_boxes
 from . import vehicles, waterscape
@@ -271,6 +272,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
 
     # ---- lista de edificios: se necesita antes del relieve, para reconocer lomos falsos
     records = []
+    district = None
     icon_rules = rules["buildings"].get("iconic", {})
     building_features, bowls = features, {}
     if opts.buildings and opts.landmarks and icon_rules.get("enabled", True) and icon_rules.get("stadiums", True):
@@ -926,6 +928,8 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
     footprints = [rec["poly"] for rec in records]
     used_photos: list = []
     used_logos: list = []
+    if records and opts.landmarks and opts.facade_details and icon_rules.get("enabled", True) and icon_rules.get("malls", True):
+        district = mall_district.District(features, records, rules, osm, proj)
     if opts.photos and records:
         say(0.54, "Buscando fotos de calle")
         token = opts.mapillary_token or os.environ.get("MAPILLARY_TOKEN") or None
@@ -933,6 +937,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             found, used_photos, photo_notes = photos.colours_from_photos(
                 fetcher, proj, geo_box, footprints, [rec["height"] for rec in records], token, opts.max_photos,
                 lambda f, m: say(0.54 + 0.1 * f, m),
+                observer=district.views.observe if district and district.sites else None,
             )  # fmt: skip
             notes += photo_notes
             for index, info in found.items():
@@ -1052,6 +1057,10 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             hit_pt, hit_rec = shapely.STRtree(footprints).query(shop_points, predicate="dwithin", distance=1.5)
             with_shop.update(int(i) for i in hit_rec)
         footprint_tree = shapely.STRtree(footprints)
+        mall_entries = {}
+        if opts.landmarks and icon_rules.get("enabled", True) and icon_rules.get("malls", True):
+            mall_entries = mall_access.plan(records, features, fetcher, osm, geo_box, proj,
+                                            district.excluded if district else None)
 
         # Primer piso (ver mapgen.groundfloor): calles importantes, suelo comercial, accesos vehiculares y rejas del país.
         ground_rules = groundfloor.settings(rules)
@@ -1274,6 +1283,8 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                 seeds.append(tuple(float(c) for c in seen_sign) if seen_sign is not None else int(_hash(osm_id, 43) * 1000))
                 if logo is not None:
                     logo.users.append(osm_id)
+            if district:
+                district.labels(mall_entries, texts, seeds, int(rules["shop_signs"]["max"]))
             if texts:
                 sheet, sheet_glow = streetlife.sign_atlas(texts, seeds)
                 glow = dict(emissive=(1.0, 1.0, 1.0), emissive_image=sheet_glow, emissive_strength=0.9) if opts.night_lights else {}
@@ -1661,8 +1672,8 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             )
             fallback = public and opts.facade_details and not (observed_walls or reference or (lm and lm.styles))
             if fallback and route.kind in ("school", "hospital") and style in ("institutional", "brick", "concrete") and number not in with_shop:
-                levels = layers.parse_length(feat.tags.get("building:levels"))
-                floors = int(levels) if levels and 1 <= levels <= 100 else floors_here
+                building_levels = layers.parse_length(feat.tags.get("building:levels"))
+                floors = int(building_levels) if building_levels and 1 <= building_levels <= 100 else floors_here
                 bays = civic.bays(route.kind, poly, ref, eave, floors, blind, feat.osm_id)
                 if bays.counts:
                     walls = builder(home, blind_material(style))
@@ -1734,21 +1745,34 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                 extra = iconic.civic(route.kind, poly, ref, eave, road_point(poly), clear_of_buildings(-1))
                 add_icon_pieces(extra, home, route.kind)
             pieces = None
-            if (icon and not observed_walls and icon != "arch" and (icon != "skyscraper" or rec.get("crown", True))
+            entries = mall_entries.get(number, [])
+            # En un cuerpo bajo solo se agrega el acceso. La parte ya tiene su propia altura y techo.
+            district_body = district is not None and number in district.sites
+            decoration = "mall_part" if (district_body or entries) and not icon else icon
+            if (decoration and not observed_walls and icon != "arch" and (icon != "skyscraper" or rec.get("crown", True))
                     and not (icon == "church" and reference and not rec.get("family") and not feat.tags.get("tower:height"))):
                 # Lo que distingue al edificio: torres, cúpulas, minaretes, aleros, remate, accesos (ver mapgen.iconic).
-                pieces = iconic.decorate(icon, poly, ref, eave, top, (lm.tags if lm is not None and lm.tags else feat.tags), colour,
+                pieces = iconic.decorate(decoration, poly, ref, eave, top, (lm.tags if lm is not None and lm.tags else feat.tags), colour,
                                          family=rec.get("family"), country=country, seed=feat.osm_id, road_point=road_point(poly),
                                          total_height=rec.get("total_height"), night=opts.night_lights,
-                                         towers_in_osm=bool(rec.get("towers_in_osm")))  # fmt: skip
+                                         towers_in_osm=bool(rec.get("towers_in_osm")), mapped_mall=bool(entries))  # fmt: skip
+                if district_body:
+                    district.decorate(number, rec, pieces, entries, hf, top,
+                                      lambda g: all(j == number for j in footprint_tree.query(g, predicate="intersects")),
+                                      district.label(number, lambda: trim(home, sign_material)), opts.roads)
+                elif entries:
+                    mall_access.draw(pieces, poly, ref, top, entries, opts.facade_details,
+                                     lambda apron: all(j == number for j in footprint_tree.query(apron, predicate="intersects")))
                 for tower_poly, z0, z1 in pieces.towers:
                     # Muro liso de la misma piedra: los vanos del campanario van arriba, aparte.
                     layers.add_walls(walls, tower_poly, z0, z1, ref, colour, feat.osm_id, style, bay_width, level_height,
                                      (lambda a, b: True) if opts.facade_details else None, builder(home, blind_material(style)) if opts.facade_details else None)
-                add_icon_pieces(pieces, home, icon)
-                icon_rows.append({"kind": icon, "style": rec.get("family"), "name": (lm.name if lm is not None else feat.tags.get("name", "")),
+                add_icon_pieces(pieces, home, decoration)
+                icon_rows.append({"kind": decoration, "style": rec.get("family"), "name": (lm.name if lm is not None else feat.tags.get("name", "")),
                                   "osm_id": feat.osm_id, "x": round(float(poly.centroid.x), 1), "y": round(float(poly.centroid.y), 1),
                                   "ground": round(float(ref), 1), "height": round(float(top - ref), 1), "parts": sorted(pieces.counts)})  # fmt: skip
+                if entries:
+                    icon_rows[-1]["entrance_nodes"] = [key for key, _, _ in entries]
             elif rec.get("belfry") and icon_rules.get("temples", True):
                 # Torre de templo dibujada por partes en OSM: vanos de campanario y remate según el estilo.
                 owner_kind, owner_family = rec["belfry"]
@@ -2071,6 +2095,12 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             nodes.extend(roof_gear.nodes(material("RoofGear", roughness=0.6, metallic=0.3)))
             details.update(roof_gear.counts())
         stats["building_details"] = details
+        if district and (district.sites or district.excluded):
+            stats["mall_excluded_bodies"] = list(district.excluded.values())
+            stats["mall_observations"] = district.views.report
+            stats["mall_rhythms"] = district.views.rhythms
+            stats["mall_setbacks"] = district.views.setbacks
+            stats["mall_upper_accesses"] = district.views.accesses
         stats["iconic_buildings"] = icon_rows
         if brand_rows:
             stats["brand_signs"] = brand_rows
@@ -2189,7 +2219,8 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
         say(0.74, "Trazando calles y veredas")
         tracks = railways.plan(features, rules)
         sign_nodes = road_signage.fetch_signs(fetcher, *geo_box, proj) if opts.furniture and rules["signs"]["enabled"] and rules["signs"].get("osm", True) else []
-        streets = build_streets(features, hf, area, rules, footprints, water_geom, drape_cell, urban, looks_unpaved if sat_refs else None,
+        street_features = [f for f in features if f.kind != "road" or f.osm_id not in district.links] if district and district.links else features
+        streets = build_streets(street_features, hf, area, rules, footprints, water_geom, drape_cell, urban, looks_unpaved if sat_refs else None,
                                 reserved=railways.corridor(tracks), holes=portal_plan.hole if portal_plan is not None else None,
                                 sign_nodes=sign_nodes, road_mask=road_mask)  # fmt: skip
         if sign_nodes:

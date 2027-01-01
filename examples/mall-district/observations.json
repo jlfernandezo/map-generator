@@ -1,0 +1,25 @@
+[
+  {
+    "osm": "way/27633392", "entrance": 303505045, "name": "Mall Marina",
+    "url": "https://segreader.emol.cl/2016/12/06/content/pages/img/mid/2I32ALKJ.jpg",
+    "image": "marina.jpg", "size": [600,400],
+    "wall": [408,85,456,193], "window": [198,95,260,185],
+    "opening": [178,47,340,376], "portal": "arcade", "placement": "estimated"
+  },
+  {
+    "osm": "relation/2240382", "entrance": 1793634330, "name": "MALL OF AMERICA",
+    "url": "https://media.bizj.us/view/img/12376971/north-entrance-2%2A1200xx5103-3835-657-0.jpg",
+    "image": "america.jpg", "size": [1200,902],
+    "wall": [857,239,945,266], "window": [412,489,505,573],
+    "opening": [391,465,747,654], "portal": "glass",
+    "adjacent": [{"osm":"way/473522346","levels_estimate":15}]
+  },
+  {
+    "osm": "way/258898047", "entrance": 2938440447, "name": "ALEXA",
+    "url": "https://www.berlin.de/binaries/asset/image_assets/8133401/ratio_4_3/1688624971/800x600/",
+    "image": "alexa.webp", "size": [800,600],
+    "wall": [400,334,461,346], "window": [347,284,363,316],
+    "opening": [302,260,474,449], "portal": "arch",
+    "bay_scan": [304,285,470,306]
+  }
+]

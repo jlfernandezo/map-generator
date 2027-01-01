@@ -926,7 +926,7 @@ def _mall_fronts(p, ring, ref, top, tint):
         p.count("mall_fronts")
 
 
-def mall(poly: Polygon, ref: float, top: float, road_point, seed: int, skylights: bool = True, tint=None, grocery=False) -> Pieces:
+def mall(poly: Polygon, ref: float, top: float, road_point, seed: int, skylights: bool = True, tint=None, grocery=False, mapped=False) -> Pieces:
     """Marquesina con acceso vidriado en el muro que da a la calle, claraboyas en el techo y bolardos."""
     p = Pieces()
     ring = np.asarray(shapely.geometry.polygon.orient(poly, 1.0).exterior.coords)
@@ -943,7 +943,7 @@ def mall(poly: Polygon, ref: float, top: float, road_point, seed: int, skylights
         score = -np.linalg.norm(mid - target) if target is not None else length
         if best is None or score > best[0]:
             best = (score, mid, d / length, length)
-    if best is not None and top - ref >= (4.0 if grocery else 6.0):
+    if not mapped and best is not None and top - ref >= (4.0 if grocery else 6.0):
         _, mid, along, length = best
         normal = np.array([along[1], -along[0]])
         width = float(min(14.0, length * 0.5))
@@ -1348,7 +1348,7 @@ def arch(poly: Polygon, ref: float, top: float, colour) -> Pieces:
 
 def decorate(kind_: str, poly: Polygon, ref: float, eave: float, top: float, tags: dict, colour, *, family=None, country: str = "",
              seed: int = 0, road_point=None, total_height: float | None = None, night: bool = False,
-             towers_in_osm: bool = False) -> Pieces:  # fmt: skip
+             towers_in_osm: bool = False, mapped_mall=False) -> Pieces:  # fmt: skip
     """Las piezas de un edificio icónico de tipo ``kind_`` (ver :func:`kind`). ``towers_in_osm``: el templo ya tiene en
     OSM una parte alta y delgada (campanario, minarete), así que no se le agrega una."""
     colour = np.asarray(colour, dtype=np.float32)
@@ -1366,7 +1366,7 @@ def decorate(kind_: str, poly: Polygon, ref: float, eave: float, top: float, tag
         return mall(poly, ref, eave, road_point, seed, skylights=False, grocery=True)
     if kind_ == "mall":
         parked = rooftop_parking(tags)
-        p = mall(poly, ref, top, road_point, seed, skylights=not parked, tint=parse_colour(tags.get("building:colour")))
+        p = mall(poly, ref, top, road_point, seed, skylights=not parked, mapped=mapped_mall, tint=parse_colour(tags.get("building:colour")))
         if parked:
             roof_parking(p, poly, top)
         return p
