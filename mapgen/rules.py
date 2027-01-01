@@ -309,6 +309,7 @@ DEFAULT_RULES: dict = {
     # Cableado aéreo de barrio: postes de distribución por una vereda de las calles residenciales, con sus cables,
     # acometidas, transformadores y cables de telecomunicaciones (ver mapgen/overhead.py).
     "overhead_lines": {
+        "observed_only": False,    # solo apoyos, vanos y transformadores documentados, sin acometidas supuestas
         "enabled": "auto",         # "auto": donde OSM trae postes o el barrio es de casas; true: en todas; false: nunca
         "highways": ["residential", "tertiary", "unclassified", "living_street"],
         "spacing": 35.0,           # metros entre postes

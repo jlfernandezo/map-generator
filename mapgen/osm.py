@@ -305,7 +305,7 @@ class PowerData:
         return iter((self.lines, self.poles))
 
 
-def fetch_power(fetcher: Fetcher, south: float, west: float, north: float, east: float, proj: Projection) -> PowerData:
+def fetch_power(fetcher: Fetcher, south: float, west: float, north: float, east: float, proj: Projection, rules=None) -> PowerData:
     """Tendido eléctrico del rectángulo (ver :class:`PowerData`).
 
     Va en una consulta aparte y opcional: si no sale, el mapa se hace igual, sin cables.
@@ -319,6 +319,10 @@ def fetch_power(fetcher: Fetcher, south: float, west: float, north: float, east:
         data = json.loads(fetcher.post_form(OVERPASS_URLS, {"data": query}, cache_key=key, rounds=1, timeout=45.0, check=_complete))
     except (FetchError, ValueError, AttributeError):
         return out
+    if rules and rules.get("tags"):
+        from .rules import apply_tags
+
+        apply_tags(data, rules)
     for el in data.get("elements", []):
         tags = el.get("tags") or {}
         kind = tags.get("power")
