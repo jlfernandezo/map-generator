@@ -1,5 +1,6 @@
 """Torres de plantas rectangulares variables sobre la envolvente orientada de la huella."""
 
+import base64
 import io
 
 import numpy as np
@@ -30,8 +31,8 @@ def _pair(values, *, counts=False):
     return a.astype(int) if counts else a
 
 
-def build(poly, base, top, spec):
-    """Devuelve estructura y vidrio. Las secciones interpolan anchos entre pisos."""
+def frame(poly):
+    """Marco ortonormal y dimensiones del rectángulo envolvente."""
     if poly.interiors:
         raise ValueError("No se admiten patios en una torre rectangular")
     rect = poly.minimum_rotated_rectangle
@@ -45,10 +46,21 @@ def build(poly, base, top, spec):
     axes = np.array([u, [-u[1], u[0]]])
     origin = np.array(rect.centroid.coords[0])
     size = lengths[[i, 1 - i]]
+    return origin, axes, size
+
+
+def build(poly, base, top, spec):
+    origin, axes, size = frame(poly)
     bays = _pair(spec["bays"], counts=True)
     stem, transfer, depth, column, slab = (
         float(spec.get(k, default))
-        for k, default in (("stem", 0), ("transfer", 0), ("recess", 0.6), ("column", 0.35), ("slab", 0.32))
+        for k, default in (
+            ("stem", 0),
+            ("transfer", 0),
+            ("recess", 0.6),
+            ("column", 0.35),
+            ("slab", 0.32),
+        )
     )
     if not (
         0 <= stem < top - base
@@ -66,7 +78,9 @@ def build(poly, base, top, spec):
     if not all(type(n) is int and n > 0 for n in counts) or sum(counts) > 200:
         raise ValueError("Cantidad de pisos inválida")
     pitch = (top - base - stem - transfer - slab) / sum(counts)
-    if pitch <= slab or any(np.any(w > size) or np.any(w <= (depth + column) * bays) for w in widths):
+    if pitch <= slab or any(
+        np.any(w > size) or np.any(w <= (depth + column) * bays) for w in widths
+    ):
         raise ValueError("Los vanos no caben en el volumen")
     structure, glazing = MeshBuilder(), MeshBuilder()
     concrete = np.array([0.63, 0.57, 0.49])
@@ -119,18 +133,37 @@ def build(poly, base, top, spec):
             for side in range(4):
 
                 def door(t, h, side=side):
-                    return (*face(side, core, 0.5 + t / core[side % 2], -0.025), base + h)
+                    return (
+                        *face(side, core, 0.5 + t / core[side % 2], -0.025),
+                        base + h,
+                    )
 
                 for k in (-1, 0, 1):
                     left, right = (k - 0.48) * 0.9, (k + 0.48) * 0.9
                     quad(
-                        glazing, [door(left, 0), door(right, 0), door(right, 3.45), door(left, 3.45)], glass * 0.4
+                        glazing,
+                        [
+                            door(left, 0),
+                            door(right, 0),
+                            door(right, 3.45),
+                            door(left, 3.45),
+                        ],
+                        glass * 0.4,
                     )
         if transfer:
             for side in range(4):
                 n = bays[side % 2]
                 for k in range(1, n):
-                    post(side, core, widths[0], 0.12 if k <= n / 2 else 0.88, k / n, base + stem, z, column * 1.25)
+                    post(
+                        side,
+                        core,
+                        widths[0],
+                        0.12 if k <= n / 2 else 0.88,
+                        k / n,
+                        base + stem,
+                        z,
+                        column * 1.25,
+                    )
 
     box(bounds(widths[0]), bounds(widths[0]), z, z + slab, concrete)
     a = widths[0]
@@ -146,10 +179,14 @@ def build(poly, base, top, spec):
                 for k in range(n):
                     # El vidrio se cierra en la esquina interior del alero.
                     def point(w, index, height, side=side, n=n):
-                        t = np.clip(index / n, depth / w[side % 2], 1 - depth / w[side % 2])
+                        t = np.clip(
+                            index / n, depth / w[side % 2], 1 - depth / w[side % 2]
+                        )
                         return (*face(side, w, t, depth), height)
 
-                    tint = 0.68 + 0.052 * ((k * 11 + level * 7 + side * 17 + k * level) % 13)
+                    tint = 0.68 + 0.052 * (
+                        (k * 11 + level * 7 + side * 17 + k * level) % 13
+                    )
                     quad(
                         glazing,
                         [
@@ -164,3 +201,61 @@ def build(poly, base, top, spec):
             a = b
             level += 1
     return structure, glazing
+
+
+def envelope(poly, base, top, spec):
+    """Centred visual hull from elevation widths. UV samples only observed sides."""
+    origin, axes, size = frame(poly)
+    for length, ratio in zip(size, spec.get("ratios", [])):
+        if ratio is not None and (
+            top <= base or not 0.8 <= length / (top - base) / ratio <= 1.2
+        ):
+            raise ValueError("La proporción de la foto no coincide con la huella")
+    widths = np.asarray(spec["envelope"], dtype=float)
+    if (
+        widths.ndim != 2
+        or widths.shape[1] != 2
+        or not 2 <= len(widths) <= 201
+        or not np.all((widths > 0) & (widths <= 1))
+        or not top > base
+    ):
+        raise ValueError("Secciones fotográficas inválidas")
+    mesh = MeshBuilder()
+    corners = np.array([[-1, -1], [1, -1], [1, 1], [-1, 1]])
+    rings = (corners * widths[:, None, :] * size / 2) @ axes + origin
+    levels = np.linspace(base, top, len(rings))
+
+    def add(points, uv=None):
+        a, b, c, _ = points
+        normal = np.cross(b - a, c - a)
+        mesh.add(
+            points,
+            normal / np.linalg.norm(normal),
+            [0, 1, 2, 0, 2, 3],
+            uv if uv is not None else [(0.9, 0.5)] * 4,
+        )
+
+    rings = np.dstack((rings, np.repeat(levels[:, None], 4, axis=1)))
+    add(rings[0, ::-1])
+    add(rings[-1])
+    for i, (low, high) in enumerate(zip(rings, rings[1:])):
+        v = 1 - i / (len(rings) - 1)
+        t = 1 - (i + 1) / (len(rings) - 1)
+        for j in range(4):
+            k = (j + 1) % 4
+            uv = None
+            if j < 2:
+                l, r = (j + 0.01) / 3, (j + 0.99) / 3
+                uv = [(l, v), (r, v), (r, t), (l, t)]
+            add(np.array([low[j], low[k], high[k], high[j]]), uv)
+    return mesh
+
+
+def atlas(spec):
+    """Only a low-resolution colour sample, no photo path or EXIF."""
+    data = base64.b64decode(spec["atlas"], validate=True)
+    with Image.open(io.BytesIO(data), formats=["PNG"]) as image:
+        if image.size != (384, 256) or image.mode != "RGB":
+            raise ValueError("Atlas fotográfico inválido")
+        image.verify()
+    return data

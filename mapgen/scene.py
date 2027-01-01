@@ -1496,12 +1496,22 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             volume = feat.tags.get("mapgen:volume")
             if volume:
                 spec = rules["buildings"]["volumes"].get(volume)
-                if spec is not None:
+                if spec is not None and "envelope" in spec:
+                    try:
+                        solid = volumes.envelope(poly, base, top, spec)
+                    except ValueError:
+                        stats["photo_fallback"] = stats.get("photo_fallback", 0) + 1
+                        spec = None
+                    else:
+                        mat = material("Elevation_" + volume, image=volumes.atlas(spec), image_mime="image/png")
+                        pieces = [(solid, mat)]
+                elif spec is not None:
                     solid, glass = volumes.build(poly, base, top, spec)
                     if "VolumeGlass" not in named:
                         material("VolumeGlass", image=volumes.panel(), image_mime="image/png", roughness=.19, metallic=.38)
-                    for mesh, mat in ((solid, material("VolumeConcrete")),
-                                      (glass, named["VolumeGlass"])):
+                    pieces = [(solid, material("VolumeConcrete")), (glass, named["VolumeGlass"])]
+                if spec is not None:
+                    for mesh, mat in pieces:
                         pos, normals, uv, colours, indices = mesh.arrays()
                         builder(home, mat).add(pos, normals, indices, uv, colours)
                     rec.update(top=top, rise=0., ref=ref, volume=volume)
