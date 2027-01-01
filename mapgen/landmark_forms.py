@@ -183,7 +183,7 @@ def exposed_caps(features, parts):
     return caps
 
 
-def monument(poly, tags, owner, ref, low, high, colour, opening=None, cap=None, ground_min=None):
+def monument(poly, tags, owner, ref, low, high, colour, opening=None, cap=None, ground_min=None, roof_mesh=None):
     """Cotas relativas al mismo datum. No imponer dos metros a frisos y cornisas."""
     p = iconic.Pieces()
     tagged = layers.parse_colour(
@@ -215,16 +215,17 @@ def monument(poly, tags, owner, ref, low, high, colour, opening=None, cap=None, 
     for line in [shape.exterior, *shape.interiors]:
         for a, b in zip(line.coords, list(line.coords)[1:]):
             iconic.quad(p.solid, [[*a, bottom], [*b, bottom], [*b, eave], [*a, eave]], shade)
+    surface = p.solid if roof_mesh is None else roof_mesh
     if pyramid:
-        iconic.pyramid(p.solid, shape, eave, top, roof)
+        iconic.pyramid(surface, shape, eave, top, roof)
         p.count("mapped_pyramids")
     elif cap is None:
-        p.solid.add(np.column_stack([verts, np.full(len(verts), top)]), iconic.UP, idx, None, roof)
+        surface.add(np.column_stack([verts, np.full(len(verts), top)]), iconic.UP, idx, None, roof)
     else:
         for piece in layers.polygons_of(cap, min_area=1e-7):
             xy, faces = layers.triangulate(piece)
             if len(faces):
-                p.solid.add(np.column_stack([xy, np.full(len(xy), top)]), iconic.UP, faces, None, roof)
+                surface.add(np.column_stack([xy, np.full(len(xy), top)]), iconic.UP, faces, None, roof)
         p.count("deduplicated_roof_caps")
     if low:
         p.solid.add(

@@ -1884,8 +1884,21 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                     edge = np.asarray(owner.geom.exterior.coords)
                     datums[id(owner)] = layers.floor_level(hf.sample(edge[:, 0], edge[:, 1]))
                 datum = datums[id(owner)]
-                masonry = landmark_forms.monument(feat.geom, feat.tags, owner, datum, low, high, colour, openings.get(id(feat)), caps.get(id(feat)), float(ring_z.min()))
+                # Mantener el PBR declarado de la cubierta sin texturizar muros ni duplicar tapas.
+                cap_finish = roof_styles.tagged_material(feat.tags, feat.tags.get("roof:shape") == "pyramidal")
+                cap_mesh = MeshBuilder() if cap_finish else None
+                masonry = landmark_forms.monument(
+                    feat.geom, feat.tags, owner, datum, low, high, colour, openings.get(id(feat)),
+                    caps.get(id(feat)), float(ring_z.min()), roof_mesh=cap_mesh,
+                )
                 if masonry.counts:
+                    if cap_mesh is not None and not cap_mesh.empty:
+                        roof_mat, size, _ = pbr("Roof_" + cap_finish.capitalize(), "roof_" + cap_finish,
+                                                lambda: roof_styles.generated_material(cap_finish))
+                        centre, u, v, _, _ = roof_styles.axes(poly, feat.tags, "flat")
+                        pos, nrm, _, tint, idx = cap_mesh.arrays()
+                        uv = (pos[:, :2] - centre) @ np.stack([u, v], axis=1) / size
+                        builder(home, roof_mat).add(pos, nrm, idx, uv, tint)
                     if first_part:
                         stats.setdefault("landmark_evidence", []).append({
                             "osm_id": owner.osm_id, "source": "osm_parts", "geometry_confidence": "mapped_intervals",

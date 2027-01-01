@@ -94,3 +94,49 @@ def test_isolated_unmeasured_light_does_not_replace_a_whole_bowl():
     assert forms.equipment(ring, [light, board]) == [board]
     opposite = Feature("tower", Point(82, -6), light.tags)
     assert forms.equipment(ring, [light, opposite]) == [light, opposite]
+
+
+def test_separate_roof_keeps_visible_caps_without_texturing_walls_or_soffits():
+    from mapgen.gltf import MeshBuilder
+
+    shell = Feature("building", box(-8, -4, 8, 4), {"historic": "monument"})
+    tags = {"roof:material": "copper"}
+    for cap, area in [(None, 128), (box(-8, -4, 0, 4), 64), (shell.geom.difference(shell.geom), 0)]:
+        roof = MeshBuilder()
+        walls = forms.monument(shell.geom, tags, shell, 3, 16, 17, [0.5] * 3, cap=cap, roof_mesh=roof).solid
+        assert not (walls.arrays()[1][:, 2] > 0).any()
+        assert roof.empty == (area == 0)
+        if not roof.empty:
+            xyz, normals, _, colours, indices = roof.arrays()
+            assert np.allclose(xyz[:, 2], 20) and np.allclose(normals[:, 2], 1)
+            assert np.allclose(colours, iconic.roof_tint(tags))
+            a, b, c = xyz[indices.reshape(-1, 3)].transpose(1, 0, 2)
+            assert np.isclose(abs(np.cross(b - a, c - a)[:, 2]).sum() / 2, area)
+
+
+def test_mapped_copper_cap_retains_pbr_in_export(tmp_path, monkeypatch):
+    import json
+    from mapgen import scene
+    from mapgen.gltf import load_glb
+    from .test_mapgen import FakeFetcher, LAT, LON, _square, read_glb
+
+    class Gate(FakeFetcher):
+        def post_form(self, urls, data, **kwargs):
+            tags = [{"building": "gate", "historic": "monument"},
+                    {"building:part": "yes", "height": "12", "roof:material": "copper"}]
+            return json.dumps({"elements": [
+                {"type": "way", "id": i, "tags": t, "geometry": _square(LAT, LON)}
+                for i, t in enumerate(tags, 1)
+            ]}).encode()
+
+    monkeypatch.setattr(scene, "Fetcher", Gate)
+    out = tmp_path / "gate.glb"
+    summary = scene.generate(scene.Options(lat=LAT, lon=LON, radius=85, output=str(out), photos=False))
+    assert summary["stats"]["landmark_evidence"][0]["source"] == "osm_parts"
+    doc = read_glb(out)
+    mat = next(m for m in doc["materials"] if m["name"] == "Roof_Metal")
+    assert "normalTexture" in mat and "occlusionTexture" in mat
+    assert "metallicRoughnessTexture" in mat["pbrMetallicRoughness"]
+    cap = next(mesh for mesh, material in load_glb(str(out)) if material.name == "Roof_Metal")
+    _, normals, uv, _, _ = cap.arrays()
+    assert np.allclose(normals[:, 2], 1) and (np.ptp(uv[:, :2], axis=0) > 0).all()
