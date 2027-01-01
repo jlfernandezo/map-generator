@@ -17,8 +17,8 @@ def convert(source, country):
     for e in tree.getroot():
         if e.tag not in ("node", "way"):
             continue
-        tags = {t.get("k"): t.get("v") for t in e.findall("tag") if t.get("k").split(":")[0] in
-                "name height min_height building roof entrance highway lanes sidewalk bridge tunnel layer access oneway "
+        tags = {t.get("k"): t.get("v") for t in e.findall("tag") if t.get("k") == "addr:street" or t.get("k").split(":")[0] in
+                "name width height min_height building roof entrance highway lanes sidewalk bridge tunnel layer access oneway "
                 "cycleway surface service junction crossing foot bicycle maxspeed parking turn public_transport barrier "
                 "aeroway railway water waterway natural leaf_type leisure landuse place area amenity shop species".split()}
         if not (_classify(tags, e.tag == "node") or tags.get("entrance") or tags.get("aeroway") == "helipad"):

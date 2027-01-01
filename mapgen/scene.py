@@ -1552,7 +1552,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                     uv = streetlife.sign_uv(list(office_names).index(feat.osm_id), len(office_names))
                 info = office_sites.build(site, feat, base, ref, hf.sample,
                                           builder(home, material("VolumeConcrete")), builder(home, facade_material("office")),
-                                          trim(home, material("BuildingTrim", roughness=.85)), sign, uv)
+                                          trim(home, material("BuildingTrim", roughness=.85)), sign, uv, photo)
                 stats.setdefault("office_sites", []).append(info)
                 rec.update(top=ref + max(height, site.sections[-1][1]), rise=0., ref=ref, volume="office_site")
                 stats["buildings"] += 1
@@ -1770,6 +1770,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                                                            bay_width, level_height, blind, builder(home, blind_material(style)) if blind else None,
                                                            exterior_run=run)
                 if office:
+                    details["office_approximate"] = details.get("office_approximate", 0) + 1
                     for key in ("levels", "hits", "piers", "rails"):
                         details["office_" + key] = details.get("office_" + key, 0) + getattr(office, key)
             details["setbacks"] = details.get("setbacks", 0) + rec.get("setbacks", 0)

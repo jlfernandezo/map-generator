@@ -13,7 +13,7 @@ HERE = Path(__file__).resolve().parent
 CENTRES = {"US": (41.88528139, -87.62154848), "GB": (51.50493494, -0.01952394), "CL": (-33.41311094, -70.60373267)}
 
 
-def export(country, folder, extra):
+def export(country, folder, extra, centre=None, radius=154, profile=True):
     raw = gzip.decompress((HERE / (country + ".json.gz")).read_bytes())
     neutral = io.BytesIO()
     Image.new("RGB", (256, 256), (158, 157, 152)).save(neutral, "JPEG")
@@ -29,10 +29,10 @@ def export(country, folder, extra):
 
     folder.mkdir(exist_ok=True, parents=True)
     with patch.object(scene, "Fetcher", District):
-        return cli.main(["generate", *map(str, CENTRES[country]), "-r", "154", "--resolution", "1.2",
+        return cli.main(["generate", *map(str, centre or CENTRES[country]), "-r", str(radius), "--resolution", "1.2",
                          "--no-download-textures", "--no-ml-buildings", "--no-photos", "--no-landmarks",
                          "--traffic", "--parked-cars", "--pedestrians", *([] if "--tiles" in extra else ["--no-compact"]),
-                         "--rules", str(HERE / "rules.json"), "-o", str(folder / (country + ".glb")), *extra])
+                         *(["--rules", str(HERE / "rules.json")] if profile else []), "-o", str(folder / (country + ".glb")), *extra])
 
 
 if __name__ == "__main__":

@@ -23,12 +23,14 @@ class Site:
     sections: list
     pyramid: tuple | None
     pads: list
-    gate: Point
+    gate: Point | None
     source: str
     spec: dict
     obstacles: object
     paths: object
     parcel: object
+    measured_parts: int
+    inferred_use: bool
 
 
 def dimension(spec, key, default, lo, hi):
@@ -49,7 +51,7 @@ def sections(parent, parts):
         t = part.tags
         z = parse_length(t.get("height"))
         shape = t.get("roof:shape", "flat")
-        if (not z or not 5 <= z <= h * 1.1 or t.get("building:min_level") or parse_length(t.get("min_height"))
+        if (not z or not 5 <= z <= h * 1.1 or parse_length(t.get("building:min_level")) or parse_length(t.get("min_height"))
                 or part.geom.interiors or shape not in ("flat", "pyramidal")):
             return None
         if shape == "pyramidal":
@@ -76,10 +78,45 @@ def sections(parent, parts):
     return result, pyramid
 
 
+def _candidate(tags):
+    if offices.eligible(tags):
+        return True
+    # Sólo se infiere un uso posible con evidencia adicional de varias partes.
+    return (tags.get("building") == "commercial" and tags.get("building:material") == "glass"
+            and not any(tags.get(k) for k in ("shop", "tourism", "amenity", "building:use"))
+            and (parse_length(tags.get("building:levels")) or 0) >= 20)
+
+
+def _approach_point(f, nearby):
+    """Preferir el extremo de un acceso peatonal sobre una carretera cercana."""
+    gate = None
+    best = 6.
+    street = None
+    for g in nearby:
+        if g.kind != "road" or g.tags.get("tunnel") == "yes" or g.tags.get("layer", "").startswith("-"):
+            continue
+        if g.tags.get("highway") in ("pedestrian", "footway", "path", "steps"):
+            for p in (Point(g.geom.coords[0]), Point(g.geom.coords[-1])):
+                d = f.geom.boundary.distance(p)
+                if d < best and not f.geom.buffer(-.2).contains(p):
+                    gate = shapely.shortest_line(p, f.geom.boundary)
+                    gate = Point(gate.coords[-1])
+                    best = d
+        elif f.tags.get("addr:street") and f.tags["addr:street"].casefold() == g.tags.get("name", "").casefold():
+            if g.geom.distance(f.geom) < 45:
+                segment = shapely.shortest_line(f.geom.centroid, g.geom)
+                intersection = segment.intersection(f.geom.boundary)
+                if intersection.geom_type == "Point" and not intersection.is_empty:
+                    street = intersection
+    if gate is not None:
+        return gate, "path_endpoint"
+    return (street, "address_frontage") if street is not None else (None, "missing")
+
+
 def collect(features, osm, proj, profiles, area):
-    candidates = [f for f in features if f.kind == "building" and offices.eligible(f.tags)
+    candidates = [f for f in features if f.kind == "building" and _candidate(f.tags)
                   and (parse_length(f.tags.get("height")) or 0) >= 20 and not f.tags.get("mapgen:volume")
-                  and not (f.tags.get("mapgen:elevations") or parse_length(f.tags.get("min_height")) or f.tags.get("building:min_level"))
+                  and not (f.tags.get("mapgen:elevations") or parse_length(f.tags.get("min_height")) or parse_length(f.tags.get("building:min_level")))
                   and area.contains(f.geom)]
     if not candidates:
         return features, {}
@@ -110,7 +147,10 @@ def collect(features, osm, proj, profiles, area):
             continue
         entries = [(doors[j][1] != "main", doors[j][0]) for j in sorted(
             entrance_tree.query(f.geom.boundary, predicate="dwithin", distance=.55))]
-        if not spec and (not entries or not parts or f.tags.get("mapgen:facade")
+        inferred = not offices.eligible(f.tags)
+        if inferred and (len(parts) < 2 or not entries):
+            continue
+        if not spec and (not parts or f.tags.get("mapgen:facade")
                          or f.tags.get("building:material") not in (None, "glass")):
             continue
         plan = sections(f, parts)
@@ -130,7 +170,9 @@ def collect(features, osm, proj, profiles, area):
             gate = shapely.shortest_line(Point(c), ray.intersection(f.geom.boundary))
             gate, source = Point(gate.coords[-1]), "bearing"
         else:
-            continue
+            gate, source = _approach_point(f, nearby)
+            if gate is None and len(parts) < 2:
+                continue
         obstacles, paths, plazas = [], [], []
         for g in nearby:
             if g is f or any(g is part for part in parts):
@@ -142,11 +184,11 @@ def collect(features, osm, proj, profiles, area):
                     paths.append(g.geom.buffer(1.4))
                 elif g.tags.get("highway") != "corridor":
                     obstacles.append(g.geom.buffer((parse_length(g.tags.get("width")) or 8) / 2 + .8))
-            elif g.kind == "ground" and g.tags.get("highway") == "pedestrian" and g.geom.distance(gate) < 3:
+            elif g.kind == "ground" and g.tags.get("highway") == "pedestrian" and gate is not None and g.geom.distance(gate) < 3:
                 plazas.append(g.geom)
         valid_pads = [p for p in pads if p.is_valid and 40 <= p.area <= 700 and bands[-1][0].contains(p)]
         sites[f.osm_id] = Site(bands, pyramid, valid_pads, gate, source, spec, unary_union(obstacles),
-                               unary_union(paths), unary_union(plazas))
+                               unary_union(paths), unary_union(plazas), len(parts), inferred)
         used.update(map(id, parts))
     return [g for g in features if id(g) not in used], sites
 
@@ -341,7 +383,7 @@ def approach(site, frame, trim, ground):
                     layers.add_cylinder(trim, pt, .20, z + .7, z + .75, PALE)
 
 
-def build(site, feat, base, ref, ground, body, glass, trim, sign=None, uv=None):
+def build(site, feat, base, ref, ground, body, glass, trim, sign=None, uv=None, photo=None):
     shape, first = site.sections[0]
     spec = site.spec
     tags = feat.tags
@@ -354,8 +396,13 @@ def build(site, feat, base, ref, ground, body, glass, trim, sign=None, uv=None):
         wall = shape
     tints = {"teal": (.55, .93, .89), "steel": (.85, .9, .97), "stone": (.27, .28, .30)}
     tint = np.array(tints.get(finish, (.8, .87, .93)))
+    photo = photo or {}
     readings = spec.get("photo", {})
     tones = readings.get("tones")
+    if not tones and photo.get("colour") is not None:
+        tint = offices.glass_multiplier(np.asarray(photo["colour"]))
+    elif not tones and layers.parse_colour(tags.get("building:colour")) is not None:
+        tint = offices.tint(tags, layers.parse_colour(tags["building:colour"]))
     if tones:
         observed = np.median(np.asarray(tones, float), axis=0) / np.array([100, 117, 127])
         tint = np.clip(observed ** 2.2, .26, 1)
@@ -367,14 +414,18 @@ def build(site, feat, base, ref, ground, body, glass, trim, sign=None, uv=None):
             perimeter(trim, wall, ref + h, .13, .12, DARK)
     slab(body, shape.difference(wall), podium, (.26, .25, .22), down=True)
     perimeter(trim, shape, podium - .32, .32, .43, STEEL)
-    frame = portal(site, wall, trim, sign, uv, podium, ground)
-    if frame:
+    frame = None
+    if site.gate is not None and site.source != "address_frontage":
+        frame = portal(site, wall, trim, sign, uv, podium, ground)
+    if frame and (spec or (site.source == "osm" and not site.parcel.is_empty)):
         approach(site, frame, trim, ground)
 
     height = parse_length(tags.get("height"))
     levels = parse_length(tags.get("building:levels"))
     wall_top = min(height, site.sections[-1][1])
     floor = (wall_top - (podium - ref)) / (levels - 1) if levels and levels > 1 else 3.7
+    if not levels and photo.get("level_height"):
+        floor = photo["level_height"]
     if not 2 <= floor <= 8:
         floor = 3.7
     observations = offices.views(tags)
@@ -399,7 +450,7 @@ def build(site, feat, base, ref, ground, body, glass, trim, sign=None, uv=None):
                 if seen and offices.match(readings.get("runs", []), angle, length) == seen:
                     photo_hits += 1
                 count = seen or default
-                if not spec or piers + count > 130:
+                if piers + count > 130:
                     return count
                 line = LineString(points)
                 for j in range(1, count):
@@ -414,6 +465,12 @@ def build(site, feat, base, ref, ground, body, glass, trim, sign=None, uv=None):
                         layers.add_oriented_box(trim, p, u, .22, .21, lower, z, STEEL)
                         if i == 0:
                             layers.add_cylinder(trim, p, .35, base, podium, STEEL, 12)
+                    elif not spec and (seen or tags.get("building:material") == "glass"
+                                       or tags.get("building:colour")):
+                        # El ancho de perfil es estimado aun si se conoce el color del marco.
+                        frame_colour = layers.parse_colour(tags.get("building:colour"))
+                        layers.add_oriented_box(trim, p, u, .065, .10, lower, z,
+                                                STEEL if frame_colour is None else frame_colour)
                     elif finish == "teal":
                         layers.add_oriented_box(trim, p, u, .073, .13, lower, z, DARK)
                     else:
@@ -447,7 +504,13 @@ def build(site, feat, base, ref, ground, body, glass, trim, sign=None, uv=None):
                     perimeter(trim, poly, lower + frac * (z - lower), .29, .6, STEEL)
         lower = z
     crown(site, ref, body, trim, glass)
-    return {"id": feat.osm_id, "entry": site.source, "steps_m": [h for _, h in site.sections],
+    return {"id": feat.osm_id, "entry": site.source,
+            "confidence": {"outline": "mapped", "use": "inferred" if site.inferred_use else "mapped",
+                           "height": "mapped", "sections": "mapped" if site.measured_parts else "extruded",
+                           "entrance": "high" if site.source == "osm" else "missing" if site.gate is None else "estimated",
+                           "surface": "photo" if tones or photo.get("colour") is not None else
+                                      "mapped" if tags.get("building:material") else "estimated"},
+            "part_count": site.measured_parts, "street_samples": int(photo.get("samples", 0)), "steps_m": [h for _, h in site.sections],
             "pyramid": bool(site.pyramid), "helipads": len(site.pads), "piers": piers,
-            "estimated": [k for k in spec if k != "photo"], "mapped_levels": levels,
+            "estimated": sorted({"lobby", "bay", "door_width", "trim", "frame_width", "street_furniture"} | (set(spec) - {"photo"})), "mapped_levels": levels,
             "photo_hits": photo_hits, "photo_regions": len(tones or []), "photo_runs": readings.get("runs", [])}

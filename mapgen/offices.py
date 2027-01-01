@@ -33,6 +33,10 @@ def tint(tags, colour):
     # COLOR_0 es lineal y modula un vidrio que ya es oscuro, no una superficie blanca.
     if layers.parse_colour(tags.get("building:colour") or tags.get("building:color")) is None:
         return colour
+    return glass_multiplier(colour)
+
+
+def glass_multiplier(colour):
     return np.minimum(1, colour / (np.array([100, 117, 127], dtype=np.float32) / 255) ** 2.2)
 
 

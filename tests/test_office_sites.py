@@ -92,3 +92,35 @@ def test_automatic_mapped_entry_preserves_elevated_parts_and_tracks():
     rail = osm.Feature("rail", shapely.LineString([(0, -60), (0, 60)]))
     for source in ([parent, suspended], [parent, tower, rail]):
         assert office_sites.collect(source, raw, p, {}, AREA) == (source, {})
+
+
+@pytest.mark.parametrize("key,centre,way,steps", [
+    ("CA", (43.64877, -79.38169), 27767627, [292, 298]),
+    ("DE", (50.11129, 8.67242), 11527497, []),
+    ("AU", (-33.86664, 151.21105), 152583188, []),
+    ("US", CENTRES["US"], 64388609, [340, 346]),
+    ("CL", CENTRES["CL"], 40519640, [44, 200]),
+    ("GB", CENTRES["GB"], 5986754, [194, 210]),
+])
+def test_unannotated_district(key, centre, way, steps):
+    raw = json.loads(gzip.decompress((HERE / (key + ".json.gz")).read_bytes()))
+    projection = Projection(*centre)
+    features = osm.parse_osm(raw, projection)
+    parent = next(f for f in features if f.osm_id == way and f.kind == "building")
+    kept, sites = office_sites.collect(features, raw, projection, {}, AREA)
+    if not steps:
+        assert way not in sites and parent in kept
+        return
+    site = sites[way]
+    assert not site.spec
+    meshes = [MeshBuilder() for _ in range(3)]
+    info = office_sites.build(site, parent, -1, 0, lambda x, y: np.zeros_like(x), *meshes)
+    assert info["steps_m"] == steps
+    assert info["confidence"]["sections"] == "mapped"
+    assert info["confidence"]["use"] == ("inferred" if key == "GB" else "mapped")
+    assert info["photo_regions"] == 0
+    assert 0 < info["piers"] <= 130
+    assert sum(m.triangle_count for m in meshes) < 10000
+    if key == "CA":
+        assert info["entry"] == "osm"
+        assert abs(max(steps) - 298.1) < .2
