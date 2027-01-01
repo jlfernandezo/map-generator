@@ -9,12 +9,16 @@ func inspect(node):
         mesh = node.mesh
     elif node is MultiMeshInstance3D and node.multimesh:
         mesh = node.multimesh.mesh
+        print(node.name, " copies=", node.multimesh.instance_count)
     if mesh:
         for i in mesh.get_surface_count():
             var mat = mesh.surface_get_material(i)
             if mat is StandardMaterial3D and not materials.has(mat):
                 materials[mat] = true
-                print(mat.resource_name, " normal=", mat.normal_enabled and mat.normal_texture != null,
+                print(mat.resource_name, " base=", mat.albedo_texture != null,
+                    " alpha=", mat.transparency, " cutoff=", mat.alpha_scissor_threshold,
+                    " uv=", bool(mesh.surface_get_format(i) & Mesh.ARRAY_FORMAT_TEX_UV),
+                    " normal=", mat.normal_enabled and mat.normal_texture != null,
                     " ao=", mat.ao_enabled and mat.ao_texture != null,
                     " rough=", mat.roughness_texture != null, " metal=", mat.metallic_texture != null,
                     " tangent=", bool(mesh.surface_get_format(i) & Mesh.ARRAY_FORMAT_TANGENT))
@@ -27,7 +31,15 @@ func _initialize():
 
 
 func run():
-    var file = OS.get_cmdline_user_args()[0]
+    var args = OS.get_cmdline_user_args()
+    var file = args[0]
+    # Godot 4.5 agrupa las copias en el origen sin la extensión del proyecto.
+    if "--instancing" in args:
+        var plugin = load("res://addons/mapgen/gpu_instancing.gd")
+        if plugin == null:
+            quit(1)
+            return
+        GLTFDocument.register_gltf_document_extension(plugin.new())
     var doc = GLTFDocument.new()
     var state = GLTFState.new()
     var start = Time.get_ticks_msec()

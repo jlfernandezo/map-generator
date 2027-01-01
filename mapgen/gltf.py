@@ -438,7 +438,7 @@ def write_glb(
             "metallicFactor": float(mat.metallic),
         }
         entry = {"name": mat.name, "pbrMetallicRoughness": pbr, "doubleSided": bool(mat.double_sided)}
-        if mat.orm_image is not None:
+        if mat.orm_image is not None and mat.mr_image is None:
             # ORM generado: los valores ya están en la imagen.
             pbr["roughnessFactor"], pbr["metallicFactor"] = 1.0, 1.0
         for target, slot, data, suffix in (
@@ -787,6 +787,10 @@ def load_glb(path: str) -> list[tuple[MeshBuilder, Material]]:
                 mat.texture_info[slot] = info
                 mat.samplers[slot] = doc["samplers"][tex["sampler"]] if "sampler" in tex else {}
                 setattr(mat, attr, image_data(tex["source"]))
+        # Exponer también el ORM empaquetado sin duplicar bytes. Los campos glTF
+        # originales mantienen sus factores y sus propios parámetros de muestreo.
+        if mat.mr_image is not None and mat.mr_image is mat.ao_image:
+            mat.orm_image = mat.mr_image
         if mat.image and mat.image.startswith(b"\x89PNG"):
             mat.image_mime = "image/png"
         return mat

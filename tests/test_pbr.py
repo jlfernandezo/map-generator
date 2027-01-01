@@ -10,7 +10,7 @@ from mapgen import catalog, gltf, textures
 
 def png(rgb):
     out = io.BytesIO()
-    Image.new("RGB", (8, 8), rgb).save(out, "PNG")
+    Image.new("RGBA" if len(rgb) == 4 else "RGB", (8, 8), rgb).save(out, "PNG")
     return out.getvalue()
 
 
@@ -29,7 +29,7 @@ def test_model_round_trip(tmp_path, packed, mode):
     mesh.add(np.eye(3), [0, 0, 1], [0, 1, 2], uv, [1, 1, 1, .4], extra)
     mr = png((200, 100, 10))
     mat = gltf.Material(
-        "Model", image=png((12, 34, 56)), normal_image=png((120, 135, 254)),
+        "Model", image=png((12, 34, 56, 128)), normal_image=png((120, 135, 254)),
         mr_image=mr, ao_image=mr if packed else png((77, 0, 0)), metallic=.35, roughness=.6,
         emissive=(.5, .4, .1), emissive_image=png((155, 80, 25)), emissive_strength=2,
         alpha_cutoff=.31 if mode == "MASK" else None, blend=mode == "BLEND",
@@ -40,6 +40,7 @@ def test_model_round_trip(tmp_path, packed, mode):
     )
     gltf.write_glb(str(path), [gltf.Node("Source", [(mesh, 0)])], [mat])
     (model, loaded), = gltf.load_glb(str(path))
+    assert loaded.orm_image is (loaded.mr_image if packed else None)
     baked = gltf.bake_instances(model, np.array([[0, 0, 0, 0, 2, 1]]))
     part, = gltf.split_by_tiles(baked, 100).values()
     gltf.write_glb(str(path), [gltf.Node("Copy", [(part, 0)])], [loaded])

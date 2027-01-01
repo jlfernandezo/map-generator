@@ -144,3 +144,87 @@ godot --rendering-method forward_plus --resolution 640x360 \
 PYTHONPATH=. python examples/pbr_area.py /tmp/primera.glb /tmp/map.glb
 python -m pytest -q tests/test_pbr.py
 ```
+
+### Comprobación de los 575,81 m² pendientes
+
+Se trazaron los lotes de la escena de 120 m sin biblioteca externa, reproduciendo el
+GLB byte a byte. De los 278,05 m² de `BuildingTrim`, 208,91 corresponden a perfiles
+de fachada del ayuntamiento con acabado de acero, 62,93 a puertas de azotea y 6,20
+a rejillas. Los 31,77 m² de `CityDetails` son tótems y postes de metro e hidrante.
+En los 266,00 m² de `Props` predominan faroles, paradas, papeleras y soportes para
+bicicletas. Se mantienen en el denominador por prudencia. No se identificó un lote
+mineral o de madera homogéneo que justificase otro mapa. El desglose redondeado
+por separado puede diferir del total en una centésima.
+
+## Validación cruzada de catálogo, baldosas y modelos
+
+Prueba temporal en un árbol de trabajo separado con la [biblioteca de #51 en dcbd35e](https://github.com/jlfernandezo/map-generator/tree/dcbd35ebe1658662e46aa8df148af5b8d0f97c47).
+Los modelos y el código de esa rama quedan fuera de #46. Se usaron extractos XML de
+[OpenStreetMap © sus colaboradores](https://www.openstreetmap.org/copyright) en lugar de las
+consultas de red de geometría, mobiliario y señales, siguiendo el ejemplo de revisión de la
+biblioteca. La CLI ejecutó `generate` a 100 m de (40.415, −3.6885) y (−33.4375, −70.65055)
+y `corridor` en Madrid desde (−3.68945, 40.41495) hasta (−3.68755, 40.41505) en orden GeoJSON,
+con ancho 60 m y tramos de 100 m. Opciones comunes tras poblar la caché
+
+```sh
+--offline --flat --visual high --no-photos --no-landmarks --texture-size 256 --no-clouds --no-haze --instancing
+```
+
+Se descargaron 11 entradas CC0 de [Poly Haven](https://polyhaven.com/license) y
+[ambientCG](https://docs.ambientcg.com/license/). Se compararon los bytes procesados por el
+catálogo con los exportados en hormigón, tierra, césped, pavimento, asfalto, cubierta plana
+y vereda, además de chapa y tejas en Santiago. La cubierta plana conservó la normal y el
+albedo descargados y recibió ORM generado al faltar ese mapa en la fuente.
+
+### Copias y transparencia
+
+* Madrid conservó 18 bancas, 12 faroles y 9 papeleras, también al hornear la geometría
+  y al repartirla en cuatro baldosas de 100 m. La ruta contiene 9, 6 y 6 respectivamente.
+  Santiago incluyó 18 bancas, 32 faroles de dos alturas, 8 papeleras y 6 arbustos.
+  El LOD lejano excluye el mobiliario según las capas de `tiles.py`.
+* Los cuatro GLB conservaron albedo, normal y ORM idénticos byte a byte, factores, modos
+  alfa y doble cara. La imagen compartida por oclusión y metal/rugosidad queda visible
+  en `orm_image` por referencia. El importador mantiene los dos usos glTF con sus factores
+  y parámetros independientes. El error máximo de UV indexadas fue 0,00000766 tras
+  cuantizar, incluida la segunda UV de la banca. Las normales de las instancias eran
+  unitarias. Godot generó tangentes para los modelos sin ellas y activó normal, AO,
+  rugosidad y metal en los cinco usos de material.
+* Dimensiones antes de girar, en metros (ancho × alto × fondo) para la banca de
+  1,700 × 0,865 × 0,671 y papelera 0,647 × 0,906 × 0,554. El farol se adapta a
+  3,8 o 4,5 m y los arbustos a 0,857–2,002 m de altura.
+* El arbusto conserva `MASK` a 0,5, pero su JPEG no contiene alfa y los vértices son
+  opacos. No se inventó un recorte de hojas. En un control RGBA reexportado, el mismo
+  píxel con alfa 100/255 dejó ver el fondo RGB (76,76,76) con `MASK` y dio (150,62,62)
+  con `BLEND`. Las zonas transparentes y opacas coincidieron en ambos modos.
+
+### Coste observado
+
+Godot 4.5.1 Forward+ sobre Vulkan llvmpipe, 640 × 360. Para revisar copias,
+ejecutar el script anterior desde un proyecto con `addons/mapgen/gpu_instancing.gd`
+y añadir `--instancing` **después** de la ruta del GLB. Sin la extensión, Godot 4.5
+muestra una sola copia por grupo en el origen. Se comprobó el recuento en MultiMesh.
+Para medir conjuntos se cargó cada GLB en un GLTFDocument separado dentro del mismo
+proceso, con desplazamientos X de −64 y +64 m para la ruta. Cámara en (0,95,55)
+hacia el origen y sol a (−45,−35,0) grados. MB decimales, una ejecución por fila.
+
+| Escena | GLB MB | Importación ms | Llamadas | Texturas MB | Vídeo total MB |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Madrid instanciado | 8,09 | 589 | 131 | 96,52 | 120,49 |
+| Madrid horneado | 14,50 | 1431 | 131 | 96,52 | 124,11 |
+| Santiago instanciado | 9,85 | 741 | 190 | 138,57 | 162,47 |
+| Madrid 4 baldosas cercanas | 3,40 | 924 | 223 | 179,85 | 203,92 |
+| Madrid 4 lejanas | 1,33 | 1097 | 60 | 109,85 | 128,07 |
+| Ruta 2 tramos cercanos | 3,05 | 645 | 149 | 97,68 | 121,58 |
+| Ruta 2 lejanos | 1,33 | 273 | 35 | 54,92 | 73,15 |
+
+Se suman en disco 5,14 MB de texturas compartidas por ambos niveles de las baldosas
+y 4,54 MB por los de la ruta. Cargar todas las baldosas simultáneamente elevó la
+memoria de texturas un 86 % frente al GLB único. Compartir archivos en disco no
+garantiza compartir recursos entre importaciones. Esta prueba carga niveles completos
+por separado y no mide la transición del streamer. Los contadores de RenderingServer
+corresponden al renderizador por software. Quedan sin medir VRAM física y FPS de GPU.
+
+En Madrid la generación tardó 31,4 s con instancias, 35,2 s horneada y 32,7 s con
+baldosas. En Santiago tardó 42,1 s. En el acercamiento a la banca de Madrid, con la
+misma cámara y luz, la diferencia absoluta media entre instancias y geometría horneada
+fue 0,29 niveles de 255 por canal RGB. En la vista aérea fue 0,026.
