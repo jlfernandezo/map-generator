@@ -24,12 +24,20 @@ Izquierda antes y derecha después. El diagnóstico en planta resalta en fucsia 
 | Valparaíso | [Escena](corridors/valpo.jpg) | [Pintura](corridors/valpo-paint.jpg) |
 | Londres | [Escena](corridors/london.jpg) | [Pintura](corridors/london-paint.jpg) |
 
+## Ladera de Valparaíso
+
+Repetimos el mismo recorte con la [baldosa pública Terrarium](https://s3.amazonaws.com/elevation-tiles-prod/terrarium/14/4932/9786.png) y el suavizado habitual del generador. Desnivel de 64,54 m sobre la grilla de 4 m. El modelo de elevación es una aproximación del terreno, sin mediciones de rasante en terreno.
+
+En ambas versiones, ninguno de los 4557 centroides de Roads quedó bajo la superficie de altura muestreada. La separación mínima fue 4,16 cm. Para Markings también fueron cero, sobre 1619 y 1616 triángulos respectivamente, con mínimo de 6,51 cm. Esto conserva la cobertura de #25 en la muestra. Los centroides no prueban que todos los puntos estén libres de intersección. El solape proyectado de pintura pasó de 8,378 a 0,0004 m². El constructor tardó 2,212 y 2,235 s, el modelo pasó de 47 486 a 47 483 triángulos, con 15 llamadas de dibujo en ambas versiones y grafo idéntico.
+
+![Godot con elevación, antes y después](corridors/valpo-dem.jpg)
+
 ## Integración y límites
 
 - Navegación y vehículos siguen leyendo las geometrías OSM originales y el grafo. Los ensanches visuales no crean pistas ni conexiones. Se mantienen nombres de mallas y materiales. No se editan tráfico, SMS2 ni Merval. Las señales y los datos de cruces siguen a cargo de #19. Su revisión `783ec70` pasó 17 pruebas junto a esta rama en un árbol temporal sin modificar las ramas.
 - Los cambios de ancho usan una transición lineal de hasta 12 m hacia el tramo estrecho. Requieren dos extremos coincidentes, misma clase y sentido compatible, ángulo máximo de 12° y espacio disponible. Se omiten pistas laterales, estacionamiento, cruces, puentes y nodos de control. El ancho y la longitud son supuestos visuales. En Santiago la calzada gana 8,64 m² y la vereda 8,26 m².
 - Se suavizan únicamente vértices libres de anillos completos con límite de 18 cm o el valor menor de `curve_limit`. Los anillos fragmentados conservan su forma. Los senderos de tierra se recortan también contra ciclovías independientes coloreadas. Las demarcaciones amarillas tienen prioridad en solapes con pintura blanca.
-- Rotonda, rampas de ancho, cruce de tierra con ciclovía y relieve ondulado se validan con **casos sintéticos**. Quedan por comprobar laderas reales con DEM, la inspección de mapas extensos en GPU física y las calles con ensanches complejos. No se infiere que todo solape o hundimiento haya desaparecido.
+- Rotonda, rampas de ancho, cruce de tierra con ciclovía y relieve ondulado se validan con **casos sintéticos**. Falta revisar mapas extensos en GPU física y calles con ensanches complejos. No se infiere que todo solape o hundimiento haya desaparecido.
 
 ## Repetición
 
@@ -44,9 +52,11 @@ curl -fsSL "$api?bbox=-0.127,51.502,-0.122,51.505" -o /tmp/osm/london
 git worktree add --detach /tmp/before 048ca75
 PYTHONPATH=/tmp/before python examples/corridor_review.py /tmp/osm /tmp/pre
 PYTHONPATH=. python examples/corridor_review.py /tmp/osm /tmp/post
+PYTHONPATH=/tmp/before python examples/corridor_review.py /tmp/osm /tmp/dempre valpo --relief
+PYTHONPATH=. python examples/corridor_review.py /tmp/osm /tmp/dempost valpo --relief
 for name in stgo valpo london; do cmp /tmp/pre/${name}_grafo.json /tmp/post/${name}_grafo.json; done
 echo 'config_version=5' > /tmp/viewer/project.godot
-godot --path /tmp/viewer --rendering-method gl_compatibility --resolution 800x800 --script "$PWD/examples/corridor_review.gd" -- /tmp/pre/*.glb /tmp/post/*.glb
+godot --path /tmp/viewer --rendering-method gl_compatibility --resolution 800x800 --script "$PWD/examples/corridor_review.gd" -- /tmp/pre/*.glb /tmp/post/*.glb /tmp/dempre/*.glb /tmp/dempost/*.glb
 python -m pytest -q tests/test_corridors.py tests/test_street_continuity.py
 ```
 

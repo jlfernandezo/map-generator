@@ -1,5 +1,5 @@
 """Review local OSM API XML extracts. See docs/corridors.md for bounds and attribution."""
-import sys
+import argparse
 import time
 import xml.etree.ElementTree as ET
 from pathlib import Path
@@ -7,7 +7,9 @@ from unittest.mock import patch
 
 import shapely
 from PIL import Image, ImageDraw
-from mapgen import scene, streets
+from mapgen import scene, streets, terrain
+from mapgen.fetch import Fetcher
+from mapgen.geo import Projection
 
 CASES = [
     ("stgo", -33.4455, -70.6525, "CL"),
@@ -34,9 +36,14 @@ def extract(path, country):
     return {"elements": data}
 
 
-def review(inputs, output, name, lat, lon, country):
+def review(inputs, output, name, lat, lon, country, relief=False):
     data = extract(inputs / name, country)
-    opts = scene.Options(lat, lon, radius=150, flat=True, offline=True, output=str(output / (name + ".glb")),
+    if relief:
+        # Populate only the elevation cache, keeping scene generation offline.
+        dem = terrain.fetch_heightfield(Fetcher(output / "cache"), Projection(lat, lon), -150, -150, 76, 76, 4, 4)
+        if dem.missing_tiles:
+            raise RuntimeError("Incomplete elevation coverage")
+    opts = scene.Options(lat, lon, radius=150, flat=not relief, offline=True, output=str(output / (name + ".glb")),
                          cache_dir=str(output / "cache"), buildings=False, trees=False, photos=False, landmarks=False,
                          download_textures=False, texture_size=128, furniture=False, barriers=False)
     results = []
@@ -50,6 +57,18 @@ def review(inputs, output, name, lat, lon, country):
     with patch.object(scene, "fetch_osm", return_value=data), patch.object(scene, "build_streets", measure):
         meta = scene.generate(opts)
     st, duration = results[0]
+    if relief:
+        import numpy as np
+
+        hf = st._hf
+        if np.ptp(hf.heights) == 0:
+            raise RuntimeError("Scene fell back to flat terrain")
+        print("Relief m", round(float(np.ptp(hf.heights)), 2))
+        for key in ("Roads", "Markings"):
+            p, _, _, _, idx = st.meshes[key].arrays()
+            x, y, z = p[idx.reshape(-1, 3)].mean(axis=1).T
+            dz = z - hf.sample(x, y)
+            print(key, "buried", int((dz < 0).sum()), "/", len(dz), "min m", round(float(dz.min()), 4))
     im = Image.new("RGB", (1800, 1800), "#859966")
     draw = ImageDraw.Draw(im)
     for key, color in [("Sidewalks", "#cabfaf"), ("Roads", "#46484e"), ("ColouredLanes", "#bd6250"), ("Markings", "#fffadc")]:
@@ -79,7 +98,14 @@ def review(inputs, output, name, lat, lon, country):
 
 
 if __name__ == "__main__":
-    source, target = map(Path, sys.argv[1:])
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("source", type=Path)
+    parser.add_argument("target", type=Path)
+    parser.add_argument("case", nargs="?", choices=[c[0] for c in CASES])
+    parser.add_argument("--relief", action="store_true", help="Fetch public Terrarium elevations")
+    args = parser.parse_args()
+    source, target = args.source, args.target
     target.mkdir(exist_ok=True, parents=True)
     for case in CASES:
-        review(source, target, *case)
+        if not args.case or case[0] == args.case:
+            review(source, target, *case, relief=args.relief)
