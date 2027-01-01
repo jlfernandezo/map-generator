@@ -4,6 +4,7 @@ Run once under each checkout. Use the current observer for the held-out control.
 Only run with trusted catalogs. Images stay in the local Fetcher cache.
 """
 import argparse
+import inspect
 import json
 from pathlib import Path
 
@@ -60,7 +61,7 @@ def main():
 
     sequences = {sequence(t) for t in train}
     control = [r for r in control if sequence(r) not in sequences]
-    opts = dict(bases=bases, wallless=roofs) if args.baseline else {}
+    opts = dict(bases=bases, wallless=roofs) if "wallless" in inspect.signature(photos.colours_from_photos).parameters else {}
 
     def measure(rows, limit=48):
         fetch = Catalog(args.cache, rows)
