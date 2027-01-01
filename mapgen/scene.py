@@ -3420,6 +3420,11 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             nodes.append(Node("BuildingOccluders-occonly", [(blockers, material("Occluders", roughness=1.0))]))
             stats["occluders"] = blockers.triangle_count
 
+    # Reserve imported parcels before synthetic planting. Crop geometry follows the observed trunks.
+    fields = [f for f in features if f.kind == "ground" and agriculture.classify(f.tags)] if opts.ground == "tiled" else []
+    if opts.ground == "tiled" and opts.agriculture:
+        fields = [Feature(f.kind, f.geom, f.tags, f.osm_id) for f in fields]
+        fields += agriculture.read(opts.agriculture, proj, own_area, houses, fields)
     agriculture_date = opts.date  # antes de la fecha de referencia del arbolado
     # ---- árboles
     from . import regional_trees
@@ -3531,7 +3536,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             extras = extras[:opts.max_trees - len(planted)]
             planted.extend(extras)
         # También se reserva el suelo de capas desactivadas en la exportación.
-        hidden_surfaces = []
+        hidden_surfaces = [f.geom for f in houses]
         if not opts.buildings:
             hidden_surfaces.extend(f.geom for f in features if f.kind in ("building", "building_part"))
         if not opts.water:
@@ -3546,12 +3551,9 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             axes.extend(LineString(track.xy) for track in tracks if track.xy is not None and len(track.xy) >= 2)
         rail_index = shapely.STRtree(axes) if axes else None
         clearance = unary_union([blocked.buffer(0.3), *hidden_surfaces, *(line.buffer(3.60) for line in axes)])
-        parcels = unary_union([f.geom for f in features if f.tags.get("landuse") in
+        parcels = unary_union([f.geom for f in (*features, *fields) if f.tags.get("landuse") in
                                ("orchard", "vineyard", "farmland", "greenhouse_horticulture")])
         planted = regional_trees.clear_sites(planted, clearance, parcels, opts.max_trees)
-        planted, omitted = regional_trees.reconcile_orchards(nodes, planted)
-        if omitted:
-            stats["orchard_instances_replaced"] = omitted
         if garden_trees:
             stats["house_trees_estimated"] = sum(p[3] == "garden" for p in planted)
         if planted:
@@ -3675,10 +3677,6 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                         stats["tree_pits"] = placed_pits
 
     # ---- parcelas e invernaderos, una vez conocidas las superficies de transporte
-    fields = [f for f in features if f.kind == "ground" and agriculture.classify(f.tags)] if opts.ground == "tiled" else []
-    if opts.ground == "tiled" and opts.agriculture:
-        fields = [Feature(f.kind, f.geom, f.tags, f.osm_id) for f in fields]
-        fields += agriculture.read(opts.agriculture, proj, own_area, houses, fields)
     if fields or (houses and opts.buildings):
         exclude = [*footprints, open_water, water_geom, airfield_geom, track_strip, raised_strip]
         if streets:
@@ -4937,7 +4935,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                      "landmarks[].missing dice qué falta y edit_url abre el editor ahí")  # fmt: skip
     if any(row["reference_photo"] for row in landmark_rows):
         sources.append("Fotos de referencia de Wikimedia Commons (licencia de cada foto en su página)")
-    hidden = ("city_model", "cache_dir", "output", "mapillary_token", "yard_ortho", "ais_snapshot", "tree_inventory")
+    hidden = ("city_model", "cache_dir", "output", "mapillary_token", "yard_ortho", "ais_snapshot", "tree_inventory", "agriculture")
     summary = {
         "glb": str(out) if tile_manifest is None else None,
         "origin": {"lat": opts.lat, "lon": opts.lon, "elevation_m": round(elevation, 2)},

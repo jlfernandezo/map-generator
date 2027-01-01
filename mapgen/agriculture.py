@@ -822,6 +822,12 @@ def build(nodes, material, fields, houses, features, exclude, area, hf, lat, dat
                     orchard_segments -= count
                     row.update(row_segments=count, row_length_m=length)
             rows = _plants(detail_area, kind, frame, height, spacing, hf, budget)
+            if rows and kind == "orchard" and trunks is not None:
+                # Keep the same stem spacing in both LODs, before accounting and splitting.
+                points = sh.points(np.asarray(rows)[:, :2])
+                keep = sh.distance(points, trunks.geometries[trunks.nearest(points)]) >= 3
+                row["omitted_near_trunks"] = int((~keep).sum())
+                rows = [item for item, allowed in zip(rows, keep) if allowed]
             if rows:
                 detail = sh.contains_xy(near, *np.asarray(rows)[:, :2].T)
                 for item, close in zip(rows, detail):

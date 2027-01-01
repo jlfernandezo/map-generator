@@ -162,3 +162,11 @@ godot --rendering-method forward_plus --resolution 960x540 --script "$QA/render.
 El coste de CPU y RSS se recogió con `resource.getrusage(resource.RUSAGE_CHILDREN)` en un proceso
 Python nuevo por comando. Los triángulos salen de `stats.triangles` del JSON y las llamadas del
 monitor `RENDER_TOTAL_DRAW_CALLS_IN_FRAME` tras tres fotogramas.
+
+### Integración con el inventario regional
+
+Las parcelas GeoJSON se leen antes de estimar árboles. Dentro de un huerto se conservan
+los troncos observados y se excluye el relleno. El suelo de la parcela sigue siendo continuo.
+Las hileras simplificadas reservan un metro y los centros de las copas individuales se separan
+al menos tres metros de cada tronco después de la variación de posición, antes del reparto
+por nivel de detalle. El recuento de instancias ya descuenta las exclusiones.

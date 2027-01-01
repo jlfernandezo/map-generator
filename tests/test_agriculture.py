@@ -257,3 +257,11 @@ def test_orchard_reserves_existing_trunks_and_overflow_rows():
     foliage = projected(result.nodes[0].primitives[-1][0])
     assert foliage.distance(sh.Point(20, 20)) > 0.95
     assert all(foliage.intersects(sh.box(x, y, x + 4, y + 4)) for x in (1, 35) for y in (1, 35))
+
+
+def test_orchard_spacing_survives_instance_jitter():
+    t = {"landuse": "orchard", "row_spacing": "3"}
+    result = build(t, trunk_xy=np.array([[20, 20]]))
+    centres = np.vstack([n.instances[:, :2] for n in result.nodes if n.name.startswith("Crop_orchard")])
+    assert len(centres) == result.report[0]["instances"]
+    assert np.min(np.linalg.norm(centres - [20, 20], axis=1)) >= 3

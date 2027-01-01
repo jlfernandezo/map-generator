@@ -177,3 +177,34 @@ def test_measured_genera_override_biome():
     for genus, family in [("Taxodium", "conifer"), ("Chamaerops", "palm"), ("Samanea", "broadleaf")]:
         assert regional.resolve({"genus": genus}, 0, -37, {"shrub": 1})[0] == family
     assert trees.look("broadleaf", {"species": "Samanea saman"}, 1, "tropical_wet")[0] == "umbrella"
+
+
+def test_external_orchard_preserves_mapped_stem_without_synthetic_row(tmp_path, monkeypatch):
+    import json
+    from mapgen import scene
+    from .test_mapgen import FakeFetcher
+    from .test_datos import LAT, LON, PROJ, Osm
+
+    osm = Osm().way(1, [(-40, 12), (40, 12)], natural="tree_row").node(2, (0, 0), natural="tree")
+
+    class SurveyFetcher(FakeFetcher):
+        def post_form(self, urls, data=None, **kwargs):
+            return json.dumps(osm.data).encode()
+
+    monkeypatch.setattr(scene, "Fetcher", SurveyFetcher)
+    corners = [PROJ.to_geo(x, y)[::-1] for x, y in box(-50, -50, 50, 50).exterior.coords]
+    path = tmp_path / "orchard.geojson"
+    path.write_text(json.dumps({
+        "type": "FeatureCollection", "source": "Synthetic", "license": "CC0-1.0",
+        "features": [{"type": "Feature", "properties": {"landuse": "orchard", "row_spacing": "3"},
+                      "geometry": {"type": "Polygon", "coordinates": [corners]}}],
+    }))
+    out = tmp_path / "orchard.glb"
+    scene.generate(scene.Options(lat=LAT, lon=LON, radius=80, output=str(out), agriculture=str(path),
+                                 flat=True, ground="tiled", texture_size=128, download_textures=False,
+                                 ml_buildings=False, photos=False, instancing=True, resolution=2.0, chunk_size=160))
+    meta = json.loads(out.with_suffix(".json").read_text())
+    row = meta["stats"]["agriculture"][0]
+    assert row["instances"] > 0 and row["reserved_trunks"] == 1
+    assert [p["node"] for p in meta["tree_evidence"]] == [2]
+    assert str(path) not in json.dumps(meta)
