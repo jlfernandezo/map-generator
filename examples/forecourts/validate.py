@@ -29,7 +29,7 @@ def matches(reference, predicted, tolerance):
 
 
 def evaluate(path, hide=True, mode="evidence"):
-    data = json.loads(path.read_text())
+    data = json.loads(path.read_text(encoding="utf8"))
     survey = [e for e in data["elements"] if e["tags"].get("man_made") == "fuel_pump"]
     if hide:
         data["elements"] = [e for e in data["elements"] if e not in survey]
