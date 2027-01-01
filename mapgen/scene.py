@@ -2855,6 +2855,8 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
         soil_out = [*footprints, water_geom, airfield_geom, *([portal_plan.hole] if portal_plan is not None else [])]
         if streets:
             soil_out += [streets.carriage, streets.decks, streets.sidewalks, streets._raised]
+            if streets.paths is not None:
+                soil_out.append(streets.paths.difference(streets.trails) if streets.trails is not None else streets.paths)
         soil_out = unary_union([g for g in soil_out if g is not None and not g.is_empty])
         trails = []
         if streets is not None and streets.trails is not None and not streets.trails.is_empty:
@@ -2879,7 +2881,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                         streets.paths = worn if streets.paths is None else streets.paths.union(worn)  # ahí no crecen matas
         trails = [t for t in trails if t is not None and not t.is_empty]
         if trails:
-            trail_geom = unary_union(trails)
+            trail_geom = unary_union(trails).difference(soil_out)  # recortar después de ondular los bordes
             mat, size_m, _ = ground_material("dirt")
             trail_mesh = MeshBuilder()
             layers.drape(trail_mesh, trail_geom, bed, bounds, drape_cell, 0.045, size_m, None, "dirt")
