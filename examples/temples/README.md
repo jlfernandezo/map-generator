@@ -1,5 +1,7 @@
 # Iglesias, sinagogas y mezquitas
 
+[Ver la segunda evaluación con recintos completos, fotos y vistas peatonales y aéreas](grounds/README.md). Esta página conserva la primera comparación aislada.
+
 [![Plantas y pares de vistas](comparison.jpg)](comparison.jpg)
 
 Son **aproximaciones procedurales sobre plantas reales**. Cada fila compara el commit `4f2475f` con la rama de templos en Blender 4.3.2, cámara ortográfica idéntica, 600 × 450 por vista, mismos datos de entrada. El entorno es ficticio. La línea naranja es la arista elegida para el acceso, no una puerta medida. No se redistribuyen fotos.

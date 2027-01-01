@@ -1,0 +1,149 @@
+{
+  "CL": {
+    "before": {
+      "triangles": 51403,
+      "buildings": 19,
+      "trees": 10,
+      "roads": 14,
+      "barriers": 0,
+      "file_mb": 8.56,
+      "materials": 66,
+      "surfaces": 139,
+      "warnings": {
+        "calle_tapada": 1,
+        "vereda_tapada": 2
+      },
+      "details_triangles": 3348,
+      "range_m": 350.0
+    },
+    "after": {
+      "triangles": 57190,
+      "buildings": 19,
+      "trees": 10,
+      "roads": 14,
+      "barriers": 0,
+      "file_mb": 8.98,
+      "materials": 66,
+      "surfaces": 139,
+      "warnings": {
+        "calle_tapada": 1,
+        "vereda_tapada": 2
+      },
+      "details_triangles": 8955,
+      "range_m": 350.0
+    },
+    "low": {
+      "triangles": 44245,
+      "buildings": 19,
+      "trees": 10,
+      "roads": 14,
+      "barriers": 0,
+      "file_mb": 5.3,
+      "materials": 50,
+      "surfaces": 116,
+      "warnings": {
+        "calle_tapada": 1,
+        "vereda_tapada": 2
+      },
+      "details_triangles": 512,
+      "range_m": 350.0
+    }
+  },
+  "GB": {
+    "before": {
+      "triangles": 58540,
+      "buildings": 60,
+      "trees": 5,
+      "roads": 81,
+      "barriers": 13,
+      "file_mb": 10.06,
+      "materials": 64,
+      "surfaces": 116,
+      "warnings": {
+        "calle_tapada": 1,
+        "vereda_tapada": 11
+      },
+      "details_triangles": 3659,
+      "range_m": 350.0
+    },
+    "after": {
+      "triangles": 61557,
+      "buildings": 60,
+      "trees": 5,
+      "roads": 81,
+      "barriers": 13,
+      "file_mb": 10.33,
+      "materials": 65,
+      "surfaces": 117,
+      "warnings": {
+        "calle_tapada": 1,
+        "vereda_tapada": 11
+      },
+      "details_triangles": 6652,
+      "range_m": 350.0
+    },
+    "low": {
+      "triangles": 42128,
+      "buildings": 60,
+      "trees": 5,
+      "roads": 81,
+      "barriers": 13,
+      "file_mb": 5.16,
+      "materials": 44,
+      "surfaces": 87,
+      "warnings": {
+        "calle_tapada": 1,
+        "vereda_tapada": 11
+      },
+      "details_triangles": 10,
+      "range_m": 350.0
+    }
+  },
+  "NZ": {
+    "before": {
+      "triangles": 65163,
+      "buildings": 57,
+      "trees": 41,
+      "roads": 20,
+      "barriers": 47,
+      "file_mb": 9.46,
+      "materials": 57,
+      "surfaces": 122,
+      "warnings": {
+        "calle_tapada": 1
+      },
+      "details_triangles": 2052,
+      "range_m": 350.0
+    },
+    "after": {
+      "triangles": 67366,
+      "buildings": 57,
+      "trees": 41,
+      "roads": 20,
+      "barriers": 47,
+      "file_mb": 9.56,
+      "materials": 56,
+      "surfaces": 121,
+      "warnings": {
+        "calle_tapada": 1
+      },
+      "details_triangles": 4195,
+      "range_m": 350.0
+    },
+    "low": {
+      "triangles": 59353,
+      "buildings": 57,
+      "trees": 41,
+      "roads": 20,
+      "barriers": 47,
+      "file_mb": 6.47,
+      "materials": 43,
+      "surfaces": 106,
+      "warnings": {
+        "calle_tapada": 1
+      },
+      "details_triangles": 234,
+      "range_m": 350.0
+    }
+  }
+}
