@@ -80,3 +80,17 @@ done
 ```
 
 Para repetir la integración, usa árboles desechables separados en `dcbd35e` y en la revisión actual. En cada uno ejecuta `git merge --no-commit --no-ff a2ab369` y `git diff c0a1646 5720747 -- mapgen/gltf.py | git apply --3way` con esos commits disponibles. Ejecuta el ejemplo de esta revisión por ruta absoluta con `PYTHONPATH=.:examples` desde cada árbol, usando `--sectors old` y `--sectors final` respectivamente. Cambia el patrón del bucle y define `REQUIRE_PROP_PBR=1` solo para validar los sectores de la integración final.
+
+### Cambio de nivel con mallas horneadas
+
+Al hornear las rotaciones, dos siluetas pueden terminar con centros distintos. El complemento usa la unión de las dos cajas para el recorte y establece el nivel lejano como `visibility_parent` del cercano. Así el nivel lejano decide el cambio incluso en el límite exacto, donde dos rangos independientes admitirían ambas mallas. Para mapas ya generados, actualiza el complemento y vuelve a importar el GLB en el editor. La carga directa usa la misma corrección al registrar la extensión.
+
+La [prueba visual](../../examples/asset_threshold.gd) aísla cada pareja real con una capa de cámara y pinta el nivel cercano de rojo y el lejano de verde. Verifica los píxeles y el número de llamadas visibles al cruzar el umbral en ambos sentidos (10 cm, 1 mm y distancia exacta), además del descarte final. En Reading, 44 parejas y 352 muestras en Godot 4.5.1 Forward+ a 320 × 180. Con el complemento anterior hubo 31 muestras sin dibujo y 48 con doble dibujo dentro del rango. Tras la corrección hubo cero fallos tanto en carga directa como tras la importación del editor. Las ocho capturas de los cuatro mapas con instancias, los contadores de dibujo y la memoria coincidieron con los anteriores.
+
+```bash
+python examples/asset_review.py output/review --sites reading
+godot --path "$PROJECT" --rendering-method forward_plus --resolution 320x180 \
+  -s "$PWD/examples/asset_threshold.gd" -- "$PWD/output/review/reading-after.glb" 44
+```
+
+Para verificar la importación del editor, copia el GLB al proyecto con el complemento activo e importa la escena. Sustituye la ruta absoluta del GLB en la última orden por `res://reading-after.glb`. El argumento opcional 44 fija la cantidad esperada para el extracto de referencia.

@@ -4,6 +4,7 @@ func _initialize():
     run.call_deferred()
 
 func run():
+    GLTFDocument.register_gltf_document_extension(preload("res://addons/mapgen/gpu_instancing.gd").new())
     var cam = Camera3D.new()
     root.add_child(cam)
     cam.near = .09
@@ -35,12 +36,6 @@ func run():
         root.add_child(model)
         # Honour GLB COLOR_0 even in the runtime importer.
         for part in model.find_children("*", "MeshInstance3D", true, false):
-            var extras = part.get_meta("extras", {})
-            if extras.has("mapgen_prop"):
-                part.visibility_range_begin = extras.get("mapgen_range_begin", 0)
-                part.visibility_range_end = extras["mapgen_range"]
-                if not extras.get("mapgen_shadow", true):
-                    part.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
             for i in range(part.mesh.get_surface_count()):
                 var mat = part.mesh.surface_get_material(i)
                 if mat is BaseMaterial3D and part.mesh.surface_get_format(i) & Mesh.ARRAY_FORMAT_COLOR:

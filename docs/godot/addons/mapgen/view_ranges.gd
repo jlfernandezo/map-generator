@@ -13,6 +13,7 @@ func _post_process(scene: Node) -> void:
 			apply_water(node)
 		if node.has_meta("extras") and node.get_meta("extras") is Dictionary:
 			Instancing.apply_view_range(node, node.get_meta("extras"))
+	Instancing.align_baked_props(scene)
 
 
 # El GLB conserva su material estándar para otros motores.
