@@ -96,6 +96,8 @@ def observe(image, probability):
 def read(path, segment):
     with Image.open(path) as source:
         image = ImageOps.exif_transpose(source).convert("RGB")
+    if not 0.1 <= image.width / image.height <= 4:
+        raise Unresolved("Unsupported aspect ratio")
     return observe(image, segment(image))
 
 
@@ -214,7 +216,23 @@ def associate(pose, features):
     # The first texture strip faces the local negative Y axis.
     if abs(origin @ axes[1]) / np.linalg.norm(origin) < 0.98:
         return None
-    return key, bool(origin @ axes[1] < 0)
+    from .layers import parse_length
+
+    props = feature.get("properties") or {}
+    height = parse_length(str(props.get("height", "")))
+    return key, bool(origin @ axes[1] < 0), height
+
+
+def rhythm(tile, height):
+    """Use the existing street photo estimator on a calibrated elevation."""
+    from .photos import facade_rhythm
+
+    if not (0 < height <= 1000) or height / len(tile) > 0.65:
+        return {}
+    z = np.linspace(0, height, len(tile))
+    columns = [(z, tile[::-1, x].astype(float)) for x in range(8, 128, 12)]
+    info = facade_rhythm({0: columns}).get(0, {})
+    return {key: info[key] for key in ("level_height", "window_ratio") if key in info}
 
 
 def process(path, segment, output, rectified=False, features=None):
@@ -238,7 +256,7 @@ def process(path, segment, output, rectified=False, features=None):
     }
     if side is not None:
         report.update(depth="side", side_stability=side["stability"])
-    from .elevation_review import iou, render
+    from .elevation_review import compare, iou, render
 
     for name in ("before", "after"):
         size = (round(640 * obs["aspect"]), 640)
@@ -250,6 +268,7 @@ def process(path, segment, output, rectified=False, features=None):
             "mask_iou": iou(np.asarray(view)[:, :, 3] > 0, np.asarray(mask)),
         }
         view.save(folder / (name + ".png"))
+    compare(folder, path)
     for measurement in (obs, side):
         if measurement is None:
             continue
@@ -268,7 +287,9 @@ def process(path, segment, output, rectified=False, features=None):
         if not hit or (feature and feature != hit[0]):
             report["reason"] = "Unresolved camera position, orientation or footprint"
             return report, None
-        feature, spec["reverse"] = hit
+        feature, spec["reverse"], height = hit
+        if height and rectified:
+            report["facade_estimates"] = rhythm(obs["tile"], height)
         report["feature"] = feature
     if not rectified or not feature:
         report["reason"] = "Requires rectified elevations and OSM id"

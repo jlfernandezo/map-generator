@@ -12,6 +12,9 @@ curl -fL https://github.com/danielgatis/rembg/releases/download/v0.0.0/u2netp.on
 python -m mapgen.recognize u2netp.onnx fotos revision
 ```
 
+Cada torre aceptada para revisión incluye comparison.png con bloque, GLB
+y foto a la misma escala aparente. El archivo contiene la foto reducida.
+
 El programa comprueba el SHA-256 de los pesos y procesa archivos locales.
 Consulta [U²-Net](https://github.com/xuebinqin/U-2-Net) y
 [rembg](https://github.com/danielgatis/rembg) para procedencia y condiciones.
@@ -35,7 +38,11 @@ python -m mapgen.recognize u2netp.onnx elevaciones lote --rectified --footprints
   Polygon con id en la Feature, por ejemplo way/123. Se exige una misma y única
   intersección a 0 y ±3 grados del rumbo en 500 m, orientación frontal y sin
   patios. La huella OSM del mapa sigue siendo la autoridad para modelar.
-  La colección debe cubrir todos los edificios cercanos. No se calcula
+  La colección debe cubrir todos los edificios cercanos.
+  Con properties.height en metros y --rectified, el informe reutiliza
+  photos.facade_rhythm para estimar separación entre pisos y fracción de
+  ventanas cuando la resolución alcanza. Son indicios de luminancia que no
+  generan geometría adicional. No se calcula
   visibilidad en altura. Sin --footprints se usan identificadores en los nombres
   (way_123.jpg, relation_123.png). Otras fotos solo producen vistas previas.
 - Usa el archivo lote/rules.json con la opción --rules de Map Generator.

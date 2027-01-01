@@ -58,6 +58,7 @@ def test_cli_to_map(tmp_path, monkeypatch):
     rec.main()
     report = json.loads((out / "report.json").read_text())["way_83"]
     assert report["after"]["mask_iou"] > 0.97
+    assert Image.open(out / "way_83" / "comparison.png").size == (1936, 692)
     assert report["before"]["mask_iou"] < 0.9
     assert report["confidence"] == "low"
     cfg = json.loads((out / "rules.json").read_text())
@@ -90,3 +91,10 @@ def test_geo_matching():
     assert rec.associate((0, 0, 0), [feature])[0] == "way/22"
     assert rec.associate((0, 0, 90), [feature]) is None
     assert rec.associate((0, 0, 0), [feature, feature]) is None
+
+
+def test_rhythm_from_elevation():
+    tile = np.zeros((256, 128, 3), dtype=np.uint8)
+    tile[:] = np.where(np.arange(256) % 16 < 8, 60, 200)[:, None, None]
+    assert rec.rhythm(tile, 51)["level_height"] == pytest.approx(3.2, abs=0.11)
+    assert not rec.rhythm(tile, 500)

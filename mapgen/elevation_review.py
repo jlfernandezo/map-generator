@@ -55,3 +55,26 @@ def render(path, report, size):
 
 def iou(a, b):
     return float(np.logical_and(a, b).sum() / max(1, np.logical_or(a, b).sum()))
+
+
+def compare(folder, photo):
+    """Re-open the actual raster results, keeping a single frame for all panels."""
+    from PIL import ImageDraw, ImageFont, ImageOps
+
+    with (
+        Image.open(folder / "before.png") as before,
+        Image.open(folder / "after.png") as after,
+        Image.open(photo) as src,
+    ):
+        w, h = before.size
+        sheet = Image.new("RGB", (3 * w + 16, h + 52), "#112434")
+        draw = ImageDraw.Draw(sheet)
+        source = ImageOps.exif_transpose(src).convert("RGB").resize((w, h))
+        for i, (label, view) in enumerate(
+            (("Antes", before), ("GLB", after), ("Foto", source))
+        ):
+            x = 4 + i * (w + 4)
+            draw.text((x + 6, 10), label, font=ImageFont.load_default(), fill="white")
+            draw.rectangle((x, 38, x + w - 1, 38 + h - 1), fill="#cad7df")
+            sheet.paste(view, (x, 38), view if i < 2 else None)
+        sheet.save(folder / "comparison.png")
