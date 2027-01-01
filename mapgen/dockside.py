@@ -8,9 +8,9 @@ import shapely
 from . import harbour_art as art
 
 
-def shell(mesh, a, b, level, boot, hull, u0, u1, ultra):
+def shell(mesh, a, b, level, boot, hull, u0, u1, ultra, draft=1., wear=None):
     # Cada extremo se describe por centro de sección, semimanga, altura y estación.
-    bands = [(-1.0, 0.69), (0.0, 0.83), (0.4, 0.87), (0.65, 0.96), (1.0, 1.0)]
+    bands = [(-draft, 0.69), (0.0, 0.83), (0.4, 0.87), (0.65, 0.96), (1.0, 1.0)]
     if ultra:
         bands.insert(3, (0.33, 0.92))
 
@@ -31,6 +31,14 @@ def shell(mesh, a, b, level, boot, hull, u0, u1, ultra):
         uv = np.column_stack(([u0, u1, u1, u0], pts[:, 2] / art.PAINT_TILE_M))
         shade = [0.74, 0.88, 0.91, 0.96, 1.0, 1.0]
         colours = np.asarray(boot if i < 2 else hull) * np.array([shade[i]] * 2 + [shade[i + 1]] * 2)[:, None]
+        if wear is not None and i >= 2:
+            # Desconchones en la salida de los cabos y banda de roce de las defensas.
+            # Los extremos se comparten entre paneles. Solo cambia COLOR_0 en obra muerta.
+            rub, runoff = wear
+            t = np.array([0. if i == 2 else bands[i][0]] * 2 + [bands[i+1][0]] * 2)
+            colours *= 1. - (.54 * rub * (4. * t * (1.-t)))[:, None]
+            oxide = (runoff * t**2)[:, None]
+            colours = colours * (1. - oxide) + oxide * np.array([.22, .054, .014])
         mesh.add(pts, n, [0, 1, 2, 0, 2, 3], uv, colours)
 
 
@@ -62,6 +70,15 @@ def crane(mesh, p, sea, along, gauge, span, z, boom, trolley, dark, white, yello
             art.beam(mesh, [*(q + sea * t * 2.5), boom - 1], [*(q + sea * t * 5.45), boom - 13], 0.079, dark)
     art.box(mesh, trolley, sea, 6.03, 1.19, boom - 13.65, boom - 13, yellow)
     art.box(mesh, trolley, sea, 2.1, 0.72, boom - 13, boom - 12.68, dark)
+    # Celosía entre las vigas de la pluma y balizas de contraste en ambos extremos.
+    for side in (-1, 1):
+        line = p + along * side * 4.08
+        for j in range(12):
+            a, b = line + sea * (j*7.8 - 44), line + sea * ((j+1)*7.8 - 44)
+            rise = 1.05 if j % 2 else -1.05
+            art.beam(mesh, [*a, boom + 1.2 - rise], [*b, boom + 1.2 + rise], .16, white)
+        for d in (-42., 48.):
+            art.box(mesh, line + sea * d, sea, .8, .12, boom + .25, boom + 2.1, yellow)
     walkway = p + along * 4.55
     art.box(mesh, walkway, sea, 48.0, 0.56, boom + 0.58, boom + 0.74, white)
     art.box(mesh, walkway + along * 0.49, sea, 48.0, 0.055, boom + 1.76, boom + 1.86, yellow)
@@ -75,7 +92,7 @@ def crane(mesh, p, sea, along, gauge, span, z, boom, trolley, dark, white, yello
             art.box(mesh, ladder, sea, 0.39, 0.055, h, h + 0.055, white)
 
 
-def berth(mesh, edge, sea, z, water, paint, ground=None, area=None):
+def berth(mesh, edge, sea, z, water, paint, ground=None, area=None, blocked=None):
     """Sólo en el frente de atraque, con defensas a la cota local de agua."""
     tangent = np.array([-sea[1], sea[0]])
     black = art.tint((0.09, 0.10, 0.11), paint)
@@ -85,6 +102,8 @@ def berth(mesh, edge, sea, z, water, paint, ground=None, area=None):
         if not shapely.contains_xy(water, *(q + sea * 0.5)) or shapely.contains_xy(water, *(q - sea * 1.4)):
             continue
         if area is not None and not shapely.contains_xy(area, *q):
+            continue
+        if blocked is not None and blocked.intersects(footprint(q - sea * .87, tangent, .84, .64)):
             continue
         if ground is not None:
             z = float(ground((q - sea * 1.25)[None, :])[0])
@@ -351,3 +370,19 @@ def yard_gantry(mesh, stacks, yards, blocked, ground, paint):
         if len(placed) >= 8:
             break
     return len(placed)
+
+
+def distant_crane(mesh, at, seaward, z, colour):
+    """Silueta STS con la misma trocha, alcance y altura que el modelo detallado."""
+    sea = np.asarray(seaward)
+    along = np.array([-sea[1], sea[0]])
+    p = np.asarray(at) - 3 * sea
+    apex = [*(p - sea * 13.5), z + 64]
+    for a in (0., 30.):
+        center = p - a * sea
+        for b in (-9., 9.):
+            art.box(mesh, center + along*b, sea, 1, 1, z, z + 40, colour)
+        art.box(mesh, center, along, 10, 1, z + 38, z + 40, colour)
+        art.beam(mesh, [*center, z + 40], apex, 1.4, colour)
+    art.box(mesh, p + 3 * sea, sea, 47, 4, z + 40, z + 43, colour)
+    art.beam(mesh, apex, [*(p + 49 * sea), z + 43], .5, colour)

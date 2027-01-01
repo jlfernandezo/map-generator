@@ -148,6 +148,7 @@ DEFAULT_RULES: dict = {
     # Puertos (ver ``mapgen.harbour``): barcos y contenedores leídos de la imagen satelital, grúas en los terminales.
     "harbour": {"enabled": True, "ships": True, "containers": True, "cranes": True, "ship_length": [10.0, 400.0],
                 "ship_contrast": 38.0, "max_ships": 80, "container_saturation": 0.22, "max_containers": 6000,
+                "yard_density": 0.73, "yard_triangles": 48000,
                 "crane_spacing": 100.0, "max_cranes": 40, "resolution": 1.0},
     "portals": {"enabled": True},
     # Trincheras (``cutting``) y terraplenes (``embankment``) de OSM: el terreno se excava o se rellena bajo la vía.

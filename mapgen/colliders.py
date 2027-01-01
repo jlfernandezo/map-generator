@@ -34,6 +34,7 @@ SHAPES = {
     "BusShelters": "box",
     "ParkedCars": "car",
     "Boats": "box",
+    "Ships": "box",
     "PowerTowers": "footing",
     "PowerPoles": "pole",
 }
@@ -77,7 +78,10 @@ def boxes(nodes: list[Node]) -> np.ndarray:
     """Cajas (N, 7): x, y, z (base), giro, medio largo, medio ancho y alto."""
     out = []
     for node in _walk(nodes):
-        if node.instances is None or not len(node.instances):
+        instances = node.instances
+        if node.placement is not None and (node.extras or {}).get("mapgen_vessel") and node.name.endswith("_near"):
+            instances = [[*node.placement, 1., 1.]]
+        if instances is None or not len(instances):
             continue
         shape = _shape_of(node.name)
         if shape is None:
@@ -86,7 +90,7 @@ def boxes(nodes: list[Node]) -> np.ndarray:
         if local is None:
             continue
         (x0, y0, z0), (x1, y1, z1) = local
-        rows = np.asarray(node.instances, dtype=np.float64)
+        rows = np.asarray(instances, dtype=np.float64)
         sxy, sz = rows[:, 4], rows[:, 5]
         if shape == "car":
             pos = np.vstack([m.arrays()[0] for m, _ in node.primitives if not m.empty])

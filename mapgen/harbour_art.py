@@ -30,6 +30,7 @@ SIDE = (0, 0, ATLAS, int(round(BOX_H * PX_M)))
 ROOF = (0, SIDE[3] + 6, ATLAS, SIDE[3] + 6 + int(round(BOX_W * PX_M)))
 DOOR = (0, ROOF[3] + 6, int(round(BOX_W * PX_M)), ROOF[3] + 6 + int(round(BOX_H * PX_M)))
 FRONT = (DOOR[2] + 6, DOOR[1], DOOR[2] + 6 + int(round(BOX_W * PX_M)), DOOR[3])
+WORN = (0, FRONT[3] + 8, ATLAS, FRONT[3] + 8 + SIDE[3])
 PAINT_TILE_M = 2.5  # metros que cubre una repetición de la pintura de barcos y grúas
 
 # Colores de contenedor (sRGB 0-255): los de las grandes navieras y los de alquiler, sin marcas.
@@ -174,6 +175,14 @@ def container_atlas(texture: material_catalog.Texture | None) -> dict:
     for ys in (top + int(0.4 * PX_M), bottom - int(0.4 * PX_M)):  # bisagras
         for xs in (slice(x0 + int(0.2 * PX_M), x0 + int(0.32 * PX_M)), slice(x1 - int(0.32 * PX_M), x1 - int(0.2 * PX_M))):
             img[ys - 6 : ys + 6, xs] *= 0.55
+    # Variante de patio en la banda libre del atlas. Escurrimientos bajo el marco y pintura mate.
+    fill(WORN, .95, 71)
+    frame(WORN, .17, .2, .75)
+    strip = slice(WORN[1], WORN[3])
+    rng = np.random.default_rng(82)
+    stain = rng.random((1, ATLAS, 1)) ** 8 * np.exp(-np.arange(SIDE[3])[:, None, None] / 70)
+    img[strip] *= .92 - stain * [.22, .39, .48]
+    ao[strip, :, 1] = np.minimum(245, ao[strip, :, 1] + 42)
     mean = img[SIDE[1] : SIDE[3], SIDE[0] : SIDE[2]].reshape(-1, 3).mean(axis=0)
     return {"image": _jpeg(img), "normal_image": _jpeg(nrm, 90), "orm_image": _jpeg(ao, 84), "mean": mean}
 
@@ -205,7 +214,7 @@ def paint_material(texture: material_catalog.Texture | None) -> dict:
 # ---- piezas con coordenadas de textura
 
 
-def quad(mesh: MeshBuilder, p0, p1, z0: float, z1: float, colour, uv=(0.0, 1.0, 1.0, 0.0), top1: float | None = None) -> None:
+def quad(mesh: MeshBuilder, p0, p1, z0: float, z1: float, colour, uv=(0.0, 1.0, 1.0, 0.0), top1: float | None = None, bottom1: float | None = None) -> None:
     """Pared vertical de ``p0`` a ``p1`` (afuera a la derecha). ``uv``: (u en p0, v abajo, u en p1, v arriba).
     ``top1``: alto distinto en ``p1`` (una borda que sube hacia la proa)."""
     p0, p1 = np.asarray(p0, np.float64), np.asarray(p1, np.float64)
@@ -216,7 +225,7 @@ def quad(mesh: MeshBuilder, p0, p1, z0: float, z1: float, colour, uv=(0.0, 1.0, 
     normal = np.array([d[1] / length, -d[0] / length, 0.0], np.float32)
     z1b = z1 if top1 is None else top1
     u0, vb, u1, vt = uv
-    mesh.add([[*p0, z0], [*p1, z0], [*p1, z1b], [*p0, z1]], normal, [0, 1, 2, 0, 2, 3], [[u0, vb], [u1, vb], [u1, vt], [u0, vt]], colour)
+    mesh.add([[*p0, z0], [*p1, z0 if bottom1 is None else bottom1], [*p1, z1b], [*p0, z1]], normal, [0, 1, 2, 0, 2, 3], [[u0, vb], [u1, vb], [u1, vt], [u0, vt]], colour)
 
 
 def box(mesh: MeshBuilder, centre, axis, half_u: float, half_v: float, z0: float, z1: float, colour, scale: float = PAINT_TILE_M) -> None:
@@ -240,17 +249,17 @@ def _region_uv(region, flip: bool = False):
     return (x1, y1, x0, y0) if flip else (x0, y1, x1, y0)
 
 
-def container(mesh: MeshBuilder, centre, axis, z0: float, colour, doors_back: bool = True, *, length=BOX_L, height=BOX_H) -> None:
+def container(mesh: MeshBuilder, centre, axis, z0: float, colour, doors_back: bool = True, *, length=BOX_L, height=BOX_H, width=BOX_W, side_region=SIDE) -> None:
     """Un contenedor de 40 pies con las caras del atlas: costados, techo, puertas en un extremo y frente en el otro."""
     ax = np.asarray(axis, np.float64)
     side = np.array([-ax[1], ax[0]])
     c = np.asarray(centre, np.float64)
-    hl, hw = length / 2, BOX_W / 2
+    hl, hw = length / 2, width / 2
     z1 = z0 + height
     a0, a1 = c - ax * hl - side * hw, c + ax * hl - side * hw  # costado derecho
     b1, b0 = c + ax * hl + side * hw, c - ax * hl + side * hw  # costado izquierdo
-    quad(mesh, a0, a1, z0, z1, colour, _region_uv(SIDE))
-    quad(mesh, b1, b0, z0, z1, colour, _region_uv(SIDE))
+    quad(mesh, a0, a1, z0, z1, colour, _region_uv(side_region))
+    quad(mesh, b1, b0, z0, z1, colour, _region_uv(side_region))
     back, front = (DOOR, FRONT) if doors_back else (FRONT, DOOR)
     quad(mesh, a1, b1, z0, z1, colour, _region_uv(front))
     quad(mesh, b0, a0, z0, z1, colour, _region_uv(back))

@@ -1,0 +1,67 @@
+{
+  "schema": "mapgen-ais-1",
+  "attribution": "Source: Fintraffic / https://www.digitraffic.fi/en/marine-traffic/ais/ — CC BY 4.0 https://creativecommons.org/licenses/by/4.0/ · Civilian subset, joined and anonymised, units converted. As is. Not for navigation.",
+  "synthetic": false,
+  "reports": [
+    {
+      "track": "P1",
+      "lat": 60.167395,
+      "lon": 24.956397,
+      "civil": true,
+      "sensitive": false,
+      "observed_at": "2027-01-01T13:53:03.985000+00:00",
+      "antenna_m": {
+        "A": 21,
+        "B": 14,
+        "C": 5,
+        "D": 4
+      },
+      "type": 60,
+      "sog_kn": 0.0,
+      "heading_deg": 352,
+      "length_m": 35,
+      "beam_m": 9,
+      "draft_m": 3.2
+    },
+    {
+      "track": "P2",
+      "lat": 60.16744,
+      "lon": 24.953508,
+      "civil": true,
+      "sensitive": false,
+      "observed_at": "2027-01-01T13:55:17.781000+00:00",
+      "antenna_m": {
+        "A": 16,
+        "B": 12,
+        "C": 3,
+        "D": 4
+      },
+      "type": 60,
+      "sog_kn": 0.0,
+      "heading_deg": 268,
+      "length_m": 28,
+      "beam_m": 7,
+      "draft_m": null
+    },
+    {
+      "track": "P3",
+      "lat": 60.16726,
+      "lon": 24.955948,
+      "civil": true,
+      "sensitive": false,
+      "observed_at": "2027-01-01T13:55:22.085000+00:00",
+      "antenna_m": {
+        "A": 17,
+        "B": 17,
+        "C": 4,
+        "D": 4
+      },
+      "type": 60,
+      "sog_kn": 0.0,
+      "heading_deg": 177,
+      "length_m": 34,
+      "beam_m": 8,
+      "draft_m": 3.9
+    }
+  ]
+}
