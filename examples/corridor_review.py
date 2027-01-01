@@ -64,14 +64,17 @@ def review(inputs, output, name, lat, lon, country, relief=False):
         if np.ptp(hf.heights) == 0:
             raise RuntimeError("Scene fell back to flat terrain")
         print("Relief m", round(float(np.ptp(hf.heights)), 2))
-        for key in ("Roads", "Markings"):
+        for key in ("Roads", "RoadsSetts", "RoadsSlabs", "Markings"):
+            if key not in st.meshes or st.meshes[key].empty:
+                continue
             p, _, _, _, idx = st.meshes[key].arrays()
             x, y, z = p[idx.reshape(-1, 3)].mean(axis=1).T
             dz = z - hf.sample(x, y)
             print(key, "buried", int((dz < 0).sum()), "/", len(dz), "min m", round(float(dz.min()), 4))
     im = Image.new("RGB", (1800, 1800), "#859966")
     draw = ImageDraw.Draw(im)
-    for key, color in [("Sidewalks", "#cabfaf"), ("Roads", "#46484e"), ("ColouredLanes", "#bd6250"), ("Markings", "#fffadc")]:
+    for key, color in [("Sidewalks", "#cabfaf"), ("Roads", "#46484e"),
+                       ("RoadsSetts", "#675e57"), ("RoadsSlabs", "#999792"), ("ColouredLanes", "#bd6250"), ("Markings", "#fffadc")]:
         mesh = st.meshes.get(key)
         if not mesh or mesh.empty:
             continue

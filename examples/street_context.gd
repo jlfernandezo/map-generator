@@ -2,8 +2,8 @@ extends SceneTree
 
 # Camera positions in the local coordinates of the three review fixtures.
 const VIEWS = {
-    "stgo": [Vector3(-15,0,85), Vector3(-12,0,58)],
-    "valpo": [Vector3(58,0,42), Vector3(31,0,57)],
+    "stgo": [Vector3(-12.7,0,83), Vector3(-12,0,58)],
+    "valpo": [Vector3(71,0,26), Vector3(88,0,-22)],
     "london": [Vector3(68,0,53), Vector3(74,0,12)]
 }
 
@@ -52,11 +52,19 @@ func run():
             return
         var model = doc.generate_scene(state)
         root.add_child(model)
+        # Honour GLB COLOR_0 even in the runtime importer.
+        for part in model.find_children("*", "MeshInstance3D", true, false):
+            for i in range(part.mesh.get_surface_count()):
+                var mat = part.mesh.surface_get_material(i)
+                if mat is BaseMaterial3D and part.mesh.surface_get_format(i) & Mesh.ARRAY_FORMAT_COLOR:
+                    mat.vertex_color_use_as_albedo = true
         var view = VIEWS[path.get_file().get_basename()]
         var start = ground(model, view[0])
         var end = ground(model, view[1])
         for mode in ["walk", "air"]:
-            cam.position = start + Vector3.UP * 1.75 if mode == "walk" else end + Vector3(-14,42,25)
+            cam.position = start + Vector3.UP * 1.75 if mode == "walk" else end + Vector3(-11,27,13)
+            if mode == "air" and path.get_file().get_basename() == "london":
+                cam.position = end + Vector3(-9, 16, 34)
             cam.look_at(end + Vector3.UP * .4)
             for frame in range(3):
                 await process_frame
