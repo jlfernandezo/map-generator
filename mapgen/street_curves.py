@@ -62,7 +62,7 @@ def smooth(ways, features, limit=0.8):
         if any(
             w.unpaved
             or bridges.is_bridge(w.feature.tags)
-            or w.feature.tags.get("junction") == "roundabout"
+            or (w.feature.tags.get("junction") in ("roundabout", "circular") and not w.line.is_ring)
             or w.feature.tags.get("layer", "0") != "0"
             for w in (first, second)
         ):
@@ -70,7 +70,10 @@ def smooth(ways, features, limit=0.8):
         point = raw[i][j]
         if not np.array_equal(point, raw[r][s]):
             continue
-        curve = bend(raw[i][k], point, raw[r][h], limit)
+        # Keep the island and access nodes. Only soften the unbranched
+        # vertices of a complete ring, with a tighter displacement budget.
+        ring = first.feature.tags.get("junction") in ("roundabout", "circular")
+        curve = bend(raw[i][k], point, raw[r][h], min(limit, .18) if ring else limit)
         if curve is None:
             continue
         if i == r and j == s:
@@ -86,3 +89,56 @@ def smooth(ways, features, limit=0.8):
         ways[i].line = LineString(
             np.vstack([changes.get(j, xy) for j, xy in enumerate(raw[i])])
         )
+
+
+def tapers(roads, features):
+    """Extra pavement and sidewalk envelopes at simple changes in width.
+
+    Extend into the narrow approach only, at most 45% of its straight
+    segment. Never infer connectivity from proximity or from a crossing.
+    """
+    from shapely.geometry import Polygon
+
+    ends = defaultdict(list)
+    locked = {f.geom.coords[0] for f in features if f.geom.geom_type == "Point"
+              and f.kind in ("crossing", "traffic_signals", "stop", "give_way", "bus_stop")}
+    for w in roads:
+        coords = list(w.line.coords)
+        locked.update(coords[1:-1])
+        ends[coords[0]].append((w, 1, coords[1]))
+        ends[coords[-1]].append((w, -1, coords[-2]))
+    pavement, walks = [], []
+    for node, pair in ends.items():
+        if len(pair) != 2 or node in locked:
+            continue
+        (a, sa, p), (b, sb, q) = sorted(pair, key=lambda entry: entry[0].width)
+        delta = (b.width - a.width) / 2
+        if not 0.1 <= delta <= 3.5 or a.highway != b.highway or a.oneway != b.oneway:
+            continue
+        if a.oneway and sa == sb:
+            continue
+        if any(w.unpaved or w.extra_left or w.extra_right or w.track_left or w.track_right
+               or w.feature.tags.get("junction") or bridges.is_bridge(w.feature.tags)
+               or w.feature.tags.get("layer", "0") != "0" for w in (a, b)):
+            continue
+        origin = np.asarray(node)
+        u, v = np.asarray(p) - origin, np.asarray(q) - origin
+        length, other = np.linalg.norm(u), np.linalg.norm(v)
+        run = min(0.45 * length, 12., max(4., 6 * delta))
+        if run < max(2., 2 * delta) or other < 1:
+            continue
+        u, v = u / length, v / other
+        if u @ v > -math.cos(math.radians(12)):
+            continue
+        normal = np.array([-u[1], u[0]])
+        across = np.array([v[1], -v[0]])
+        for side in (-1, 1):
+            near = origin + side * across * b.width / 2
+            far = origin + run * u + side * normal * a.width / 2
+            end = origin + run * u
+            pavement.append(Polygon([origin, near, far, end]))
+            wa = a.sidewalk_left if side * sa > 0 else a.sidewalk_right
+            wb = b.sidewalk_left if side * sb < 0 else b.sidewalk_right
+            if wa and wb:
+                walks.append(Polygon([origin, near + side * across * wb, far + side * normal * wa, end]))
+    return pavement, walks

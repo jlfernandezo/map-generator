@@ -1,0 +1,127 @@
+{
+  "way/42463182": {
+    "start": [
+      50.6340483,
+      3.0579914
+    ],
+    "end": [
+      50.6338838,
+      3.0582858
+    ],
+    "agreement": 0.773,
+    "sources": [
+      {
+        "id": "2ae6f04c-fbdc-4e2b-9034-5d5ec4b6876e",
+        "producer": "métropole européenne de lille",
+        "date": "2026-09-22T10:02:44.741000+00:00",
+        "license": "etalab-2.0",
+        "url": "https://panoramax-storage-public-fast.s3.gra.perf.cloud.ovh.net/derivates/2a/e6/f0/4c/fbdc-4e2b-9034-5d5ec4b6876e/sd.jpg"
+      },
+      {
+        "id": "f1813c33-1b2f-41b0-aa9e-0c18a4ee0eff",
+        "producer": "métropole européenne de lille",
+        "date": "2026-09-22T10:02:45.271000+00:00",
+        "license": "etalab-2.0",
+        "url": "https://panoramax-storage-public-fast.s3.gra.perf.cloud.ovh.net/derivates/f1/81/3c/33/1b2f-41b0-aa9e-0c18a4ee0eff/sd.jpg"
+      }
+    ],
+    "width_m": 27.702245183324816,
+    "ridges": [],
+    "coverage": 0.643,
+    "observed_columns": 0.669,
+    "openings": [
+      [
+        0.40625,
+        0.4427083333333333,
+        0.6484375,
+        0.75
+      ],
+      [
+        0.703125,
+        0.7291666666666666,
+        0.1953125,
+        0.2734375
+      ],
+      [
+        0.6380208333333334,
+        0.6588541666666666,
+        0.1875,
+        0.265625
+      ],
+      [
+        0.3203125,
+        0.4921875,
+        0,
+        0.2734375
+      ],
+      [
+        0.24739583333333334,
+        0.359375,
+        0.765625,
+        0.984375
+      ],
+      [
+        0.7552083333333334,
+        0.8125,
+        0.421875,
+        0.640625
+      ],
+      [
+        0.6354166666666666,
+        0.671875,
+        0.0390625,
+        0.125
+      ],
+      [
+        0.578125,
+        0.6171875,
+        0.125,
+        0.203125
+      ],
+      [
+        0.19270833333333334,
+        0.22135416666666666,
+        0.8515625,
+        0.9296875
+      ]
+    ],
+    "detector": "contours",
+    "median_rgb": [
+      117.0,
+      109.4962962962963,
+      96.0
+    ],
+    "fill_confidence": "low",
+    "depth": "estimated",
+    "eye": [
+      -24.61173244685372,
+      -26.59107542143256,
+      2.2
+    ],
+    "target": [
+      -13.071988874960134,
+      -18.21984971363654,
+      3.45
+    ],
+    "pair_scoring_interval": [
+      0.24,
+      0.76
+    ],
+    "estimated_height_band_m": [
+      0.75,
+      12.0
+    ],
+    "remainder": "approximation",
+    "holdout": {
+      "id": "0ebd7f5f-fb34-4b72-8711-415314cccbcb",
+      "agreement": 0.798,
+      "ridges": 0,
+      "extension": {
+        "added_area": 0.147,
+        "mosaic_mae": 34.72,
+        "plain_mae": 50.7
+      }
+    },
+    "confidence": "moderate"
+  }
+}

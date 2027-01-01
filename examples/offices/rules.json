@@ -1,0 +1,19 @@
+{
+  "context": "urban",
+  "tags": {
+    "way/1179710949": {
+      "mapgen:office_screen": "13",
+      "mapgen:office_views": "34:49:16,124:49:16,214:49:16,304:49:16"
+    },
+    "way/64388609": {
+      "mapgen:office_views": "0:42:15,90:43:15,180:42:15,270:42:15",
+      "mapgen:office_pier": "triangle"
+    },
+    "way/137880206": {
+      "height": "199",
+      "mapgen:office_lobby": "15.24",
+      "mapgen:office_views": "345:37:12,209:64:21",
+      "mapgen:office_pier": "metal"
+    }
+  }
+}

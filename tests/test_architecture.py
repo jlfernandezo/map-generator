@@ -53,23 +53,14 @@ def test_no_solid_occlusion_across_pitch_or_courtyard():
     [
         ("school", "school_entrance"),
         ("hospital", "covered_dropoff"),
-        ("fuel", "fuel_pumps"),
     ],
 )
 def test_civic_access(kind, detail):
-    tags = {"building": "roof" if kind == "fuel" else kind, "amenity": kind}
+    tags = {"building": kind, "amenity": kind}
     poly = box(-14, -10, 14, 10)
     assert architecture.classify(tags, poly).kind == kind
-    assert iconic.civic(kind, poly, 0, 6, (0, -25), lambda *_: True).counts[detail] == (
-        4 if kind == "fuel" else 1
-    )
-    if kind != "fuel":
-        assert not iconic.civic(kind, poly, 0, 6, (0, -25), lambda *_: False).counts
-    else:
-        assert (
-            architecture.classify({"building": "retail", "amenity": "fuel"}).kind
-            != "fuel"
-        )
+    assert iconic.civic(kind, poly, 0, 6, (0, -25), lambda *_: True).counts[detail] == 1
+    assert not iconic.civic(kind, poly, 0, 6, (0, -25), lambda *_: False).counts
 
 
 def test_church_nave_windows():

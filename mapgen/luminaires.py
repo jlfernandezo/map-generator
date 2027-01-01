@@ -412,9 +412,25 @@ def utility_lamp(height: float = 7.5, arm: float = 1.2) -> props.Model:
 
 
 def _bracket(m: MeshBuilder, glow: MeshBuilder, height: float, arm: float, collar: float) -> None:
-    props.box_mesh(m, [-collar - 0.02, -collar - 0.02, height - 0.25], [collar + 0.02, collar + 0.02, height - 0.1], STEEL)  # abrazadera
-    _arm(m, collar, height, arm, 1.0, 0.04)
-    _head(m, glow, arm, height)
+    # Dos collares, una riostra y pantalla elíptica bajo la visera. Solo los brazos
+    # de postes eléctricos, sin añadir primitivas a la luminaria.
+    dark = (0.11, 0.12, 0.135)
+    for z in (height - 0.45, height - 0.05):
+        props.tube(m, [[0, 0, z - 0.04], [0, 0, z + 0.04]], collar + 0.02, 8, dark)
+    props.tube(m, [[collar, 0, height - 0.45], [arm * 0.52, 0, height + 0.18]], 0.024, 4, dark)
+    props.tube(m, [[collar, 0, height - 0.05], [arm * 0.43, 0, height + 0.16],
+                   [arm * 0.66, 0, height + 0.23], [arm, 0, height + 0.22]], [0.045, 0.04, 0.036, 0.033], 6, STEEL)
+    x = arm + HEAD
+    for mesh, profile, shade in ((m, [(0.115, 0.33), (0.174, 0.34), (0.275, 0.215), (0.30, 0.045)], dark),
+                                 (glow, [(0.015, 0.04), (0.048, 0.21), (0.116, 0.30)], WHITE)):
+        # Construir en el origen y achatar en Y. Corregir las normales con la escala inversa.
+        shell = MeshBuilder()
+        props.tube(shell, [[x, 0, height + dz] for dz, _ in profile], [r for _, r in profile], 10, shade, cap=True)
+        pos, nrm, uv, col, idx = shell.arrays()
+        pos[:, 1] *= 0.53
+        nrm[:, 1] /= 0.53
+        nrm /= np.maximum(np.linalg.norm(nrm, axis=1, keepdims=True), 1e-8)
+        mesh.add(pos, nrm, idx, uv, col)
 
 
 def bracket_lamp(height: float = 7.5, arm: float = 1.2) -> props.Model:

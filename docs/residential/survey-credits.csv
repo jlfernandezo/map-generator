@@ -1,0 +1,10 @@
+area,osm,role,producer,license,date,source
+lille,way/42819531,fit,métropole européenne de lille,etalab-2.0,2026-09-22T10:42:18.100000+00:00,https://api.panoramax.xyz/api/collections/1da52df9-fc67-4eb9-b80e-0b107f20346d/items/9fe23ea0-e54e-437a-929b-21827bc2ee88
+lille,way/42819531,fit,métropole européenne de lille,etalab-2.0,2026-09-23T07:53:12.096000+00:00,https://api.panoramax.xyz/api/collections/fffcdf20-16d7-44c7-af8d-14bb4b6de70e/items/559bda9c-ea7c-48c0-b0ae-69b63806ec36
+lille,way/42819531,control,métropole européenne de lille,etalab-2.0,2026-09-22T10:42:17.650000+00:00,https://api.panoramax.xyz/api/collections/1da52df9-fc67-4eb9-b80e-0b107f20346d/items/fde63248-6f4c-47cb-826f-d0b55489645e
+lyon,way/62307956,fit,grand lyon,etalab-2.0,2020-05-19T12:09:27.879000+00:00,https://api.panoramax.xyz/api/collections/68bfd6e9-cbfe-4618-a544-4bd90f63e4d3/items/0f8d4b24-eefd-474d-82aa-281a773f79b2
+lyon,way/62307956,fit,grand lyon,etalab-2.0,2020-05-19T12:09:27.212000+00:00,https://api.panoramax.xyz/api/collections/68bfd6e9-cbfe-4618-a544-4bd90f63e4d3/items/6eaf222c-5dc7-4aef-8ed6-110a5ac25c16
+lyon,way/62307956,control,grand lyon,etalab-2.0,2020-05-19T12:09:28.212000+00:00,https://api.panoramax.xyz/api/collections/68bfd6e9-cbfe-4618-a544-4bd90f63e4d3/items/9dcd1cbe-ffcf-4191-8e68-fddb25c8c98d
+nantes,way/74546101,fit,panoramax_nm,etalab-2.0,2025-07-01T09:52:20.094000+00:00,https://api.panoramax.xyz/api/collections/634301c6-74dd-422e-98a7-36445716816b/items/f50b50c4-dae0-4493-955b-aba8ebaa515e
+nantes,way/74546101,fit,panoramax_nm,etalab-2.0,2025-07-01T09:52:18.293000+00:00,https://api.panoramax.xyz/api/collections/634301c6-74dd-422e-98a7-36445716816b/items/4cae8951-e527-418e-9d12-162f82c4e875
+nantes,way/74546101,control,panoramax_nm,etalab-2.0,2025-07-03T06:08:44.876000+00:00,https://api.panoramax.xyz/api/collections/f44c252a-0560-4c6d-9f93-3300105b79fb/items/2088f12e-11eb-4b12-a7db-cb4dadafe861

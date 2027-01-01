@@ -1,0 +1,167 @@
+{
+  "scl": {
+    "way": 447523621,
+    "image": "https://commons.wikimedia.org/wiki/File:Copec_San_Pablo_con_Manuel_Rodr%C3%ADguez,_Santiago_20230416.jpg",
+    "frame": "1200x800, crop origin (110,349)",
+    "controls": [
+      [
+        9,
+        47,
+        107
+      ],
+      [
+        2,
+        1031,
+        96
+      ],
+      [
+        0,
+        110,
+        119
+      ],
+      [
+        1,
+        960,
+        110
+      ],
+      [
+        8,
+        201,
+        91
+      ],
+      [
+        3,
+        894,
+        86
+      ]
+    ],
+    "columns": [
+      [
+        207,
+        98
+      ],
+      [
+        840,
+        95
+      ]
+    ],
+    "colour": "#d6dbde",
+    "station": "node/9587694423",
+    "resize": [
+      1200,
+      800
+    ],
+    "origin": [
+      110,
+      349
+    ],
+    "strip": [
+      682,
+      46,
+      758,
+      82
+    ],
+    "feet": [
+      276,
+      279
+    ],
+    "edge": [
+      5,
+      6
+    ],
+    "additional": {
+      "mapgen:totem": "green_island"
+    },
+    "store": null,
+    "samples": [
+      [
+        15,
+        "#13569e"
+      ],
+      [
+        12,
+        "#15232f"
+      ],
+      [
+        9,
+        "#9db8d9"
+      ]
+    ]
+  },
+  "lon": {
+    "way": 155366264,
+    "image": "https://commons.wikimedia.org/wiki/File:Shell_petrol_station,_Old_Street_-_geograph.org.uk_-_1248724.jpg",
+    "frame": "640x480, original",
+    "controls": [
+      [
+        2,
+        571,
+        161
+      ],
+      [
+        1,
+        628,
+        195
+      ],
+      [
+        4,
+        20,
+        197
+      ],
+      [
+        5,
+        46,
+        211
+      ]
+    ],
+    "columns": [
+      [
+        562,
+        187
+      ],
+      [
+        167,
+        202
+      ],
+      [
+        333,
+        195
+      ]
+    ],
+    "colour": "#bb3029",
+    "station": "way/724787115",
+    "resize": [
+      640,
+      480
+    ],
+    "origin": [
+      0,
+      0
+    ],
+    "strip": [
+      450,
+      140,
+      470,
+      164
+    ],
+    "feet": [
+      308,
+      304
+    ],
+    "edge": [
+      2,
+      3
+    ],
+    "store": "way/724787114",
+    "samples": [
+      [
+        6,
+        "#a32018"
+      ],
+      [
+        18,
+        "#cb980a"
+      ]
+    ]
+  }
+}

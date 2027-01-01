@@ -24,7 +24,12 @@ QUERY = """[out:json][timeout:120][bbox:{s},{w},{n},{e}];
 is_in({lat},{lon})->.here;
 area.here["ISO3166-1"];
 out tags;
+(way["building"]["shop"~"^(supermarket|hypermarket|department_store|doityourself|furniture|wholesale|electronics)$"];
+ way["building"~"^(supermarket|department_store)$"];)->.stores;
 (
+  nwr["amenity"="fuel"];
+  node["advertising"="totem"]["brand"];
+  node["man_made"~"^(fuel_pump|fuel_column|column|pillar)$"];
   way["building"];
   relation["building"]["type"="multipolygon"];
   way["building:part"];
@@ -62,6 +67,8 @@ out tags;
   way["man_made"="pier"];
   way["man_made"="quay"];
   way["barrier"~"^(fence|handrail|wall|retaining_wall|city_wall|jersey_barrier|guard_rail|hedge)$"];
+  node["entrance"~"^(main|yes|office|staircase)$"];
+  way["aeroway"="helipad"];
   node["natural"="tree"];
   node["highway"~"^(crossing|traffic_signals|street_lamp|bus_stop)$"];
   node["amenity"="bench"];
@@ -78,18 +85,19 @@ out tags;
   node["railway"~"^(station|halt|tram_stop|subway_entrance)$"];
   node["amenity"~"^(bus_station|ferry_terminal|taxi)$"];
   node["addr:housenumber"];
+  node(w.stores)["entrance"~"^(shop|loading|service)$"];
   node["highway"~"^(stop|give_way)$"];
 );
 out geom;
 (
-  way["name"]["amenity"][!"building"];
+  way["name"]["amenity"]["amenity"!="fuel"][!"building"];
   way["name"]["shop"][!"building"];
   way["name"]["tourism"][!"building"];
   way["name"]["office"][!"building"];
   way["name"]["leisure"][!"building"];
   way["name"]["historic"][!"building"];
   way["public_transport"~"^(platform|station)$"][!"building"];
-  relation["name"]["amenity"]["type"="multipolygon"][!"building"];
+  relation["name"]["amenity"]["amenity"!="fuel"]["type"="multipolygon"][!"building"];
   relation["name"]["tourism"]["type"="multipolygon"][!"building"];
   relation["name"]["leisure"]["type"="multipolygon"][!"building"];
 );
@@ -113,9 +121,27 @@ def _complete(raw: bytes) -> bool:
     return "elements" in data and "error" not in str(data.get("remark", "")).lower()
 
 
+def _legacy_query(query):
+    """Recover only the offline cache key from main before the new OSM selectors."""
+    start = query.index('(way["building"]["shop"')
+    end = query.index('  way["building"];', start)
+    old = query[:start] + "(\n" + query[end:]
+    return "\n".join(
+        line.replace('["amenity"!="fuel"]', '') for line in old.splitlines()
+        if not line.startswith(('  node["entrance"', '  node(w.stores)', '  way["aeroway"="helipad"]'))
+    )
+
+
 def _query(fetcher: Fetcher, south: float, west: float, north: float, east: float, lat: float, lon: float, rounds: int) -> dict:
     query = QUERY.format(s=f"{south:.6f}", w=f"{west:.6f}", n=f"{north:.6f}", e=f"{east:.6f}", lat=f"{lat:.6f}", lon=f"{lon:.6f}")
-    return json.loads(fetcher.post_form(OVERPASS_URLS, {"data": query}, cache_key="overpass:" + query, rounds=rounds, check=_complete))
+    try:
+        return json.loads(fetcher.post_form(OVERPASS_URLS, {"data": query}, cache_key="overpass:" + query, rounds=rounds, check=_complete))
+    except FetchError:
+        if not getattr(fetcher, "offline", False):
+            raise
+        # Las escenas guardadas antes de incluir accesos siguen disponibles sin conexión.
+        query = _legacy_query(query)
+        return json.loads(fetcher.post_form(OVERPASS_URLS, {"data": query}, cache_key="overpass:" + query, rounds=rounds, check=_complete))
 
 
 STREET_ITEMS_QUERY = """[out:json][timeout:40][bbox:{s},{w},{n},{e}];
@@ -305,7 +331,7 @@ class PowerData:
         return iter((self.lines, self.poles))
 
 
-def fetch_power(fetcher: Fetcher, south: float, west: float, north: float, east: float, proj: Projection) -> PowerData:
+def fetch_power(fetcher: Fetcher, south: float, west: float, north: float, east: float, proj: Projection, rules=None) -> PowerData:
     """Tendido eléctrico del rectángulo (ver :class:`PowerData`).
 
     Va en una consulta aparte y opcional: si no sale, el mapa se hace igual, sin cables.
@@ -319,6 +345,10 @@ def fetch_power(fetcher: Fetcher, south: float, west: float, north: float, east:
         data = json.loads(fetcher.post_form(OVERPASS_URLS, {"data": query}, cache_key=key, rounds=1, timeout=45.0, check=_complete))
     except (FetchError, ValueError, AttributeError):
         return out
+    if rules and rules.get("tags"):
+        from .rules import apply_tags
+
+        apply_tags(data, rules)
     for el in data.get("elements", []):
         tags = el.get("tags") or {}
         kind = tags.get("power")

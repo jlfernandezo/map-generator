@@ -440,6 +440,10 @@ def building_heights(tags: dict, osm_id: int, area: float, over_track: bool = Fa
         min_height = (parse_length(tags["building:min_level"]) or 0.0) * LEVEL_HEIGHT
     height = parse_length(tags.get("height")) or parse_length(tags.get("building:height"))
     if height is None:
+        from . import supermarkets
+        if supermarkets.applies(tags, area):
+            height = supermarkets.estimated_height(tags, area)
+    if height is None:
         levels = parse_length(tags.get("building:levels"))
         if levels is not None:
             height = max(1.0, levels) * LEVEL_HEIGHT + 0.6
@@ -679,6 +683,8 @@ def add_walls(
     level_height: float = LEVEL_HEIGHT,
     blind=None,
     blind_mesh: MeshBuilder | None = None,
+    wall_run=None,
+    *, exterior_run=None,
 ) -> int:
     """Muros con ventanas repartidas por módulo. Con ``blind`` y ``blind_mesh``, los medianeros van ciegos aparte.
 
@@ -691,7 +697,7 @@ def add_walls(
     v_per_m = floors / max(0.1, top - ref) / FACADE_FLOORS
     v_base = v_top + (top - base) * v_per_m
     poly = orient(poly, 1.0)
-    for line in [poly.exterior, *poly.interiors]:
+    for index, line in enumerate([poly.exterior, *poly.interiors]):
         ring = np.asarray(line.coords)[:-1]
         if len(ring) < 3:
             continue
@@ -706,6 +712,8 @@ def add_walls(
                     blinded += 1
             runs = _split_runs(runs, flags)
         for run in runs:
+            if wall_run and wall_run(ring[run + [(run[-1] + 1) % len(ring)]], index != 0):
+                continue
             total = float(lengths[run].sum())
             if total < 0.05:
                 continue
@@ -713,6 +721,8 @@ def add_walls(
                 u0, u_per_m = 0.0, 1.0 / bay_width / FACADE_BAYS
             elif total >= 2.4:
                 bays = max(1, round(total / bay_width))
+                if exterior_run is not None and index == 0:
+                    bays = exterior_run(np.vstack((ring[run], nxt[run[-1]])), total, bays)
                 u0, u_per_m = u_shift / FACADE_BAYS, bays / total / FACADE_BAYS
             else:  # muro corto: solo la franja sin ventana
                 u0, u_per_m = 0.02 / FACADE_BAYS, 0.05 / total / FACADE_BAYS
