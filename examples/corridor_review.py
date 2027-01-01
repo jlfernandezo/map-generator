@@ -62,6 +62,14 @@ def review(inputs, output, name, lat, lon, country):
             draw.polygon([(900 + x * 6, 900 - y * 6) for x, y in tri], fill=color)
         if key == "Markings":
             polys = shapely.polygons(triangles)
+            # Mark individual duplicate faces in magenta, ignoring slivers
+            # below 1 cm² introduced by float32 GLB coordinates.
+            i, j = shapely.STRtree(polys).query(polys, predicate="intersects")
+            overlap = shapely.intersection(polys[i[i < j]], polys[j[i < j]])
+            for patch_geom in shapely.get_parts(overlap[shapely.area(overlap) > .0001]):
+                if patch_geom.geom_type == "Polygon":
+                    draw.line([(900 + x * 6, 900 - y * 6) for x, y in patch_geom.exterior.coords],
+                              fill="#ff2181", width=5)
             union = shapely.union_all(polys, grid_size=1e-5)
             print(name, "duplicate paint m²", round(shapely.area(polys).sum() - union.area, 4),
                   "outside carriage m²", round((union - st.carriage).area, 4))
