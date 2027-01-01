@@ -134,6 +134,9 @@ func _bind_cars() -> void:
 			correction.origin.z = 0.0
 			_bindings.append([mm, i, car, local.affine_inverse(), correction])
 
+	# Group once at import so all LODs and the shadow can reuse the same pose.
+	_bindings.sort_custom(func(a, b): return a[2].id < b[2].id)
+
 
 func _nearest(index: Dictionary, p: Vector3, label: String, shadow: bool) -> Dictionary:
 	var best := {}
@@ -155,12 +158,7 @@ func _process(delta: float) -> void:
 	_time += delta
 	if flow != null:
 		flow.advance(delta)
-		for binding in _bindings:
-			var car: Dictionary = binding[2]
-			var pose := flow.pose(car)
-			if car.exited:
-				pose.basis = Basis.IDENTITY.scaled(Vector3.ZERO)
-			binding[0].set_instance_transform(binding[1], binding[3] * pose * binding[4])
+		_update_instances()
 	for entry in _signals:
 		var state := state_at(entry.junction, entry.phase)
 		var walk := state_at(entry.junction, 1 - int(entry.phase)) == "Green"
@@ -175,3 +173,16 @@ func _process(delta: float) -> void:
 				"WalkGreen": lit = walk
 				"Arrow": lit = state == "Green"
 			entry.node.set_surface_override_material(entry.surfaces[colour], _on[colour] if lit else _off[colour])
+
+
+func _update_instances() -> void:
+	var last_id := -1
+	var pose := Transform3D.IDENTITY
+	for binding in _bindings:
+		var car: Dictionary = binding[2]
+		if last_id != car.id:
+			last_id = car.id
+			pose = flow.pose(car)
+			if car.exited:
+				pose.basis = Basis.IDENTITY.scaled(Vector3.ZERO)
+		binding[0].set_instance_transform(binding[1], binding[3] * pose * binding[4])
