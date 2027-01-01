@@ -7,7 +7,7 @@ Una ciudad real no está recién pintada. Esto agrega, en cualquier lugar del mu
   persona en la parte baja de los muros ciegos, galpones, muros de cierre, muros de viaductos y rampas de
   puentes y pilares; en un medianero, sobre el techo del vecino bajo (desde donde se sube a pintar).
   La densidad depende del lugar: mucha junto a las vías férreas, bajo los puentes y en zonas industriales;
-  casi nada en edificios emblemáticos, templos, fachadas de oficinas o de vidrio.
+  nada en edificios emblemáticos, templos, fachadas de oficinas o de vidrio.
 * **manchas**: chorreo de agua y hollín bajo la cornisa y en lo alto de los medianeros, escurrimiento bajo
   los alféizares, tierra salpicada al pie de los muros y hollín en pilares y frentes de puentes.
 
@@ -25,7 +25,7 @@ import zlib
 import numpy as np
 import shapely
 from PIL import Image, ImageDraw, ImageFilter
-from shapely.geometry import Point, Polygon
+from shapely.geometry import LineString, Point, Polygon
 from shapely.geometry.polygon import orient
 from shapely.ops import unary_union
 
@@ -53,7 +53,7 @@ SPRAY = [(226, 58, 48), (250, 184, 40), (56, 170, 222), (136, 204, 70), (196, 78
 STYLE_GRAFFITI = {"industrial": 1.0, "concrete": 0.9, "metal": 0.8, "brick": 0.7, "residential": 0.35, "retail": 0.3, "wood": 0.3,
                   "institutional": 0.12, "monumental": 0.0, "office": 0.0}  # fmt: skip
 # Estructuras: grafiti en la parte baja, hollín y chorreo arriba (por cara de malla).
-SURFACES = {"bridge": (0.55, 0.45), "rail": (0.7, 0.4), "wall": (0.35, 0.25)}
+SURFACES = {"track": (0.68, 0.2), "bridge": (0.55, 0.45), "rail": (0.7, 0.4), "wall": (0.35, 0.25)}
 WORSHIP = {"church", "cathedral", "chapel", "mosque", "temple", "synagogue", "shrine", "monastery", "basilica"}
 
 
@@ -79,16 +79,13 @@ def _smooth(points: np.ndarray, per: int = 8) -> np.ndarray:
     return np.asarray(out)
 
 
-def _blob(rng, cx: float, cy: float, rx: float, ry: float, spikes: bool) -> list[tuple[float, float]]:
-    """Contorno de una letra inflada abstracta: un óvalo con muescas y, a veces, una punta de flecha."""
+def _blob(rng, cx: float, cy: float, rx: float, ry: float) -> list[tuple[float, float]]:
+    """Contorno de una letra inflada abstracta: un óvalo con muescas."""
     n = 28
     ang = np.linspace(0.0, 2 * np.pi, n, endpoint=False) + rng.uniform(0, 1)
     rad = 1.0 + 0.18 * np.sin(ang * rng.integers(2, 4) + rng.uniform(0, 6)) + rng.normal(0, 0.05, n)
     sq = np.sign(np.cos(ang)) * np.abs(np.cos(ang)) ** 0.6, np.sign(np.sin(ang)) * np.abs(np.sin(ang)) ** 0.6  # más cuadrado que un óvalo
     pts = np.column_stack([cx + rx * rad * sq[0], cy + ry * rad * sq[1]])
-    if spikes:
-        k = int(rng.integers(0, n))
-        pts[k] = [cx + rx * 1.7 * np.cos(ang[k]), cy + ry * 1.7 * np.sin(ang[k])]
     return [tuple(p) for p in pts]
 
 
@@ -96,6 +93,15 @@ def _gradient(w: int, h: int, top, bottom) -> Image.Image:
     t = np.linspace(0.0, 1.0, h, dtype=np.float32)[:, None, None]
     arr = np.asarray(top, np.float32) * (1 - t) + np.asarray(bottom, np.float32) * t
     return Image.fromarray(np.repeat(arr, w, axis=1).astype(np.uint8))
+
+
+def _expand(mask, size):
+    """Dilatación cuadrada de una máscara binaria en dos pasadas lineales."""
+    a = np.asarray(mask) != 0
+    for _ in range(2):
+        prefix = np.pad(a.T, ((0, 0), (size // 2 + 1, size // 2))).cumsum(axis=1, dtype=np.int32)
+        a = prefix[:, size:] != prefix[:, :-size]
+    return Image.fromarray(a.astype(np.uint8) * 255)
 
 
 def _piece(rng, w: int, h: int, letters: int, bubble: bool, silver: bool = False) -> Image.Image:
@@ -108,7 +114,17 @@ def _piece(rng, w: int, h: int, letters: int, bubble: bool, silver: bool = False
         cx = pad + step * (k + 0.5) + rng.uniform(-0.1, 0.1) * step
         cy = h / 2 + rng.uniform(-0.08, 0.08) * h
         rx, ry = step * rng.uniform(0.55, 0.72), (h / 2 - pad) * rng.uniform(0.75, 0.98)
-        shapes.append(_blob(rng, cx, cy, rx, ry, spikes=not bubble and rng.random() < 0.4))
+        if bubble:
+            shapes.append(_blob(rng, cx, cy, rx, ry))
+        else:
+            # Ligaduras quebradas con dos contraformas abiertas y eje inclinado.
+            path = np.array([(-1, -.85), (.9, -1), (.5, -.45), (-.25, -.32),
+                             (1, -.14), (.64, .38), (-.3, .18), (1.1, .8),
+                             (-.85, 1), (-.52, .12), (-1.25, .23), (-.48, -.23)])
+            path[:, 0] *= rng.choice([-1, 1])
+            path[:, 0] -= path[:, 1] * rng.uniform(.1, .4)
+            path += rng.uniform(-.13, .13, path.shape)
+            shapes.append([tuple(v) for v in path * (rx, ry) + (cx, cy)])
     # Que todo quepa en la celda, con lugar para el contorno y la sombra.
     allp = np.asarray([p for s in shapes for p in s])
     lo, hi = allp.min(axis=0), allp.max(axis=0)
@@ -120,7 +136,7 @@ def _piece(rng, w: int, h: int, letters: int, bubble: bool, silver: bool = False
     md = ImageDraw.Draw(mask)
     for s in shapes:
         md.polygon(s, fill=255)
-    outline = mask.filter(ImageFilter.MaxFilter(grow))
+    outline = _expand(mask, grow)
     depth = int(h * 0.05)
     shadow = Image.new("L", (w, h), 0)
     for d in range(1, depth + 1):  # extrusión hacia abajo a la derecha
@@ -138,7 +154,7 @@ def _piece(rng, w: int, h: int, letters: int, bubble: bool, silver: bool = False
     for s in shapes:
         one = Image.new("L", (w, h), 0)
         ImageDraw.Draw(one).polygon(s, fill=255)
-        img.paste(Image.new("RGBA", (w, h), ink), (0, 0), one.filter(ImageFilter.MaxFilter(grow)))
+        img.paste(Image.new("RGBA", (w, h), ink), (0, 0), _expand(one, grow))
         img.paste(fill, (0, 0), one)
     draw = ImageDraw.Draw(img)
     if not bubble:
@@ -158,7 +174,7 @@ def _piece(rng, w: int, h: int, letters: int, bubble: bool, silver: bool = False
     for _ in range(int(w * h / 400)):
         x, y = rng.uniform(0, w), rng.uniform(0, h)
         sd.point((x, y), fill=int(rng.uniform(40, 110)))
-    halo = outline.filter(ImageFilter.MaxFilter(2 * int(h * 0.04) + 1))
+    halo = _expand(outline, 2 * int(h * 0.04) + 1)
     spray = Image.fromarray((np.asarray(spray, np.float32) * (np.asarray(halo, np.float32) / 255.0)).astype(np.uint8))
     base = Image.new("RGBA", (w, h), ink[:3] + (0,))
     base.putalpha(spray)
@@ -262,6 +278,19 @@ def atlas() -> bytes:
                 tile = _drip(rng, iw, ih)
             else:
                 tile = _splash(rng, iw, ih)
+            if kind in SIZES:
+                # Pintura vieja debajo, pérdida de pigmento a dos escalas. Componer
+                # aquí evita polígonos transparentes coincidentes sobre el muro.
+                wear = np.random.default_rng(_seed(kind, k, "wear"))
+                if kind != "tag" and k % 2 == 0:
+                    ghost = _tag(wear, iw, ih)
+                    ghost.putalpha(ghost.getchannel("A").point(lambda a: a * .42))
+                    tile = Image.alpha_composite(ghost, tile)
+                grain = wear.random((ih, iw), dtype=np.float32)
+                field = Image.fromarray(wear.integers(0, 256, (16, 32), dtype=np.uint8)).resize((iw, ih), Image.BILINEAR)
+                age = (.13, .48, .28)[k % 3]
+                opacity = 1 - age * (grain + np.asarray(field) / 255.)
+                tile.putalpha(Image.fromarray((np.asarray(tile.getchannel("A")) * opacity).astype(np.uint8)))
             sheet.paste(tile.resize((w - 2 * margin, h - 2 * margin), Image.LANCZOS), (x + margin, y + margin))
     # Bajo lo transparente, el color vecino: así el filtrado y los mipmaps no dejan bordes negros.
     arr = np.asarray(sheet).copy()
@@ -292,12 +321,48 @@ def _aspect(kind: str) -> float:
 # ------------------------------------------------------------------ lugar
 
 
+def _protected(tags):
+    return (any(tags.get(k) not in (None, "no") for k in ("heritage", "historic", "listed_status", "protected"))
+            or tags.get("barrier") == "city_wall" or tags.get("wall") in ("historic", "dry_stone", "gabion")
+            or tags.get("artwork_type") == "mural" or tags.get("graffiti") == "no"
+            or tags.get("location") == "underground" or tags.get("indoor") == "yes"
+            or str(tags.get("level", "")).startswith("-") or tags.get("building") == "bunker"
+            or tags.get("building:material", tags.get("material")) in ("glass", "mirror", "mesh", "wire")
+            or tags.get("amenity") in ("place_of_worship", "school", "hospital", "kindergarten")
+            or tags.get("building") in WORSHIP)
+
+
 class Site:
     """Contexto de la escena (vías, puentes, zonas industriales) y la malla donde se juntan las calcomanías."""
 
-    def __init__(self, features: list, hf, rules: dict, urban: bool = True):
+    def __init__(self, features: list, hf, rules: dict, urban: bool = True, seed: int = 1):
+        from .streets import classify_way
+
         rule = rules.get("grime", {})
         self.hf = hf
+        self.seed = seed
+        self.region = str(rules.get("country") or "").upper()
+        self.exclude = set(map(int, rule.get("exclude_ids", [])))
+        # Un punto OSM no identifica una cara ni da licencia para reproducir la obra.
+        # Las obras se conservan libres y solo orientan el contexto del barrio.
+        art = [f.geom for f in features if f.tags.get("artwork_type") in ("graffiti", "mural")]
+        self.art = shapely.STRtree(art)
+        self.audit = {"mapped_art": len(art), "estimated": 0, "types": {}, "surfaces": {}}
+        avoid = []
+        buildings = []
+        for f in features:
+            if f.kind in ("building", "building_part"):
+                buildings.append(f.geom)
+            if _protected(f.tags) or f.osm_id in self.exclude:
+                avoid.append(f.geom.buffer(12 if f.tags.get("bridge") not in (None, "no") else .55))
+            elif f.kind in ("traffic_signals", "stop", "give_way", "street_lamp", "bollard", "entrance"):
+                avoid.append(f.geom.buffer(.6))
+            elif f.kind in ("road", "rail") and f.tags.get("bridge") in (None, "no") and f.tags.get("tunnel") in (None, "no"):
+                way = classify_way(f, rules) if f.kind == "road" and "roads" in rules else None
+                radius = way.width / 2 if way else (1.6 if f.kind == "rail" else 1.)
+                avoid.append(f.geom.buffer(radius))
+        self.obstacles = shapely.STRtree(avoid)
+        self.buildings = shapely.STRtree(buildings)
         self.graffiti = float(rule.get("graffiti", 1.0))
         self.stains = float(rule.get("stains", 1.0))
         self.max_decals = int(rule.get("max_decals", 8000))
@@ -333,19 +398,42 @@ class Site:
             p += 0.5
         return float(min(1.0, p))
 
+    def context(self, p0, p1, party=False) -> float:
+        """Rechazo geométrico y peso local, sin asumir una tasa por nacionalidad."""
+        edge = LineString([p0, p1])
+        if self.obstacles.query(edge, predicate="dwithin", distance=.06).size:
+            return 0
+        if self.art.query(edge, predicate="dwithin", distance=4).size:
+            return 0
+        dx, dy = p1 - p0
+        normal = np.array([dy, -dx]) / edge.length
+        if not party:
+            strip = Polygon([p0 + .02 * normal, p1 + .02 * normal, p1 + .8 * normal, p0 + .8 * normal])
+            if self.buildings.query(strip, predicate="intersects").size:
+                return 0
+        weight = 1.25 if self.art.query(edge, predicate="dwithin", distance=100).size else 1.
+        if self.rails is not None and edge.distance(self.rails) < 35:
+            mid = (p0 + p1) / 2
+            if Point(mid + normal).distance(self.rails) > Point(mid).distance(self.rails):
+                weight *= .35
+        return weight
+
     # -------------------------------------------------------------- piezas
 
     def quad(self, p0, p1, z0, z1, kind: str, k: int, colour=(1.0, 1.0, 1.0), top=None) -> None:
         """Calcomanía entre ``p0`` y ``p1`` (de izquierda a derecha, vista desde afuera), de ``z0`` a ``z1``.
 
         ``z0`` y ``z1`` pueden ser pares (una altura por extremo) para seguir el suelo en pendiente."""
+        if self.full:
+            return
         p0, p1 = np.asarray(p0, np.float64), np.asarray(p1, np.float64)
         d = p1 - p0
         length = float(np.hypot(*d))
         if length < 0.05:
             return
         n = np.array([d[1] / length, -d[0] / length])
-        a, b = p0 + n * LIFT, p1 + n * LIFT
+        lift = LIFT + (.004 if kind in SIZES else 0.)
+        a, b = p0 + n * lift, p1 + n * lift
         za0, zb0 = (z0, z0) if np.ndim(z0) == 0 else z0
         za1, zb1 = (z1, z1) if np.ndim(z1) == 0 else z1
         u0, v0, u1, v1 = _uv(kind, k)
@@ -354,10 +442,16 @@ class Site:
                       [[u0, v1], [u1, v1], [u1, v0], [u0, v0]], colour)  # fmt: skip
         self.counts["graffiti" if kind in SIZES else "stains"] += 1
 
-    def graffito(self, rng, p0, p1, bottom: float, room: float, big: bool = True) -> bool:
+    def graffito(self, rng, p0, p1, bottom: float, room: float, big: bool = True, surface="building") -> bool:
         """Un grafiti sobre el tramo ``p0``–``p1`` del muro, con ``room`` metros de alto disponibles sobre ``bottom``."""
         length = float(np.hypot(*(np.asarray(p1) - np.asarray(p0))))
-        choices = ["tag", "tag", "throw"] + (["piece"] if big else [])
+        if self.full or room < .4:
+            return False
+        choices = ["tag", "tag", "throw"]
+        if big:
+            choices += ["piece"] * (3 if surface in ("track", "rail", "bridge") else 1)
+            if self.art.query(LineString([p0, p1]), predicate="dwithin", distance=100).size:
+                choices += ["piece", "piece"]
         kind = choices[int(rng.integers(len(choices)))]
         lo, hi = SIZES[kind]
         width = min(rng.uniform(lo, hi), length - 0.3, (room - 0.05) * _aspect(kind))
@@ -375,7 +469,18 @@ class Site:
         a = p0 + (p1 - p0) * t0
         b = a + (p1 - p0) * (width / length)
         z = bottom + rng.uniform(0.0, max(0.0, room - tall) * 0.6)
-        colour = TAG_INKS[int(rng.integers(len(TAG_INKS)))] if kind == "tag" else (1.0, 1.0, 1.0)
+        # El terreno puede subir entre los extremos de una cara larga.
+        sample = np.linspace(a, b, max(3, int(width / .4) + 1))
+        ground = self.hf.sample(sample[:, 0], sample[:, 1])
+        if z < float(max(ground)) + .06 or (surface != "party" and z + tall > float(min(ground)) + REACH + .2):
+            return False
+        # Semilla regional para la paleta, sin cambiar el soporte.
+        tint = np.random.default_rng(_seed(self.region, kind, int(rng.integers(6))))
+        colour = TAG_INKS[int(tint.integers(len(TAG_INKS)))] if kind == "tag" else tint.uniform(.55, 1., 3)
+        self.audit["estimated"] += 1
+        for key, value in (("types", kind), ("surfaces", surface)):
+            counts = self.audit[key]
+            counts[value] = counts.get(value, 0) + 1
         self.quad(a, b, z, z + tall, kind, int(rng.integers(len(CELLS[kind]))), colour)
         return True
 
@@ -416,8 +521,8 @@ class Site:
         rng = np.random.default_rng(_seed(osm_id, "grime"))
         c = poly.centroid
         pressure = self.pressure(c.x, c.y)
-        worship = tags.get("amenity") == "place_of_worship" or tags.get("building") in WORSHIP or bool(tags.get("heritage"))
-        paint = 0.0 if (special or worship or glass) else STYLE_GRAFFITI.get(style, 0.3)
+        protected = _protected(tags) or osm_id in self.exclude
+        paint = 0.0 if (special or protected or glass) else STYLE_GRAFFITI.get(style, 0.3)
         paint *= self.graffiti * pressure
         if wear is None:
             age = self.stains * (0.35 if special or glass else 1.0) * rng.uniform(0.5, 1.0)  # unos están más sucios que otros
@@ -462,8 +567,16 @@ class Site:
                 if rng.random() < odds["party"]:
                     drop = min(eave - exposed, rng.uniform(2.0, 6.0) * run)
                     self.band(rng, p0, p1, eave - drop, eave, "streak", (3.0, 6.0))
-                if beside > 0 and beside < 9.0 and rng.random() < 2.2 * paint and eave - exposed > 1.0:
-                    self.graffito(rng, p0, p1, exposed + 0.25, min(REACH, eave - exposed - 0.3), big=True)
+                ink = np.random.default_rng(_seed(osm_id, self.seed, i, "paint"))
+                if 0 < beside < 9 and paint > 0 and ink.random() < paint * self.context(p0, p1, party=True):
+                    # Si el vecino cambia a mitad de tramo, usar el más alto.
+                    strip = LineString([p0 + n * .25, p1 + n * .25])
+                    beside = max([h for g, h in (neighbours or []) if g.intersects(strip)], default=beside)
+                    if beside >= 9:
+                        continue
+                    exposed = ref + beside
+                    low = max(exposed, g0, g1, wall_base) + .25
+                    self.graffito(ink, p0, p1, low, min(REACH, eave - low - .08), surface="party")
                 continue
             # Muro a la vista: chorreo bajo la cornisa.
             if tall >= (5.0 if wear is None else 3.5) and rng.random() < odds["streak"]:
@@ -479,14 +592,17 @@ class Site:
                 h = min(tall * 0.3, rng.uniform(0.5, 1.3) * (0.6 + 0.6 * wear.rain))
                 self.band(rng, p0, p1, lambda t, a=g0, b=g1: a + (b - a) * t - 0.05, lambda t, a=g0, b=g1, h=h: a + (b - a) * t + h, "splash", (3.0, 6.0),
                           damp_tint)  # fmt: skip
-            # Grafiti en la parte baja, a la altura de una persona.
-            if paint > 0 and not shop and length >= 1.6:
-                low = max(g0, g1) + 0.15
-                room = REACH if style in ("industrial", "concrete", "metal", "brick") or not windows else 0.75  # bajo las ventanas
-                tries = 1 + int(length / 6.0)
-                for _ in range(tries):
-                    if rng.random() < paint:
-                        self.graffito(rng, p0, p1, low, room, big=room >= 1.2)
+            # Solo la chapa industrial carece de huecos en todos los módulos.
+            if paint > 0 and style == "industrial" and not (shop or windows) and length >= 1.6:
+                ink = np.random.default_rng(_seed(osm_id, self.seed, i, "paint"))
+                slots = max(1, int(length / 5))
+                for j in range(slots):
+                    if self.full:
+                        break
+                    a, b = (p0 + (p1 - p0) * (t / slots) for t in (j, j + 1))
+                    if ink.random() < min(.8, paint * self.context(a, b)):
+                        low = max(g0, g1, ref, wall_base) + .15
+                        self.graffito(ink, a, b, low, min(REACH, eave - low - .08))
         # Escurrimiento bajo los alféizares: las ventanas van donde las pone ``layers.add_walls``.
         if windows and style == "residential" and odds["drip"] > 0:
             self._window_drips(rng, ring, nxt, lengths, flags, ref, eave, wall_base, variant, level_height, bay_width, odds["drip"])
@@ -561,9 +677,14 @@ class Site:
             if rng.random() < 0.35 * self.stains:
                 h = rng.uniform(0.3, 0.6)
                 self.quad(p0, p1, (ground[0] - 0.05, ground[1] - 0.05), (ground[0] + h, ground[1] + h), "splash", int(rng.integers(2)))
-            room = min(REACH, top - bottom - 0.2)
-            if room >= 0.45 and rng.random() < paint_rate * self.graffiti * pressure * 1.4:
-                self.graffito(rng, p0, p1, float(max(ground)) + 0.2, room, big=length >= 3.0)
+            low = max(bottom, float(max(ground))) + .16
+            room = min(REACH, top - low - .08)
+            if room < .45 or self.graffiti <= 0 or self.full:
+                continue
+            ink = np.random.default_rng(_seed(kind, self.seed, *np.round(mid, 2)))
+            chance = paint_rate * self.graffiti * pressure * self.context(p0, p1)
+            if ink.random() < min(.85, chance):
+                self.graffito(ink, p0, p1, low, room, big=length >= 2.1, surface=kind)
         return sum(self.counts.values()) - before
 
     def node_mesh(self) -> MeshBuilder | None:
@@ -595,10 +716,9 @@ def vertical_faces(mesh: MeshBuilder):
         lz, rz = quad[left, 2], quad[right, 2]
         if np.ptp(lz) < 0.3 or np.ptp(rz) < 0.3:
             continue
-        across = quad[:, :2] @ n2
-        if np.ptp(across) > 0.3:
-            continue  # no es una cara plana vertical
-        c = float(across.mean())
-        p0 = along * s[left].mean() + n2 * c
-        p1 = along * s[right].mean() + n2 * c
+        # El bisel de un cierre desplaza sus esquinas. Usar los vértices
+        # reales, sin proyectarlos sobre la normal aproximada de la polilínea.
+        if any(np.linalg.norm(quad[i, :2] - quad[j, :2]) > .005 for i, j in (left, right)):
+            continue
+        p0, p1 = quad[left, :2].mean(axis=0), quad[right, :2].mean(axis=0)
         yield p0, p1, np.array([lz.min(), rz.min()]), np.array([lz.max(), rz.max()])

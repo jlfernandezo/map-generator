@@ -905,6 +905,12 @@ que el mismo mapa da siempre lo mismo. Va en los nodos `Grime_t*` (baldosas de 1
 dibujar a 260 m y que no dan sombra). Regla `grime`: `enabled`, `graffiti` y `stains` (multiplican la
 densidad) y `max_decals` (tope, 8000).
 
+También se pintan los cierres de hormigón generados junto a la vía. En edificios solo entran
+paños industriales ciegos y medianeras expuestas. Los puntos de arte de OSM protegen las obras
+y orientan la densidad del entorno. Cada dibujo es generado. Con `--rules`, usa
+`{"grime":{"graffiti":0}}` para conservar solo las manchas o `{"grime":{"exclude_ids":[123,456]}}`
+para proteger objetos de OSM. Ver [comparativas a cámara fija y cobertura](examples/graffiti/README.md).
+
 **Desgaste según la edad** (`mapgen/weathering.py`). Cada edificio tiene una edad: la de OSM (`start_date`,
 `building:start_date`, `construction_date`) o, si falta, una plausible según el tipo, el estilo de fachada y la
 altura (torre de vidrio reciente, galpón de ladrillo o templo antiguos) mezclada con la mediana de los vecinos

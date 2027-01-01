@@ -918,6 +918,12 @@ same map always gives the same result. It goes in the `Grime_t*` nodes (128 m ti
 drawing at 260 m and that cast no shadows). Rule `grime`: `enabled`, `graffiti` and `stains` (they
 multiply the density) and `max_decals` (limit, 8000).
 
+Graffiti also covers generated trackside concrete. Only blank industrial panels and exposed
+party walls qualify on buildings. OSM artwork points protect existing works and influence nearby
+density. Every drawing is generated. Set `{"grime":{"graffiti":0}}` in `--rules` to keep stains only,
+or use `{"grime":{"exclude_ids":[123,456]}}` to protect specific OSM objects.
+See [fixed-camera comparisons and coverage](examples/graffiti/README.md).
+
 **Wear by age** (`mapgen/weathering.py`). Each building has an age: the one from OSM (`start_date`,
 `building:start_date`, `construction_date`) or, if missing, a plausible one based on the type, facade style
 and height (recent glass tower, old brick warehouse or temple) blended with the median of neighbors that

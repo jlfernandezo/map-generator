@@ -183,3 +183,92 @@ def test_scene_writes_one_grime_material_and_can_switch_it_off(tmp_path, monkeyp
     off = scene.generate(scene.Options(lat=LAT, lon=LON, radius=200, output=str(out), resolution=2.0, chunk_size=200, photos=False,
                                        rules={"grime": {"enabled": False}}))  # fmt: skip
     assert "grime" not in off["stats"] and not any(n["name"].startswith("Grime") for n in read_glb(out)["nodes"])
+
+
+def test_track_walls_fit_skewed_faces_with_hard_budget_and_repeatable_palette():
+    wall = Feature("barrier", LineString([(-36, 11), (0, 11), (2, 13), (36, 13)]),
+                   {"barrier": "retaining_wall", "height": "1.5"}, 65)
+    meshes, _ = barriers.build([wall], _flat(), box(-100, -100, 100, 100))
+    faces = list(grime.vertical_faces(meshes["Walls"]))
+
+    def render(country, seed):
+        rules = {"country": country, "grime": {"stains": 0, "graffiti": 4, "max_decals": 13}}
+        site = grime.Site([RAIL], _flat(), rules, seed=seed)
+        site.surfaces(meshes["Walls"], "track")
+        assert site.audit["estimated"] == site.audit["surfaces"]["track"] == 13
+        assert sum(site.counts.values()) == sum(site.audit["types"].values()) == 13
+        pos, normals, _, colours = _quads(site)
+        for q, n in zip(pos, normals):
+            assert q[:, 2].min() >= 100.15 and q[:, 2].max() < 101.5
+            projected = q[:2, :2] - n[:2, :2] * (grime.LIFT + .004)
+            assert any(max(shapely.distance(LineString([a, b]), shapely.points(projected))) < 1e-5
+                       for a, b, _, _ in faces)
+        return pos, colours
+
+    a, ink = render("CL", 2)
+    b, again = render("CL", 2)
+    assert np.array_equal(a, b) and np.array_equal(ink, again)
+    assert not np.array_equal(a, render("CL", 3)[0])
+    assert not np.array_equal(ink, render("JP", 2)[1])
+
+
+def test_exclusions_windows_ground_and_heritage_win_even_under_high_pressure():
+    site = _site([RAIL], graffiti=10, stains=0, exclude_ids=[44])
+    poly = box(0, 0, 30, 12)
+    for key in ("heritage", "historic", "indoor"):
+        _building(site, 5, poly, tags={key: "yes"})
+    for key in ("glass", "windows", "shop", "special"):
+        _building(site, 5, poly, **{key: True})
+    for style in ("concrete", "metal", "brick", "residential"):
+        _building(site, 5, poly, style=style)
+    _building(site, 44, poly)
+    _building(site, 5, poly, wall_base=109.8)
+    assert site.mesh.empty
+    wall = Feature("barrier", LineString([(-40, 0), (40, 0)]), {"barrier": "wall", "historic": "yes"}, 25)
+    meshes, _ = barriers.build([wall], _flat(), box(-100, -100, 100, 100))
+    protected = _site([wall, RAIL], graffiti=10, stains=0)
+    assert protected.surfaces(meshes["Walls"], "wall") == 0
+    off = _site([RAIL], graffiti=0, stains=0)
+    assert off.surfaces(meshes["Walls"], "track") == 0
+
+
+def test_mapped_art_is_context_only_and_old_cache_still_works(tmp_path):
+    from mapgen import osm
+    from mapgen.fetch import Fetcher
+    from mapgen.geo import Projection
+
+    data = {"elements": [{"type": "node", "id": 44, "lat": LAT, "lon": LON, "tags": {"artwork_type": "graffiti"}}]}
+    site = _site(osm.parse_osm(data, Projection(LAT, LON)))
+    assert site.audit["mapped_art"] == 1 and site.audit["estimated"] == 0
+    for y, expected in [(1, 0), (30, 1.25), (160, 1)]:
+        assert site.context(np.array([-2, y]), np.array([2, y])) == expected
+    fetcher = Fetcher(tmp_path, offline=True)
+    old = osm.QUERY.replace(osm.ART_SELECTORS, "").format(**dict.fromkeys(("s", "w", "n", "e", "lat", "lon"), "0.000000"))
+    fetcher._write_cache("overpass:" + old, b'{"elements":[]}')
+    assert osm.fetch_osm(fetcher, 0, 0, 0, 0) == {"elements": []}
+
+
+def test_corridors_and_hidden_faces_are_excluded():
+    from mapgen.rules import load_rules
+
+    road = Feature("road", LineString([(-20, 0), (20, 0)]), {"highway": "primary", "width": "10"}, 7)
+    hidden = Feature("building", box(-10, 9, 10, 10), {"building": "yes"}, 26)
+    site = grime.Site([road, RAIL, hidden], _flat(), load_rules())
+    for y in (4, 10.5, 19):
+        assert site.context(np.array([-5, y]), np.array([5, y])) == 0
+    assert site.context(np.array([-5, 13]), np.array([5, 13])) > 0
+
+
+def test_basement_and_ground_crest_cannot_receive_paint():
+    site = _site([RAIL], graffiti=5, stains=0)
+    _building(site, 1, box(0, 0, 20, 12), tags={"level": "-1"})
+    assert site.mesh.empty
+
+    class Crest:
+        def sample(self, x, y):
+            return np.where(abs(x) < .25, 101.5, 100.)
+
+    site.hf = Crest()
+    # El dibujo cabe en ambos extremos, pero se entierra en el centro.
+    assert not site.graffito(np.random.default_rng(7), [-.5, 0], [.5, 0], 100.15, .7)
+    assert site.mesh.empty and site.audit["estimated"] == 0
