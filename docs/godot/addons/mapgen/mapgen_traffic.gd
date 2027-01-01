@@ -90,6 +90,7 @@ func _bind_cars() -> void:
 	if not data.load_file(metadata_path) or not data.has_graph():
 		return
 	flow = Flow.new(data, state_at)
+	flow.walkers.bind(map, data.meta)
 	# Spatial groups can reorder the rows. Match their originals in map coordinates.
 	var index := {}
 	for row in data.meta.get("furniture", {}).get("traffic", []):
