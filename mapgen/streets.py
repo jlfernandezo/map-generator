@@ -71,6 +71,11 @@ class Streets:
         raised = self._raised if self._raised is not None else self.sidewalks
         if raised is not None and not raised.is_empty:
             out[shapely.contains_xy(raised, x, y)] = self._sidewalk_top
+        for geom, anchor, gradient in self._drops:
+            on = shapely.intersects_xy(geom, x, y)
+            if on.any():
+                t = (x[on] - anchor[0]) * gradient[0] + (y[on] - anchor[1]) * gradient[1]
+                out[on] = ROAD_OFFSET + (self._sidewalk_top - ROAD_OFFSET) * np.clip(t, 0, 1)
         # Lo que está sobre un puente se apoya en el tablero, salvo que pertenezca a la calle que pasa por debajo.
         for span in self.spans:
             on = shapely.contains_xy(span.footprint().buffer(1.0), x, y)
@@ -83,6 +88,7 @@ class Streets:
                 out[on] = np.maximum(out[on], span.height(x[on], y[on]) - self._hf.sample(x[on], y[on]) + curb)
         return out
 
+    _drops: list = field(default_factory=list)
     _sidewalk_top: float = 0.2
     _hf: object = None
     _near_ground: object = None  # calzadas a nivel con su borde: ahí manda el suelo
@@ -848,7 +854,7 @@ def build_streets(
     cross_at: dict[int, list[float]] = {}  # pasos peatonales de cada vía, en metros desde su inicio
     signalised = []  # pasos con semáforo: (nodo, vía)
     warned = []  # pasos sin semáforo: (vía, metros desde su inicio), llevan señal de cruce peatonal
-    notches = []  # rebajes de solera: (polígono, borde interior, borde exterior)
+    notches = result._drops
     ramp_rule = rules["kerb_ramps"]
     for node in crossings:
         if tree is None:
@@ -875,7 +881,7 @@ def build_streets(
         if not with_signals:
             warned.append((way, at))
         zones.append(centre.buffer(depth / 2 + 1.0, quad_segs=3))
-        if ramp_rule["enabled"]:
+        if ramp_rule["enabled"] and node.tags.get("kerb") not in ("raised", "rolled"):
             half, deep = min(float(ramp_rule["width"]), depth) / 2, float(ramp_rule["depth"])
             for sign, walk, track in ((1.0, way.sidewalk_left, way.track_left), (-1.0, way.sidewalk_right, way.track_right)):
                 if walk < deep + 0.3 or track > 0:
@@ -884,12 +890,42 @@ def build_streets(
                 corner = lambda along, out: (centre.x + dx * along + lx * out, centre.y + dy * along + ly * out)
                 if not sidewalks.contains(Point(corner(0.0, edge + deep * 0.6))):
                     continue
-                inner, outer = [corner(-half, edge - 0.05), corner(half, edge - 0.05)], [corner(half, edge + deep), corner(-half, edge + deep)]
-                notches.append((Polygon(inner + outer), inner, outer))
-    if notches and not sidewalks.is_empty:
-        sidewalks = sidewalks.difference(unary_union([n[0] for n in notches]))
+                # The central plane meets the carriage flush. Side wings
+                # return to walk level without a vertical step across the ramp.
+                if min(half, deep) <= 0:
+                    continue
+                a, b = corner(-half, edge), corner(half, edge)
+                c, d = corner(half, edge + deep), corner(-half, edge + deep)
+                flare = min(.65, deep / 2)
+                for pts, grad in (
+                    ([a, b, c, d], (lx / deep, ly / deep)),
+                    ([a, d, corner(-half - flare, edge)], (-dx / flare, -dy / flare)),
+                    ([b, c, corner(half + flare, edge)], (dx / flare, dy / flare)),
+                ):
+                    # On each wing height varies along both local axes.
+                    if len(pts) == 3:
+                        grad = (grad[0] + lx / deep, grad[1] + ly / deep)
+                    zone = Polygon(pts).intersection(sidewalks)
+                    if holes is not None and not holes.is_empty:
+                        zone = zone.difference(holes)
+                    if zone.area > 1e-5:
+                        notches.append((zone, pts[0], grad))
+    if notches:
+        # Nearby or duplicate crossing nodes may request the same patch.
+        tree_drops = shapely.STRtree([n[0] for n in notches])
+        unique = []
+        for i, (zone, anchor, gradient) in enumerate(notches):
+            previous = [notches[j][0] for j in tree_drops.query(zone) if j < i]
+            if previous:
+                zone = zone.difference(unary_union(previous))
+            if zone.area > 1e-5:
+                unique.append((zone, anchor, gradient))
+        notches = result._drops = unique
+    drops = unary_union([n[0] for n in notches])
+    if not drops.is_empty:
+        sidewalks = sidewalks.difference(drops)
     result.sidewalks = sidewalks
-    result._raised = unary_union([sidewalks, grass, tracks])
+    result._raised = unary_union([sidewalks, grass, tracks, drops])
     no_paint = unary_union(zones) if zones else Polygon()
 
     line_width = float(marks["line_width"])
@@ -1137,11 +1173,15 @@ def build_streets(
         drape(walk_mesh, sidewalks.difference(coping), hf, bounds, cell, sidewalk_top, 2.0, kind="paved")
         drape(walk_mesh, coping, hf, bounds, cell, sidewalk_top, 4., [.58, .56, .53], kind="paved")
         _add_curb(walk_mesh, sidewalks, hf, sidewalk_top, -0.15, cell)
-    for _, inner, outer in notches:
-        # Rebaje de solera: una rampa desde la calzada hasta la vereda.
-        xy = np.array(inner + outer)
-        z = hf.sample(xy[:, 0], xy[:, 1]) + np.array([ROAD_OFFSET + 0.01, ROAD_OFFSET + 0.01, sidewalk_top, sidewalk_top])
-        walk_mesh.add(np.column_stack([xy, z]), layers.UP, [0, 1, 2, 0, 2, 3] if Polygon(xy).exterior.is_ccw else [0, 2, 1, 0, 3, 2], xy / 2.0, [0.86, 0.86, 0.86])
+    for zone, anchor, gradient in notches:
+        for part in layers.polygons_of(zone, 1e-6):
+            for piece in layers._surface_parts(part, hf, surface_mask):
+                xy, idx = layers.triangulate(piece)
+                if not len(idx):
+                    continue
+                t = np.clip((xy - anchor) @ gradient, 0., 1.)
+                z = hf.sample(xy[:, 0], xy[:, 1]) + ROAD_OFFSET + curb * t
+                walk_mesh.add(np.column_stack([xy, z]), layers.UP, idx, xy / 2., [.76, .72, .65])
     if not grass.is_empty:
         drape(median_mesh, grass, hf, bounds, cell, sidewalk_top, 3.0)
         _add_curb(walk_mesh, grass, hf, sidewalk_top, -0.15, cell)
@@ -1226,10 +1266,13 @@ def build_streets(
 
     result.meshes = {
         "Decals": decal_mesh,
-        "RoadsSetts": stone_mesh, "RoadsSlabs": slab_mesh,
         "Roads": road_mesh, "RoadsUnpaved": gravel_mesh, "Sidewalks": walk_mesh, "Paths": path_mesh, "PlazaBands": plaza_mesh, "Markings": mark_mesh,
         "ColouredLanes": colour_mesh, "Medians": median_mesh, "Bridges": bridge_mesh, "RampEmbankments": ramp_earth,
     }  # fmt: skip
+
+    for name, mesh in (("RoadsSetts", stone_mesh), ("RoadsSlabs", slab_mesh)):
+        if not mesh.empty:
+            result.meshes[name] = mesh
 
     # ---- mobiliario
     # Faroles de OSM con su forma, y los de la regla según la calle, su ancho y su barrio (ver ``mapgen.luminaires``).

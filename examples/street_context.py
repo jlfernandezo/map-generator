@@ -17,6 +17,12 @@ def context(xml, country, projection):
     data = extract(xml, country)
     # API /map includes untagged member ways of multipolygon buildings.
     root = ET.parse(xml)
+    # Complete only member geometry. Do not import unrelated streets or
+    # remote points of interest returned by /relation/{id}/full.
+    for extra in xml.parent.glob(xml.name + "-*.osm"):
+        members = ET.parse(extra)
+        for kind in ("node", "way"):
+            root.getroot().extend(members.findall(kind))
     nodes = {n.get("id"): dict(lat=float(n.get("lat")), lon=float(n.get("lon"))) for n in root.findall("node")}
     ways = {w.get("id"): [nodes[nd.get("ref")] for nd in w.findall("nd")] for w in root.findall("way")}
     for rel in root.findall("relation"):
