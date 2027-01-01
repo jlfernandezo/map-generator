@@ -14,7 +14,7 @@ def applies(tags, area):
     building = tags.get("building")
     shop = tags.get("shop")
     if (
-        building not in ("yes", "supermarket", "retail", "commercial", "shop", "department_store")
+        building not in ("yes", "supermarket", "retail", "commercial", "shop", "department_store", "warehouse")
         or "building:part" in tags
     ):
         return False
@@ -212,13 +212,13 @@ def decorate(
         key = role + "_doors" if role in ("loading", "service") else "entrances"
         if pieces.counts.get(key, 0) < 2:
             place(role, point)
-    if not pieces.counts.get("entrances"):
+    if not pieces.counts.get("entrances") and not (tags.get("mapgen:store:source") and facing_wall(poly, parse_length(tags.get("mapgen:store:front")) or 0)):
         for role, target in (("parking", parking), ("street", road), ("longest", None)):
             if (target is not None or role == "longest") and place(role, target):
                 break
     # Low plinth, coping and recessed panel joints. Keep fine geometry in the
     # non-colliding detail batch, with a fixed budget even on complex outlines.
-    if occupied and detailed and plain:
+    if occupied and detailed and plain and not tags.get("mapgen:store:source"):
         front = next((a for a in info["accesses"] if a["source"] not in ("loading", "service")), None)
         for a, axis, normal, length in sorted(walls, key=lambda wall: -wall[3])[:6]:
             if length < 6:
@@ -255,3 +255,20 @@ def decorate(
                         step = (right - left) / max(1, round((right - left) / 2))
                         strip(glass, x + 0.06, x + step - 0.06, 0.54, 2.55, 0.05, np.array([0.22, 0.34, 0.39]))
     return pieces, info
+
+
+def facing_wall(poly, bearing):
+    """Exterior edge facing the observed azimuth. Prefer long exposed spans."""
+    angle=np.radians(bearing)
+    look=np.array([np.sin(angle),np.cos(angle)])
+    walls=[]
+    for a,b in itertools.pairwise(np.array(orient(poly,1).exterior.coords)):
+        length=np.linalg.norm(b-a)
+        if length<5:continue
+        axis=(b-a)/length
+        normal=np.array([axis[1],-axis[0]])
+        if look@normal<.965:continue
+        mid=(a+b)/2
+        score=length*.5 + (mid-np.array(poly.centroid.coords[0]))@look + 80*(look@normal-1)
+        walls.append((score,(a,axis,normal,length)))
+    return max(walls,key=lambda row:row[0])[1] if walls else None

@@ -1,0 +1,9 @@
+# Material de referencia
+
+Cada JPEG conserva la licencia indicada. Se redujo la resolución para la comparación y el análisis cromático. No se usa la imagen como textura. Las licencias de las fotografías son independientes de la del código.
+
+* nunoa.jpg — [Exterior Express de Lider Ñuñoa](https://commons.wikimedia.org/wiki/File:Exterior_Express_de_Lider_%C3%91u%C3%B1oa.jpg), Walmart Chile, 3 de octubre de 2019, [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).
+* kreuz.jpg — [Berlin, Kreuzberg, Kreuzbergstrasse 40, Supermarkt LIDL](https://commons.wikimedia.org/wiki/File:Berlin,_Kreuzberg,_Kreuzbergstrasse_40,_Supermarkt_LIDL.jpg), Carl Ha, 1 de diciembre de 2024, [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).
+* clapham.jpg — [Clapham High Street, London SW4 - Sainsburys](https://commons.wikimedia.org/wiki/File:Clapham_High_Street,_London_SW4_-_Sainsburys_-_geograph.org.uk_-_835403.jpg), John Salmon, Geograph 835403, 6 de junio de 2008, [CC BY-SA 2.0](https://creativecommons.org/licenses/by-sa/2.0/). Se consultaron también la [vista opuesta de Richard Rogerson](https://commons.wikimedia.org/wiki/File:Sainsburys,_Clapham_High_Street_-_geograph.org.uk_-_1195971.jpg) y el [acceso trasero de Oast House Archive](https://commons.wikimedia.org/wiki/File:Sainsbury%27s_Clapham_-_geograph.org.uk_-_2912813.jpg).
+
+Extractos json.gz de [© colaboradores de OpenStreetMap](https://www.openstreetmap.org/copyright), ODbL 1.0, obtenidos de Overpass y reducidos retirando etiquetas de contacto. Las imágenes aéreas de [Esri World Imagery](https://www.arcgis.com/home/item.html?id=10df2279f9684e4a9f6a7f08febac2a9) se consultaron visualmente para contrastar edificios y entorno. No se redistribuyen. Elevación de [Terrarium AWS](https://registry.opendata.aws/terrain-tiles/).

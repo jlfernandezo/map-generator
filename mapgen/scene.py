@@ -23,7 +23,7 @@ from . import catalog as material_catalog
 from . import architecture, barriers, civic, climate, facade_types, facades, frontyards, ground, iconic, landmarks, layers, lod, photos, props, textures
 from . import typology, volumes, wallcolour
 from . import luminaires
-from . import supermarkets
+from . import supermarkets, store_front
 from . import boats, brands, colliders, curbside, pedestrians, places, portals as tunnel_portals, roadgraph, stations, streetlife, traffic, trees, vehicle_boxes
 from . import vehicles, waterscape
 from . import roofs as roof_styles
@@ -347,7 +347,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                     rec["height"] = float(lm.height)
                 elif lm.floors and 1 <= lm.floors <= 150:
                     rec["height"] = float(lm.floors) * layers.LEVEL_HEIGHT + 0.6
-                elif not lm.inherited and "building:part" not in tags:
+                elif not lm.inherited and "building:part" not in tags and not supermarkets.applies(tags, rec["poly"].area):
                     # Sin ningún dato: un templo o un palacio rara vez tiene un solo piso.
                     rec["height"] = max(rec["height"], 12.0 if lm.category == "worship" else 9.0)
     fetched_details: list = []
@@ -1272,6 +1272,8 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                 texts.append(text or "")
                 seen_sign = (records[j].get("photo") or {}).get("sign_colour") if logo is None else None
                 # El color del letrero que se ve en las fotos de la planta baja, si lo hay.
+                if seen_sign is None and own and records[j].get("iconic") == "supermarket":
+                    seen_sign = layers.parse_colour(tags.get("mapgen:store:accent"))
                 seeds.append(tuple(float(c) for c in seen_sign) if seen_sign is not None else int(_hash(osm_id, 43) * 1000))
                 if logo is not None:
                     logo.users.append(osm_id)
@@ -1483,6 +1485,9 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             ring = np.asarray(poly.exterior.coords)
             ring_z = hf.sample(ring[:, 0], ring[:, 1])
             ref = float(ring_z.max()) if open_roof else layers.floor_level(ring_z, rec.get("hill"))
+            if rec.get("iconic") == "supermarket" and (wall := store_front.observation(poly, feat.tags)):
+                a, axis, normal, length = wall
+                ref = float(hf.sample(*(a + axis * length / 2 + normal * .5)))
             top = ref + height if open_roof else max(ref + height, float(ring_z.max()) + 2.0)
             base = ref + min_height if min_height > 0 else float(ring_z.min()) - 0.5
             style = layers.facade_style(feat.tags, height)
@@ -1750,6 +1755,8 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                         poly, ref, eave, feat.tags, road_point(poly), retail_context.by_way.get(feat.osm_id, ()),
                         retail_context.parking(poly), clear_of_buildings(number), opts.facade_details,
                         climate=roof_climate, plain=not reference and not rise, night=opts.night_lights)
+                    rec["store_sign"] = store_front.frontage(pieces, store_info, feat.tags, poly, ref, eave, hf,
+                                                             clear_of_buildings(number), opts.night_lights)
                     stats.setdefault("supermarkets", []).append({"osm_id": feat.osm_id, **store_info})
                     rec["store_front"] = next((Point(a["xy"]) for a in store_info["accesses"]
                                                if a["source"] not in ("service", "loading")), None)
@@ -1805,6 +1812,16 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
 
                 for point, cell, shop_id, trade, logo, anchor in sorted(shop_signs[number], key=sign_priority):
                     own_name = point is None
+                    if own_name and rec.get("store_sign") is not None:
+                        centre, along, out, wide, z0 = rec["store_sign"]
+                        if logo is not None:
+                            wide = min(wide, 1.6 * logo.aspect)
+                            streetlife.add_sign(trim(home, logo_material), centre, along, out, wide, z0, logo.uv, tall=wide / logo.aspect)
+                            brand_row(logo, "supermarket", centre, out, z0, wide, wide / logo.aspect, shop_id, sign_tags.get(shop_id, {}))
+                        else:
+                            streetlife.add_sign(trim(home, sign_material), centre, along, out, wide, z0, streetlife.sign_uv(cell, len(texts)))
+                        details["shop_signs"] += 1
+                        continue
                     towards_train = bool(fronts) and own_name and (shop_id < 0 or (mall_front and shop_id == feat.osm_id))
                     if towards_train:
                         point = Point(fronts[0].centre)

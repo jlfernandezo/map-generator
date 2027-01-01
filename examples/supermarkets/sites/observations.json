@@ -1,0 +1,42 @@
+{
+  "tags": {
+    "way/1078932563": {
+      "mapgen:store:piers": "round",
+      "mapgen:store:glazing": "ribbon",
+      "mapgen:store:front": "319",
+      "mapgen:store:source": "https://commons.wikimedia.org/wiki/File:Exterior_Express_de_Lider_Ñuñoa.jpg",
+      "mapgen:store:accent": "#0a8ee7",
+      "mapgen:store:wall": "#aaa299",
+      "mapgen:store:glass": "#374151",
+      "mapgen:store:canopy": "3.43",
+      "mapgen:store:door": "0.16",
+      "building:colour": "#aaa299"
+    },
+    "way/43945102": {
+      "mapgen:store:carts": "covered",
+      "mapgen:store:solar": "yes",
+      "mapgen:store:front": "209",
+      "mapgen:store:source": "https://commons.wikimedia.org/wiki/File:Berlin,_Kreuzberg,_Kreuzbergstrasse_40,_Supermarkt_LIDL.jpg",
+      "mapgen:store:accent": "#264c85",
+      "mapgen:store:wall": "#d0c8b2",
+      "mapgen:store:roof": "#5e5d5a",
+      "mapgen:store:glass": "#3b3b38",
+      "mapgen:store:canopy": "4.59",
+      "mapgen:store:gable": "4.88",
+      "mapgen:store:door": "0.29",
+      "building:colour": "#d0c8b2",
+      "roof:colour": "#5e5d5a"
+    },
+    "way/23081461": {
+      "mapgen:store:lantern": "14.88",
+      "mapgen:store:accent": "#c85115",
+      "mapgen:store:front": "334",
+      "mapgen:store:source": "https://commons.wikimedia.org/wiki/File:Clapham_High_Street,_London_SW4_-_Sainsburys_-_geograph.org.uk_-_835403.jpg",
+      "mapgen:store:glass": "#8e9a99",
+      "mapgen:store:wall": "#494436",
+      "mapgen:store:canopy": "6.97",
+      "mapgen:store:lean": "1.2",
+      "building:colour": "#494436"
+    }
+  }
+}
