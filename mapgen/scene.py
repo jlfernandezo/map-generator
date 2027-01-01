@@ -1642,6 +1642,18 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             if temple and temple_tags.get("mapgen:survey"):
                 from .temple_survey import read as read_temple_survey
                 surveyed_temple = bool(read_temple_survey(temple_tags))
+            accesses = []
+            if icon in temples.KINDS:
+                from . import temple_access
+                if temple_context is None:
+                    from .temple_grounds import Context
+                    temple_context = Context(features, rules, hf, area)
+                if opts.facade_details and not surveyed_temple and not temple_tags.get("entrance:direction"):
+                    approaches = temples.faces(poly, None, None)
+                    accesses = temple_access.detect(poly, approaches, temple_context)
+                    # No desplazar una silueta respaldada por un estilo o torres documentadas.
+                    if accesses and not rec.get("family") and icon == "church" and not rec.get("total_height"):
+                        temple = True
             if icon == "church" and (iconic.nave_windows(poly, rec.get("family"), eave - ref)
                                      or (rec.get("family") == "modern" and feat.tags.get("tower") == "no"
                                          and poly.area >= .98 * poly.minimum_rotated_rectangle.area and eave - ref > 4)):
@@ -1666,7 +1678,8 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             reference = photo or (lm and (lm.colour is not None or lm.photo_glass)) or any(
                 feat.tags.get(key) for key in ("mapgen:facade", "mapgen:bay_width", "mapgen:floor_height")
             )
-            if temple and not observed_walls and (not reference or surveyed_temple) and opts.facade_details and eave-ref >= 2.5:
+            measured_front = surveyed_temple or bool(temple and accesses)
+            if temple and not observed_walls and (not reference or measured_front) and opts.facade_details and eave-ref >= 2.5:
                 walls = builder(home, blind_material(style))
                 if surveyed_temple:
                     # El mapa de ladrillos ciegos repite cada cuatro metros.
@@ -1747,15 +1760,12 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                 add_icon_pieces(extra, home, route.kind)
             pieces = None
             if (icon and not observed_walls and icon != "arch" and (icon != "skyscraper" or rec.get("crown", True))
-                    and not (icon == "church" and reference and not rec.get("family") and not feat.tags.get("tower:height") and not surveyed_temple)):
+                    and not (icon == "church" and reference and not rec.get("family") and not feat.tags.get("tower:height") and not measured_front)):
                 # Lo que distingue al edificio: torres, cúpulas, minaretes, aleros, remate, accesos (ver mapgen.iconic).
                 if temple:
-                    if temple_context is None and surveyed_temple:
-                        from .temple_grounds import Context
-                        temple_context = Context(features, rules, hf, area)
                     pieces = temples.decorate(icon, poly, ref, eave, top, temple_tags, colour, rec.get("family"),
-                                              road_point(poly), rec.get("towers_in_osm"), opts.facade_details and (not reference or surveyed_temple),
-                                              country, temple_context)
+                                              road_point(poly), rec.get("towers_in_osm"), opts.facade_details and (not reference or measured_front),
+                                              country, temple_context, accesses, photo)
                 else:
                     pieces = iconic.decorate(icon, poly, ref, eave, top, (lm.tags if lm is not None and lm.tags else feat.tags), colour,
                                              family=rec.get("family"), country=country, seed=feat.osm_id, road_point=road_point(poly),
@@ -1771,6 +1781,8 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                 icon_rows.append({"kind": icon, "style": rec.get("family"), "name": (lm.name if lm is not None else feat.tags.get("name", "")),
                                   "osm_id": feat.osm_id, "x": round(float(poly.centroid.x), 1), "y": round(float(poly.centroid.y), 1),
                                   "ground": round(float(ref), 1), "height": round(float(top - ref), 1), "parts": sorted(pieces.counts)})  # fmt: skip
+                if icon in temples.KINDS:
+                    icon_rows[-1]["evidence"] = temple_access.source_info(temple_tags, accesses, photo, surveyed_temple)
             elif rec.get("belfry") and icon_rules.get("temples", True):
                 # Torre de templo dibujada por partes en OSM: vanos de campanario y remate según el estilo.
                 owner_kind, owner_family = rec["belfry"]

@@ -88,7 +88,7 @@ def _tower(p, poly, front, ref, eave, top, height, count, muslim, colour, cap):
             p.count("bell_towers")
 
 
-def decorate(kind, poly, ref, eave, top, tags, colour, family, road, mapped, details, country="", context=None):
+def decorate(kind, poly, ref, eave, top, tags, colour, family, road, mapped, details, country="", context=None, accesses=(), photo=None):
     """Solo inventa proporciones entre las cotas indicadas. No replica el edificio por nombre."""
     p = ic.Pieces()
     direction = bearing(tags.get("entrance:direction"))
@@ -154,7 +154,10 @@ def decorate(kind, poly, ref, eave, top, tags, colour, family, road, mapped, det
     spacing = min(3.8, length * (.38 if count else .85) / doors)
     if spacing < 1.65:
         doors, spacing = 1, min(3, .7 * length)
-    for i in range(doors):
+    if accesses:
+        from . import temple_access
+        temple_access.decorate(p, accesses, ref, eave, family, context)
+    for i in range(0 if p.counts.get("path_linked_portals") else doors):
         loc = mid + axis * (i - (doors-1)/2) * spacing
         _opening(p, loc, normal, axis, ref, spacing*.7, min(4.8, step*.78), style, True)
     if p.towers and len(p.towers) == 2:
@@ -172,7 +175,9 @@ def decorate(kind, poly, ref, eave, top, tags, colour, family, road, mapped, det
     for index, (_, _, size, origin, face, along) in enumerate(rows[:12]):
         if index == 0 and count:
             continue
-        bays = min(9, int(size/3.4))
+        ratio = photo.get("window_ratio") if photo else None
+        pitch = max(2.5,min(5,step*.52)) if ratio is not None else 3.4
+        bays = min(9, int(size/pitch))
         for j in range(bays):
             offset = ((j+.5)/bays-.5)*size
             for level in range(tiers):
@@ -182,6 +187,10 @@ def decorate(kind, poly, ref, eave, top, tags, colour, family, road, mapped, det
                     return p
                 loc = origin + along * offset
                 width = min(1.7, step*.32)
+                if ratio is not None:
+                    width = min(step*.38, pitch*.72, max(.5,ratio*pitch/.62))
+                if not level and any(np.linalg.norm(loc-a.point) < (width+a.width)*.5+.25 for a in accesses):
+                    continue
                 z = ref + (level+.19)*step
                 _opening(p, loc, face, along, z, width, step*.62, style)
                 add_oriented_box(p.trim, loc + face*.09, along, width*.62, .11, z-.12, z, ic.STONE)
