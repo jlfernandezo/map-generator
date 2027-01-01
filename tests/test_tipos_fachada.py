@@ -120,3 +120,14 @@ def test_landmark_from_the_sixties_is_exposed_concrete():
     assert ft.landmark_style(lm, {}, "monumental") == "monumental"
     assert ft.landmark_style(lm, {"start_date": "1968", "building:material": "stone"}, "monumental") == "monumental"
     assert ft.landmark_style(Landmark(0, "worship", "Iglesia"), {"start_date": "1968"}, "monumental") == "monumental"
+
+
+def test_reference_profiles_override_estimates_without_changing_the_atlas():
+    for key, (style, variant) in ft.PROFILES.items():
+        tags = {"mapgen:facade": key, "building": "apartments"}
+        assert variant < len(facades.VARIANTS[style])
+        assert ft.pick_variant(style, tags, 21, 7, 71, {"window_ratio": 0.12}) == variant
+    assert ft.measured_module({"mapgen:bay_width": "2.25", "mapgen:floor_height": "3.6"}, 3, 3) == (2.25, 3.6)
+    assert ft.measured_module({"mapgen:bay_width": "nan", "mapgen:floor_height": "x"}, 3, 3) == (3, 3)
+    for key, expected in (("continuous", "corrido"), ("individual", "saliente"), ("none", None)):
+        assert ft.balcony_kind("residential", 1, {"mapgen:balconies": key}, 6, 1) == expected

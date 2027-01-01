@@ -55,6 +55,7 @@ class Streets:
     lines: list = field(default_factory=list)
     count: int = 0
     spans: list = field(default_factory=list)  # puentes y pasos sobre nivel
+    stop_lines: list = field(default_factory=list)  # OSM way, rule, painted centre, travel direction, control point
     signs: list = field(default_factory=list)  # señales: (x, y, giro, tipo, texto)
     medians: object = None  # bandejones centrales
     decks: object = None  # planta de los puentes: nada crece ni se planta ahí
@@ -926,6 +927,9 @@ def build_streets(
                 white.extend(roadmarks.place(shape, x, y, dx, dy) for shape in shapes)
                 hold[(id(w), direction)] = s
                 waits.append((w, s, direction, low, high))
+                control = node.kind if node.kind in ("stop", "give_way") else "traffic_signals"
+                result.stop_lines.append((int(w.feature.osm_id), control, x, y, dx * direction, dy * direction,
+                                          node.geom.x, node.geom.y))
                 if node.kind in ("stop", "give_way") and sign_rule["enabled"]:
                     px, py, tx, ty = spot(w, s, side * (w.edge(side) + float(sign_rule["offset"])), direction)
                     if area.contains(Point(px, py)) and not built_geom.contains(Point(px, py)):

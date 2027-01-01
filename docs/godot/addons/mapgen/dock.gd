@@ -295,8 +295,11 @@ func _add_to_scene() -> void:
 	# Los ayudantes van como hijos del mapa: sin `map` asignado, cada script usa a su padre.
 	if not map.find_children("*", "Light3D", true, false).is_empty():
 		_helper(map, root, "MapgenNight", Node3D.new(), "res://addons/mapgen/mapgen_night.gd")
-	if map.find_child("TrafficLights", true, false) != null:
+	var cars := map.find_child("Traffic_*", true, false) != null
+	if cars or map.find_child("TrafficLights", true, false) != null:
 		_helper(map, root, "MapgenTraffic", Node.new(), "res://addons/mapgen/mapgen_traffic.gd")
+		if cars:
+			map.get_node("MapgenTraffic").set("metadata_path", _last_glb.get_basename() + ".json")
 	_status.text = "Mapa añadido a la escena."
 
 
