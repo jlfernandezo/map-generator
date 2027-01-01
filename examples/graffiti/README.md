@@ -1,5 +1,7 @@
 # Grafitis en el entorno ferroviario y urbano
 
+**Histórico de [14990da](https://github.com/jlfernandezo/map-generator/commit/14990dace16b6b47ce4b66f7b879e9b593f30e7e).** Ver la [revisión actual con atlas, imágenes cercanas y movimiento](revision.md). Para reproducir esta primera comparación usa ese commit como árbol de revisión.
+
 La comparación usa como base [main 2d6a405](https://github.com/jlfernandezo/map-generator/commit/2d6a4052871cf151a80162a9417ee45e031bf19d), que ya incluía grafitis en edificios y puentes. En Santiago faltaba por completo la pintura de los cierres que genera `trackside`. Ahora aparecen 73 intervenciones en sus 204 m de muro, contando ambas caras. El total de la escena baja porque se descartan fachadas con huecos. La prueba de Tokio se reservó para comprobar las mismas reglas sin ajustar parámetros locales.
 
 | Cámara | Base | Cambio |

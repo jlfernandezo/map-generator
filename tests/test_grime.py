@@ -200,7 +200,7 @@ def test_track_walls_fit_skewed_faces_with_hard_budget_and_repeatable_palette():
         pos, normals, _, colours = _quads(site)
         for q, n in zip(pos, normals):
             assert q[:, 2].min() >= 100.15 and q[:, 2].max() < 101.5
-            projected = q[:2, :2] - n[:2, :2] * (grime.LIFT + .004)
+            projected = q[:2, :2] - n[:2, :2] * grime.PAINT_LIFT
             assert any(max(shapely.distance(LineString([a, b]), shapely.points(projected))) < 1e-5
                        for a, b, _, _ in faces)
         return pos, colours
@@ -272,3 +272,47 @@ def test_basement_and_ground_crest_cannot_receive_paint():
     # El dibujo cabe en ambos extremos, pero se entierra en el centro.
     assert not site.graffito(np.random.default_rng(7), [-.5, 0], [.5, 0], 100.15, .7)
     assert site.mesh.empty and site.audit["estimated"] == 0
+
+
+def test_regional_atlas_varies_mark_shapes_without_moving_stains():
+    masks = []
+    for region in ("DE", "JP"):
+        alpha = np.asarray(Image.open(io.BytesIO(grime.atlas(region))))[..., 3]
+        cells = [alpha[y:y+h, x:x+w].tobytes() for kind in grime.SIZES for x, y, w, h in grime.CELLS[kind]]
+        assert len(set(cells)) == 40
+        masks.append(alpha)
+    assert np.array_equal(masks[0][640:], masks[1][640:])
+    assert not np.array_equal(masks[0][:640], masks[1][:640])
+
+
+def test_entrance_and_generated_opening_reservations():
+    from mapgen.osm import _classify
+
+    kind = _classify({"entrance": "main"}, True)
+    site = _site([Feature(kind, shapely.Point(0, 10), {}, 7)])
+    assert site.context([-1, 10], [1, 10]) == 0
+    assert site.context(np.array([4, 10]), np.array([5, 10])) > 0
+    site.openings.append(LineString([(3, 10), (6, 10)]))
+    assert site.context(np.array([4, 10]), np.array([5, 10])) == 0
+
+
+def test_long_pieces_only_join_level_aligned_panels():
+    a, b, c = np.array([[0., 0], [3., 0], [6., 0]])
+    low, high = np.zeros(2), np.full(2, 2.2)
+
+    def count(seed, end=c, base=low):
+        return len(list(grime._panels([(a, b, low, high), (b, end, base, high)], seed)))
+
+    assert {count(i) for i in range(64)} == {1, 2}
+    for i in range(64):
+        assert count(i, end=np.array([5., 1.])) == count(i, base=np.array([0., .1])) == 2
+
+
+def test_sloping_ground_clearance():
+    site = _site([RAIL], graffiti=4, stains=0)
+    site.hf = HeightField(-40., -40., 1., 1., np.tile(100 + np.arange(-40, 41) * .12, (81, 1)))
+    wall = Feature("barrier", LineString([(-30, 10), (30, 10)]), {"barrier": "wall", "height": "2.4"}, 8)
+    meshes, _ = barriers.build([wall], site.hf, box(-40, -40, 40, 40))
+    assert site.surfaces(meshes["Walls"], "track") > 0
+    for q in _quads(site)[0]:
+        assert np.min(q[:, 2] - site.hf.sample(q[:, 0], q[:, 1])) >= .059

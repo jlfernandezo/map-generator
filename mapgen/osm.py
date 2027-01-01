@@ -452,6 +452,8 @@ def _classify(tags: dict, is_node: bool) -> str | None:
             return tags["highway"]
         if tags.get("amenity") == "parking_entrance":
             return "parking_entrance"  # ahí no se estaciona en la calle (ver ``mapgen.curbside``)
+        if tags.get("entrance") not in (None, "no") or tags.get("barrier") == "gate":
+            return "entrance"
         return None
     if "building:part" in tags and tags["building:part"] != "no":
         return "building_part"

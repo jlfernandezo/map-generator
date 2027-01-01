@@ -25,6 +25,10 @@ func render():
     root.add_child(cam)
     cam.environment = env
     cam.fov = 56
+    if args.size() == 2:
+        await details(cam, sun, args[0], args[1])
+        quit()
+        return
     var pos = Vector3(float(args[1]), float(args[2]), float(args[3]))
     var target = Vector3(float(args[4]), float(args[5]), float(args[6]))
     for view in ["cab", "air"]:
@@ -42,3 +46,38 @@ func render():
             quit(1)
             return
     quit()
+
+# Pasar el código de sitio en vez de seis coordenadas para repetir el recorrido y los detalles.
+func details(cam, sun, path, site):
+    var views = {
+        "cl": [Vector3(-108.7, 1.65, -65.7), Vector3(-112.62, 1.14, -65.29)],
+        "gb": [Vector3(-101.1, 1.65, -59.05), Vector3(-99.17, 1.04, -61.23)],
+        "de": [Vector3(79.4, 1.65, 18.95), Vector3(75.6, 1.33, 17.07)],
+        "jp": [Vector3(-22.7, 1.65, 142.8), Vector3(-22.28, 1.05, 140.18)]
+    }
+    var pos = views[site][0]
+    var target = views[site][1]
+    cam.position = pos
+    cam.look_at(target)
+    for i in 5:
+        await RenderingServer.frame_post_draw
+    await capture(path + ".near")
+    await capture(path + ".repeat")
+    if site == "cl":
+        var forward = Vector3(-.114, 0, -.993).normalized()
+        for i in 48:
+            cam.position = Vector3(-107.4, 2.86, -56) + forward * i * .4
+            cam.look_at(cam.position + Vector3(-5.42, -1.7, -11))
+            await capture(path + ".run%02d" % i)
+    if site == "de":
+        sun.rotation_degrees = Vector3(-16, 68, 0)
+        await capture(path + ".sun")
+        cam.position = Vector3(79.35, 1.65, 12.45)
+        cam.look_at(target)
+        await capture(path + ".angle")
+
+func capture(path):
+    for i in 2:
+        await RenderingServer.frame_post_draw
+    if root.get_texture().get_image().save_png(path + ".png") != OK:
+        quit(1)

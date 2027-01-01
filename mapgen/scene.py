@@ -1613,6 +1613,8 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                 if tall < 1.8 or not sign_area.contains(Point(*centre)):
                     continue
                 groundfloor.add_garage_door(doors, centre, along, out, wide, z0, tall, kind, tint)
+                if grime_site is not None:
+                    grime_site.openings.append(LineString(ends))
                 ground_ctx["garages"] += 1
                 details["garage_doors"] = details.get("garage_doors", 0) + 1
 
@@ -2292,6 +2294,8 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                     blind=blind, shop=number in with_shop or shop_low is not None, variant=variant,
                     level_height=level_height, bay_width=bay_width, wall_base=wall_base, neighbours=near,
                     windows=opts.facade_details and not lm and style == "residential" and not gallery, wear=wear)  # fmt: skip
+            if grime_site is not None:
+                grime_site.openings.clear()
             if rec.get("fuel_site") and open_roof:
                 if "Concrete" not in named:
                     pbr("Concrete", "concrete", lambda: dict(image=textures.concrete(), repeat=True, roughness=.9))
@@ -4675,7 +4679,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
 
     # ---- grafitis y manchas: un solo material para todas las calcomanías, en piezas para que Godot deje de dibujarlas de lejos
     if grime_site is not None and not grime_site.mesh.empty:
-        grime_index = material("Grime", **grime.material_spec())
+        grime_index = material("Grime", **grime.material_spec(grime_site.region))
         nodes.extend(split_node(Node("Grime", [(grime_site.mesh, grime_index)]), 128.0))
         stats["grime"] = dict(grime_site.counts)
         stats["graffiti_detail"] = grime_site.audit
