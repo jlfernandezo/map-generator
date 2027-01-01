@@ -1,5 +1,7 @@
 # Aeropuertos civiles en Godot 4.5.1
 
+[Revisión posterior con aviones, fotos y mediciones actualizadas de pistas](AIRCRAFT.md). Las medidas y capturas de esta página corresponden a la primera revisión.
+
 Comparación con `c0a1646`, generada con `mapgen generate --visual high` y cargada mediante GLTFDocument. Cada par usa el mismo recorte OSM, cámara y luz. El fondo gris es el sustituto sin conexión. Se aisló la capa aeroportuaria sin ortofotos, relieve ni contexto urbano para medir el coste e identificar qué dibuja el generador.
 
 | Lugar | Antes | Después |

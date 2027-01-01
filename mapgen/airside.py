@@ -55,6 +55,8 @@ def axes(features):
             for r in runways:
                 if f.tags.get("ref") == r.tags.get("ref") and f.geom.touches(r.geom):
                     tags = {"width": str(width_of(r)), "surface": surface(r), **f.tags}
+                    if not parse_length(f.tags.get("width")):
+                        tags["mapgen:inherited_width"] = "yes"
                     out[i] = Feature("runway", f.geom, tags, f.osm_id)
                     break
     return out

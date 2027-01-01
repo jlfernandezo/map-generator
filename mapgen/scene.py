@@ -34,7 +34,7 @@ from . import boats, brands, colliders, curbside, pedestrians, places, portals a
 from . import vehicles, waterscape
 from . import roofs as roof_styles
 from . import tiles as tile_export
-from . import airfield as airfield_marks, airside
+from . import airfield as airfield_marks, airside, airparking, runway_data
 from . import atmosphere
 from . import harbour_art, dockside
 from . import coast
@@ -327,7 +327,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
     raised_tracks = [f.geom for f in features if f.kind == "rail" and f.tags.get("tunnel") in (None, "no")
                      and (f.tags.get("bridge") not in (None, "no") or railways._number(f.tags.get("layer")) > 0)]  # fmt: skip
     raised_strip = unary_union([g.buffer(layers.TRACK_STRIP, cap_style="flat") for g in raised_tracks]) if raised_tracks else None
-    air_items = airside.axes(features)
+    air_items, runway_audit = runway_data.measure(airside.axes(features), proj)
     runway_strip = airside.clearance(air_items)
     aprons = unary_union([f.geom for f in air_items if f.kind == "apron"])
     for feat in kept_features:
@@ -2756,6 +2756,19 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
 
     # ---- aeropuertos y muelles
     airfield_geom = runway_strip
+    if runway_audit:
+        stats["runway_dimensions"] = runway_audit
+    if opts.roads and any(f.kind in ("parking_position", "jet_bridge") for f in air_items):
+        mapped = unary_union([f.geom for f in features if f.kind in ("building", "building_part")])
+        obstacles = unary_union([*footprints, water_geom, *([streets.carriage] if streets else [])])
+        aircraft = airparking.plan(air_items, mapped, own_area, runway_strip, aprons, hf, opts.seed, obstacles)
+        if aircraft:
+            finish = material("AircraftEnamel", metallic=.16, roughness=.36)
+            nodes.extend(airparking.nodes(aircraft, finish, enhanced, opts.instancing))
+            stats["illustrative_aircraft"] = [
+                dict(kind=kind, anchor_osm_id=osm_id, position=_godot(*transform[:3]), yaw=round(transform[3], 5))
+                for kind, transform, osm_id in aircraft
+            ]
     if opts.buildings and air_items:
         jetways, labels = MeshBuilder(), MeshBuilder()
         count, sheet = airside.bridges(jetways, labels, air_items, hf, own_area, runway_strip, enhanced)
@@ -4236,6 +4249,8 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
         opts.imagery_attribution if not catalog else "Imagen satelital usada solo como referencia de materiales y colores (no va dentro del modelo): " + opts.imagery_attribution,
         "Elevación: Mapzen Terrain Tiles (AWS Open Data)",
     ]
+    if any("airport" in row for row in runway_audit):
+        sources.append("Runway dimensions: OurAirports (public domain, https://ourairports.com/data/)")
     sources.extend(dict.fromkeys(credit for rec in records for credit in rec.get("survey_credits", [])))
     hospital_rows = hospital_rhythm.report(records)
     if hospital_rows:

@@ -21,7 +21,7 @@ class Snapshot(Fetcher):
         return self.raw
 
 
-def review(folder, terrain):
+def review(folder, terrain, instancing):
     folder.mkdir(exist_ok=True, parents=True)
     with tempfile.TemporaryDirectory() as temp:
         for site, lat, lon, r in SITES:
@@ -34,6 +34,8 @@ def review(folder, terrain):
                 field = fetch_heightfield(seed, p, -r, -r, cells + 1, cells + 1, 20, 20)
                 assert not field.missing_tiles
             flags = ["--tiles", "1000"] if terrain else ["--flat"]
+            if instancing:
+                flags.append("--instancing")
             dest = folder / (site if terrain else site + ".glb")
             subprocess.run([sys.executable, "-m", "mapgen", "generate", str(lat), str(lon), "-r", str(r),
                             "-o", str(dest), "--cache-dir", temp, *flags, "--ground", "satellite",
@@ -47,5 +49,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("folder", type=Path)
     parser.add_argument("--terrain", action="store_true")
+    parser.add_argument("--instancing", action="store_true")
     opts = parser.parse_args()
-    review(opts.folder, opts.terrain)
+    review(opts.folder, opts.terrain, opts.instancing)
