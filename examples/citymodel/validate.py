@@ -32,11 +32,11 @@ def cloud(root, proj):
     return np.vstack(points)
 
 
-def measure(solid, roof, terrain):
+def measure(solid, roof, terrain, level=None):
     p = solid.footprint
     ground = terrain[shapely.contains_xy(p.buffer(5), *terrain[:, :2].T), 2]
     interior = roof[shapely.contains_xy(p.buffer(-.35), *roof[:, :2].T)]
-    errors = []
+    errors, columns = [], []
     for tri in solid.triangles[solid.roof]:
         normal = np.cross(tri[1] - tri[0], tri[2] - tri[0])
         if normal[2] <= 1e-8:
@@ -44,15 +44,31 @@ def measure(solid, roof, terrain):
         points = interior[shapely.contains_xy(shapely.Polygon(tri[:, :2]), *interior[:, :2].T)]
         predicted = solid.ground + tri[0, 2] - (points[:, :2] - tri[0, :2]) @ normal[:2] / normal[2]
         errors.extend(abs(predicted - points[:, 2]))
+        if level is not None:
+            columns.append(np.c_[points[:, :2], predicted, points[:, 2]])
     result = dict(points=len(errors), ground_points=len(ground))
     if len(errors) >= 30:
         result["roof_mae_m"] = round(float(np.mean(errors)), 3)
         if len(ground) >= 30:
             result["laser_height_m"] = round(float(np.percentile(interior[:, 2], 99) - np.percentile(ground, 10)), 3)
+    if columns and "laser_height_m" in result:
+        # Same returns and XY weights in all three estimates. Keep cells with
+        # evidence only, including a fractional area on the inner boundary.
+        h = np.vstack(columns)
+        cells, idx = np.unique(np.floor(h[:, :2]), axis=0, return_inverse=True)
+        idx = idx.ravel()
+        inside = p.buffer(-.35)
+        grid = shapely.box(*cells.T, *(cells + 1).T)
+        areas = shapely.area(shapely.intersection(inside, grid))
+        result.update(sample_m2=float(areas.sum()), interior_m2=float(inside.area))
+        for name, values in (("raw", h[:, 2] - solid.ground), ("cut", h[:, 2] - level),
+                             ("lidar", h[:, 3] - np.percentile(ground, 10))):
+            heights = np.bincount(idx, weights=values) / np.bincount(idx)
+            result[name + "_columns_m3"] = float(areas @ heights)
     return result
 
 
-def validate(root):
+def validate(root, *, compare=False):
     data = json.loads((root / "zurich.osm.json").read_text())
     proj = Projection(data["lat"], data["lon"])
     local = citymodel._projection("EPSG:2056", proj)
@@ -70,8 +86,12 @@ def validate(root):
             continue
         solid = solids[obj["source_id"]]
         egid = ids[solid.identifier]
+        level = obj.get("terrain_level_m", solid.ground) if compare else None
         row = dict(osm=obj["osm_id"], egid=egid, height_m=obj["height_m"], previous_m=obj["previous_height_m"],
-                   volume_m3=obj["volume_m3"], **measure(solid, roof, terrain))
+                   volume_m3=obj["volume_m3"], **measure(solid, roof, terrain, level))
+        if compare:
+            row.update(raw_height_m=solid.height, raw_volume_m3=solid.volume,
+                       rejection=obj.get("terrain_rejection"))
         rows.append(row)
         if not egid or not egid.isdigit():
             continue
@@ -84,8 +104,8 @@ def validate(root):
         hits = [key for key, shape in shapes.items() if shape.contains(point)]
         row.update(identity="unique" if hits == [row["osm"]] else "ambiguous" if len(hits) > 1 else
                    "other" if hits else "outside", register_m3=a.get("gvol"), norm=a.get("gvolnorm"))
-    print(json.dumps(rows, indent=2))
+    return rows
 
 
 if __name__ == "__main__":
-    validate(Path(sys.argv[1]))
+    print(json.dumps(validate(Path(sys.argv[1])), indent=2))

@@ -232,8 +232,9 @@ def _reject(report, exc):
     report["rejected"][reason] += 1
 
 
-def read(manifest, proj, area, report):
-    spec = json.loads(Path(manifest).read_text(encoding="utf-8"))
+def read(manifest, proj, area, report, *, spec=None):
+    if spec is None:
+        spec = json.loads(Path(manifest).read_text(encoding="utf-8"))
     for field in ("source", "license", "url"):
         if not isinstance(spec.get(field), str) or not spec[field].strip():
             raise ValueError("missing_provenance")
@@ -315,11 +316,20 @@ def match(solids, records, area, hf, report):
 def load(manifest, records, proj, area, hf):
     report = dict(rejected=Counter(), objects=[], matched=0, triangles=0)
     try:
-        solids = read(manifest, proj, area, report)
+        path = Path(manifest)
+        spec = json.loads(path.read_text(encoding="utf-8"))
+        solids = read(manifest, proj, area, report, spec=spec)
         matches = match(solids, records, area, hf, report)
     except Exception as exc:  # optional source: never partially apply a failed import
         report.update(objects=[], error=str(exc) if isinstance(exc, ValueError) else type(exc).__name__)
         return {}, report
+    if matches and "terrain" in spec:
+        try:
+            from . import cityterrain
+
+            cityterrain.apply(spec, path.parent, proj, records, matches, report)
+        except Exception as exc:
+            report["terrain_error"] = str(exc) if isinstance(exc, ValueError) and str(exc).isidentifier() else type(exc).__name__
     return matches, report
 
 

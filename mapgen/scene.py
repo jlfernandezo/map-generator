@@ -4256,6 +4256,9 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
     if solids:
         sources.append(f"LoD2 © {city_report['source']} ({city_report['license']}) {city_report['url']} · "
                        "Geometría reproyectada, triangulada y situada sobre el terreno local")
+        terrain_source = city_report.get("terrain", {})
+        if terrain_source.get("applied"):
+            sources.append(f"Corte de base estimado con © {terrain_source['source']} ({terrain_source['license']}) {terrain_source['url']}")
     if used_photos:
         sources.append("Colores de fachada a partir de fotos de " + " y ".join(sorted({p.source.capitalize() for p in used_photos})) + " (" + ", ".join(sorted({p.license or "sin licencia indicada" for p in used_photos})) + ")")
     out = Path(opts.output)

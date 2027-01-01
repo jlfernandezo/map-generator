@@ -78,8 +78,10 @@ def extract_sample(archive, model, lat, lon):
             out.write(b"</core:CityModel>")
 
 
-def run(root, name):
+def run(root, name, *, centre=None, terrain=None):
     lat, lon, source, url, ext = SITES[name]
+    if centre is not None:
+        lat, lon = centre
     proj = Projection(lat, lon)
     model = root / (name + ext)
     if not model.exists():
@@ -92,7 +94,10 @@ def run(root, name):
             model.write_bytes(download(url))
     manifest = root / (name + "-source.json")
     license_id = "LicenseRef-swisstopo-OGD" if name == "zurich" else "CC-BY-4.0"
-    manifest.write_text(json.dumps(dict(file=model.name, source=source, license=license_id, url=url)))
+    spec = dict(file=model.name, source=source, license=license_id, url=url)
+    if terrain:
+        spec.update(vertical_crs=terrain["vertical_crs"], terrain=terrain)
+    manifest.write_text(json.dumps(spec))
     path = root / (name + ".osm.json")
     if not path.exists():
         s, w = proj.to_geo(-140, -140)

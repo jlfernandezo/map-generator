@@ -139,3 +139,60 @@ def test_solid_has_precedence_over_unconnected_thematic_surfaces(tmp_path):
     key, lod, faces = next(cm._citygml(path, {}))
     obj = cm._solid(key, lod, faces, lambda x: x, AREA)
     assert obj.volume == 400 and obj.wall.sum() == 10 and obj.roof.sum() == 4
+
+
+def test_dtm_cut_closes_base_preserves_gable_and_signed_volume():
+    pytest.importorskip("manifold3d")
+    from mapgen.cityterrain import cut
+
+    src = block()
+    shell = cut(src, -1)
+    assert (shell.ground, shell.height) == (-1, 4)
+    assert shell.volume == pytest.approx(240)
+    assert src.volume == 400
+    assert shell.triangles[:, :, 2].min() == 0
+    assert set(shell.triangles[shell.roof, :, 2].ravel()) == {2, 4}
+    assert np.all(shell.triangles[~(shell.roof | shell.wall), :, 2] == 0)
+    a, b, c = shell.triangles.transpose(1, 0, 2)
+    assert np.sum(a * np.cross(b, c)) / 6 == pytest.approx(240)
+    with pytest.raises(ValueError, match="terrain_outside_walls"):
+        cut(src, 1)
+    with pytest.raises(ValueError, match="invalid_manifold"):
+        from dataclasses import replace
+        cut(replace(src, triangles=src.triangles[:-1], roof=src.roof[:-1]), -1)
+
+
+def test_dtm_grid_rejects_datum_partial_and_missing_data(tmp_path):
+    pytest.importorskip("pyproj")
+    from PIL import Image, TiffImagePlugin
+    from mapgen.cityterrain import Terrain
+
+    path = tmp_path / "ground.tif"
+    tags = TiffImagePlugin.ImageFileDirectory_v2()
+    tags[33550] = (1., 1., 0.)
+    tags[33922] = (0., 0., 0., 499980., 20., 0.)
+    tags[34735] = (1, 1, 0, 4, 1025, 0, 1, 1, 3072, 0, 1, 25832, 3076, 0, 1, 9001, 4096, 0, 1, 7837)
+    Image.fromarray(np.full((40, 40), 10, np.float32)).save(path, tiffinfo=tags)
+    proj = Projection(0, 9)
+    with pytest.raises(ValueError, match="vertical_crs_mismatch"):
+        Terrain(path, proj, 25832, 5728)
+    with pytest.raises(ValueError, match="unsupported_terrain_grid"):
+        Terrain(path, proj, 25833, 7837)
+    terrain = Terrain(path, proj, 25832, 7837)
+    assert terrain.level(block().footprint) == 10
+    with pytest.raises(ValueError, match="incomplete_terrain"):
+        terrain.level(AREA)
+    terrain.z[:] = np.nan
+    with pytest.raises(ValueError, match="incomplete_terrain"):
+        terrain.level(block().footprint)
+
+
+def test_optional_cut_preserves_original_on_datum_conflict(tmp_path, monkeypatch):
+    source = block()
+    monkeypatch.setattr(cm, "read", lambda *args, **kwargs: [source])
+    path = tmp_path / "manifest.json"
+    path.write_text(json.dumps(dict(vertical_crs="EPSG:5728", terrain={"vertical_crs": "EPSG:7837"})))
+    matches, report = cm.load(path, [record()], None, AREA, FLAT)
+    assert matches[0] is source
+    assert report["terrain_error"] == "incompatible_terrain_metadata"
+    assert report["triangles"] == len(source.triangles)

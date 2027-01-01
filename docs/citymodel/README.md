@@ -1,5 +1,6 @@
 # Sólidos georreferenciados por edificio
 
+[Auditoría de volumen y corte opcional de base con terreno independiente](volume.md)
 Activación opcional con `pip install -e '.[citymodel]'`. El programa lee un manifiesto local de confianza. Verifica los derechos, la versión y las unidades antes de usarlo. El campo de licencia es una declaración del proveedor del manifiesto. La URL sirve de crédito y el generador no descarga nada de ella.
 
 ```json
@@ -44,7 +45,7 @@ En la muestra suiza (EPSG:2056, cotas LN02) las superficies temáticas por separ
 - **Identidad**. En 16 de 16 casos, la coordenada oficial del registro federal suizo (GWR) para el EGID de la fuente cayó dentro de una sola huella OSM y fue la elegida. Cero vecinos detectados. El identificador está compartido con el modelo. La comprobación espacial aporta evidencia adicional, sin asegurar independencia de todo el linaje catastral.
 - **Cubierta**. Se comparó la cota de cada plano original con los retornos LiDAR de edificios (clase 6) de 2024, excluyendo los 35 cm del borde. Sobre 38 671 comparaciones, el error absoluto medio vertical fue 0,36 m ponderado por punto y 0,35 m dando igual peso a cada inmueble. Es una comparación del modelo georreferenciado en coordenadas originales, previa al anclaje al terreno del juego.
 - **Altura**. Se tomó como referencia el percentil 99 del techo menos el percentil 10 de puntos de suelo (clase 2) dentro de la planta ampliada en 5 m, con al menos 30 observaciones por tipo. El MAE en los mismos 16 edificios bajó de 7,19 a 2,18 m. Mejoraron 11 y empeoraron cinco. Los 16 sólidos resultaron más altos que la referencia. El mínimo de la base del sólido puede estar enterrado. La pendiente, la elección de percentiles y los cinco años entre campañas también afectan la comparación. No se aplicó una corrección de altura.
-- **Volumen**. El volumen firmado de la envolvente difirió del campo GWR Gvol en 458,93 m³ de media absoluta (37,3 % de media porcentual absoluta) sobre los 16 edificios. Hay dos normas registrales, 962 en 13 casos y 969 en tres. La equivalencia de las definiciones no está comprobada. No se valida precisión volumétrica ni se estiman volúmenes de referencia multiplicando altura por planta.
+- **Volumen**. El volumen firmado de la envolvente difirió del campo GWR Gvol en 458,93 m³ de media absoluta (37,3 % de media porcentual absoluta) sobre los 16 edificios. El registro declara SIA 416 (962) en 13 casos y norma desconocida (969) en tres. No se valida precisión volumétrica ni se estiman volúmenes de referencia multiplicando altura por planta.
 
 La misma cámara ortográfica se fija en el centroide aceptado más cercano al origen. Se ocultan las mallas auxiliares de colisión y oclusión en ambos renders. En Zúrich la vía 288152476 pasó de 5,724 a 22,478 m frente a 20,761 m de referencia. La imagen muestra la decisión visual del generador y no constituye una medición.
 
