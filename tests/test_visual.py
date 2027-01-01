@@ -238,3 +238,53 @@ def test_street_correction_preserves_adjoining_slope_and_open_edges():
     np.testing.assert_array_equal(fixed[:, 105:], hill[:, 105:])
     # Sin calles al este no hay evidencia suficiente para tocar el borde.
     np.testing.assert_array_equal(street_ground(z, 4, built, streets & (x < 55)), z)
+
+
+@pytest.mark.parametrize("prefix", ["Trees_", "Grass_"])
+def test_sectors_share_only_the_same_vegetation_model(tmp_path, prefix):
+    from mapgen.gltf import Material, Node, write_glb
+
+    def triangle(height):
+        mesh = MeshBuilder()
+        mesh.add([[0, 0, 0], [1, 0, 0], [0, 0, height]], [0, -1, 0], [0, 1, 2])
+        return mesh
+
+    a, b = triangle(1), triangle(2)
+    rows = np.array([[0, 0, 0, 0, 1, 1], [350, 0, 0, 1, 2, 3]])
+    variants = [[(a, 0), (b, 1)], [(a, 1), (b, 1)], [(b, 1), (a, 0)], [(b, 0), (b, 1)]]
+    nodes = [Node(f"{prefix}{i}", prims, rows, extras={"mapgen_range": 75 + i})
+             for i, prims in enumerate(variants)]
+    path = tmp_path / "sectors.glb"
+    write_glb(str(path), nodes, [Material("leaves", alpha_cutoff=0.5), Material("soft", blend=True)])
+    doc = read_glb(path)
+    assert len(doc["meshes"]) == len(variants)
+    assert [m["alphaMode"] for m in doc["materials"]] == ["MASK", "BLEND"]
+    for i, node in enumerate(nodes):
+        parent = next(n for n in doc["nodes"] if n["name"] == node.name)
+        sectors = [doc["nodes"][j] for j in parent["children"]]
+        assert [s["mesh"] for s in sectors] == [i, i]
+        assert [s["name"] for s in sectors] == [node.name + "_00", node.name + "_01"]
+        assert all(s["extras"]["mapgen_range"] == 75 + i for s in sectors)
+        attrs = [s["extensions"]["EXT_mesh_gpu_instancing"]["attributes"] for s in sectors]
+        for field in ("TRANSLATION", "ROTATION", "SCALE"):
+            assert attrs[0][field] != attrs[1][field]
+
+
+def test_grass_sharing_keeps_ranges_and_lod_policy(tmp_path):
+    from mapgen.gltf import Material, Node, write_glb
+
+    mesh = MeshBuilder()
+    mesh.add([[0, 0, 0], [1, 0, 0], [0, 0, 1]], [0, -1, 0], [0, 1, 2])
+    rows = np.array([[0, 0, 0, 0, 1, 1], [400, 0, 0, 0, 1, 1]])
+    node = Node("Grass_test", [(mesh, 0)], rows)
+    path = tmp_path / "grass.glb"
+    write_glb(str(path), [node], [Material("grass")])
+    doc = read_glb(path)
+    sectors = [n for n in doc["nodes"] if "mesh" in n]
+    assert len(sectors) == 2
+    assert all(n["extras"] == {"mapgen_range": 80.0, "mapgen_shadow": False} for n in sectors)
+    assert (tmp_path / "grass.glb.import").read_text().count('"generate/lods": 2') == 1
+
+    baked = tmp_path / "baked.glb"
+    write_glb(str(baked), [node], [Material("grass")], instancing=False)
+    assert len(read_glb(baked)["meshes"]) == 2

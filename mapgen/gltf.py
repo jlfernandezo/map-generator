@@ -419,6 +419,11 @@ def write_glb(
     # pero pueden compartir los mismos accesores de geometría en el binario.
     instance_prims: dict[tuple[MeshBuilder, int], dict] = {}
 
+    # Una malla glTF por modelo de vegetación estática. Godot crea un ArrayMesh
+    # por índice, aunque los accesores sean idénticos. Cada sector sigue teniendo
+    # su propio MultiMesh, transformaciones, límites y distancia de dibujo.
+    vegetation_meshes: dict[tuple, int] = {}
+
     def emit(node: Node) -> int | None:
         nonlocal used_instancing
         if node.lights:
@@ -498,10 +503,18 @@ def write_glb(
         if not prims:
             data_only = node.extras and not node.primitives and node.instances is None  # nodo vacío que solo lleva datos
             return finish(node, None, kids) if kids or data_only else None
-        gl_meshes.append({"name": node.name, "primitives": prims})
-        if shared is not None:
-            mesh_cache[shared] = len(gl_meshes) - 1
-        entry = {"name": node.name, "mesh": len(gl_meshes) - 1}
+        vegetation = instances is not None and instancing and node.name.startswith(("Trees_", "Grass_"))
+        key = tuple(node.primitives) if vegetation else None
+        if key in vegetation_meshes:
+            mesh_index = vegetation_meshes[key]
+        else:
+            mesh_index = len(gl_meshes)
+            gl_meshes.append({"name": node.name, "primitives": prims})
+            if key is not None:
+                vegetation_meshes[key] = mesh_index
+            if shared is not None:
+                mesh_cache[shared] = mesh_index
+        entry = {"name": node.name, "mesh": mesh_index}
         if instances is not None and instancing:
             inst = np.asarray(instances, dtype=np.float64)
             if inst.shape[1] >= 8:
