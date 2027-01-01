@@ -891,8 +891,8 @@ mobiliario no se ponen encima.
 
 ### Grafitis y manchas de uso
 
-Las superficies expuestas llevan desgaste (`mapgen/grime.py`), como calcomanías: cuadriláteros a 3 cm del muro,
-todos con un mismo material semitransparente (`Grime`) y un atlas de pocas variantes dibujado por código.
+La pintura queda a 6 mm del muro y las manchas a 3 cm. Comparten el material semitransparente
+`Grime` y un atlas de 1024² con 40 diseños originales por región y las manchas (`mapgen/grime.py`).
 **Grafitis**: firmas, letras infladas y piezas abstractas (trazos al azar, sin texto legible, marcas ni
 nombres) a la altura de una persona en galpones, muros ciegos, muros de cierre, muros de viaductos y rampas
 de puentes y pilares; en un medianero, sobre el techo del vecino bajo. Hay más junto a las vías férreas,
@@ -904,6 +904,12 @@ en pilares y frentes de puentes. Todo sale de la semilla del osm_id (o de la pos
 que el mismo mapa da siempre lo mismo. Va en los nodos `Grime_t*` (baldosas de 128 m que Godot deja de
 dibujar a 260 m y que no dan sombra). Regla `grime`: `enabled`, `graffiti` y `stains` (multiplican la
 densidad) y `max_decals` (tope, 8000).
+
+También se pintan los cierres de hormigón generados junto a la vía. En edificios solo entran
+paños industriales ciegos y medianeras expuestas. Los puntos de arte de OSM protegen las obras
+y orientan la densidad del entorno. Cada dibujo es generado. Con `--rules`, usa
+`{"grime":{"graffiti":0}}` para conservar solo las manchas o `{"grime":{"exclude_ids":[123,456]}}`
+para proteger objetos de OSM. Ver [comparativas a cámara fija y cobertura](examples/graffiti/revision.md).
 
 **Desgaste según la edad** (`mapgen/weathering.py`). Cada edificio tiene una edad: la de OSM (`start_date`,
 `building:start_date`, `construction_date`) o, si falta, una plausible según el tipo, el estilo de fachada y la

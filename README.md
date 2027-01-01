@@ -904,8 +904,8 @@ optional: if it doesn't respond, the map is built anyway. Everything goes in the
 
 ### Graffiti and wear stains
 
-Exposed surfaces get wear (`mapgen/grime.py`), as decals: quads 3 cm from the wall, all with the same
-semi-transparent material (`Grime`) and an atlas of a few variants drawn procedurally.
+Paint sits 6 mm off the wall and stains sit 3 cm off it. Both share one translucent material
+(`Grime`) and a 1024² atlas with 40 original designs per region plus stains (`mapgen/grime.py`).
 **Graffiti**: tags, bubble letters and abstract pieces (random strokes, with no readable text, brands or
 names) at person height on warehouses, blank walls, boundary walls, viaduct walls, bridge ramps and
 piers; on a party wall, above the low neighbor's roof. There is more next to railways, under and near
@@ -917,6 +917,12 @@ piers and fronts. Everything comes from the osm_id seed (or from the position, f
 same map always gives the same result. It goes in the `Grime_t*` nodes (128 m tiles that Godot stops
 drawing at 260 m and that cast no shadows). Rule `grime`: `enabled`, `graffiti` and `stains` (they
 multiply the density) and `max_decals` (limit, 8000).
+
+Graffiti also covers generated trackside concrete. Only blank industrial panels and exposed
+party walls qualify on buildings. OSM artwork points protect existing works and influence nearby
+density. Every drawing is generated. Set `{"grime":{"graffiti":0}}` in `--rules` to keep stains only,
+or use `{"grime":{"exclude_ids":[123,456]}}` to protect specific OSM objects.
+See [fixed-camera comparisons and coverage](examples/graffiti/revision.md).
 
 **Wear by age** (`mapgen/weathering.py`). Each building has an age: the one from OSM (`start_date`,
 `building:start_date`, `construction_date`) or, if missing, a plausible one based on the type, facade style
