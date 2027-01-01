@@ -89,6 +89,6 @@ def decision(match, allowed, reasons, portal, street):
     """Separar la atribución de cámara del color heredado y de cualquier rasgo medido."""
     ids = [key for key in match["support"] if key in allowed]
     best = max(ids, key=lambda k: allowed[k][0], default=None)
-    return dict(status="plausible" if best else "unknown", photo_id=best,
+    return dict(diagnostic_only=True, verified=False, status="plausible" if best else "unknown", photo_id=best,
                 support=ids, rejected=reasons, mapped_portal=portal is not None,
                 street_id=street, margin_m=round(float(allowed[best][1]), 2) if best else None)

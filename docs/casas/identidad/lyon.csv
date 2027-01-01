@@ -1,0 +1,2 @@
+site,osm,controls,control,old_source,new_source,old_card,new_card,estimate,street,portal,rejected,old_label,new_label
+lyon,62342113,3,https://api.panoramax.xyz/api/collections/4ed40dca-e6eb-4126-9c54-f62a4b1a2606/items/cb136d41-6f76-45da-a24d-29f92d2275f7,https://api.panoramax.xyz/api/collections/fd24b1b4-6a7b-4473-b066-99d4dba63b9b/items/fdbf62f4-93d3-475a-b7b6-e18717c2c0d5,,1,,prior_retained,334281764,False,"{""other_street"": 2}",D,-

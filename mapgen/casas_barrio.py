@@ -279,8 +279,10 @@ def build(records, features, lots, tile_of, carriage, area, reference=lambda x, 
             allowed, rejected = casas_identity.assess(front, street.geom, priors.get(i, []), photo_index,
                                                        obstacles, mapped)
         candidates = [v for v in views[i] if v["id"] in allowed]
-        match = casas_views.choose(prior, casas_views.consensus(candidates, float(front.width)))
-        match["association"] = casas_identity.decision(match, allowed, rejected, mapped, street.osm_id)
+        # La atribución experimental se informa por separado. No sustituye la hipótesis visual.
+        match = casas_views.choose(prior, casas_views.consensus(views[i], float(front.width)))
+        proposal = casas_views.choose(prior, casas_views.consensus(candidates, float(front.width)))
+        match["association"] = casas_identity.decision(proposal, allowed, rejected, mapped, street.osm_id)
         levels = round(layers.parse_length(feat.tags.get("building:levels")) or height / 2.85)
         levels = max(1, min(3, levels, int(height / 2.45)))
         mesh = meshes.setdefault(tile_of(*front.centre), StreetMesh())
