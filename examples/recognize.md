@@ -140,3 +140,5 @@ after.glb pasó de 3.860 a 1.596 triángulos en total (532, 428, 260, 132 y 244
 en el orden de la tabla). Frente a los mismos contornos manuales, el cambio
 absoluto de IoU fue inferior a 0,10 puntos porcentuales en cada caso. Esta
 métrica solo evalúa la silueta frontal, no la reconstrucción de dos paredes.
+
+Para combinar varias vistas de una misma torre, consulta [Fusión de fotos](fusion.md).

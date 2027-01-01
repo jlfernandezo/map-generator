@@ -120,7 +120,7 @@ def support_fit(views, base, width, bays, recess):
     fits = [
         least_squares(
             residual,
-            [width * s, base * 0.33],
+            [max(width * s, 3, 2 * recess), base * 0.33],
             bounds=([max(3, 2 * recess, width * 0.2), 0], [width * 0.85, base * 0.75]),
             loss="soft_l1",
             f_scale=3,
@@ -149,6 +149,12 @@ def tower(entries, folder, height, width, recess):
     bays = int(np.ceil(np.median([v["horizontal_cycles"] for _, v in entries])))
     if not 0.5 < ratio <= 1 or np.ptp(ratios) > 0.18 or not 4 <= bays <= 64:
         raise recognize.Unresolved("Inconsistent taper or grid")
+    if (
+        width * ratio * 0.85 <= max(3, 2 * recess)
+        or recess >= 0.84 * width * ratio / bays
+        or not np.isfinite([width, height, recess]).all()
+    ):
+        raise recognize.Unresolved("Incompatible scale and window recess")
     captures = [observations(path, v) for path, v in entries]
     if sum(len(lines) >= 5 for _, lines in captures) < 2:
         raise recognize.Unresolved("Supports not observed across views")
@@ -174,6 +180,8 @@ def tower(entries, folder, height, width, recess):
     cameras = solve(base)
     if max(e for _, e in cameras) > 10:
         raise recognize.Unresolved("Camera residual too large")
+    if np.ptp([cam[0] for cam, _ in cameras]) < np.deg2rad(4):
+        raise recognize.Unresolved("Camera angles too similar")
     views = [(cam, lines) for (cam, _), (_, lines) in zip(cameras, captures)]
     (core, stem), support = support_fit(views, base, width * ratio, bays, recess)
     # Aggregate photometric samples. Member thicknesses are proportional priors.
@@ -266,7 +274,7 @@ def shell(folder, entries, sides, axis_ratio):
         # These tiles are normalized horizontally by observed mask width.
         _mesh, mat = gltf.load_glb(str(folder / path.stem / "after.glb"))[0]
         tile = np.array(Image.open(io.BytesIO(mat.image)))[
-            : round(256 * (1 - start / 96)), :128
+            : round(256 * (1 - start / 96)), 16:112
         ]
         samples.append(tile)
     # Transfer the most central view's detail with a robust multi-view tone.
@@ -345,6 +353,7 @@ def fuse(
     photos, folder, report, height=None, width=None, recess=None, sides=4, axis_ratio=1
 ):
     entries = []
+    seen = set()
     for path in sorted(photos.iterdir()):
         if path.suffix.lower() not in {
             ".jpg",
@@ -355,7 +364,15 @@ def fuse(
             continue
         item = report.get(path.stem, {})
         if "envelope" in item:
-            entries.append((path, item))
+            with Image.open(path) as src:
+                preview = (
+                    ImageOps.exif_transpose(src).convert("L").resize((48, 48)).tobytes()
+                )
+            if preview not in seen:
+                entries.append((path, item))
+                seen.add(preview)
+    if len(entries) < 2:
+        raise recognize.Unresolved("Need two distinct views")
     grid = [(path, item["corner"]) for path, item in entries if "corner" in item]
     if len(grid) >= 2 and len(grid) * 2 > len(entries):
         if None in (height, width, recess):
