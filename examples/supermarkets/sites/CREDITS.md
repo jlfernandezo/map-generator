@@ -7,3 +7,13 @@ Cada JPEG conserva la licencia indicada. Se redujo la resolución para la compar
 * clapham.jpg — [Clapham High Street, London SW4 - Sainsburys](https://commons.wikimedia.org/wiki/File:Clapham_High_Street,_London_SW4_-_Sainsburys_-_geograph.org.uk_-_835403.jpg), John Salmon, Geograph 835403, 6 de junio de 2008, [CC BY-SA 2.0](https://creativecommons.org/licenses/by-sa/2.0/). Se consultaron también la [vista opuesta de Richard Rogerson](https://commons.wikimedia.org/wiki/File:Sainsburys,_Clapham_High_Street_-_geograph.org.uk_-_1195971.jpg) y el [acceso trasero de Oast House Archive](https://commons.wikimedia.org/wiki/File:Sainsbury%27s_Clapham_-_geograph.org.uk_-_2912813.jpg).
 
 Extractos json.gz de [© colaboradores de OpenStreetMap](https://www.openstreetmap.org/copyright), ODbL 1.0, obtenidos de Overpass y reducidos retirando etiquetas de contacto. Las imágenes aéreas de [Esri World Imagery](https://www.arcgis.com/home/item.html?id=10df2279f9684e4a9f6a7f08febac2a9) se consultaron visualmente para contrastar edificios y entorno. No se redistribuyen. Elevación de [Terrarium AWS](https://registry.opendata.aws/terrain-tiles/).
+
+* brixton.jpg — [Lidl Supermarket, Brixton](https://commons.wikimedia.org/wiki/File:Lidl_Supermarket,_Brixton_-_geograph.org.uk_-_2640640.jpg), David Anstiss, Geograph 2640640, 2 de octubre de 2011, [CC BY-SA 2.0](https://creativecommons.org/licenses/by-sa/2.0/). Resolución reducida. Se usan posición de cámara y de objeto publicadas.
+
+Los PNG del catálogo local de prueba proceden de Wikimedia Commons a través de la función de marcas del proyecto. Se redujeron a un máximo de 360 px. Figuran como dominio público por simplicidad gráfica. Pueden existir derechos de marca.
+
+* Q6711261 — [Líder](https://commons.wikimedia.org/wiki/File:Líder_logo.svg), Walmart Chile.
+* Q151954 — [Lidl](https://commons.wikimedia.org/wiki/File:Lidl-Logo.svg), Lidl Stiftung & Co. KG.
+* Q152096 — [Sainsbury’s](https://commons.wikimedia.org/wiki/File:Sainsbury's_Logo.svg), Sainsbury’s.
+
+En ground.jpg cada fotografía se conserva bajo su licencia original. Las imágenes de la derecha son renders del generador. Los planos de air.jpg proceden de los extractos OSM indicados.

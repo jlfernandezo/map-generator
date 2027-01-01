@@ -1,5 +1,6 @@
 # Supermercados y grandes tiendas independientes
 
+[Ver escenas completas, validación sin anotación y límites de confianza](sites/README.md). La lámina siguiente conserva el ensayo inicial de accesos aislados.
 ![Huellas OSM con entradas y vistas de la misma cámara](comparison.jpg)
 
 La vista en planta usa el norte arriba. El punto naranja indica una entrada principal cartografiada y el anillo verde el centro generado. Las dos vistas por fila son renders del GLB con la misma cámara ortográfica, iluminación y escala. Se aisló el edificio sobre un plano neutro. Las cuatro entradas quedan en sus fachadas y a menos de 20 cm de las coordenadas OSM en la proyección del modelo. Esa tolerancia prueba la colocación del motor. La precisión topográfica de OSM es desconocida.
