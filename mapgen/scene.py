@@ -1052,6 +1052,9 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             hit_pt, hit_rec = shapely.STRtree(footprints).query(shop_points, predicate="dwithin", distance=1.5)
             with_shop.update(int(i) for i in hit_rec)
         footprint_tree = shapely.STRtree(footprints)
+        from . import mall_access
+
+        mall_nodes = None
 
         # Primer piso (ver mapgen.groundfloor): calles importantes, suelo comercial, accesos vehiculares y rejas del país.
         ground_rules = groundfloor.settings(rules)
@@ -1737,10 +1740,18 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             if (icon and not observed_walls and icon != "arch" and (icon != "skyscraper" or rec.get("crown", True))
                     and not (icon == "church" and reference and not rec.get("family") and not feat.tags.get("tower:height"))):
                 # Lo que distingue al edificio: torres, cúpulas, minaretes, aleros, remate, accesos (ver mapgen.iconic).
+                entries = []
+                if icon == "mall" and mall_access.eligible(feat.tags):
+                    if mall_nodes is None:
+                        mall_nodes = mall_access.collect(fetcher, osm, geo_box, proj)
+                    entries = mall_access.locate(mall_nodes, feat.geom, poly)
                 pieces = iconic.decorate(icon, poly, ref, eave, top, (lm.tags if lm is not None and lm.tags else feat.tags), colour,
                                          family=rec.get("family"), country=country, seed=feat.osm_id, road_point=road_point(poly),
                                          total_height=rec.get("total_height"), night=opts.night_lights,
-                                         towers_in_osm=bool(rec.get("towers_in_osm")))  # fmt: skip
+                                         towers_in_osm=bool(rec.get("towers_in_osm")), mapped_mall=bool(entries))  # fmt: skip
+                if entries:
+                    mall_access.draw(pieces, poly, ref, top, entries, opts.facade_details,
+                                     lambda apron: all(j == number for j in footprint_tree.query(apron, predicate="intersects")))
                 for tower_poly, z0, z1 in pieces.towers:
                     # Muro liso de la misma piedra: los vanos del campanario van arriba, aparte.
                     layers.add_walls(walls, tower_poly, z0, z1, ref, colour, feat.osm_id, style, bay_width, level_height,
@@ -1749,6 +1760,8 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                 icon_rows.append({"kind": icon, "style": rec.get("family"), "name": (lm.name if lm is not None else feat.tags.get("name", "")),
                                   "osm_id": feat.osm_id, "x": round(float(poly.centroid.x), 1), "y": round(float(poly.centroid.y), 1),
                                   "ground": round(float(ref), 1), "height": round(float(top - ref), 1), "parts": sorted(pieces.counts)})  # fmt: skip
+                if entries:
+                    icon_rows[-1]["entrance_nodes"] = [key for key, _, _ in entries]
             elif rec.get("belfry") and icon_rules.get("temples", True):
                 # Torre de templo dibujada por partes en OSM: vanos de campanario y remate según el estilo.
                 owner_kind, owner_family = rec["belfry"]
