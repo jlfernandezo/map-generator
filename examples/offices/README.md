@@ -90,14 +90,14 @@ Godot 4.7.2 en modo headless, GLB completos. Se cuentan superficies como
 aproximación a llamadas de dibujo por pasada. No se midieron FPS, sombras
 ni llamadas del controlador en SMS2 o Merval.
 
-| Lugar | Triángulos antes → después | Materiales GLB | Superficies | Triángulos en terreno y edificios para LOD lejano |
+| Lugar | Triángulos antes → después | Materiales GLB | Superficies | Triángulos en LOD lejano |
 |---|---:|---:|---:|---:|
-| Santiago | 6171 → 6459 | 16 → 16 | 11 → 11 | 4305 → 4305 |
+| Santiago | 6171 → 6459 | 16 → 16 | 11 → 11 | 5357 → 5357 |
 | Chicago | 6007 → 6343 | 15 → 15 | 11 → 11 | 4899 → 4899 |
 | Nueva York | 5317 → 5689 | 15 → 15 | 11 → 11 | 4558 → 4558 |
 
-El LOD lejano omite Details y conserva el ritmo UV. Se contaron los índices
-de las capas que retendría far_version en estos ejemplos. Tope por oficina
+El LOD lejano omite Details y conserva el ritmo UV. Se sumaron los campos lod_triangles
+de los seis archivos tiles.json exportados con compactación. Tope por oficina
 de 80 pilares y 48 perfiles, hasta 1536 triángulos de relieve. BuildingTrim
 puede sumar una superficie por sector si no existía previamente.
 
@@ -108,6 +108,8 @@ de esta rama, usando carpetas vacías y Blender 4.3:
 git worktree add --detach /tmp/base-office 4f2475f6feef82054fc2ff6cf559b3e6af99fe47
 PYTHONPATH=/tmp/base-office python examples/offices/compare.py /tmp/before
 PYTHONPATH=. python examples/offices/compare.py /tmp/after
+PYTHONPATH=/tmp/base-office python examples/offices/compare.py /tmp/tile-before --tiles 150
+PYTHONPATH=. python examples/offices/compare.py /tmp/tile-after --tiles 150
 blender -b -t 6 -P examples/offices/render.py -- /tmp/before /tmp/after
 godot --headless --script examples/offices/check.gd -- /tmp/before/*.glb /tmp/after/*.glb
 python -m pytest -q tests/test_offices.py tests/test_volumes.py tests/test_iconic.py tests/test_architecture.py tests/test_mapgen.py
