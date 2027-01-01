@@ -104,3 +104,10 @@ with map-space origin and positive spacing. It is omitted above 262144 cells.
 The runtime samples the terrain triangles at axle and lateral offsets.
 Keep the grid and road graph in the same local frame. See the
 [scene comparison and limitations](traffic-scenes.md).
+
+For two one-way approaches joining a sufficiently wide one-way exit,
+the reservation distance uses the approach angle and the exit width.
+A vehicle approaching a stop line checks for a protruding rear even
+across a short split. On acute ramp forks without controls the recycle
+point can move forward, capped at the original spawn position. Reentry
+checks clearance in both directions. See the [current replay](traffic-merge.md).

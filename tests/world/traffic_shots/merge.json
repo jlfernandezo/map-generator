@@ -1,4 +1,5 @@
 [
   {"tick": 644, "name": "merge", "eye": [-44, 20, 94], "target": [-44, -10, 93], "fov": 36},
-  {"tick": 866, "name": "signal", "eye": [106, 24, -14], "target": [106, -4, -15], "fov": 35}
+  {"tick": 644, "name": "approach", "eye": [-54, 60, 70], "target": [-54, -10, 69], "fov": 52},
+  {"tick": 866, "name": "signal", "eye": [103, 24, -12], "target": [103, -4, -13], "fov": 44}
 ]

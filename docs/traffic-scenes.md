@@ -1,4 +1,5 @@
 # Accesos y circulación sobre geometría real
+> **Registro histórico.** [Resultados vigentes y separación de los modelos 3D](traffic-merge.md). El cambio de modelos, colores y LOD mostrado aquí se retiró en `c31a30c`.
 
 Comparación de la primera versión del PR 30 (`e83a11e`) con `9b29542`. Los edificios, la red y la topografía proceden de los mismos datos en ambas versiones. Las rutas, los conductores y la demanda son simulados. Ninguna regla consulta nombres, coordenadas o identificadores concretos. Los códigos de país se suministran como contexto del extracto al generador existente.
 

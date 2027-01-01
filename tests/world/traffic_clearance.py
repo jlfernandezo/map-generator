@@ -38,15 +38,23 @@ def audit(meta, trace):
               for i, (x, y, z, yaw) in enumerate(meta["furniture"].get("parked_cars", []))]
     rows = np.loadtxt(trace, delimiter=",", converters={10: lambda kind: SIZES[kind][1]/2}, encoding="utf8")
     counts = Counter()
+    first = {}
     for frame in np.split(rows, np.flatnonzero(np.diff(rows[:, 0])) + 1):
-        counts.update(contacts(np.vstack((frame, parked)) if parked else frame, len(frame)))
+        for pair in contacts(np.vstack((frame, parked)) if parked else frame, len(frame)):
+            counts[pair] += 1
+            first.setdefault(pair, int(frame[0, 0]))
     print("pairs", len(counts), "samples", sum(counts.values()), "parked", sum(n for (_, j), n in counts.items() if j < 0))
     print("mean active", len(rows)/1200, "moving", np.count_nonzero(rows[:, 9] > .1)/1200)
+    for pair, count in counts.items():
+        print("pair", *pair, "first_tick", first[pair], "samples", count)
     for car in np.unique(rows[:, 1]):
         edges = rows[rows[:, 1] == car, 2].astype(int)
         print(int(car), edges[np.r_[True, np.diff(edges) != 0]].tolist())
+    return bool(counts)
 
 
 if __name__ == "__main__":
     with open(sys.argv[1]) as source:
-        audit(json.load(source), sys.argv[2])
+        overlap = audit(json.load(source), sys.argv[2])
+    if overlap and "--fail-on-overlap" in sys.argv[3:]:
+        raise SystemExit(1)
