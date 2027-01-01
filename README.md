@@ -904,8 +904,8 @@ optional: if it doesn't respond, the map is built anyway. Everything goes in the
 
 ### Graffiti and wear stains
 
-Exposed surfaces get wear (`mapgen/grime.py`), as decals: quads 3 cm from the wall, all with the same
-semi-transparent material (`Grime`) and an atlas of a few variants drawn procedurally.
+Paint sits 6 mm off the wall and stains sit 3 cm off it. Both share one translucent material
+(`Grime`) and a 1024² atlas with 40 original designs per region plus stains (`mapgen/grime.py`).
 **Graffiti**: tags, bubble letters and abstract pieces (random strokes, with no readable text, brands or
 names) at person height on warehouses, blank walls, boundary walls, viaduct walls, bridge ramps and
 piers; on a party wall, above the low neighbor's roof. There is more next to railways, under and near
@@ -917,6 +917,12 @@ piers and fronts. Everything comes from the osm_id seed (or from the position, f
 same map always gives the same result. It goes in the `Grime_t*` nodes (128 m tiles that Godot stops
 drawing at 260 m and that cast no shadows). Rule `grime`: `enabled`, `graffiti` and `stains` (they
 multiply the density) and `max_decals` (limit, 8000).
+
+Graffiti also covers generated trackside concrete. Only blank industrial panels and exposed
+party walls qualify on buildings. OSM artwork points protect existing works and influence nearby
+density. Every drawing is generated. Set `{"grime":{"graffiti":0}}` in `--rules` to keep stains only,
+or use `{"grime":{"exclude_ids":[123,456]}}` to protect specific OSM objects.
+See [fixed-camera comparisons and coverage](examples/graffiti/revision.md).
 
 **Wear by age** (`mapgen/weathering.py`). Each building has an age: the one from OSM (`start_date`,
 `building:start_date`, `construction_date`) or, if missing, a plausible one based on the type, facade style
@@ -1048,8 +1054,7 @@ In many rural areas OSM only has the roads. So that the model doesn't come out e
   billion buildings worldwide, detected automatically in aerial imagery). Only those that don't overlap an
   OSM building are added. Small ones are treated as houses, with a hip roof.
 - **Trees:** canopies are recognized in the image (dark, rough green, versus grass, which is smooth)
-  and a tree is planted every 7 m inside them (9 m in the city). The default species depends on the
-  latitude: palm trees only in warm areas and more conifers far from the equator.
+  and a tree is planted every 7 m inside them (9 m in the city). These positions are estimates. The canopy type follows local observations and climate.
 - **Roads:** outside the city, a minor road without a `surface` tag is checked in the image; if it looks
   light or earthy it becomes gravel, without road markings.
 - **Rural surroundings:** no sidewalks or street lamps unless OSM indicates them (`sidewalk`, `lit=yes`),
@@ -1320,16 +1325,14 @@ each combination is another mesh with the same materials, shared by all its copi
 `Trees_broadleaf_spreading_light_1`…). Size follows `height`; if missing, `circumference` (trunk
 girth) gives the age and height, and `diameter_crown` the crown width; with no data, a seeded age within
 the climate's range, with narrower crowns on young trees. Each `natural=tree_row` and each block with street
-trees gets a single species, shape, tone and nearly the same age, and rows are spaced evenly according to
+trees shares a growth form, tone and nearly the same age, and rows are spaced evenly according to
 growth form (4 m for cypresses, 6 m for palms, 8 to 10 m for broadleaf), centered on their stretch.
 
-**Species, age and season.** Without `species` or `genus`, the species comes from a per-climate table of what is
-actually planted on sidewalks and in parks (plane trees, lindens and maples in temperate climates; chinaberries, hackberries, holm oaks and
-some palms in Mediterranean ones; jacarandas, crape myrtles and camphor trees in subtropical ones; date
-palms and carob trees in the desert; birches and spruces in the cold). Palms are only in the tables for
-warm climates. A street gets the same species along the whole block; single OSM trees without a species that
-line the same street (three or more) are treated as its row; in a park each tree has its own species and
-age. Some street rows (and trees with a recent `start_date`, `height` under 4 m, or on a street
+**Species, age and season.** Use `--tree-inventory trees.csv` for municipal surveys.
+The [regional tree guide](docs/regional-trees.md) describes the WGS84 format, source attribution,
+climate raster and `tree_regions` rules. The JSON pairs every tree with a `tree_evidence` record.
+Only mapped individuals can carry a species name. Unlabelled trees use representative forms.
+Some street rows (and trees with a recent `start_date`, `height` under 4 m, or on a street
 with a recent `start_date`) are newly planted trees, 2.6 to 4 m tall, with a wooden stake (node `TreeStakes`).
 Deciduous trees (`leaf_cycle`, the species or genus, or the climate's proportion) change with the season
 of the hemisphere: light green buds in spring, yellow, red or brown in autumn depending on the genus (material

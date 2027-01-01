@@ -163,7 +163,7 @@ DEFAULT_RULES: dict = {
     "rail_gear": {"enabled": True, "catenary": True, "third_rail": True, "viaduct_railings": True, "mast_spacing": 50.0, "tram_mast_spacing": 30.0, "max_masts": 3000},
     # Grafitis y manchas de uso (ver ``mapgen.grime``): multiplicadores de densidad y tope de calcomanías;
     # ``weathering``: la suciedad y el desteñido siguen la edad del edificio y el clima (ver ``mapgen.weathering``).
-    "grime": {"enabled": True, "graffiti": 1.0, "stains": 1.0, "max_decals": 8000, "weathering": True},
+    "grime": {"enabled": True, "graffiti": 1.0, "exclude_ids": [], "stains": 1.0, "max_decals": 8000, "weathering": True},
     "earthworks": {"enabled": True, "cutting_depth": 5.0, "embankment_height": 4.0, "road_share": 0.7, "slope": 1.5,
                    "rail_grade": 0.03, "road_grade": 0.06},
     "details": {"enabled": True, "osm": True, "max_headstones": 3000, "house_numbers": True},
@@ -309,6 +309,7 @@ DEFAULT_RULES: dict = {
         "max": 1500,
         "pool": 0.8,               # con luces de noche: radio del charco de luz en el suelo, como fracción del alto (0 = sin)
     },
+    "tree_regions": [],  # mezclas por extensión WGS84 y hábitat, ver docs/regional-trees.md
     "street_trees": {"offset": 1.0, "max": 3000, "pit": 1.2, "grates": 0.3},
     # Cableado aéreo de barrio: postes de distribución por una vereda de las calles residenciales, con sus cables,
     # acometidas, transformadores y cables de telecomunicaciones (ver mapgen/overhead.py).

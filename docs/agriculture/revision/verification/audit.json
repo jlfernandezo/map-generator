@@ -1,0 +1,612 @@
+{
+  "glfinal": {
+    "origin": {
+      "lat": 52.02778,
+      "lon": 4.49983,
+      "elevation_m": -5.78
+    },
+    "classes": {
+      "greenhouse": {
+        "glb_m2": 24883.102,
+        "source_m2": 24883.102,
+        "outside_m2": 0.00033,
+        "centroid_en_m": [
+          3.63,
+          14.5
+        ]
+      },
+      "greenhouse_horticulture": {
+        "glb_m2": 9756.291,
+        "source_m2": 40000.0,
+        "outside_m2": 0.0,
+        "centroid_en_m": [
+          -1.68,
+          -18.2
+        ]
+      }
+    },
+    "parcels": [
+      {
+        "ref": 253304077,
+        "source": "OpenStreetMap",
+        "kind": "greenhouse",
+        "area_m2": 5332.57,
+        "centre_m": [
+          -60.69,
+          -54.16
+        ],
+        "bearing_deg": 179.6,
+        "orientation": "ortho_estimate",
+        "roof_rgb": [
+          239,
+          243,
+          244
+        ],
+        "ortho": "Beeldmateriaal.nl via PDOK 2025 (CC-BY-4.0)",
+        "ortho_year": 2025,
+        "bays": 51,
+        "bay_m": 3.21,
+        "height_m": 4.8,
+        "roof": "gable",
+        "cover_style": "unknown",
+        "screen": "unknown",
+        "roof_tone": "observed"
+      },
+      {
+        "ref": 253305655,
+        "source": "OpenStreetMap",
+        "kind": "greenhouse",
+        "area_m2": 4016.95,
+        "centre_m": [
+          71.16,
+          -50.79
+        ],
+        "bearing_deg": 179.36,
+        "orientation": "ortho_estimate",
+        "roof_rgb": [
+          197,
+          206,
+          202
+        ],
+        "ortho": "Beeldmateriaal.nl via PDOK 2025 (CC-BY-4.0)",
+        "ortho_year": 2025,
+        "bays": 49,
+        "bay_m": 3.92,
+        "height_m": 4.8,
+        "roof": "gable",
+        "cover_style": "unknown",
+        "screen": "unknown",
+        "roof_tone": "observed"
+      },
+      {
+        "ref": 253304156,
+        "source": "OpenStreetMap",
+        "kind": "greenhouse",
+        "area_m2": 700.39,
+        "centre_m": [
+          72.67,
+          -93.64
+        ],
+        "bearing_deg": 89.43,
+        "orientation": "estimated",
+        "bays": 24,
+        "bay_m": 6.36,
+        "height_m": 4.8,
+        "roof": "gable",
+        "cover_style": "unknown",
+        "screen": "unknown",
+        "roof_tone": "default"
+      },
+      {
+        "ref": 253305107,
+        "source": "OpenStreetMap",
+        "kind": "greenhouse",
+        "area_m2": 7893.91,
+        "centre_m": [
+          52.68,
+          58.28
+        ],
+        "bearing_deg": 179.49,
+        "orientation": "ortho_estimate",
+        "roof_rgb": [
+          239,
+          244,
+          244
+        ],
+        "ortho": "Beeldmateriaal.nl via PDOK 2025 (CC-BY-4.0)",
+        "ortho_year": 2025,
+        "bays": 37,
+        "bay_m": 4.74,
+        "height_m": 4.8,
+        "roof": "gable",
+        "cover_style": "glass",
+        "screen": "unknown",
+        "roof_tone": "observed"
+      },
+      {
+        "ref": 253304233,
+        "source": "OpenStreetMap",
+        "kind": "greenhouse",
+        "area_m2": 6939.29,
+        "centre_m": [
+          -48.79,
+          66.17
+        ],
+        "bearing_deg": 179.45,
+        "orientation": "estimated",
+        "roof_rgb": [
+          102,
+          124,
+          114
+        ],
+        "ortho": "Beeldmateriaal.nl via PDOK 2025 (CC-BY-4.0)",
+        "ortho_year": 2025,
+        "bays": 27,
+        "bay_m": 6.49,
+        "height_m": 4.8,
+        "roof": "gable",
+        "cover_style": "unknown",
+        "screen": "unknown",
+        "roof_tone": "observed"
+      },
+      {
+        "ref": 68111284,
+        "source": "OpenStreetMap",
+        "kind": "greenhouse_horticulture",
+        "area_m2": 9756.29,
+        "centre_m": [
+          -1.68,
+          -18.2
+        ],
+        "bearing_deg": 179.75,
+        "orientation": "estimated",
+        "ortho": "Beeldmateriaal.nl via PDOK 2025 (CC-BY-4.0)"
+      }
+    ]
+  },
+  "gxfinal": {
+    "origin": {
+      "lat": 52.0185225,
+      "lon": 4.498603,
+      "elevation_m": -5.8
+    },
+    "classes": {
+      "greenhouse": {
+        "glb_m2": 26622.398,
+        "source_m2": 26622.398,
+        "outside_m2": 0.00053,
+        "centroid_en_m": [
+          1.44,
+          11.16
+        ]
+      },
+      "greenhouse_horticulture": {
+        "glb_m2": 7350.413,
+        "source_m2": 40000.0,
+        "outside_m2": 0.0,
+        "centroid_en_m": [
+          27.62,
+          -32.9
+        ]
+      }
+    },
+    "parcels": [
+      {
+        "ref": 253305187,
+        "source": "OpenStreetMap",
+        "kind": "greenhouse",
+        "area_m2": 19962.15,
+        "centre_m": [
+          -0.01,
+          0.0
+        ],
+        "bearing_deg": 89.34,
+        "orientation": "ortho_estimate",
+        "roof_rgb": [
+          174,
+          189,
+          180
+        ],
+        "ortho": "Beeldmateriaal.nl via PDOK 2025 (CC-BY-4.0)",
+        "ortho_year": 2025,
+        "bays": 29,
+        "bay_m": 4.53,
+        "height_m": 4.8,
+        "roof": "gable",
+        "cover_style": "glass",
+        "screen": "unknown",
+        "roof_tone": "observed"
+      },
+      {
+        "ref": 253305278,
+        "source": "OpenStreetMap",
+        "kind": "greenhouse",
+        "area_m2": 5227.34,
+        "centre_m": [
+          -1.61,
+          82.81
+        ],
+        "bearing_deg": 89.34,
+        "orientation": "ortho_estimate",
+        "roof_rgb": [
+          185,
+          197,
+          189
+        ],
+        "ortho": "Beeldmateriaal.nl via PDOK 2025 (CC-BY-4.0)",
+        "ortho_year": 2025,
+        "bays": 31,
+        "bay_m": 4.32,
+        "height_m": 4.8,
+        "roof": "gable",
+        "cover_style": "glass",
+        "screen": "unknown",
+        "roof_tone": "observed"
+      },
+      {
+        "ref": 253305357,
+        "source": "OpenStreetMap",
+        "kind": "greenhouse",
+        "area_m2": 1432.91,
+        "centre_m": [
+          32.82,
+          -94.78
+        ],
+        "bearing_deg": 179.42,
+        "orientation": "estimated",
+        "roof_rgb": [
+          234,
+          237,
+          236
+        ],
+        "ortho": "Beeldmateriaal.nl via PDOK 2025 (CC-BY-4.0)",
+        "ortho_year": 2025,
+        "bays": 23,
+        "bay_m": 6.39,
+        "height_m": 4.8,
+        "roof": "gable",
+        "cover_style": "unknown",
+        "screen": "unknown",
+        "roof_tone": "observed"
+      },
+      {
+        "ref": 68111284,
+        "source": "OpenStreetMap",
+        "kind": "greenhouse_horticulture",
+        "area_m2": 7350.41,
+        "centre_m": [
+          27.62,
+          -32.9
+        ],
+        "bearing_deg": 179.75,
+        "orientation": "estimated",
+        "ortho": "Beeldmateriaal.nl via PDOK 2025 (CC-BY-4.0)"
+      }
+    ]
+  },
+  "orfinal": {
+    "origin": {
+      "lat": 51.78331,
+      "lon": 4.35079,
+      "elevation_m": -2.01
+    },
+    "classes": {
+      "orchard": {
+        "glb_m2": 40000.0,
+        "source_m2": 40000.0,
+        "outside_m2": 0.0,
+        "centroid_en_m": [
+          -0.0,
+          -0.0
+        ]
+      }
+    },
+    "parcels": [
+      {
+        "ref": "6350050c-4cf4-5cb2-a216-4b0515a499de",
+        "source": "RVO BRP via PDOK (PDM-1.0)",
+        "kind": "orchard",
+        "area_m2": 19914.71,
+        "centre_m": [
+          -0.47,
+          0.24
+        ],
+        "bearing_deg": 8.53,
+        "orientation": "ortho_estimate",
+        "crop": "Peren. Aangeplant voorafgaande aan lopende seizoen.",
+        "year": 2025,
+        "ortho": "Beeldmateriaal.nl via PDOK 2025 (CC-BY-4.0)",
+        "spacing_source": "ortho_estimate",
+        "instances": 1912,
+        "spacing_m": 3.2964545095608857
+      },
+      {
+        "ref": "2f36334f-4ea4-5080-be2c-f6b8d34168ef",
+        "source": "RVO BRP via PDOK (PDM-1.0)",
+        "kind": "orchard",
+        "area_m2": 9940.35,
+        "centre_m": [
+          -74.45,
+          9.65
+        ],
+        "bearing_deg": 8.0,
+        "orientation": "ortho_estimate",
+        "crop": "Peren. Aangeplant voorafgaande aan lopende seizoen.",
+        "year": 2025,
+        "ortho": "Beeldmateriaal.nl via PDOK 2025 (CC-BY-4.0)",
+        "spacing_source": "ortho_estimate",
+        "instances": 1057,
+        "spacing_m": 3.09455180886877
+      },
+      {
+        "ref": "ac57457c-4ce5-5451-8e55-30a7207ec635",
+        "source": "RVO BRP via PDOK (PDM-1.0)",
+        "kind": "orchard",
+        "area_m2": 9136.91,
+        "centre_m": [
+          76.34,
+          -10.95
+        ],
+        "bearing_deg": 8.93,
+        "orientation": "ortho_estimate",
+        "crop": "Peren. Aangeplant voorafgaande aan lopende seizoen.",
+        "year": 2025,
+        "ortho": "Beeldmateriaal.nl via PDOK 2025 (CC-BY-4.0)",
+        "spacing_source": "ortho_estimate",
+        "row_segments": 434,
+        "row_length_m": 2218.4,
+        "instances": 233,
+        "spacing_m": 2.822506072584146
+      },
+      {
+        "ref": 103149419,
+        "source": "OpenStreetMap",
+        "kind": "orchard",
+        "area_m2": 417.29,
+        "centre_m": [
+          53.52,
+          1.66
+        ],
+        "bearing_deg": 8.93,
+        "orientation": "ortho_estimate",
+        "ortho": "Beeldmateriaal.nl via PDOK 2025 (CC-BY-4.0)",
+        "spacing_source": "ortho_estimate",
+        "instances": 0,
+        "spacing_m": 2.822506072584146
+      },
+      {
+        "ref": 103149476,
+        "source": "OpenStreetMap",
+        "kind": "orchard",
+        "area_m2": 590.74,
+        "centre_m": [
+          50.31,
+          -2.23
+        ],
+        "bearing_deg": 8.53,
+        "orientation": "ortho_estimate",
+        "ortho": "Beeldmateriaal.nl via PDOK 2025 (CC-BY-4.0)",
+        "spacing_source": "ortho_estimate",
+        "instances": 0,
+        "spacing_m": 3.2964545095608857
+      }
+    ]
+  },
+  "orforest": {
+    "origin": {
+      "lat": 51.78331,
+      "lon": 4.35079,
+      "elevation_m": -2.01
+    },
+    "classes": {
+      "orchard": {
+        "glb_m2": 40000.0,
+        "source_m2": 40000.0,
+        "outside_m2": 0.0,
+        "centroid_en_m": [
+          -0.0,
+          -0.0
+        ]
+      }
+    },
+    "parcels": [
+      {
+        "ref": "6350050c-4cf4-5cb2-a216-4b0515a499de",
+        "source": "RVO BRP via PDOK (PDM-1.0)",
+        "kind": "orchard",
+        "area_m2": 19914.71,
+        "centre_m": [
+          -0.47,
+          0.24
+        ],
+        "bearing_deg": 8.53,
+        "orientation": "ortho_estimate",
+        "crop": "Peren. Aangeplant voorafgaande aan lopende seizoen.",
+        "year": 2025,
+        "ortho": "Beeldmateriaal.nl via PDOK 2025 (CC-BY-4.0)",
+        "spacing_source": "ortho_estimate",
+        "instances": 1912,
+        "spacing_m": 3.2964545095608857
+      },
+      {
+        "ref": "2f36334f-4ea4-5080-be2c-f6b8d34168ef",
+        "source": "RVO BRP via PDOK (PDM-1.0)",
+        "kind": "orchard",
+        "area_m2": 9940.35,
+        "centre_m": [
+          -74.45,
+          9.65
+        ],
+        "bearing_deg": 8.0,
+        "orientation": "ortho_estimate",
+        "crop": "Peren. Aangeplant voorafgaande aan lopende seizoen.",
+        "year": 2025,
+        "ortho": "Beeldmateriaal.nl via PDOK 2025 (CC-BY-4.0)",
+        "spacing_source": "ortho_estimate",
+        "instances": 1057,
+        "spacing_m": 3.09455180886877
+      },
+      {
+        "ref": "ac57457c-4ce5-5451-8e55-30a7207ec635",
+        "source": "RVO BRP via PDOK (PDM-1.0)",
+        "kind": "orchard",
+        "area_m2": 9136.91,
+        "centre_m": [
+          76.34,
+          -10.95
+        ],
+        "bearing_deg": 8.93,
+        "orientation": "ortho_estimate",
+        "crop": "Peren. Aangeplant voorafgaande aan lopende seizoen.",
+        "year": 2025,
+        "ortho": "Beeldmateriaal.nl via PDOK 2025 (CC-BY-4.0)",
+        "spacing_source": "ortho_estimate",
+        "row_segments": 434,
+        "row_length_m": 2218.4,
+        "instances": 233,
+        "spacing_m": 2.822506072584146
+      },
+      {
+        "ref": 103149419,
+        "source": "OpenStreetMap",
+        "kind": "orchard",
+        "area_m2": 417.29,
+        "centre_m": [
+          53.52,
+          1.66
+        ],
+        "bearing_deg": 8.93,
+        "orientation": "ortho_estimate",
+        "ortho": "Beeldmateriaal.nl via PDOK 2025 (CC-BY-4.0)",
+        "spacing_source": "ortho_estimate",
+        "instances": 0,
+        "spacing_m": 2.822506072584146
+      },
+      {
+        "ref": 103149476,
+        "source": "OpenStreetMap",
+        "kind": "orchard",
+        "area_m2": 590.74,
+        "centre_m": [
+          50.31,
+          -2.23
+        ],
+        "bearing_deg": 8.53,
+        "orientation": "ortho_estimate",
+        "ortho": "Beeldmateriaal.nl via PDOK 2025 (CC-BY-4.0)",
+        "spacing_source": "ortho_estimate",
+        "instances": 0,
+        "spacing_m": 3.2964545095608857
+      }
+    ]
+  },
+  "orpoint": {
+    "origin": {
+      "lat": 51.78331,
+      "lon": 4.35079,
+      "elevation_m": -2.01
+    },
+    "classes": {
+      "orchard": {
+        "glb_m2": 40000.0,
+        "source_m2": 40000.0,
+        "outside_m2": 0.0,
+        "centroid_en_m": [
+          -0.0,
+          -0.0
+        ]
+      }
+    },
+    "parcels": [
+      {
+        "ref": "6350050c-4cf4-5cb2-a216-4b0515a499de",
+        "source": "RVO BRP via PDOK (PDM-1.0)",
+        "kind": "orchard",
+        "area_m2": 19914.71,
+        "centre_m": [
+          -0.47,
+          0.24
+        ],
+        "bearing_deg": 8.53,
+        "orientation": "ortho_estimate",
+        "crop": "Peren. Aangeplant voorafgaande aan lopende seizoen.",
+        "year": 2025,
+        "ortho": "Beeldmateriaal.nl via PDOK 2025 (CC-BY-4.0)",
+        "spacing_source": "ortho_estimate",
+        "reserved_trunks": 1,
+        "instances": 1911,
+        "spacing_m": 3.2964545095608857
+      },
+      {
+        "ref": "2f36334f-4ea4-5080-be2c-f6b8d34168ef",
+        "source": "RVO BRP via PDOK (PDM-1.0)",
+        "kind": "orchard",
+        "area_m2": 9940.35,
+        "centre_m": [
+          -74.45,
+          9.65
+        ],
+        "bearing_deg": 8.0,
+        "orientation": "ortho_estimate",
+        "crop": "Peren. Aangeplant voorafgaande aan lopende seizoen.",
+        "year": 2025,
+        "ortho": "Beeldmateriaal.nl via PDOK 2025 (CC-BY-4.0)",
+        "spacing_source": "ortho_estimate",
+        "instances": 1057,
+        "spacing_m": 3.09455180886877
+      },
+      {
+        "ref": "ac57457c-4ce5-5451-8e55-30a7207ec635",
+        "source": "RVO BRP via PDOK (PDM-1.0)",
+        "kind": "orchard",
+        "area_m2": 9136.91,
+        "centre_m": [
+          76.34,
+          -10.95
+        ],
+        "bearing_deg": 8.93,
+        "orientation": "ortho_estimate",
+        "crop": "Peren. Aangeplant voorafgaande aan lopende seizoen.",
+        "year": 2025,
+        "ortho": "Beeldmateriaal.nl via PDOK 2025 (CC-BY-4.0)",
+        "spacing_source": "ortho_estimate",
+        "row_segments": 434,
+        "row_length_m": 2218.4,
+        "instances": 233,
+        "spacing_m": 2.822506072584146
+      },
+      {
+        "ref": 103149419,
+        "source": "OpenStreetMap",
+        "kind": "orchard",
+        "area_m2": 417.29,
+        "centre_m": [
+          53.52,
+          1.66
+        ],
+        "bearing_deg": 8.93,
+        "orientation": "ortho_estimate",
+        "ortho": "Beeldmateriaal.nl via PDOK 2025 (CC-BY-4.0)",
+        "spacing_source": "ortho_estimate",
+        "instances": 0,
+        "spacing_m": 2.822506072584146
+      },
+      {
+        "ref": 103149476,
+        "source": "OpenStreetMap",
+        "kind": "orchard",
+        "area_m2": 590.74,
+        "centre_m": [
+          50.31,
+          -2.23
+        ],
+        "bearing_deg": 8.53,
+        "orientation": "ortho_estimate",
+        "ortho": "Beeldmateriaal.nl via PDOK 2025 (CC-BY-4.0)",
+        "spacing_source": "ortho_estimate",
+        "instances": 0,
+        "spacing_m": 3.2964545095608857
+      }
+    ]
+  }
+}
