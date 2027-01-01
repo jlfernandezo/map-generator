@@ -33,6 +33,8 @@ static func apply_view_range(node: Node, extras: Dictionary) -> void:
 ## los da en ``_import_post`` y el nodo que llega a ``_import_node`` se reemplaza después. Al final se buscan por
 ## nombre en la escena terminada.
 var _pending: Array = []
+var _has_vessels := false
+var _has_water := false
 var _ranges: Array = []  # [nombre, extras] con distancia de dibujo o sin sombra: al cargar un mapa con el juego andando
 ## (en el editor lo aplica ``view_ranges.gd``, después de que Godot convierte las mallas)
 
@@ -40,11 +42,18 @@ var _ranges: Array = []  # [nombre, extras] con distancia de dibujo o sin sombra
 func _import_preflight(_state: GLTFState, _extensions: PackedStringArray) -> Error:
 	_pending.clear()
 	_ranges.clear()
+	_has_vessels = false
+	_has_water = false
 	return OK
 
 
 func _import_node(_state: GLTFState, _gltf_node: GLTFNode, json: Dictionary, node: Node) -> Error:
 	var extras: Dictionary = json.get("extras", {})
+	if String(node.name).begins_with("Water"):
+		_has_water = true
+	if extras.has("mapgen_vessel"):
+		_has_vessels = true
+		node.set_meta("extras", extras)
 	if extras.has("mapgen_range") or extras.has("mapgen_shadow"):
 		_ranges.append([String(node.name), extras])
 	var extensions: Dictionary = json.get("extensions", {})
@@ -54,6 +63,16 @@ func _import_node(_state: GLTFState, _gltf_node: GLTFNode, json: Dictionary, nod
 
 
 func _import_post(state: GLTFState, root: Node) -> Error:
+	if _has_water and ResourceLoader.exists(preload("res://addons/mapgen/vessel_water.gd").WAVES):
+		var adapter := preload("res://addons/mapgen/vessel_water.gd").new()
+		adapter.name = "VesselWater"
+		root.add_child(adapter)
+		adapter.owner = root
+	if _has_vessels:
+		var motion := preload("res://addons/mapgen/vessel_motion.gd").new()
+		motion.name = "VesselMotion"
+		root.add_child(motion)
+		motion.owner = root
 	var pending := _pending.duplicate()
 	_pending.clear()
 	# Los suelos que se funden se dibujan antes que las sombras de contacto y los charcos de luz, que van encima: entre

@@ -8,9 +8,9 @@ import shapely
 from . import harbour_art as art
 
 
-def shell(mesh, a, b, level, boot, hull, u0, u1, ultra):
+def shell(mesh, a, b, level, boot, hull, u0, u1, ultra, draft=1.):
     # Cada extremo se describe por centro de sección, semimanga, altura y estación.
-    bands = [(-1.0, 0.69), (0.0, 0.83), (0.4, 0.87), (0.65, 0.96), (1.0, 1.0)]
+    bands = [(-draft, 0.69), (0.0, 0.83), (0.4, 0.87), (0.65, 0.96), (1.0, 1.0)]
     if ultra:
         bands.insert(3, (0.33, 0.92))
 

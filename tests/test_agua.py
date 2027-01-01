@@ -140,7 +140,7 @@ def test_marina_boats_moor_bow_on_to_the_pontoons_and_never_on_them():
         hull = boats.footprint(x, y, yaw, shape)
         assert not hull.intersects(pontoon)
         assert abs(math.cos(yaw)) < 0.05  # de punta (o de popa) contra el pantalán
-    assert {shape for *_, shape in placed} <= {"sail", "motor"}
+    assert {shape for *_, shape in placed} <= {"sail", "motor", "yacht"}
 
 
 def test_a_narrow_canal_gets_long_barges():
