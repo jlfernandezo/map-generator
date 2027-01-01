@@ -1,58 +1,82 @@
-# Biblioteca de mobiliario y vegetación
+# Biblioteca CC0 de MapGen
 
-En la CLI usa `--visual high` o `--visual ultra` con `generate` o `corridor`. En la web selecciona la misma calidad. Los GLB se incluyen en el paquete y funcionan sin red. Para comparar con los modelos por código, añade `"asset_library": false` al JSON de `--rules`.
+Usa `--visual high --instancing` o `--visual ultra --instancing` en `generate` o `corridor`. En la web activa también **Instancias GPU**. Instala el [complemento de Godot](../godot/addons/mapgen) para leer las instancias y aplicar el cambio de nivel. Los GLB se incluyen en el paquete y funcionan sin red. Para conservar el mobiliario por código, usa `"asset_library": false` en las reglas. Los archivos propios de `--models` tienen prioridad.
 
-1. Los archivos propios de `--models` tienen prioridad. Conservan el contrato de importación habitual.
-2. MapGen selecciona por tipo dentro de las ubicaciones calculadas por el generador. Usa el banco y la papelera en los grupos existentes. La farola se ajusta a la altura del estilo peatonal o histórico asignado por `luminaires`. De noche se mantiene el modelo con emisor. Solo se sustituye la primera variante de arbusto con tono medio para conservar la variación y las estaciones.
-3. Se comprueba el [manifiesto v1](../../mapgen/assets/manifest.json) antes de usar cada modelo. Ante un archivo ausente, inválido o fuera de presupuesto se mantiene el grupo procedural y se registra el motivo. Las demás tipologías y calidades conservan sus modelos habituales.
+**Integración con SMS2 y Merval.** Regenera los tramos en una salida nueva con el origen y las reglas del proyecto. Conserva los archivos de importación y texturas compartidas. Al cargar un GLB en tiempo de ejecución registra `gpu_instancing.gd` antes de importar, como en [la prueba de sectores](../../examples/asset_sectors.gd). En el editor el complemento también aplica los rangos después de la conversión. Un lector que ignore estos rangos puede mostrar los dos niveles a la vez, incluso con geometría horneada. Las transformaciones de `furniture` ya están representadas en la escena. No vuelvas a añadir las copias al cargar el JSON.
 
-En el JSON de salida, `stats.asset_library` informa tipo, copias, SHA-256, triángulos por modelo, autor, origen y licencia. `generic` indica que la forma es ilustrativa. La posición puede proceder de OSM o de las reglas de distribución existentes. Ninguna de estas señales identifica el diseño real del objeto.
+## Selección y presupuesto
 
-## Uso desde SMS2 y Merval
+MapGen usa las ubicaciones de OSM y de sus reglas existentes. Las formas son genéricas. El manifiesto identifica los modelos de referencia y sus autores. La presencia de un modelo no confirma el diseño, color o acabado reales del objeto.
 
-Genera los tramos desde MapGen con el mismo origen y reglas del proyecto. Al cambiar la biblioteca regenera los tramos en una salida nueva para evitar reutilizar resultados antiguos. Importa en Godot los GLB y sus archivos de importación y conserva las texturas compartidas si usas baldosas. Mantén los nombres de grupos y las transformaciones de `furniture` del JSON. Evita instanciar otra vez lo que ya está horneado en la malla.
+| Grupo | Cómo se elige | Sector máximo por eje | Cambio | Descarte |
+|---|---|---:|---:|---:|
+| Farola | Parque o estilo histórico de día, escalada a la altura del estilo. De noche se mantiene la luminaria con emisor | 26 m | 42 m | 260 m |
+| Banco | Variante simple si OSM indica `backrest=no` | 18 m | 28 m | 165 m |
+| Arbusto | Tres variantes según la semilla del generador en el tono medio. Se mantienen los tonos estacionales | 16 m | 24 m | 115 m |
+| Papelera | En las ubicaciones de papeleras existentes | 16 m | 24 m | 120 m |
+| Hidrante | Solo nodos `emergency=fire_hydrant` con `fire_hydrant:type=pillar`. Acabado envejecido si `condition=poor` | 16 m | 24 m | 120 m |
+| Jardinera | Solo nodos `man_made=planter`. Variante larga desde 1,1 m de longitud declarada | 16 m | 24 m | 120 m |
 
-Los bancos y papeleras son también equipamiento genérico de estación. Si el apoyo completo cabe en un andén de superficie, MapGen usa la cota del piso de `railway.platform_spots` y registra `stats.platform_furniture`. Se descartan capas distintas de cero, desniveles mayores de 1,6 m y variaciones de más de 12 cm bajo el objeto. No se añaden ubicaciones por el mero hecho de existir una estación. Para una escena de estación propia se pueden importar los GLB individuales a escala 1, en metros, con Y arriba y pivote inferior centrado. El banco mira hacia +Z en Godot. No se han modificado ni ejecutado los proyectos de juego.
+Los bancos y papeleras se apoyan en el piso de un andén de superficie si cabe toda la base, a menos de 1,6 m del suelo y con hasta 12 cm de desnivel. Se respeta la capa de OSM. El contador `stats.platform_furniture` identifica las elevaciones aplicadas.
+
+La geometría cercana y lejana comparte las mismas poses por sector, con límites coincidentes y una única distancia de cambio medida al centro. Solo el nivel cercano proyecta sombra. Las colisiones y las sombras de contacto se generan una vez. Con instancias, los sectores reutilizan los accesores y el complemento comparte la malla por tipo y nivel entre MultiMesh. Sin instancias el exportador hornea ambas geometrías. Los LOD lejanos de baldosas completas siguen excluyendo los objetos pequeños.
+
+El máximo por generación es de **120.000 triángulos cercanos, 14.000 lejanos y 32 MiB estimados de texturas del catálogo**. Los dos primeros cuentan todas las copias antes del descarte. El cálculo de memoria reserva tres mapas RGBA8 de 512² y un albedo de 64² con mipmaps por modelo único. Es una estimación del catálogo, no un límite del motor. Ambos niveles residen en memoria. Cada tramo de corredor se genera por separado. El juego debe limitar también los tramos cargados. Si falla la validación de cualquier nivel o un grupo no cabe, queda su modelo procedural y se anota el motivo. Los modelos de usuario conservan el contrato anterior.
+
+Consulta `stats.asset_budget` para los totales reservados y `stats.asset_library` para copias, sectores, distancias, SHA-256 de ambos niveles, autor, licencia y presencia de mapas PBR. El total `stats.triangles` incluye ambas geometrías aunque no se dibujen juntas.
 
 ## Procedencia y calidad
 
-[Poly Haven publica estos recursos con CC0](https://polyhaven.com/license), que permite modificación, distribución y uso comercial. Créditos voluntarios y fuentes de los derivados incluidos, separados de la licencia del código.
+[Poly Haven publica sus recursos con CC0](https://polyhaven.com/license), que permite modificación, distribución y uso comercial. Créditos voluntarios de los derivados incluidos, separados de la licencia del código. Los enlaces y las dimensiones en metros están también en el [manifiesto v2](../../mapgen/assets/manifest.json).
 
-| GLB | Fuente y autor | Adaptación desde glTF 1K | Triángulos | Tamaño en bytes |
-|---|---|---|---:|---:|
-| bench | [Modular Street Seating](https://polyhaven.com/a/modular_street_seating), Stuart Attenborrow | Módulo recto de 1,70 m, dos patas simples, respaldo ajustado, atlas de madera y metal | 1.344 | 332.960 |
-| lamp_heritage | [Street Lamp 01](https://polyhaven.com/a/street_lamp_01), Josh Dean | De 30.610 triángulos a un poste ornamental opaco de día | 1.800 | 238.476 |
-| shrub | [Shrub 01](https://polyhaven.com/a/shrub_01), Rico Cilliers | Una planta de la colección de 156.012 triángulos, escalada al plantar | 1.749 | 289.756 |
-| waste_bin | [Metal Trash Can](https://polyhaven.com/a/metal_trash_can), GurJas Studios | Variante sin óxido ni tapa, con asas | 850 | 324.044 |
+| Modelo | Fuente y autor | Triángulos cercanos / lejanos |
+|---|---|---:|
+| Banco con respaldo y simple | [Modular Street Seating](https://polyhaven.com/a/modular_street_seating), Stuart Attenborrow | 1.344 / 156 y 956 / 84 |
+| Farola ornamental | [Street Lamp 01](https://polyhaven.com/a/street_lamp_01), Josh Dean | 1.800 / 138 |
+| Arbustos | [Shrub 01](https://polyhaven.com/a/shrub_01), [02](https://polyhaven.com/a/shrub_02) y [03](https://polyhaven.com/a/shrub_03), Rico Cilliers | 1.749 / 4, 1.300 / 4 y 1.100 / 4 |
+| Papelera | [Metal Trash Can](https://polyhaven.com/a/metal_trash_can), GurJas Studios | 850 / 156 |
+| Hidrante y variante envejecida | [Fire Hydrant](https://polyhaven.com/a/fire_hydrant), Gonçalo Felício | 1.250 / 152 cada uno |
+| Jardineras | [Planter Box 01](https://polyhaven.com/a/planter_box_01) y [02](https://polyhaven.com/a/planter_box_02), James Ray Cock | 660 / 108 y 689 / 108 |
 
-Se verificaron las descargas con las sumas de Poly Haven. Los derivados se prepararon en Blender 4.3.2, aplicando transformaciones, simplificación y centrado. El perfil v1 admite una malla estática sin animación ni esqueleto, un material y tres JPEG internos de 512² con albedo, normal OpenGL y ORM. El validador comprueba geometría, normales, UV sin triángulos degenerados, pivote, dimensiones, escala, licencia declarada e integridad. La licencia de nuevas fuentes se debe revisar antes de incluirlas. Godot 4.5.1 cargó los cuatro GLB independientes con normal, rugosidad y oclusión. En la base `c0a1646`, `load_glb` solo transporta la textura base al mapa. Los campos `normal_loaded` y `orm_loaded` informan si el importador las leyó. Las capturas muestran ese límite.
+Se comprobaron los archivos glTF 1K con las sumas del proveedor. En Blender 4.3.2 se aislaron ejemplares y módulos, se simplificaron las mallas y se centró la base con Y arriba en glTF. El banco usa un atlas de madera y metal. Los canales de oclusión sin datos de los bancos y la papelera se dejaron en blanco neutro. Cada archivo tiene una malla estática sin animaciones, un material y UV. Cada par conserva límites y pivote. El nivel cercano incluye albedo, normal OpenGL y ORM. El lejano usa solo albedo. La validación revisa escala, textura, triángulos degenerados, metadatos y contenido. Revisa manualmente las licencias al incorporar nuevas fuentes.
 
-El máximo por modelo es 512 KiB y 2.000 triángulos. Se reservan hasta 120.000 triángulos de catálogo sumando todas las copias por generación en orden de procesamiento. Después se aplica el presupuesto general de copias de MapGen. El LOD declarado delega la simplificación al importador de Godot cuando está habilitada. No hay un segundo GLB de distancia ni se presupone que una carga en tiempo de ejecución produzca esos niveles.
+Los modelos distantes usan volúmenes simples con la silueta del objeto. Para cada arbusto se proyectó su propio follaje sobre dos planos cruzados con transparencia. La lámina compara las parejas con altura normalizada. El cambio de sector es instantáneo y puede apreciarse en movimiento.
 
-## Comparativa reproducible
+![Cada modelo cercano con su versión lejana debajo](lod/lineup.jpg)
 
-Escenas de 200 × 200 m con datos de [© OpenStreetMap contributors, ODbL](https://www.openstreetmap.org/copyright). Terreno plano, texturas de entorno generadas a 128 px, sin fotos, geometría horneada y vista fija por país. Antes se usó `c0a1646`. Después se usaron los modelos incluidos. Los recuentos son `stats.triangles` de MapGen y llamadas de dibujo del fotograma de Godot, con sombras.
+## Medidas en Godot 4.5.1 Forward+
 
-| Zona | Copias CC0 | Triángulos antes → después | GLB MB antes → después | Llamadas antes → después |
-|---|---:|---:|---:|---:|
-| Santiago, Chile | 64 | 128.066 → 218.776 | 11,96 → 15,83 | 790 → 773 |
-| Madrid, España | 39 | 122.091 → 171.717 | 11,57 → 14,07 | 421 → 412 |
+Comparación del primer catálogo del PR (`dcbd35e`) con esta revisión. Ambas escenas se generaron con el importador de [#46](https://github.com/jlfernandezo/map-generator/pull/46) en `a2ab369` y la parte de `mapgen/gltf.py` de [#48](https://github.com/jlfernandezo/map-generator/pull/48) en `5720747`, solo en un árbol de prueba. Se usó el mismo complemento para las dos. Los mapas completos conservaron normal, AO y rugosidad en los 135 sectores cercanos (13 + 44 + 50 + 28). En esta rama aislada los GLB fuente tienen PBR, pero el importador de la base solo transfiere el albedo al mapa. En Reading se observaron 0 de 44 sectores con los mapas adicionales sin esa integración.
 
-Godot 4.5.1 Forward+, Vulkan llvmpipe en CPU a 800 × 450. Estos fotogramas no miden FPS en GPU ni garantizan una mejora de rendimiento. Los triángulos subieron un 71 % y un 41 % respectivamente. Usa calidad media si el presupuesto es ajustado y comprueba el tramo en el hardware de destino. Madrid no produjo avisos de calidad. Santiago mantuvo dos avisos de vereda tapada. Ninguna de las dos zonas contenía andenes generados. El apoyo ferroviario se probó con geometría sintética.
+| Lugar y cámara | Capturas | Primitivas visibles antes → ahora | Llamadas antes → ahora | Triángulos del catálogo por distancia, cerca / lejos |
+|---|---|---:|---:|---:|
+| Estación Central, Santiago, peatón | [antes](lod/central-old-near.jpg) · [ahora](lod/central-final-near.jpg) | 96700 → 85930 | 408 → 406 | 10520 / 1194 |
+| Estación Central, Santiago, aérea | [antes](lod/central-old-far.jpg) · [ahora](lod/central-final-far.jpg) | 92816 → 74324 | 386 → 379 | 0 / 414 |
+| Reading, peatón | [antes](lod/reading-old-near.jpg) · [ahora](lod/reading-final-near.jpg) | 154362 → 119964 | 407 → 402 | 4032 / 7908 |
+| Reading, aérea | [antes](lod/reading-old-far.jpg) · [ahora](lod/reading-final-far.jpg) | 202477 → 137063 | 592 → 586 | 0 / 8376 |
+| Plaza de Armas, Santiago, peatón | [antes](lod/CL-old-near.jpg) · [ahora](lod/CL-final-near.jpg) | 201747 → 120717 | 694 → 699 | 9764 / 7528 |
+| Plaza de Armas, Santiago, aérea | [antes](lod/CL-old-far.jpg) · [ahora](lod/CL-final-far.jpg) | 205005 → 110797 | 697 → 690 | 0 / 8620 |
+| Madrid, peatón | [antes](lod/ES-old-near.jpg) · [ahora](lod/ES-final-near.jpg) | 136743 → 100567 | 314 → 311 | 8938 / 4830 |
+| Madrid, aérea | [antes](lod/ES-old-far.jpg) · [ahora](lod/ES-final-far.jpg) | 124749 → 74541 | 388 → 383 | 0 / 3840 |
 
-| Antes | Después |
-|---|---|
-| ![Santiago, banco y basurero procedurales](CL-before.jpg) | ![Santiago, banco y basurero CC0](CL-after.jpg) |
-| ![Madrid, banco procedural](ES-before.jpg) | ![Madrid, banco CC0](ES-after.jpg) |
+El [CSV](lod/benchmarks.csv) incluye hashes de entrada, tamaños, mallas y memoria. Las primitivas visibles corresponden al viewport completo y las llamadas a todos los pases del fotograma. La última columna aplica los rangos al centro de cada sector antes del recorte angular. Ningún sector cercano quedó activo en las vistas aéreas. En Plaza de Armas el total almacenado creció de 218.776 a 243.936 triángulos con 64 → 79 objetos y ambos niveles. La vista aérea dibuja un 46 % menos de primitivas y la de peatón añade cinco llamadas. Las texturas del renderizador pasaron de 207,2 a 216,3 MiB y los búferes de 15,7 a 17,8 MiB. En Estación Central fueron 193,1 → 196,1 y 15,4 → 15,8 MiB. En Reading fueron 177,3 → 177,3 y 17,1 → 18,8 MiB. Vulkan llvmpipe por CPU, 800 × 450, cuatro fotogramas de estabilización. Queda por medir el tiempo de fotograma en una GPU física.
 
-Desde la raíz del repositorio con MapGen instalado en modo editable, guarda los extractos XML locales [CL.osm](https://api.openstreetmap.org/api/0.6/map?bbox=-70.6519,-33.4386,-70.6492,-33.4364) y [ES.osm](https://api.openstreetmap.org/api/0.6/map?bbox=-3.6900,40.4140,-3.6870,40.4160) en `output/review`. La API sirve datos vivos que pueden cambiar. El ejemplo sustituye las consultas OSM por esos extractos y ejecuta la CLI dos veces por zona con la regla apagada y encendida.
+En Estación Central se conservaron cinco andenes de superficie y la cámara muestra el acceso. El recorte filtró las vías cubiertas y no se identificaron bancos sobre andén. Reading conserva doce andenes y 2.189 m de vía, con cinco bancos ajustados al andén a 1,41 m. Persisten los avisos previos de calidad de dos veredas tapadas en Plaza de Armas y de un edificio sobre vía y una calle tapada en Reading.
 
-```sh
+La comparación original con geometría procedural queda en [Chile antes](CL-before.jpg) y [después](CL-after.jpg), [España antes](ES-before.jpg) y [después](ES-after.jpg).
+
+## Repetición
+
+Datos © [colaboradores de OpenStreetMap](https://www.openstreetmap.org/copyright), ODbL. Guarda los XML de [central.osm](https://api.openstreetmap.org/api/0.6/map?bbox=-70.681,-33.454,-70.676,-33.449), [reading.osm](https://api.openstreetmap.org/api/0.6/map?bbox=-0.975,51.457,-0.969,51.461), [CL.osm](https://api.openstreetmap.org/api/0.6/map?bbox=-70.6519,-33.4386,-70.6492,-33.4364) y [ES.osm](https://api.openstreetmap.org/api/0.6/map?bbox=-3.6900,40.4140,-3.6870,40.4160) con esos nombres en `output/review`. Los datos vivos pueden cambiar. El ejemplo sustituye las consultas de red por esos extractos en la CLI `generate`, con semilla 1, radio 100 m, terreno plano y sin fotos. Usa una carpeta de proyecto Godot vacía con el complemento copiado a `addons/mapgen`.
+
+```bash
 python -m mapgen.asset_library
-python -m pytest -q tests/test_asset_library.py
-python examples/asset_review.py output/review
-mkdir -p output/review/godot
-printf 'config_version=5\n' > output/review/godot/project.godot
-godot --path output/review/godot --headless -s "$PWD/examples/asset_check.gd" -- "$PWD"/mapgen/assets/*.glb
-godot --path output/review/godot --rendering-method forward_plus --resolution 800x450 --audio-driver Dummy -s "$PWD/examples/asset_review.gd" -- "$PWD"/output/review/*.glb
+python examples/asset_review.py output/review --sites central reading CL ES --sectors standalone
+godot --headless --path "$PROJECT" -s "$PWD/examples/asset_check.gd" -- "$PWD"/mapgen/assets/*.glb
+for file in "$PWD"/output/review/*-standalone.glb; do
+  godot --path "$PROJECT" --rendering-method forward_plus --resolution 800x450 \
+    -s "$PWD/examples/asset_sectors.gd" -- "$file" || exit 1
+done
 ```
+
+Para repetir la integración, usa árboles desechables separados en `dcbd35e` y en la revisión actual. En cada uno ejecuta `git merge --no-commit --no-ff a2ab369` y `git diff c0a1646 5720747 -- mapgen/gltf.py | git apply --3way` con esos commits disponibles. Ejecuta el ejemplo de esta revisión por ruta absoluta con `PYTHONPATH=.:examples` desde cada árbol, usando `--sectors old` y `--sectors final` respectivamente. Cambia el patrón del bucle y define `REQUIRE_PROP_PBR=1` solo para validar los sectores de la integración final.

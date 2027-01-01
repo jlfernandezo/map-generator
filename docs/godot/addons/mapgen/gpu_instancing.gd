@@ -72,6 +72,8 @@ func _import_post(state: GLTFState, root: Node) -> Error:
 		for found in by_name.get(entry[0], []):
 			apply_view_range(found, entry[1])
 	_ranges.clear()
+	# Todos los sectores de un mismo modelo y nivel comparten la malla estática.
+	var prop_meshes := {}
 	for entry in pending:
 		var matches: Array = by_name.get(entry[0], [])
 		if matches.is_empty():
@@ -87,6 +89,10 @@ func _import_post(state: GLTFState, root: Node) -> Error:
 			mesh = node.mesh
 		if mesh == null:
 			continue
+		var prop: Dictionary = entry[2]
+		if prop.has("mapgen_prop"):
+			var key := str(prop["mapgen_prop"]) + ("_far" if prop.has("mapgen_range_begin") else "_near")
+			mesh = prop_meshes.get_or_add(key, mesh)
 		var places := _floats(state, int(attributes["TRANSLATION"]), 3)
 		var turns := _floats(state, int(attributes.get("ROTATION", -1)), 4)
 		var sizes := _floats(state, int(attributes.get("SCALE", -1)), 3)

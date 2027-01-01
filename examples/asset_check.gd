@@ -17,7 +17,11 @@ func _initialize():
         var mesh = parts[0].mesh
         var mat = mesh.surface_get_material(0)
         print(path, " ", mesh.get_aabb(), " material ", mat)
-        if not (mat.albedo_texture and mat.normal_enabled and mat.normal_texture and mat.roughness_texture and mat.ao_enabled and mat.ao_texture):
+        var far = path.ends_with("_far.glb")
+        if not mat.albedo_texture or mat.albedo_texture.get_width() != (64 if far else 512):
+            quit(1)
+            return
+        if not far and not (mat.normal_enabled and mat.normal_texture and mat.roughness_texture and mat.ao_enabled and mat.ao_texture):
             quit(1)
             return
         model.free()

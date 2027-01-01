@@ -2930,6 +2930,8 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                 else material("Props", roughness=0.55, metallic=0.3),
             }
             prims = [(mesh, mat_index[name]()) for name, mesh in builtin().items() if not mesh.empty]
+        if selected:
+            prop_library.bind(key, prims[0][1], materials, scale)
         top = max(float(mesh.arrays()[0][:, 2].max()) for mesh, _ in prims)
         if shared_vehicle:
             fleet_models[key] = prims, top
@@ -3477,7 +3479,14 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
 
     if opts.furniture and streets:
         say(0.9, "Colocando mobiliario")
-        for kind, rows in streets.props.items():
+        groups = streets.props.copy()
+        if prop_library and not (opts.models_dir and (Path(opts.models_dir) / "bench.glb").is_file()):
+            simple = {(f.geom.x, f.geom.y) for f in features if f.kind == "bench" and f.tags.get("backrest") == "no"}
+            if simple:
+                benches = groups.get("benches", [])
+                groups["bench_simple"] = [r for r in benches if tuple(r[:2]) in simple]
+                groups["benches"] = [r for r in benches if tuple(r[:2]) not in simple]
+        for kind, rows in groups.items():
             if kind == "street_trees" or not rows:
                 continue
             xy = np.array([[row[0], row[1]] for row in rows])
@@ -3537,11 +3546,20 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                     nodes.append(node)
                     lamp_nodes[style] = (node, ids)
             else:
-                prims, _ = model_prims(MODEL_FILES[kind], BUILTIN_PROPS[kind], copies=len(rows))
-                z = seat_z(xy, yaws, prims, on_platform=kind == "benches")
+                if kind in ("hydrant", "hydrant_aged", "planter", "planter_long"):
+                    name = kind.capitalize()
+                    prims, _ = model_prims(kind, lambda: props.utility_prop(kind), copies=len(rows))
+                elif kind == "bench_simple":
+                    name = "BenchesSimple"
+                    prims, _ = model_prims(kind, props.bench, copies=len(rows))
+                else:
+                    name = NODE_NAMES[kind]
+                    prims, _ = model_prims(MODEL_FILES[kind], BUILTIN_PROPS[kind], copies=len(rows))
+                z = seat_z(xy, yaws, prims, on_platform=kind in ("benches", "bench_simple"))
                 inst = np.column_stack([xy, z, [row[2] for row in rows], np.ones(len(rows)), np.ones(len(rows))])
-                nodes.append(Node(NODE_NAMES[kind], prims, inst))
-            furniture[kind] = [_godot(px, py, pz) + [round(float(row[2]), 3)] for (px, py), pz, row in zip(xy, z, rows)]
+                nodes.append(Node(name, prims, inst))
+            dest = "benches" if kind == "bench_simple" else kind
+            furniture.setdefault(dest, []).extend(_godot(px, py, pz) + [round(float(row[2]), 3)] for (px, py), pz, row in zip(xy, z, rows))
             stats["furniture"] += len(rows)
             if kind == "lamps":
                 # La luz sale de cada pantalla (al final del brazo, hacia la calzada, o en la punta del poste).
@@ -4225,6 +4243,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
         sources.append(ml_footprints.ATTRIBUTION)
     if prop_library and prop_library.used:
         stats["asset_library"] = prop_library.used
+        stats["asset_budget"] = prop_library.budget()
         sources.append("Poly Haven (CC0) — https://polyhaven.com/license")
     stats["buildings_from_ml"] = added_buildings
     if used_logos:
@@ -4259,6 +4278,10 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             nodes.append(solid)
             stats["prop_colliders"] = int(solid.primitives[0][0].arrays()[0].shape[0] // 8)
 
+    # Los niveles comparten las mismas colisiones y sombras de contacto.
+    if prop_library and prop_library.used:
+        nodes = list(prop_library.levels(nodes, opts.instancing))
+
     # Después de sombras y colisiones: el nivel lejano no es otro vehículo físico.
     if distant:
         paired = []
@@ -4278,6 +4301,9 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
         # Cada malla recibe solo unas pocas luces en la mayoría de los motores: las superficies grandes se parten.
         pieces: list[Node] = []
         for node in group:
+            if (node.extras or {}).get("mapgen_prop"):
+                pieces.append(node)  # no cortar solo parte de una pareja LOD
+                continue
             if node.primitives and node.instances is not None and not opts.instancing and not node.children:
                 node = Node(node.name, [(bake_instances(mesh, node.instances), mat) for mesh, mat in node.primitives], extras=node.extras)
             splittable = node.primitives and node.instances is None and not node.children and node.placement is None

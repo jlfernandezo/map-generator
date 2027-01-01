@@ -10,10 +10,12 @@ from .test_mapgen import FakeFetcher, LAT, LON, read_glb
 
 
 def test_catalog_complete_and_valid():
-    manifest = json.loads((assets.ROOT / "manifest.json").read_text())
-    assert set(manifest["models"]) == set(assets.TYPES.values()) == {p.stem for p in assets.ROOT.glob("*.glb")}
+    manifest = json.loads((assets.ROOT / "manifest.json").read_text(encoding="utf8"))
+    assert set(manifest["models"]) == set(assets.TYPES.values()) == {p.stem for p in assets.ROOT.glob("*.glb") if not p.stem.endswith("_far")}
     for key in manifest["models"]:
         parts, row = assets.validate(assets.ROOT, key)
+        far, _ = assets.validate(assets.ROOT, key, far=True)
+        assert far[0][0].triangle_count <= 160
         assert parts[0][0].triangle_count == row["triangles"]
 
 
@@ -21,7 +23,7 @@ def test_catalog_complete_and_valid():
 def test_rejected_assets_fall_back(tmp_path, fault):
     path = tmp_path / "bench.glb"
     shutil.copy(assets.ROOT / path.name, path)
-    data = json.loads((assets.ROOT / "manifest.json").read_text())
+    data = json.loads((assets.ROOT / "manifest.json").read_text(encoding="utf8"))
     if fault == "missing":
         path.unlink()
     elif fault == "checksum":
@@ -71,7 +73,7 @@ def test_generate_cli(tmp_path, monkeypatch, mode):
         rules.write_text('{"asset_library": false}')
         args += ["--rules", str(rules)]
     assert cli.main(args) == 0
-    meta = json.loads(out.with_suffix(".json").read_text())
+    meta = json.loads(out.with_suffix(".json").read_text(encoding="utf8"))
     assert meta["furniture"]["benches"]
     assert ("bench" in meta["stats"].get("asset_library", {})) == (mode == "high")
     names = [m["name"] for m in read_glb(out)["materials"]]
@@ -93,7 +95,7 @@ def test_generated_station_bench(tmp_path, monkeypatch):
     assert cli.main(["generate", str(LAT), str(LON), "-r", "35", "-o", str(out), "--flat", "--offline",
                      "--no-trees", "--no-buildings", "--no-download-textures", "--texture-size", "128",
                      "--visual", "ultra"]) == 0
-    meta = json.loads(out.with_suffix(".json").read_text())
+    meta = json.loads(out.with_suffix(".json").read_text(encoding="utf8"))
     assert meta["stats"]["asset_library"]["bench"]["copies"] == 1
     assert meta["stats"]["platform_furniture"] >= 1
     assert meta["furniture"]["benches"][0][1] >= .9
@@ -104,7 +106,7 @@ def test_new_checksum_does_not_bypass_content_checks(tmp_path, change):
     import hashlib
     import struct
 
-    data = json.loads((assets.ROOT / "manifest.json").read_text())
+    data = json.loads((assets.ROOT / "manifest.json").read_text(encoding="utf8"))
     raw = (assets.ROOT / "bench.glb").read_bytes()
     size = struct.unpack_from("<I", raw, 12)[0]
     doc = json.loads(raw[20:20 + size])
@@ -124,3 +126,71 @@ def test_new_checksum_does_not_bypass_content_checks(tmp_path, change):
     library = assets.Library([], tmp_path)
     assert library.select("bench", 1) is None
     assert library.notes and "SHA-256" not in library.notes[0]
+
+
+def test_distance_budget_and_shared_texture():
+    lib = assets.Library([])
+    assert lib.select("lamp_park", 1)
+    assert lib.select("lamp_heritage", 1)
+    assert lib.budget()["texture_bytes_estimate"] == assets.TEXTURE_BYTES
+    lib.far_remaining = 89
+    assert lib.select("waste_bin", 1) is None
+    lib.far_remaining = assets.FAR_BUDGET
+    lib.texture_remaining = 0
+    assert lib.select("planter", 1) is None
+    assert lib.remaining == assets.BUDGET - 3600
+
+
+def test_missing_far_rejects_entire_pair(tmp_path):
+    for name in ("manifest.json", "bench.glb"):
+        shutil.copy(assets.ROOT / name, tmp_path)
+    lib = assets.Library([], tmp_path)
+    assert lib.select("bench", 1) is None
+    assert not lib.used and not lib.far and "bench_far" in lib.notes[0]
+
+
+@pytest.mark.parametrize("instancing", [True, False])
+def test_sector_pairs_have_matching_placements_and_no_distance_gap(tmp_path, instancing):
+    from mapgen.gltf import Node, write_glb
+
+    lib = assets.Library([])
+    rows = np.array([[x, 0., 0., .3, 1., 1.] for x in (0, 5, 8, 65, 67, 105)])
+    (mesh, mat), = lib.select("bench", len(rows))
+    materials = [mat]
+    lib.bind("bench", 0, materials, 1.)
+    nodes = list(lib.levels([Node("Benches", [(mesh, 0)], rows)], instancing))
+    assert len(nodes) == 8
+    np.testing.assert_array_equal(np.vstack([n.instances for n in nodes[::2]]), rows)
+    for near, far in zip(nodes[::2], nodes[1::2]):
+        assert np.array_equal(near.instances, far.instances)
+        assert np.ptp(near.instances[:, 0]) <= 18
+        assert near.extras["mapgen_range"] == far.extras["mapgen_range_begin"] == 28
+        assert not far.extras["mapgen_shadow"] and far.extras["mapgen_range"] > 28
+        assert far.primitives[0][0].triangle_count < mesh.triangle_count / 8
+    out = tmp_path / "pairs.glb"
+    write_glb(str(out), nodes, materials, instancing=instancing)
+    doc = read_glb(out)
+    assert len(doc["nodes"]) == len(nodes)
+    assert len(doc["images"]) == (4 if mat.normal_image else 2)
+    if instancing:
+        assert len({m["primitives"][0]["indices"] for m in doc["meshes"]}) == 2
+
+
+def test_osm_pillar_planter_and_backless_bench(tmp_path, monkeypatch):
+    features = [{"emergency": "fire_hydrant", "fire_hydrant:type": "pillar"},
+                {"emergency": "fire_hydrant", "fire_hydrant:type": "underground"},
+                {"man_made": "planter", "length": "1.3"},
+                {"amenity": "bench", "backrest": "no"}, {"amenity": "bench"}]
+    data = {"elements": [dict(type="node", id=i+1, lat=LAT, lon=LON + (i-2)*.00005, tags=tags)
+                         for i, tags in enumerate(features)]}
+    monkeypatch.setattr(scene, "fetch_osm", lambda *args, **kwargs: data)
+    out = tmp_path / "items.glb"
+    assert cli.main(["generate", str(LAT), str(LON), "-r", "35", "-o", str(out), "--flat", "--offline",
+                     "--no-trees", "--no-buildings", "--no-download-textures", "--texture-size", "128",
+                     "--instancing", "--visual", "high"]) == 0
+    meta = json.loads(out.with_suffix(".json").read_text(encoding="utf8"))
+    used = meta["stats"]["asset_library"]
+    assert all(used[k]["copies"] == 1 for k in ("bench_simple", "bench", "hydrant", "planter_long"))
+    assert len(meta["furniture"]["benches"]) == 2
+    assert meta["stats"]["asset_budget"]["far_triangles"] == sum(v["far_triangles"] * v["copies"] for v in used.values())
+    assert len([n for n in read_glb(out)["nodes"] if "mapgen_prop" in n.get("extras", {})]) == 2 * len(used)

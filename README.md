@@ -1352,6 +1352,7 @@ grate, aligned with the street. It shrinks so it does not touch the roadway or a
 ![Street trees in Paris with their soil or grate tree pit](docs/alcorques.jpg)
 
 High and ultra can use the [bundled CC0 props](docs/asset-library/README.md) from Poly Haven.
+Use the Godot add-on for sector visibility ranges, including baked exports. Other readers may show both detail levels at once.
 Set `"asset_library": false` in the rules to keep procedural models. Your models take priority.
 Put `.glb` files in a folder and pass it with `--models`:
 
