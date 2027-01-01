@@ -324,3 +324,15 @@ def test_clip_preserves_secondary_coordinates_and_tangent_sign(edge):
     assert len(points) >= 3 and points[:, 0].max() <= edge
     np.testing.assert_allclose(clipped.attributes()["TEXCOORD_1"], points[:, :2] / 4)
     np.testing.assert_allclose(clipped.attributes()["TANGENT"], [[1., 0., 0., -1.]] * len(points))
+
+
+def test_reanchor_large_water_section_matches_two_channel_mapping():
+    pos = np.zeros((84322, 3), dtype=np.float32)
+    pos[:, 0] = np.arange(len(pos)) % 50
+    uv = np.column_stack((pos[:, :2] / 4, pos[:, :2] / 64))
+    original = uv.copy()
+    moved = corridor._reanchor_uv(pos, uv, (6, -3))
+    np.testing.assert_array_equal(moved[:, :2], original[:, :2] + [.5, -.75])
+    np.testing.assert_array_equal(moved[:, 2:], original[:, 2:])
+    np.testing.assert_array_equal(uv, original)
+    np.testing.assert_array_equal(corridor._reanchor_uv(pos, uv[:, :2], (6, -3)), moved[:, :2])
