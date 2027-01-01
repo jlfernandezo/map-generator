@@ -28,11 +28,12 @@ from . import layers, props
 from .fetch import FetchError, Fetcher
 from .geo import Projection
 from .gltf import MeshBuilder
-from .osm import OVERPASS_URLS, Feature, _complete
+from .osm import OVERPASS_URLS, Feature, _complete, _relation_polygons
 from .streetlife import lot_spots, parking_aisles
 
 DETAILS_QUERY = """[out:json][timeout:40][bbox:{s},{w},{n},{e}];
 (
+  relation["leisure"="track"]["sport"~"athletics|running"]["type"="multipolygon"];
   node["traffic_calming"];
   node["railway"~"^(level_crossing|crossing|subway_entrance)$"];
   node["emergency"="fire_hydrant"];
@@ -40,7 +41,7 @@ DETAILS_QUERY = """[out:json][timeout:40][bbox:{s},{w},{n},{e}];
   way["amenity"="fountain"];
   node["historic"~"^(memorial|monument)$"];
   node["tourism"="artwork"];
-  node["man_made"~"^(mast|tower|water_tower|chimney|flagpole|communications_tower)$"];
+  node["man_made"~"^(video_wall|mast|tower|water_tower|chimney|flagpole|communications_tower)$"];
   way["man_made"~"^(water_tower|chimney|tower)$"];
   way["generator:source"="solar"];
   way["power"="generator"]["generator:method"="photovoltaic"];
@@ -84,6 +85,10 @@ def fetch_details(fetcher: Fetcher, south: float, west: float, north: float, eas
     out = []
     for el in data.get("elements", []):
         tags = el.get("tags") or {}
+        if el.get("type") == "relation" and tags.get("leisure") == "track":
+            for track in _relation_polygons(el, proj):
+                out.append(Feature("running_track", track, tags, int(el["id"])))
+            continue
         kind = detail_kind(tags)
         if kind is None:
             continue
@@ -112,6 +117,8 @@ def detail_kind(tags: dict) -> str | None:
         return "fountain"
     if tags.get("historic") in ("memorial", "monument") or tags.get("tourism") == "artwork":
         return "monument"
+    if tags.get("man_made") == "video_wall":
+        return "video_wall"
     if tags.get("man_made") in ("mast", "tower", "water_tower", "chimney", "flagpole", "communications_tower"):
         return "tower"
     if tags.get("generator:source") == "solar" or tags.get("generator:method") == "photovoltaic":

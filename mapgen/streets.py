@@ -727,7 +727,9 @@ def build_streets(
     result.count = len(ways)
     curb = float(rules["sidewalk"]["curb_height"])
     # ---- puentes: salen de la lista de vías a nivel, junto con el tramo de calle que les sirve de rampa
-    rails = [f.geom for f in features if f.kind == "rail" and not bridges.is_bridge(f.tags)]
+    # Los túneles ya salvan el cruce por debajo. No elevar además la calle sobre ellos.
+    rails = [f.geom for f in features if f.kind == "rail" and not bridges.is_bridge(f.tags)
+             and f.tags.get("tunnel") in (None, "no") and f.tags.get("location") != "underground"]
     spans = bridges.plan(roads, paths, hf, area, rails, water, ROAD_OFFSET)
     on_span = {id(w) for span in spans for w in span.ways}
     roads = [w for w in roads if id(w) not in on_span and w.line is not None]
