@@ -1,0 +1,15 @@
+{
+  "tags": {
+    "way/1103805959": {
+      "shop": "convenience",
+      "name": "Tesco",
+      "mapgen:entry_side": "right",
+      "building:levels": "1"
+    },
+    "way/1103805960": {
+      "mapgen:screen_low": "1.15",
+      "mapgen:screen_high": "1.47",
+      "mapgen:nozzle": "1.53"
+    }
+  }
+}

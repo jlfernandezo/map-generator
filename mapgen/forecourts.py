@@ -28,6 +28,7 @@ class Canopy:
     fixtures: list
     source: str
     height_source: str
+    parcel: Polygon | None = None
 
 
 def _sites(el, proj):
@@ -117,7 +118,7 @@ def associate(records, data, proj, area):
                 if i not in used and _brand(sign) == _brand(tags) and not poly.intersects(point):
                     fixtures.append((point, sign))
                     used.add(i)
-        rec["fuel"] = Canopy(tags, fixtures, source, height_source)
+        rec["fuel"] = Canopy(tags, fixtures, source, height_source, site if source == "area" else None)
         rec["architecture"] = architecture.Route("fuel", "fuel " + source, "high")
 
 
@@ -133,7 +134,7 @@ def _axis(tags, fallback):
     return np.array([np.cos(a), -np.sin(a)])
 
 
-def decorate(canopy, poly, base, eave, sample, detailed=True):
+def shell(canopy, poly, base, eave, detailed=True):
     p = iconic.Pieces()
     p.count("fuel_" + canopy.source)
     p.count("fuel_height_" + canopy.height_source)
@@ -171,38 +172,4 @@ def decorate(canopy, poly, base, eave, sample, detailed=True):
                 if hi > lo:
                     iconic.quad(p.solid, [[*a, lo], [*b, lo], [*b, hi], [*a, hi]], colour)
 
-    along = layers._rectangle_axes(poly)[1]
-    for point, t in canopy.fixtures:
-        xy = np.array(point.coords[0])
-        z = float(sample(*xy))
-        axis = _axis(t, along)
-        if axis is along:
-            p.count("fuel_orientations_estimated")
-        if t.get("advertising") == "totem":
-            h = layers.parse_length(t.get("height"))
-            if not h or not 2 <= h <= 20:
-                h = 5.5
-                p.count("fuel_sign_height_estimated")
-            layers.add_oriented_box(p.solid, xy, axis, .66, .18, z - .12, z + .8*h, iconic.DARK)
-            layers.add_oriented_box(p.solid, xy, axis, .67, .19, z + .8*h, z + h, upper)
-            p.count("fuel_signs")
-            continue
-        if base - z < 2.4:
-            continue
-        if t["man_made"] in ("column", "pillar"):
-            colour = layers.parse_colour(t.get("colour") or tags.get("mapgen:pillar_colour"))
-            layers.add_oriented_box(p.solid, xy, axis, .23, .23, z - .15, base,
-                                    iconic.CONCRETE if colour is None else colour)
-            if t.get("source") == "photo_estimate":
-                p.count("fuel_pillars_photo_estimated")
-            p.count("fuel_pillars")
-        else:
-            layers.add_oriented_box(p.solid, xy, axis, .55, .31, z - .06, z + 1.95, iconic.STEEL)
-            if detailed:
-                layers.add_oriented_box(p.trim, xy, axis, .45, .32, z + 1.13, z + 1.6, iconic.DARK)
-                layers.add_oriented_box(p.trim, xy, axis, .58, .34, z + 1.95, z + 2.08, upper)
-            p.count("fuel_pumps")
-    for key in ("fuel_pumps", "fuel_pillars"):
-        if not p.counts.get(key):
-            p.count(key + "_missing")
     return p

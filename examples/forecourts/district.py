@@ -32,7 +32,7 @@ def export(name, out, cache):
         cmd += ["--rules", str(rules)]
     subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL)
     meta = json.loads((out / (name + ".json")).read_text())
-    assert meta["terrain"]["max_y"] != meta["terrain"]["min_y"]
+    assert not any("salió plano" in note for note in meta.get("notes", []))
     print(name, meta["terrain"], {k:v for k,v in meta["stats"]["building_details"].items()
                                  if k.startswith("fuel_")}, flush=True)
 

@@ -21,7 +21,7 @@ from shapely.ops import nearest_points, unary_union
 from . import extras as city_extras, footprints as ml_footprints
 from . import catalog as material_catalog
 from . import architecture, barriers, civic, climate, facade_types, facades, frontyards, ground, iconic, landmarks, layers, lod, photos, props, textures
-from . import forecourts, typology, volumes, wallcolour
+from . import forecourts, fuel_site, typology, volumes, wallcolour
 from . import luminaires
 from . import boats, brands, colliders, curbside, pedestrians, places, portals as tunnel_portals, roadgraph, stations, streetlife, traffic, trees, vehicle_boxes
 from . import vehicles, waterscape
@@ -325,6 +325,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
         rec["architecture"] = architecture.classify(rec["feat"].tags, rec["poly"])
     if opts.buildings:
         forecourts.associate(records, osm, proj, area)
+        fuel_site.prepare(records, features, osm, proj, area, rules)
     marks: list = []
     if opts.buildings and opts.landmarks and records:
         say(0.05, "Identificando edificios emblemáticos")
@@ -1321,6 +1322,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
         def trim(chunk_index: int, mat: int) -> MeshBuilder:
             return trims.setdefault((chunk_index, mat), MeshBuilder())
 
+        fuel_labels = fuel_site.Lettering(records)
         roads_for_icons: list = []
         icon_rows: list = []
         brand_rows: list = []  # letreros con logo: dónde quedaron y hacia dónde miran
@@ -1735,8 +1737,13 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                     blind=blind, shop=number in with_shop and shop_low is not None and style != "residential", variant=variant,
                     level_height=level_height, bay_width=bay_width, wall_base=wall_base, neighbours=near,
                     windows=opts.facade_details and not lm and style == "residential", wear=wear)  # fmt: skip
-            if rec.get("fuel") and open_roof:
-                extra = forecourts.decorate(rec["fuel"], poly, base, eave, hf.sample, opts.facade_details)
+            if rec.get("fuel_site") and open_roof:
+                if "Concrete" not in named:
+                    pbr("Concrete", "concrete", lambda: dict(image=textures.concrete(), repeat=True, roughness=.9))
+                if "FuelSigns" not in named and fuel_labels.rows:
+                    material("FuelSigns", image=fuel_labels.image(), image_mime="image/png", alpha_cutoff=.45)
+                signs = trim(home, named["FuelSigns"]) if fuel_labels.rows else None
+                extra = fuel_site.render(rec, hf, base, eave, builder(home, named["Concrete"]), signs, fuel_labels, opts)
                 add_icon_pieces(extra, home, "fuel")
             if fallback and route.kind in ("school", "hospital"):
                 extra = iconic.civic(route.kind, poly, ref, eave, road_point(poly), clear_of_buildings(-1))
