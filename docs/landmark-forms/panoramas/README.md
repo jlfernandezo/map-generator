@@ -1,5 +1,6 @@
 # Puertas monumentales a partir de panorámicas georreferenciadas
 
+> La [revisión de superficies](../surfaces/README.md) corrige la rampa y la cubierta negra visibles en esta iteración histórica.
 En estos tres ensayos nuevos, el usuario indica un área. El extractor encuentra las puertas y sus partes, selecciona fotos por ubicación y orientación y mide líneas de cornisa en dos tomas. Ninguna puerta tiene puntos de control, recortes o correspondencias anotados a mano. Se usa el código compartido de [#37, d0f7e25](https://github.com/jlfernandezo/map-generator/blob/d0f7e2528b55f8268533465f8cccafd6481c327a/mapgen/public_views.py) mediante una importación opcional.
 
 En cada franja se muestran **dos fotografías reales rectificadas, los píxeles aceptados sobre negro y la textura compensada**. Las tablas muestran renders de Blender a partir de los GLB exportados por Map Generator con las mismas cámaras, datos OSM y terreno. La columna izquierda emplea reglas vacías y la derecha incorpora la medición. La vista de calle es frontal, a 1,68 m del terreno. No coincide exactamente con la posición de las panorámicas. La vista alta sirve para examinar el contexto.

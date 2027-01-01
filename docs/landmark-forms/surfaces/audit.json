@@ -1,0 +1,200 @@
+{
+  "mtp": {
+    "before": {
+      "scene": "mtp",
+      "triangles": 122038,
+      "materials": 73,
+      "primitives": 199,
+      "bytes": 12853456,
+      "Iconic": {
+        "triangles": 236,
+        "collapsed": 0,
+        "opposed_normals": 0,
+        "max_z_local_m": 17.504287719726562,
+        "top_union_m2": 84.57262561068,
+        "top_overlap_m2": 0.0,
+        "top_down_faces": 0
+      },
+      "Survey_8656870": {
+        "triangles": 56,
+        "collapsed": 0,
+        "opposed_normals": 0,
+        "max_z_local_m": 17.504287719726562
+      },
+      "road_z_local_m": [
+        0.054293494671583176,
+        5.542280197143555
+      ]
+    },
+    "after": {
+      "scene": "mtp",
+      "triangles": 124929,
+      "materials": 72,
+      "primitives": 197,
+      "bytes": 12929256,
+      "Iconic": {
+        "triangles": 236,
+        "collapsed": 0,
+        "opposed_normals": 0,
+        "max_z_local_m": 17.504287719726562,
+        "top_union_m2": 84.57262561068,
+        "top_overlap_m2": 0.0,
+        "top_down_faces": 0
+      },
+      "Survey_8656870": {
+        "triangles": 2724,
+        "collapsed": 0,
+        "opposed_normals": 0,
+        "max_z_local_m": 17.504287719726562
+      },
+      "road_z_local_m": [
+        0.05342312902212143,
+        0.06578321754932404
+      ]
+    }
+  },
+  "mart": {
+    "before": {
+      "scene": "mart",
+      "triangles": 148832,
+      "materials": 75,
+      "primitives": 237,
+      "bytes": 15052732,
+      "Iconic": {
+        "triangles": 516,
+        "collapsed": 0,
+        "opposed_normals": 0,
+        "max_z_local_m": 17.999217987060547,
+        "top_union_m2": 76.01444077419828,
+        "top_overlap_m2": 60.849837147909966,
+        "top_down_faces": 0
+      },
+      "Survey_3178897": {
+        "triangles": 142,
+        "collapsed": 0,
+        "opposed_normals": 0,
+        "max_z_local_m": 17.999217987060547
+      }
+    },
+    "after": {
+      "scene": "mart",
+      "triangles": 150312,
+      "materials": 75,
+      "primitives": 237,
+      "bytes": 15091608,
+      "Iconic": {
+        "triangles": 514,
+        "collapsed": 0,
+        "opposed_normals": 0,
+        "max_z_local_m": 17.999217987060547,
+        "top_union_m2": 76.01444077419828,
+        "top_overlap_m2": 0.0,
+        "top_down_faces": 0
+      },
+      "Survey_3178897": {
+        "triangles": 1624,
+        "collapsed": 0,
+        "opposed_normals": 0,
+        "max_z_local_m": 17.999217987060547
+      }
+    }
+  },
+  "ber": {
+    "before": {
+      "scene": "ber",
+      "triangles": 659378,
+      "materials": 86,
+      "primitives": 1231,
+      "bytes": 42412932,
+      "Iconic": {
+        "triangles": 6378,
+        "collapsed": 0,
+        "opposed_normals": 0,
+        "max_z_local_m": 20.692970275878906,
+        "top_union_m2": 108.53884335860732,
+        "top_overlap_m2": 0.0,
+        "top_down_faces": 0
+      },
+      "Survey_518071791": {
+        "triangles": 16,
+        "collapsed": 0,
+        "opposed_normals": 0,
+        "max_z_local_m": 20.02096939086914
+      }
+    },
+    "after": {
+      "scene": "ber",
+      "triangles": 659666,
+      "materials": 86,
+      "primitives": 1231,
+      "bytes": 42435400,
+      "Iconic": {
+        "triangles": 6378,
+        "collapsed": 0,
+        "opposed_normals": 0,
+        "max_z_local_m": 20.692970275878906,
+        "top_union_m2": 108.53884335860732,
+        "top_overlap_m2": 0.0,
+        "top_down_faces": 0
+      },
+      "Survey_518071791": {
+        "triangles": 16,
+        "collapsed": 0,
+        "opposed_normals": 0,
+        "max_z_local_m": 20.02096939086914
+      }
+    }
+  },
+  "cl": {
+    "before": {
+      "scene": "cl",
+      "triangles": 621484,
+      "materials": 74,
+      "primitives": 932,
+      "bytes": 35063536,
+      "Iconic": {
+        "triangles": 33615,
+        "collapsed": 0,
+        "opposed_normals": 0,
+        "max_z_local_m": 34.06568908691406,
+        "top_union_m2": 193.91691675884067,
+        "top_overlap_m2": 0.0,
+        "top_down_faces": 0
+      },
+      "IconicMetal": {
+        "triangles": 256,
+        "collapsed": 0,
+        "opposed_normals": 0,
+        "max_z_local_m": 44.85847854614258,
+        "top_union_m2": 25.599984236061573,
+        "top_overlap_m2": 0.0,
+        "top_down_faces": 0
+      }
+    },
+    "after": {
+      "scene": "cl",
+      "triangles": 621676,
+      "materials": 74,
+      "primitives": 932,
+      "bytes": 35078512,
+      "Iconic": {
+        "triangles": 33615,
+        "collapsed": 0,
+        "opposed_normals": 0,
+        "max_z_local_m": 34.06568908691406,
+        "top_union_m2": 193.91691675884067,
+        "top_overlap_m2": 0.0,
+        "top_down_faces": 0
+      },
+      "IconicMetal": {
+        "triangles": 256,
+        "collapsed": 0,
+        "opposed_normals": 0,
+        "max_z_local_m": 44.85847854614258,
+        "top_union_m2": 25.599984236061573,
+        "top_overlap_m2": 0.0,
+        "top_down_faces": 0
+      }
+    }
+  }
+}

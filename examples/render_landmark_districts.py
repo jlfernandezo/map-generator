@@ -59,7 +59,18 @@ scene.render.resolution_percentage = 100
 scene.render.image_settings.file_format = "JPEG"
 scene.render.image_settings.quality = 94
 scene.view_settings.look = "AgX - Medium High Contrast"
-for label, (pos, target, lens) in zip(["street", "aerial"], VIEWS[file.stem]):
+labels = ["street", "aerial"]
+if "relief-only" in sys.argv and report.exists():
+    # Same inspection camera for both exports, defined in the local coordinates of the measured facade.
+    labels = ["relief"]
+    width, depth = info["size"]
+    tx = cx + nx * depth / 2 + ny * width * 0.26
+    ty = cy + ny * depth / 2 - nx * width * 0.26
+    tz = h * 0.55
+    VIEWS[file.stem] = [
+        ((tx + h * (0.45 * nx - 0.32 * ny), ty + h * (0.45 * ny + 0.32 * nx), tz - h * 0.08), (tx, ty, tz), 29)
+    ]
+for label, (pos, target, lens) in zip(labels, VIEWS[file.stem]):
     if "street-only" in sys.argv and label != "street":
         continue
     camera.location = pos
