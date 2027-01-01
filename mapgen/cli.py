@@ -100,6 +100,7 @@ def _add_options(p) -> None:
                    help="No emparejar el agua: por omisión lagos y mar quedan planos y los ríos solo bajan, corrigiendo la elevación bajo ellos")
     p.add_argument("--no-trees", action="store_true", help="Sin árboles")
     p.add_argument("--max-trees", type=int, default=6000, help="Máximo de árboles (6000)")
+    p.add_argument("--tree-inventory", help="CSV WGS84 de arbolado municipal (docs/regional-trees.md)")
     p.add_argument("--climate", default="auto", choices=["auto", *CLIMATES],
                    help="Clima con que se elige la vegetación sin etiquetar y el techo normal de las casas. "
                         "auto (por omisión) lo deduce de la latitud, la altura, la región y lo que se ve en el lugar")
@@ -270,6 +271,7 @@ def options_from_args(args) -> Options:
         level_water=not args.no_level_water,
         trees=not args.no_trees,
         max_trees=args.max_trees,
+        tree_inventory=args.tree_inventory,
         climate=args.climate,
         date=args.date,
         collision=not args.no_collision,

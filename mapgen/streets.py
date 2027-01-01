@@ -746,7 +746,9 @@ def build_streets(
     built_tree = shapely.STRtree(footprints) if footprints else None
     built_geom = unary_union(footprints) if footprints else Polygon()
     ways = [w for w in (classify_way(f, rules) for f in features if f.kind == "road") if w is not None]
+    from .regional_trees import fit_estimated_widths
     roads = [w for w in ways if w.kind == "road"]
+    fit_estimated_widths(roads, features)
     for w in roads:
         apply_context(w, urban, looks_unpaved)
         apply_lane_tags(w, rules, driving_right, built_tree)
