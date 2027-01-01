@@ -21,7 +21,7 @@ from shapely.ops import nearest_points, unary_union
 from . import extras as city_extras, footprints as ml_footprints
 from . import catalog as material_catalog
 from . import architecture, barriers, civic, climate, facade_types, facades, frontyards, ground, iconic, landmarks, layers, lod, photos, props, textures
-from . import residential
+from . import residential, residential_sites
 from . import typology, volumes, wallcolour
 from . import luminaires
 from . import boats, brands, colliders, curbside, pedestrians, places, portals as tunnel_portals, roadgraph, stations, streetlife, traffic, trees, vehicle_boxes
@@ -434,6 +434,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                                         "iconic": "skyscraper", "family": family, "total_height": rec["total_height"],
                                         "crown": k_t == len(tiers) - 1})  # fmt: skip
     if opts.facade_details:
+        residential_sites.separate_wings(records)
         residential.setbacks(records)
     built_heights = np.zeros((n_cells + 1, n_cells + 1))
     for rec in records:
@@ -1055,6 +1056,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             hit_pt, hit_rec = shapely.STRtree(footprints).query(shop_points, predicate="dwithin", distance=1.5)
             with_shop.update(int(i) for i in hit_rec)
         footprint_tree = shapely.STRtree(footprints)
+        apartment_sites = None
 
         # Primer piso (ver mapgen.groundfloor): calles importantes, suelo comercial, accesos vehiculares y rejas del país.
         ground_rules = groundfloor.settings(rules)
@@ -1681,7 +1683,17 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                 details["mixed_use_shops"] = details.get("mixed_use_shops", 0) + 1
             rear = street_front(number, poly, blind) if min_height <= 0 and opts.facade_details and number in with_shop else None
             closed = (lambda a, b: rear(a, b) or blind(a, b)) if rear is not None and blind is not None else (rear or blind)
-            if opts.roof_details and number in with_shop and min_height <= 0 and style != "industrial" and eave - ref >= layers.SHOPFRONT_HEIGHT + 1.5:
+            lift = layers.parse_length(feat.tags.get("mapgen:pilotis")) if apartment else None
+            raised = bool(lift and 2.8 <= lift <= 8 and min_height <= 0 and eave - ref >= lift + 6
+                          and not poly.interiors and poly.area > 120 and poly.area > .8 * poly.minimum_rotated_rectangle.area)
+            if raised:
+                wall_base = ref + lift
+                rec["min_height"] = lift  # impedir oclusor macizo
+                level_height = (eave - wall_base) / max(1, floors_here - 1)
+                supports = builder(home, material("BuildingTrim", roughness=0.85))
+                count = residential_sites.undercroft(supports, poly, feat.tags, ref, wall_base, hf.sample, colour)
+                details["residential_piers"] = details.get("residential_piers", 0) + count
+            elif opts.roof_details and number in with_shop and min_height <= 0 and style != "industrial" and eave - ref >= layers.SHOPFRONT_HEIGHT + 1.5:
                 # Zócalo comercial: vitrinas y letreros en el primer piso; el resto de la fachada parte encima.
                 wall_base = ref + layers.SHOPFRONT_HEIGHT
                 shop_low = ref
@@ -1728,6 +1740,11 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                     and (rec.get("ground_kind") in groundfloor.HOUSE_KINDS or feat.tags.get("building") in groundfloor.GARAGE_BUILDINGS) \
                     and eave - ref >= 2.2:  # fmt: skip
                 add_garages(number, rec, poly, home, ref, (wall_base if shop_low is not None else eave), blind, bay_width)
+            if apartment and min_height <= 0 and floors_here >= 4 and (raised or rec.get("ground_kind")):
+                if apartment_sites is None:
+                    apartment_sites = residential_sites.Sites(features, osm, proj, footprint_tree)
+                apartment_sites.build(number, poly, trim(home, material("BuildingTrim", roughness=0.85)),
+                                      hf.sample, wall_base, raised, details)
             gallery = None
             if (apartment and style == "residential" and floors_here >= 3 and wall_base >= ref
                     and eave - wall_base >= 2 and residential.has_gallery(feat.tags, variant, floors_here, feat.osm_id)):
@@ -1944,6 +1961,9 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             roof_block = rooftops.blocker(feat.tags) if rise <= 0 and opts.roof_details else None
             if roof_block is None and rise <= 0 and roof_gear is not None and rooftops.solar_covered(poly, roof_panels, panel_tree):
                 roof_block = "solar"
+            if raised and opts.roof_details and not rise and not roof_block and residential_sites.roof(
+                    trim(home, material("BuildingTrim", roughness=0.85)), poly, feat.tags, top, colour):
+                roof_block = "residential"
             if roof_block:
                 details["roofs_kept_" + roof_block] = details.get("roofs_kept_" + roof_block, 0) + 1
             if rise > 0:

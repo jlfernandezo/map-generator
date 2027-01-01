@@ -102,7 +102,8 @@ class Galleries:
         self.base, self.top, self.bay = base, top, bay
         self.rows = max(1, round((top - base) / pitch))
         self.colour, self.free, self.stats = np.asarray(colour), free, stats
-        self.remaining = 1200
+        self.detailed = tags.get("mapgen:balustrade") in ("panel", "open")
+        self.remaining = 4500 if self.detailed else 1200
         self.inset = variant == facades.LOGGIA_VARIANT or tags.get("mapgen:facade") == "loggias"
         self.street = None if street is None else np.asarray(street)
         self.palette = [c for s in tags.get("mapgen:partition_colours", "").split(",")
@@ -152,6 +153,8 @@ class Galleries:
                 return False
         bays = max(1, round((length - 2 * depth) / self.bay))
         cost = 10 * self.rows + (6 * bays + 16 if inset else 0)
+        if self.detailed:
+            cost += 4 * self.rows + 2 * bays
         if cost > self.remaining:
             return False
         self.remaining -= cost
@@ -176,12 +179,53 @@ class Galleries:
                     layers.add_blind_wall(mesh, x, y, low, high, tint)
         else:
             start, end = start + delta, end + delta
+        grid = tags.get("mapgen:panel_grid", "").split("/")
+        sampled = self.detailed and _faces(tags.get("mapgen:observed_face"), out)
+        try:
+            left, right, floor = map(float, tags.get("mapgen:panel_span", "").split(","))
+            sampled = sampled and 0 <= left < right <= 1 and 0 <= floor < self.rows
+        except ValueError:
+            sampled = False
+        if self.detailed:
+            for j in range(1,bays):
+                p = start + (end-start)*j/bays + out*.026
+                layers.add_blind_wall(mesh, p, p + along*(.085 if inset else .105),low,high,c*.92)
         for i in range(self.rows):
             z = low + (high - low) * i / self.rows
             _horizontal(mesh, start, end, -delta, z + .13, c, True)
             if not inset or i:
                 _horizontal(mesh, start, end, -delta, z, c * .55, False)
-            layers.add_blind_wall(mesh, start, end, z, z + .94, c)
+            if self.detailed:
+                layers.add_blind_wall(mesh, start, end, z, z + .29, c)
+                layers.add_blind_wall(mesh, start, end, z + .84, z + .98, c)
+                layers.add_blind_wall(mesh, start, end, z + .58, z + .62, c*.59)
+                pitch = (high-low)/self.rows
+                if not inset:
+                    layers.add_blind_wall(mesh, start, end, z+.29, z+.84, c*(.59+.05*(i%4)))
+                for j in range(bays):
+                    if self.remaining < 2:
+                        break
+                    code = ""
+                    if sampled and 0 <= i-floor < len(grid) and left <= (j+.5)/bays < right:
+                        row = grid[int(i-floor)]
+                        code = row[int(((j+.5)/bays-left)/(right-left)*len(row))] if row else ""
+                    if code in tuple("RYBG") and len(self.palette)>=4:
+                        tint = self.palette["RYBG".index(code)]
+                        height = .82
+                        self.stats["sampled_panels"] = self.stats.get("sampled_panels", 0) + 1
+                    elif not inset and (j*19+i*7+i*j)%11 < 4:
+                        tint = c*(.53+.12*((i+j)%4))
+                        height = pitch-.18
+                    elif inset and (j*7+i*3)%13 < 3 and not code:
+                        tint = c*.84
+                        height = .82
+                    else:
+                        continue
+                    p = start + (end-start)*j/bays - out*.065
+                    layers.add_blind_wall(mesh, p, p+(end-start)*.97/bays, z+.25, z+height, tint)
+                    self.remaining -= 2
+            else:
+                layers.add_blind_wall(mesh, start, end, z, z + .94, c)
             if not inset:
                 for p, q in ((start - delta, start), (end, end - delta)):
                     layers.add_blind_wall(mesh, p, q, z, z + .94, c * .85)
