@@ -21,6 +21,7 @@ signal tile_loaded(id: String, level: int, node: Node3D)
 ## Una baldosa (o una de sus versiones) se quitó de la escena.
 signal tile_unloaded(id: String, level: int)
 
+const Traffic := preload("mapgen_traffic.gd")
 const LEVEL_NONE := 0
 const LEVEL_FAR := 1
 const LEVEL_FULL := 2
@@ -41,6 +42,8 @@ const LEVEL_FULL := 2
 @export var max_loading := 2
 ## En un corredor, muestra su lejanía (`lejania.glb`: cerros, cordillera y edificios altos fuera de la franja).
 @export var show_backdrop := true
+## Activa el tránsito y los semáforos de los tramos completos de un corredor al cargarlos.
+@export var corridor_traffic := false
 ## Escribe en la consola cada carga y descarga.
 @export var verbose := false
 
@@ -48,6 +51,7 @@ var _base := ""
 var _tiles: Array[Dictionary] = []
 var _loading := 0
 var _clock := 0.0
+var _road_seconds := 0.0
 var _mutex := Mutex.new()
 var _finished: Array = []  # [mapa, baldosa, nivel, nodo] que dejó listo un hilo
 var _generation := 0  # cambia al abrir otro mapa: lo que llegue del anterior se descarta
@@ -79,6 +83,8 @@ func open(path: String) -> bool:
 		var offset: Array = row.get("offset", [0.0, 0.0, 0.0])
 		_tiles.append({
 			"id": String(row["id"]),
+			"metadata": row.get("metadata") if data.format == "mapgen-corridor" else null,
+			"graph": row.get("graph"),
 			"offset": Vector3(offset[0], offset[1], offset[2]),
 			"files": {LEVEL_FULL: String(row["file"]), LEVEL_FAR: String(row["lod"]) if row.get("lod") != null else ""},
 			"rect": Rect2(low[0], low[2], high[0] - low[0], high[2] - low[2]),
@@ -134,6 +140,7 @@ func is_settled() -> bool:
 
 
 func _process(delta: float) -> void:
+	_road_seconds += delta
 	_collect()
 	_clock += delta
 	if _clock < update_interval or _tiles.is_empty():
@@ -318,6 +325,8 @@ func _place(tile: Dictionary, level: int, scene: Node) -> void:
 	scene.name = "Tile_%s%s" % [tile["id"], "_lod" if level == LEVEL_FAR else ""]
 	if scene is Node3D:
 		(scene as Node3D).position = tile["offset"]
+	if corridor_traffic and level == LEVEL_FULL and scene is Node3D:
+		_attach_traffic(tile, scene)
 	add_child(scene)
 	tile["nodes"][level] = scene
 	for other in tile["nodes"].keys():
@@ -326,6 +335,31 @@ func _place(tile: Dictionary, level: int, scene: Node) -> void:
 	if verbose:
 		print("MapgenStreamer: + ", scene.name)
 	tile_loaded.emit(tile["id"], level, scene)
+
+
+func _road_time() -> float:
+	return _road_seconds
+
+
+func _attach_traffic(tile: Dictionary, scene: Node3D) -> void:
+	if not (tile.get("metadata") is String) or tile.metadata.is_empty():
+		return
+	var path := _base.path_join(tile.metadata)
+	if not FileAccess.file_exists(path):
+		return
+	# El importador o el juego pueden haber instalado su propio controlador.
+	if scene.find_child("MapgenTraffic", true, false) != null:
+		return
+	for child in scene.get_children():
+		if child is Traffic:
+			return
+	var controller := Traffic.new()
+	controller.name = "MapgenTraffic"
+	controller.clock_seconds = _road_time
+	if tile.get("graph") is String and not tile.graph.is_empty() and FileAccess.file_exists(_base.path_join(tile.graph)):
+		controller.metadata_path = path
+	# La pieza es dueña del controlador y su simulación. Al descargarla se liberan juntos.
+	scene.add_child(controller)
 
 
 func _drop(tile: Dictionary, level: int) -> void:
