@@ -18,7 +18,7 @@ def applies(tags, area):
         or "building:part" in tags
     ):
         return False
-    if building in ("yes", "commercial") and (parse_length(tags.get("building:levels")) or 1) > 3:
+    if building in ("yes", "commercial", "retail") and (parse_length(tags.get("building:levels")) or 1) > 3:
         return False  # shop on a mixed-use ground floor
     if shop == "mall" or tags.get("amenity") == "marketplace":
         return False

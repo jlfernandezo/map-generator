@@ -39,6 +39,7 @@ def test_mixed_use_and_height_priority():
         {"building": "apartments"},
         {"building:part": "yes"},
         {"building": "yes", "building:levels": "5"},
+        {"building": "retail", "building:levels": "5"},
         {"shop": "mall"},
         {"shop": "convenience"},
     ):
