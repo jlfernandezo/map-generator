@@ -1058,7 +1058,7 @@ def floodlight_count(tags: dict, stands_area: float) -> int:
     return 8 if stands_area >= 20000 else 6 if stands_area >= 9000 else 4
 
 
-def _terraces(mesh, poly, z_low, rise, seat):
+def _terraces(mesh, poly, z_low, rise, seat, low_detail=False):
     """Huellas y contrahuellas concéntricas si desde el centro se ven ambos bordes."""
     if len(poly.interiors) != 1:
         return False
@@ -1078,7 +1078,7 @@ def _terraces(mesh, poly, z_low, rise, seat):
     if not all(np.all(shapely.get_type_id(h) == 0) and not shapely.is_empty(h).any() for h in hits):
         return False
     inner, outer = (shapely.get_coordinates(h) for h in hits)
-    rows = int(np.clip(rise / 0.55, 4, min(40, 6400 // len(angles))))
+    rows = int(np.clip(rise / 0.55, 4, min(10 if low_detail else 40, 6400 // len(angles))))
     aisle = np.mod(angles + np.pi, np.pi / 8) < 0.035
 
     def strip(a, b, colour):
@@ -1122,7 +1122,7 @@ def _stadium_gates(p, poly, ref, top):
             add_oriented_box(p.solid, front, axis, 3.25, 0.75, z, z + 0.5, CONCRETE * 0.8, bottom=True)
 
 
-def stadium(poly: Polygon, ref: float, top: float, tags: dict, pitch_edge=None, seats=None, lights: bool = True, details=None) -> Pieces:
+def stadium(poly: Polygon, ref: float, top: float, tags: dict, pitch_edge=None, seats=None, lights: bool = True, details=None, low_detail=False, gallery=False, sample=None) -> Pieces:
     """Graderías: el techo del edificio se reemplaza por peldaños que suben desde la cancha hasta el borde de afuera.
 
     El borde bajo es el hueco del anillo (la cancha) o, en una tribuna suelta, ``pitch_edge`` (el borde de la cancha
@@ -1143,9 +1143,9 @@ def stadium(poly: Polygon, ref: float, top: float, tags: dict, pitch_edge=None, 
         far = max(low.distance(Point(c)) for c in outer.coords)
     rows = max(3, int(rise / 0.45))
     cell = float(np.clip(math.sqrt(poly.area) / 40.0, 1.0, 3.0))
-    if poly.interiors:
+    if poly.interiors and not gallery:
         _stadium_gates(p, poly, ref, top)
-    if _terraces(p.solid, poly, z_low, rise, seat):
+    if _terraces(p.solid, poly, z_low, rise, seat, low_detail):
         p.count("stepped_rows")
     else:
         for piece in split_by_grid(poly, poly.bounds, cell):
@@ -1172,7 +1172,8 @@ def stadium(poly: Polygon, ref: float, top: float, tags: dict, pitch_edge=None, 
     # Muro bajo hacia la cancha.
     for line in getattr(low, "geoms", [low]):
         xy = np.asarray(line.coords)
-        for a, b in zip(xy[:-1], xy[1:]):
+        ground = np.minimum(ref, sample(xy[:, 0], xy[:, 1])) if sample else np.full(len(xy), ref)
+        for j, (a, b) in enumerate(zip(xy[:-1], xy[1:])):
             d = b - a
             n = float(np.linalg.norm(d))
             if n < 0.2:
@@ -1181,7 +1182,7 @@ def stadium(poly: Polygon, ref: float, top: float, tags: dict, pitch_edge=None, 
             normal = np.array([d[1], -d[0]]) / n
             if poly.contains(Point(*(mid + normal * 0.6))):
                 normal = -normal
-            corners = [[*a, ref - 0.5], [*b, ref - 0.5], [*b, z_low], [*a, z_low]]
+            corners = [[*a, ground[j] - 0.5], [*b, ground[j+1] - 0.5], [*b, z_low], [*a, z_low]]
             if np.dot(np.cross(np.subtract(corners[1], corners[0]), np.subtract(corners[3], corners[0]))[:2], normal) < 0:
                 corners = [corners[1], corners[0], corners[3], corners[2]]
             quad(p.solid, corners, CONCRETE * 0.85)

@@ -1,0 +1,1266 @@
+{
+  "mtp": {
+    "plan": {
+      "seed": 1,
+      "sun": [
+        -50,
+        30,
+        0
+      ],
+      "grounded": {},
+      "textures": [],
+      "views": [
+        {
+          "id": "cab",
+          "eye": [
+            -3.518503444243027,
+            2.7,
+            -7.276203152747384
+          ],
+          "target": [
+            -30.127437678258698,
+            7.35,
+            -9.946724681204136
+          ]
+        },
+        {
+          "id": "close",
+          "eye": [
+            -18.045869203982953,
+            3.0,
+            -8.734196271598282
+          ],
+          "target": [
+            -30.127437678258698,
+            8.925,
+            -9.946724681204136
+          ]
+        },
+        {
+          "id": "roof",
+          "eye": [
+            -13.952834498826995,
+            33.25,
+            9.836691374520475
+          ],
+          "target": [
+            -30.127437678258698,
+            7.875,
+            -9.946724681204136
+          ]
+        }
+      ],
+      "probes": [
+        {
+          "id": "cab",
+          "mesh": "*",
+          "from": [
+            -3.518503444243027,
+            2.7,
+            -7.276203152747384
+          ],
+          "to": [
+            -30.127437678258698,
+            7.35,
+            -9.946724681204136
+          ]
+        },
+        {
+          "id": "close",
+          "mesh": "*",
+          "from": [
+            -18.045869203982953,
+            3.0,
+            -8.734196271598282
+          ],
+          "to": [
+            -30.127437678258698,
+            8.925,
+            -9.946724681204136
+          ]
+        },
+        {
+          "id": "roof",
+          "mesh": "*",
+          "from": [
+            -13.952834498826995,
+            33.25,
+            9.836691374520475
+          ],
+          "to": [
+            -30.127437678258698,
+            7.875,
+            -9.946724681204136
+          ]
+        }
+      ]
+    },
+    "base": {
+      "scene": "mtp",
+      "triangles": 216774,
+      "materials": 83,
+      "primitives": 252,
+      "bytes": 17926996,
+      "road_z_local_m": [
+        0.054293494671583176,
+        5.542280197143555
+      ],
+      "osm": 8656870,
+      "pbr": 40,
+      "trees": 53,
+      "tagged_height": 17.5,
+      "terrain": {
+        "cell_m": 4.048,
+        "chunks": 1,
+        "mean_y": 0.0,
+        "min_y": -0.01,
+        "max_y": 0.01
+      },
+      "tree_centres_in_footprint": 0,
+      "frames": [
+        {
+          "cpu_ms": 0.026,
+          "draws": 180,
+          "id": "cab"
+        },
+        {
+          "cpu_ms": 0.026,
+          "draws": 157,
+          "id": "close"
+        },
+        {
+          "cpu_ms": 0.03,
+          "draws": 181,
+          "id": "roof"
+        }
+      ],
+      "hits": {
+        "roof": {
+          "distance": 31.3496761322021,
+          "mesh": "Buildings_0_0-col",
+          "y": 11.1604328155518
+        }
+      },
+      "renderer": "forward_plus",
+      "device": "llvmpipe (LLVM 19.1.7, 256 bits)",
+      "parts": 4,
+      "mapped_top": 17.5,
+      "peak_local_m": 19.004,
+      "elevation_iou": 0.9101,
+      "cli_wall_s": 61.7
+    },
+    "fix": {
+      "scene": "mtp",
+      "triangles": 222296,
+      "materials": 84,
+      "primitives": 258,
+      "bytes": 18137692,
+      "Iconic": {
+        "triangles": 236,
+        "collapsed": 0,
+        "opposed_normals": 0,
+        "max_z_local_m": 17.504287719726562,
+        "top_union_m2": 84.57262561068,
+        "top_overlap_m2": 0.0,
+        "top_down_faces": 0
+      },
+      "Survey_8656870": {
+        "triangles": 2724,
+        "collapsed": 0,
+        "opposed_normals": 0,
+        "max_z_local_m": 17.504287719726562
+      },
+      "road_z_local_m": [
+        0.053433723747730255,
+        0.06578321754932404
+      ],
+      "osm": 8656870,
+      "pbr": 40,
+      "trees": 53,
+      "tagged_height": 17.5,
+      "terrain": {
+        "cell_m": 4.048,
+        "chunks": 1,
+        "mean_y": 0.0,
+        "min_y": -0.01,
+        "max_y": 0.01
+      },
+      "tree_centres_in_footprint": 0,
+      "frames": [
+        {
+          "cpu_ms": 0.029,
+          "draws": 181,
+          "id": "cab"
+        },
+        {
+          "cpu_ms": 0.027,
+          "draws": 156,
+          "id": "close"
+        },
+        {
+          "cpu_ms": 0.029,
+          "draws": 178,
+          "id": "roof"
+        }
+      ],
+      "hits": {
+        "roof": {
+          "distance": 31.1819820404053,
+          "mesh": "Details_0_0",
+          "y": 11.2785930633545
+        }
+      },
+      "renderer": "forward_plus",
+      "device": "llvmpipe (LLVM 19.1.7, 256 bits)",
+      "parts": 4,
+      "mapped_top": 17.5,
+      "peak_local_m": 17.504,
+      "elevation_iou": 0.9879,
+      "cli_wall_s": 148.6
+    }
+  },
+  "mart": {
+    "plan": {
+      "seed": 1,
+      "sun": [
+        -50,
+        30,
+        0
+      ],
+      "grounded": {},
+      "textures": [],
+      "views": [
+        {
+          "id": "cab",
+          "eye": [
+            -1.4803118812869283,
+            2.7,
+            -2.2386838439412173
+          ],
+          "target": [
+            7.465767677181546,
+            7.56,
+            -27.424293917093443
+          ]
+        },
+        {
+          "id": "close",
+          "eye": [
+            3.296775065387223,
+            3.0,
+            -15.687463092789935
+          ],
+          "target": [
+            7.465767677181546,
+            9.18,
+            -27.424293917093443
+          ]
+        },
+        {
+          "id": "roof",
+          "eye": [
+            -15.596184776616223,
+            34.199999999999996,
+            -16.451638163928745
+          ],
+          "target": [
+            7.465767677181546,
+            8.1,
+            -27.424293917093443
+          ]
+        }
+      ],
+      "probes": [
+        {
+          "id": "cab",
+          "mesh": "*",
+          "from": [
+            -1.4803118812869283,
+            2.7,
+            -2.2386838439412173
+          ],
+          "to": [
+            7.465767677181546,
+            7.56,
+            -27.424293917093443
+          ]
+        },
+        {
+          "id": "close",
+          "mesh": "*",
+          "from": [
+            3.296775065387223,
+            3.0,
+            -15.687463092789935
+          ],
+          "to": [
+            7.465767677181546,
+            9.18,
+            -27.424293917093443
+          ]
+        },
+        {
+          "id": "roof",
+          "mesh": "*",
+          "from": [
+            -15.596184776616223,
+            34.199999999999996,
+            -16.451638163928745
+          ],
+          "to": [
+            7.465767677181546,
+            8.1,
+            -27.424293917093443
+          ]
+        }
+      ]
+    },
+    "base": {
+      "scene": "mart",
+      "triangles": 188136,
+      "materials": 80,
+      "primitives": 289,
+      "bytes": 17983876,
+      "osm": 3178897,
+      "pbr": 35,
+      "trees": 36,
+      "tagged_height": 18.0,
+      "terrain": {
+        "cell_m": 4.048,
+        "chunks": 1,
+        "mean_y": -0.0,
+        "min_y": -0.01,
+        "max_y": 0.0
+      },
+      "tree_centres_in_footprint": 0,
+      "frames": [
+        {
+          "cpu_ms": 0.025,
+          "draws": 169,
+          "id": "cab"
+        },
+        {
+          "cpu_ms": 0.026,
+          "draws": 118,
+          "id": "close"
+        },
+        {
+          "cpu_ms": 0.027,
+          "draws": 203,
+          "id": "roof"
+        }
+      ],
+      "hits": {},
+      "renderer": "forward_plus",
+      "device": "llvmpipe (LLVM 19.1.7, 256 bits)",
+      "parts": 10,
+      "mapped_top": 18.0,
+      "peak_local_m": 19.749,
+      "elevation_iou": 0.8768,
+      "cli_wall_s": 58.4
+    },
+    "fix": {
+      "scene": "mart",
+      "triangles": 190952,
+      "materials": 81,
+      "primitives": 290,
+      "bytes": 18077764,
+      "Iconic": {
+        "triangles": 514,
+        "collapsed": 0,
+        "opposed_normals": 0,
+        "max_z_local_m": 17.999217987060547,
+        "top_union_m2": 76.01444077419828,
+        "top_overlap_m2": 0.0,
+        "top_down_faces": 0
+      },
+      "osm": 3178897,
+      "pbr": 35,
+      "trees": 36,
+      "tagged_height": 18.0,
+      "terrain": {
+        "cell_m": 4.048,
+        "chunks": 1,
+        "mean_y": -0.0,
+        "min_y": -0.01,
+        "max_y": 0.0
+      },
+      "tree_centres_in_footprint": 0,
+      "frames": [
+        {
+          "cpu_ms": 0.026,
+          "draws": 170,
+          "id": "cab"
+        },
+        {
+          "cpu_ms": 0.031,
+          "draws": 119,
+          "id": "close"
+        },
+        {
+          "cpu_ms": 0.03,
+          "draws": 204,
+          "id": "roof"
+        }
+      ],
+      "hits": {
+        "roof": {
+          "distance": 31.6071529388428,
+          "mesh": "Details_0_0",
+          "y": 11.6090030670166
+        }
+      },
+      "renderer": "forward_plus",
+      "device": "llvmpipe (LLVM 19.1.7, 256 bits)",
+      "parts": 10,
+      "mapped_top": 18.0,
+      "peak_local_m": 17.999,
+      "elevation_iou": 0.964,
+      "cli_wall_s": 142.7
+    }
+  },
+  "den": {
+    "plan": {
+      "seed": 1,
+      "sun": [
+        -50,
+        30,
+        0
+      ],
+      "grounded": {},
+      "textures": [],
+      "views": [
+        {
+          "id": "cab",
+          "eye": [
+            -9.600647012881266,
+            2.7,
+            32.55603210181754
+          ],
+          "target": [
+            1.9631337762864687,
+            10.5,
+            -2.5905036287501986
+          ]
+        },
+        {
+          "id": "close",
+          "eye": [
+            -3.5394484843793554,
+            3.0,
+            14.133845229197906
+          ],
+          "target": [
+            1.9631337762864687,
+            12.75,
+            -2.5905036287501986
+          ]
+        },
+        {
+          "id": "roof",
+          "eye": [
+            -28.170280004637483,
+            47.5,
+            12.623028748901087
+          ],
+          "target": [
+            1.9631337762864687,
+            11.25,
+            -2.5905036287501986
+          ]
+        }
+      ],
+      "probes": [
+        {
+          "id": "cab",
+          "mesh": "*",
+          "from": [
+            -9.600647012881266,
+            2.7,
+            32.55603210181754
+          ],
+          "to": [
+            1.9631337762864687,
+            10.5,
+            -2.5905036287501986
+          ]
+        },
+        {
+          "id": "close",
+          "mesh": "*",
+          "from": [
+            -3.5394484843793554,
+            3.0,
+            14.133845229197906
+          ],
+          "to": [
+            1.9631337762864687,
+            12.75,
+            -2.5905036287501986
+          ]
+        },
+        {
+          "id": "roof",
+          "mesh": "*",
+          "from": [
+            -28.170280004637483,
+            47.5,
+            12.623028748901087
+          ],
+          "to": [
+            1.9631337762864687,
+            11.25,
+            -2.5905036287501986
+          ]
+        }
+      ]
+    },
+    "base": {
+      "scene": "den",
+      "triangles": 166032,
+      "materials": 78,
+      "primitives": 209,
+      "bytes": 15068384,
+      "osm": 3170072,
+      "pbr": 32,
+      "trees": 10,
+      "tagged_height": 25.0,
+      "terrain": {
+        "cell_m": 4.048,
+        "chunks": 1,
+        "mean_y": -0.0,
+        "min_y": -0.02,
+        "max_y": 0.01
+      },
+      "tree_centres_in_footprint": 0,
+      "frames": [
+        {
+          "cpu_ms": 0.023,
+          "draws": 151,
+          "id": "cab"
+        },
+        {
+          "cpu_ms": 0.021,
+          "draws": 79,
+          "id": "close"
+        },
+        {
+          "cpu_ms": 0.024,
+          "draws": 173,
+          "id": "roof"
+        }
+      ],
+      "hits": {
+        "roof": {
+          "distance": 42.0520057678223,
+          "mesh": "Buildings_0_0-col",
+          "y": 16.7249717712402
+        }
+      },
+      "renderer": "forward_plus",
+      "device": "llvmpipe (LLVM 19.1.7, 256 bits)",
+      "parts": 3,
+      "mapped_top": 25.0,
+      "peak_local_m": 25.003,
+      "elevation_iou": 0.9966,
+      "cli_wall_s": 163.3
+    },
+    "fix": {
+      "scene": "den",
+      "triangles": 166400,
+      "materials": 79,
+      "primitives": 210,
+      "bytes": 15082088,
+      "Iconic": {
+        "triangles": 260,
+        "collapsed": 0,
+        "opposed_normals": 0,
+        "max_z_local_m": 24.998594284057617,
+        "top_union_m2": 165.36553993993638,
+        "top_overlap_m2": 0.0,
+        "top_down_faces": 0
+      },
+      "osm": 3170072,
+      "pbr": 32,
+      "trees": 10,
+      "tagged_height": 25.0,
+      "terrain": {
+        "cell_m": 4.048,
+        "chunks": 1,
+        "mean_y": -0.0,
+        "min_y": -0.02,
+        "max_y": 0.01
+      },
+      "tree_centres_in_footprint": 0,
+      "frames": [
+        {
+          "cpu_ms": 0.028,
+          "draws": 152,
+          "id": "cab"
+        },
+        {
+          "cpu_ms": 0.028,
+          "draws": 80,
+          "id": "close"
+        },
+        {
+          "cpu_ms": 0.03,
+          "draws": 174,
+          "id": "roof"
+        }
+      ],
+      "hits": {
+        "roof": {
+          "distance": 42.0510559082031,
+          "mesh": "Buildings_0_0-col",
+          "y": 16.7256679534912
+        }
+      },
+      "renderer": "forward_plus",
+      "device": "llvmpipe (LLVM 19.1.7, 256 bits)",
+      "parts": 3,
+      "mapped_top": 25.0,
+      "peak_local_m": 24.999,
+      "elevation_iou": 0.96,
+      "cli_wall_s": 153.2
+    }
+  },
+  "ber": {
+    "plan": {
+      "seed": 1,
+      "sun": [
+        -50,
+        30,
+        0
+      ],
+      "grounded": {},
+      "textures": [],
+      "views": [
+        {
+          "id": "cab",
+          "eye": [
+            76,
+            2.7,
+            -10
+          ],
+          "target": [
+            0,
+            10,
+            0
+          ]
+        },
+        {
+          "id": "close",
+          "eye": [
+            32,
+            2.7,
+            -5
+          ],
+          "target": [
+            0,
+            12,
+            0
+          ]
+        }
+      ],
+      "probes": [
+        {
+          "id": "cab",
+          "mesh": "*",
+          "from": [
+            76,
+            2.7,
+            -10
+          ],
+          "to": [
+            0,
+            10,
+            0
+          ]
+        },
+        {
+          "id": "close",
+          "mesh": "*",
+          "from": [
+            32,
+            2.7,
+            -5
+          ],
+          "to": [
+            0,
+            12,
+            0
+          ]
+        }
+      ]
+    },
+    "base": {
+      "scene": "ber",
+      "triangles": 688092,
+      "materials": 97,
+      "primitives": 1303,
+      "bytes": 45528292,
+      "osm": 518071791,
+      "pbr": 44,
+      "trees": 552,
+      "tagged_height": 26.0,
+      "terrain": {
+        "cell_m": 4.0,
+        "chunks": 1,
+        "mean_y": -0.77,
+        "min_y": -3.74,
+        "max_y": 2.1
+      },
+      "tree_centres_in_footprint": 0,
+      "frames": [
+        {
+          "cpu_ms": 0.034,
+          "draws": 883,
+          "id": "cab"
+        },
+        {
+          "cpu_ms": 0.041,
+          "draws": 729,
+          "id": "close"
+        }
+      ],
+      "hits": {},
+      "renderer": "forward_plus",
+      "device": "llvmpipe (LLVM 19.1.7, 256 bits)",
+      "parts": 23,
+      "mapped_top": 20.0,
+      "peak_local_m": 20.277,
+      "elevation_iou": 0.9066,
+      "cli_wall_s": 122.7
+    },
+    "fix": {
+      "scene": "ber",
+      "triangles": 682474,
+      "materials": 97,
+      "primitives": 1303,
+      "bytes": 45218580,
+      "Iconic": {
+        "triangles": 6378,
+        "collapsed": 0,
+        "opposed_normals": 0,
+        "max_z_local_m": 20.692970275878906,
+        "top_union_m2": 108.53884335860732,
+        "top_overlap_m2": 0.0,
+        "top_down_faces": 0
+      },
+      "osm": 518071791,
+      "pbr": 43,
+      "trees": 552,
+      "tagged_height": 26.0,
+      "terrain": {
+        "cell_m": 4.0,
+        "chunks": 1,
+        "mean_y": -0.77,
+        "min_y": -3.74,
+        "max_y": 2.1
+      },
+      "tree_centres_in_footprint": 0,
+      "frames": [
+        {
+          "cpu_ms": 0.033,
+          "draws": 881,
+          "id": "cab"
+        },
+        {
+          "cpu_ms": 0.033,
+          "draws": 727,
+          "id": "close"
+        }
+      ],
+      "hits": {},
+      "renderer": "forward_plus",
+      "device": "llvmpipe (LLVM 19.1.7, 256 bits)",
+      "parts": 23,
+      "mapped_top": 20.0,
+      "peak_local_m": 21.968,
+      "elevation_iou": 0.8996,
+      "cli_wall_s": 213.4
+    }
+  },
+  "cl": {
+    "plan": {
+      "seed": 1,
+      "sun": [
+        -50,
+        30,
+        0
+      ],
+      "grounded": {},
+      "textures": [],
+      "views": [
+        {
+          "id": "cab",
+          "eye": [
+            -13,
+            2.7,
+            242
+          ],
+          "target": [
+            -17,
+            14,
+            125
+          ]
+        },
+        {
+          "id": "close",
+          "eye": [
+            -17,
+            3,
+            178
+          ],
+          "target": [
+            -17,
+            15,
+            136
+          ]
+        },
+        {
+          "id": "roof",
+          "eye": [
+            196,
+            190,
+            120
+          ],
+          "target": [
+            0,
+            10,
+            0
+          ]
+        }
+      ],
+      "probes": [
+        {
+          "id": "cab",
+          "mesh": "*",
+          "from": [
+            -13,
+            2.7,
+            242
+          ],
+          "to": [
+            -17,
+            14,
+            125
+          ]
+        },
+        {
+          "id": "close",
+          "mesh": "*",
+          "from": [
+            -17,
+            3,
+            178
+          ],
+          "to": [
+            -17,
+            15,
+            136
+          ]
+        },
+        {
+          "id": "roof",
+          "mesh": "*",
+          "from": [
+            196,
+            190,
+            120
+          ],
+          "to": [
+            0,
+            10,
+            0
+          ]
+        }
+      ]
+    },
+    "base": {
+      "scene": "cl",
+      "triangles": 737275,
+      "materials": 82,
+      "primitives": 1031,
+      "bytes": 40599376,
+      "Iconic": {
+        "triangles": 35139,
+        "collapsed": 0,
+        "opposed_normals": 0,
+        "max_z_local_m": 34.06568908691406,
+        "top_union_m2": 76.60798266671497,
+        "top_overlap_m2": 0.0,
+        "top_down_faces": 0
+      },
+      "IconicMetal": {
+        "triangles": 240,
+        "collapsed": 0,
+        "opposed_normals": 0,
+        "max_z_local_m": 54.06568908691406
+      },
+      "osm": 8647176,
+      "pbr": 40,
+      "trees": 399,
+      "tagged_height": 32.0,
+      "terrain": {
+        "cell_m": 4.0,
+        "chunks": 1,
+        "mean_y": 1.19,
+        "min_y": -0.04,
+        "max_y": 3.15
+      },
+      "tree_centres_in_footprint": 0,
+      "frames": [
+        {
+          "cpu_ms": 0.03,
+          "draws": 855,
+          "id": "cab"
+        },
+        {
+          "cpu_ms": 0.036,
+          "draws": 674,
+          "id": "close"
+        },
+        {
+          "cpu_ms": 0.037,
+          "draws": 891,
+          "id": "roof"
+        }
+      ],
+      "hits": {
+        "cab": {
+          "distance": 101.294509887695,
+          "mesh": "Buildings_0_0-col",
+          "y": 12.4322004318237
+        },
+        "close": {
+          "distance": 38.8847274780273,
+          "mesh": "Buildings_0_0-col",
+          "y": 13.6824550628662
+        }
+      },
+      "renderer": "forward_plus",
+      "device": "llvmpipe (LLVM 19.1.7, 256 bits)",
+      "bowl": null,
+      "cli_wall_s": 152.8
+    },
+    "fix": {
+      "scene": "cl",
+      "triangles": 739953,
+      "materials": 82,
+      "primitives": 1031,
+      "bytes": 40786860,
+      "Iconic": {
+        "triangles": 33385,
+        "collapsed": 0,
+        "opposed_normals": 0,
+        "max_z_local_m": 34.06568908691406,
+        "top_union_m2": 197.53812517460756,
+        "top_overlap_m2": 0.0,
+        "top_down_faces": 0
+      },
+      "IconicMetal": {
+        "triangles": 204,
+        "collapsed": 0,
+        "opposed_normals": 0,
+        "max_z_local_m": 45.665687561035156,
+        "top_union_m2": 25.599984236061573,
+        "top_overlap_m2": 0.0,
+        "top_down_faces": 0
+      },
+      "osm": 8647176,
+      "pbr": 40,
+      "trees": 399,
+      "tagged_height": 32.0,
+      "terrain": {
+        "cell_m": 4.0,
+        "chunks": 1,
+        "mean_y": 1.19,
+        "min_y": -0.04,
+        "max_y": 3.15
+      },
+      "tree_centres_in_footprint": 0,
+      "frames": [
+        {
+          "cpu_ms": 0.032,
+          "draws": 855,
+          "id": "cab"
+        },
+        {
+          "cpu_ms": 0.032,
+          "draws": 674,
+          "id": "close"
+        },
+        {
+          "cpu_ms": 0.04,
+          "draws": 891,
+          "id": "roof"
+        }
+      ],
+      "hits": {
+        "cab": {
+          "distance": 100.953140258789,
+          "mesh": "Details_0_0",
+          "y": 12.3994016647339
+        },
+        "close": {
+          "distance": 37.9587326049805,
+          "mesh": "Details_0_0",
+          "y": 13.4280672073364
+        }
+      },
+      "renderer": "forward_plus",
+      "device": "llvmpipe (LLVM 19.1.7, 256 bits)",
+      "bowl": {
+        "osm_id": 8647176,
+        "source": "osm_footprint",
+        "mapped_equipment": 6,
+        "geometry_confidence": "partial",
+        "rim_above_ground_m": 25.6,
+        "access_part": 1204042654,
+        "appearance": "estimated_from_levels"
+      },
+      "cli_wall_s": 321.6
+    }
+  },
+  "rio": {
+    "plan": {
+      "seed": 1,
+      "sun": [
+        -50,
+        30,
+        0
+      ],
+      "grounded": {},
+      "textures": [],
+      "views": [
+        {
+          "id": "cab",
+          "eye": [
+            -99,
+            4.7,
+            -203
+          ],
+          "target": [
+            -48,
+            15,
+            -99
+          ]
+        },
+        {
+          "id": "close",
+          "eye": [
+            -76,
+            4.7,
+            -158
+          ],
+          "target": [
+            -48,
+            14,
+            -99
+          ]
+        },
+        {
+          "id": "roof",
+          "eye": [
+            190,
+            225,
+            -160
+          ],
+          "target": [
+            0,
+            10,
+            0
+          ]
+        }
+      ],
+      "probes": [
+        {
+          "id": "cab",
+          "mesh": "*",
+          "from": [
+            -99,
+            4.7,
+            -203
+          ],
+          "to": [
+            -48,
+            15,
+            -99
+          ]
+        },
+        {
+          "id": "close",
+          "mesh": "*",
+          "from": [
+            -76,
+            4.7,
+            -158
+          ],
+          "to": [
+            -48,
+            14,
+            -99
+          ]
+        },
+        {
+          "id": "roof",
+          "mesh": "*",
+          "from": [
+            190,
+            225,
+            -160
+          ],
+          "to": [
+            0,
+            10,
+            0
+          ]
+        }
+      ]
+    },
+    "base": {
+      "scene": "rio",
+      "triangles": 777708,
+      "materials": 93,
+      "primitives": 1371,
+      "bytes": 47822860,
+      "Iconic": {
+        "triangles": 23219,
+        "collapsed": 0,
+        "opposed_normals": 0,
+        "max_z_local_m": 34.33883285522461,
+        "top_union_m2": 143.8129883114874,
+        "top_overlap_m2": 0.20397328962576466,
+        "top_down_faces": 0
+      },
+      "IconicMetal": {
+        "triangles": 160,
+        "collapsed": 0,
+        "opposed_normals": 0,
+        "max_z_local_m": 54.33883285522461
+      },
+      "osm": 4587734,
+      "pbr": 39,
+      "trees": 355,
+      "tagged_height": null,
+      "terrain": {
+        "cell_m": 4.016,
+        "chunks": 1,
+        "mean_y": 0.02,
+        "min_y": -3.85,
+        "max_y": 4.39
+      },
+      "tree_centres_in_footprint": 0,
+      "frames": [
+        {
+          "cpu_ms": 0.035,
+          "draws": 748,
+          "id": "cab"
+        },
+        {
+          "cpu_ms": 0.043,
+          "draws": 571,
+          "id": "close"
+        },
+        {
+          "cpu_ms": 0.039,
+          "draws": 1174,
+          "id": "roof"
+        }
+      ],
+      "hits": {
+        "cab": {
+          "distance": 86.0433502197266,
+          "mesh": "Buildings_0_0-col",
+          "y": 12.3210802078247
+        },
+        "close": {
+          "distance": 35.4750747680664,
+          "mesh": "Buildings_0_0-col",
+          "y": 9.70134925842285
+        }
+      },
+      "renderer": "forward_plus",
+      "device": "llvmpipe (LLVM 19.1.7, 256 bits)",
+      "bowl": null,
+      "cli_wall_s": 219.7
+    },
+    "fix": {
+      "scene": "rio",
+      "triangles": 777708,
+      "materials": 93,
+      "primitives": 1371,
+      "bytes": 47822860,
+      "Iconic": {
+        "triangles": 23219,
+        "collapsed": 0,
+        "opposed_normals": 0,
+        "max_z_local_m": 34.33883285522461,
+        "top_union_m2": 143.8129883114874,
+        "top_overlap_m2": 0.20397328962576466,
+        "top_down_faces": 0
+      },
+      "IconicMetal": {
+        "triangles": 160,
+        "collapsed": 0,
+        "opposed_normals": 0,
+        "max_z_local_m": 54.33883285522461
+      },
+      "osm": 4587734,
+      "pbr": 39,
+      "trees": 355,
+      "tagged_height": null,
+      "terrain": {
+        "cell_m": 4.016,
+        "chunks": 1,
+        "mean_y": 0.02,
+        "min_y": -3.85,
+        "max_y": 4.39
+      },
+      "tree_centres_in_footprint": 0,
+      "frames": [
+        {
+          "cpu_ms": 0.037,
+          "draws": 748,
+          "id": "cab"
+        },
+        {
+          "cpu_ms": 0.038,
+          "draws": 571,
+          "id": "close"
+        },
+        {
+          "cpu_ms": 0.038,
+          "draws": 1174,
+          "id": "roof"
+        }
+      ],
+      "hits": {
+        "cab": {
+          "distance": 86.0433502197266,
+          "mesh": "Buildings_0_0-col",
+          "y": 12.3210802078247
+        },
+        "close": {
+          "distance": 35.4750747680664,
+          "mesh": "Buildings_0_0-col",
+          "y": 9.70134925842285
+        }
+      },
+      "renderer": "forward_plus",
+      "device": "llvmpipe (LLVM 19.1.7, 256 bits)",
+      "bowl": {
+        "osm_id": 4587734,
+        "source": "osm_footprint",
+        "mapped_equipment": 0,
+        "geometry_confidence": "partial",
+        "rim_above_ground_m": 32.0,
+        "access_part": null,
+        "appearance": "estimated"
+      },
+      "cli_wall_s": 272.8
+    }
+  }
+}

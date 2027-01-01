@@ -1,0 +1,52 @@
+{
+  "relation/3178897": {
+    "object": "relation/3178897",
+    "wikidata": "Q950217",
+    "anchor": [
+      48.869146356623816,
+      2.3556519576542576
+    ],
+    "size": [
+      18.058970419969786,
+      4.750535698416169
+    ],
+    "height": 18.0,
+    "normal": [
+      -0.3347172186312629,
+      -0.9423186210362986
+    ],
+    "sources": [
+      {
+        "id": "c2718175-d763-479a-965a-e5a368bf789c",
+        "producer": "leo_mdp",
+        "date": "2025-09-23T06:44:18+00:00",
+        "license": "etalab-2.0",
+        "url": "https://panoramax-storage-public-fast.s3.gra.perf.cloud.ovh.net/derivates/c2/71/81/75/d763-479a-965a-e5a368bf789c/sd.jpg"
+      },
+      {
+        "id": "b3716a55-4388-4847-a56c-f0fdb108c453",
+        "producer": "leo_mdp",
+        "date": "2025-09-23T06:44:16+00:00",
+        "license": "etalab-2.0",
+        "url": "https://panoramax-storage-public-fast.s3.gra.perf.cloud.ovh.net/derivates/b3/71/6a/55/4388-4847-a56c-f0fdb108c453/sd.jpg"
+      }
+    ],
+    "agreement": 0.656,
+    "covered_fraction": 0.313,
+    "cornices_from_top": [
+      0.2531
+    ],
+    "panels": {
+      "registered": 0
+    },
+    "remainder": "approximation",
+    "credit": "Panoramax — c2718175-d763-479a-965a-e5a368bf789c leo_mdp 2025-09-23T06:44:18+00:00 etalab-2.0 https://panoramax-storage-public-fast.s3.gra.perf.cloud.ovh.net/derivates/c2/71/81/75/d763-479a-965a-e5a368bf789c/sd.jpg | b3716a55-4388-4847-a56c-f0fdb108c453 leo_mdp 2025-09-23T06:44:16+00:00 etalab-2.0 https://panoramax-storage-public-fast.s3.gra.perf.cloud.ovh.net/derivates/b3/71/6a/55/4388-4847-a56c-f0fdb108c453/sd.jpg",
+    "holdout": {
+      "id": "1e1d056e-0cab-4548-9741-9b01ac28fba2",
+      "agreement": 0,
+      "registered": false
+    },
+    "confidence": "low",
+    "transfer": "abstain"
+  }
+}
