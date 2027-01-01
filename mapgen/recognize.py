@@ -176,12 +176,11 @@ def camera(path):
     return None
 
 
-def associate(pose, features):
+def sightline(pose, features):
     """Require a unique polygon across a +/- 3 degree heading uncertainty."""
     from shapely.geometry import LineString, Polygon
 
     from .geo import Projection
-    from .volumes import frame
 
     lat, lon, heading = pose
     proj = Projection(lat, lon)
@@ -203,15 +202,29 @@ def associate(pose, features):
     if not (
         re.fullmatch(r"(way|relation)/[0-9]+", str(key))
         and poly.is_valid
-        and len(feature["geometry"]["coordinates"]) == 1
         and all(poly.intersects(ray) for ray in rays)
     ):
+        return None
+    if poly.covers(rays[0].boundary.geoms[0]):
+        return None
+    return feature, poly
+
+
+def associate(pose, features):
+    from .volumes import frame
+
+    target = sightline(pose, features)
+    if not target:
+        return None
+    feature, poly = target
+    key = feature["id"]
+    if len(feature["geometry"]["coordinates"]) != 1:
         return None
     try:
         origin, axes, _ = frame(poly)
     except ValueError:
         return None
-    if np.linalg.norm(origin) < 1 or poly.contains(rays[0].boundary.geoms[0]):
+    if np.linalg.norm(origin) < 1:
         return None
     # The first texture strip faces the local negative Y axis.
     if abs(origin @ axes[1]) / np.linalg.norm(origin) < 0.98:
@@ -235,7 +248,88 @@ def rhythm(tile, height):
     return {key: info[key] for key in ("level_height", "window_ratio") if key in info}
 
 
+def mapped_observation(path, segment, features, rectified):
+    """Use IDs for review only. Writing a metric module requires a camera match."""
+    from dataclasses import asdict
+
+    from shapely.geometry import shape
+
+    from .architecture import classify
+
+    match = re.fullmatch(r"(way|relation)_(\d+)", path.stem)
+    key = "/".join(match.groups()) if match else None
+    pose = camera(path)
+    target = sightline(pose, features) if pose else None
+    if target:
+        item = target[0]
+        if key and key != item["id"]:
+            raise Unresolved("Image id and camera disagree")
+    elif key:
+        matches = [f for f in features if f.get("id") == key]
+        if len(matches) != 1:
+            raise Unresolved("Missing or ambiguous footprint id")
+        item = matches[0]
+    else:
+        return None
+    poly = shape(item["geometry"])
+    if poly.geom_type != "Polygon" or poly.is_empty or not poly.is_valid:
+        raise Unresolved("Unsupported footprint")
+    tags = item.get("properties") or {}
+    route = classify(tags, poly)
+    if not route.preserve:
+        return None
+    report = {
+        "status": "footprint",
+        "feature": item["id"],
+        "architecture": asdict(route),
+        "association": "camera" if target else "id_only",
+        "confidence": "none",
+        "reason": "Preserve mapped geometry",
+    }
+    with Image.open(path) as source:
+        image = ImageOps.exif_transpose(source).convert("RGB")
+    probability = segment(image)
+    mask = probability >= 0.65
+    report["foreground_fraction"] = round(float(mask.mean()), 4)
+    try:
+        obs = observe(image, probability)
+    except Unresolved as exc:
+        report["photo_rejection"] = str(exc)
+        return report
+    report["stability"] = obs["stability"]
+    report["foreground_rgb"] = np.median(obs["colors"], axis=0).astype(int).tolist()
+    if target and rectified and route.kind in ("residential", "residential_balconies"):
+        hit = associate(pose, features)
+        if hit and hit[2]:
+            estimates = report["facade_estimates"] = rhythm(obs["tile"], hit[2])
+            floor = estimates.get("level_height")
+            if (
+                floor
+                and 2.4 <= floor <= 4.5
+                and hit[2] >= 4 * floor
+                and not any(
+                    k in tags
+                    for k in (
+                        "building:levels",
+                        "mapgen:floor_height",
+                        "min_height",
+                        "building:min_level",
+                    )
+                )
+            ):
+                report.update(
+                    status="facade_candidate",
+                    confidence="medium",
+                    facade_tags={"mapgen:floor_height": str(floor)},
+                )
+    return report
+
+
 def process(path, segment, output, rectified=False, features=None):
+    if features is not None:
+        mapped = mapped_observation(path, segment, features, rectified)
+        if mapped:
+            return mapped, None
     obs = read(path, segment)
     side_path = path.with_stem(path.stem + ".side")
     side = read(side_path, segment) if side_path.exists() else None
@@ -364,6 +458,27 @@ def main(argv=None):
                 del volumes[old]
             volumes[path.stem] = spec
             tags[feature] = {"mapgen:volume": path.stem}
+    # Disagreeing views cannot select a floor height by input order.
+    modules = {}
+    for row in report.values():
+        if "facade_tags" in row:
+            modules.setdefault(row["feature"], set()).add(
+                row["facade_tags"]["mapgen:floor_height"]
+            )
+    for key, values in modules.items():
+        heights = list(map(float, values))
+        if max(heights) - min(heights) <= 0.25:
+            tags[key] = {
+                "mapgen:floor_height": str(round(float(np.median(heights)), 2))
+            }
+        else:
+            for row in report.values():
+                if row.get("feature") == key:
+                    row.update(
+                        status="footprint",
+                        reason="Conflicting floor estimates",
+                        confidence="none",
+                    )
     (args.output / "report.json").write_text(json.dumps(report, indent=2))
     (args.output / "rules.json").write_text(
         json.dumps({"tags": tags, "buildings": {"volumes": volumes}})

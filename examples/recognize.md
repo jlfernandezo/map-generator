@@ -142,3 +142,58 @@ absoluto de IoU fue inferior a 0,10 puntos porcentuales en cada caso. Esta
 métrica solo evalúa la silueta frontal, no la reconstrucción de dos paredes.
 
 Para combinar varias vistas de una misma torre, consulta [Fusión de fotos](fusion.md).
+
+## Proteger edificios que requieren otro tratamiento
+
+```sh
+python -m mapgen.recognize u2netp.onnx fotos revision --footprints edificios.geojson
+```
+
+Usar una colección GeoJSON de polígonos WGS84, con identificadores como
+`way/123` o `relation/456` y etiquetas OSM directamente en `properties`.
+El uso proviene del mapa. La red de saliencia mide el primer plano y no
+identifica por sí sola un supermercado. No hay listas por ciudad ni por marca.
+
+* Con GPS y rumbo verdadero se busca un único polígono en los tres rayos.
+  El nombre `way_123.jpg` sin pose solo asocia la imagen para revisión.
+* Para vivienda, comercio, estadio, partes y huellas con patio o concavidad
+  marcada se conserva la planta. En `report.json`, `architecture.confidence`
+  describe la clasificación por etiquetas, mientras que `confidence`
+  describe la propuesta fotográfica. `foreground_rgb` incluye reflejos y
+  sombras. No reemplaza el color de los muros.
+* Solo usar `--rectified` con alzados rectificados completos. En vivienda
+  rectangular, con orientación comprobada y altura conocida, se puede
+  proponer `mapgen:floor_height` si hay al menos cuatro períodos, sin
+  niveles declarados ni arranque elevado. Se descartan discrepancias de
+  más de 25 cm entre fotos. Revisar las reglas antes de aplicarlas.
+* El generador registra los recuentos en `stats.architecture`. Con hitos
+  activados, el supermercado de 300 m² o más y 4–16 m de altura recibe
+  un acceso compacto si cabe. El mall mantiene su tratamiento y el estadio
+  utiliza la cancha o el anillo disponible. En vivienda, `balcony=yes/no`
+  informa la variante y `mapgen:balconies` permite precisar el tipo.
+  La cantidad, posición y dimensiones de los balcones son procedurales.
+  Un perfil manual explícito de volúmenes conserva su prioridad.
+
+La protección no deduce giros de planta, voladizos ni vacíos ocultos desde
+una vista. Para esos detalles se necesitan partes cartografiadas o mediciones
+adicionales. Los oclusores macizos se omiten en estadios y huellas con patio.
+
+### Control de regresión
+
+Comparación con f5c4426, huellas sintéticas, terreno plano, 82 m de radio,
+resolución 2 m, sin árboles, calles, fotos ni detección de huellas. Recuento
+de escenas completas por `examples/check_elevations.gd` en Godot 4.7.2.
+
+| Caso | Triángulos antes / después | Superficies antes / después |
+|---|---:|---:|
+| Supermercado 84 × 74 × 8 m | 8044 / 7404 | 13 / 11 |
+| Vivienda 50 × 34 × 24 m con balcones | 6056 / 6644 | 15 / 16 |
+| Planta en L, 102 m de altura | 5710 / 5802 | 15 / 15 |
+| Mall 104 × 68 × 15 m | 7980 / 7980 | 14 / 14 |
+| Estadio de radio 55 m con cancha | 27883 / 27789 | 11 / 10 |
+
+Las superficies importadas no miden llamadas de dibujo en ejecución.
+En una prueba separada de siete fotografías reales con etiquetas de ensayo
+y asociación por nombre, cuatro permitieron extraer color de primer plano
+y tres se rechazaron por recorte o contorno inestable. Ninguna emitió
+volúmenes. Esta prueba evalúa el rechazo, no la precisión de clasificación.

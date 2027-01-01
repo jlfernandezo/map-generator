@@ -159,3 +159,37 @@ def test_oblique_corner_does_not_replace_map(tmp_path):
             azimuth=angle,
         )
         assert count == 48 and view.getbbox()
+
+
+def test_mapped_facade_without_tower(tmp_path, monkeypatch):
+    from shapely.geometry import mapping
+
+    photos = tmp_path / "images"
+    photos.mkdir()
+    path = photos / "way_22.jpg"
+    Image.new("RGB", (320, 320)).save(path)
+    feature = {
+        "id": "way/22",
+        "properties": {"building": "apartments", "height": "51"},
+        "geometry": mapping(box(-0.00015, 0.0009, 0.00015, 0.001)),
+    }
+    mapped = tmp_path / "map.geojson"
+    mapped.write_text(json.dumps({"features": [feature]}))
+    monkeypatch.setattr(rec, "segmenter", lambda _: lambda image: mask())
+    monkeypatch.setattr(rec, "rhythm", lambda tile, height: {"level_height": 3.2})
+    out = tmp_path / "results"
+    args = ["unused", photos, out, "--footprints", mapped, "--rectified"]
+    rec.main(list(map(str, args)))
+    assert json.loads((out / "rules.json").read_text())["tags"] == {}
+    monkeypatch.setattr(rec, "camera", lambda path: (0, 0, 0))
+    rec.main(list(map(str, args)))
+    result = json.loads((out / "rules.json").read_text())
+    assert result["tags"] == {"way/22": {"mapgen:floor_height": "3.2"}}
+    assert result["buildings"]["volumes"] == {}
+    feature["properties"]["building:levels"] = "16"
+    report, value = rec.process(path, lambda image: mask(), out, True, [feature])
+    assert value is None and "facade_tags" not in report
+    feature["properties"] = {"shop": "supermarket"}
+    report, value = rec.process(path, lambda image: np.zeros((320, 320)), out, True, [feature])
+    assert value is None and report["architecture"]["kind"] == "supermarket"
+    assert "photo_rejection" in report

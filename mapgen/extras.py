@@ -1419,6 +1419,8 @@ def occluders(records: list) -> MeshBuilder:
             continue
         if r.get("volume") or r.get("min_height", 0) > 0:
             continue  # voladizos y pasos elevados: por debajo se ve
+        if r.get("iconic") == "stadium" or r["poly"].interiors:
+            continue  # La caja maciza ocultaría la cancha o el patio.
         shape = r["poly"].simplify(0.5).buffer(-OCCLUDER_INSET, join_style="mitre")
         pieces = [p for p in layers.polygons_of(shape) if p.area >= OCCLUDER_MIN_AREA / 2]
         if not pieces:

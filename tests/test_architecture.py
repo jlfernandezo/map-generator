@@ -36,3 +36,13 @@ def test_balcony_evidence():
     assert facade_types.balcony_kind("residential", variant, tags, 8, 83) is None
     tags["mapgen:balconies"] = "continuous"
     assert facade_types.balcony_kind("residential", variant, tags, 8, 83) == "corrido"
+
+
+def test_no_solid_occlusion_across_pitch_or_courtyard():
+    from mapgen.extras import occluders
+
+    poly = box(0, 0, 120, 120)
+    data = {"top": 20, "height": 20, "poly": poly}
+    assert not occluders([data]).empty
+    assert occluders([{**data, "iconic": "stadium"}]).empty
+    assert occluders([{**data, "poly": poly - box(30, 30, 90, 90)}]).empty
