@@ -1,0 +1,1 @@
+Geometría de los tres archivos numéricos © colaboradores de [OpenStreetMap](https://www.openstreetmap.org/copyright), [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/). Extractos de vías con sus nodos en línea y etiquetas seleccionadas. Identificador en el nombre del archivo. Las reglas locales son independientes.
