@@ -146,13 +146,45 @@ def survey(feature, proj):
         return None
 
 
-def panel(data, key, centre, axis, width, z, h, shade):
+def panel(data, key, centre, axis, width, z, h, shade, trim=None):
     """Use one atlas per site, with inset UVs so adjacent reliefs stay separate."""
     if key not in data.get("panels", {}):
         return
     idx = data["panels"][key]
     n = len(data["panels"])
     left, right = centre - axis * width / 2, centre + axis * width / 2
+    if trim is not None and key in ("frieze", "table", "pier_left", "pier_right") and min(width, h) > 0.35:
+        # A stepped stone surround follows the calibrated extent. Depth is estimated.
+        normal = np.array([axis[1], -axis[0]])
+        depth = min(0.19, 0.13 * h, 0.08 * width)
+        for edge in (-1, 1):
+            base = z if edge < 0 else z + h
+            for fraction, offset, scale in ((0.52, 0.0, 0.82), (1, 0.44, 1.1)):
+                mid = centre + normal * depth * (fraction - 0.45)
+                level = base + edge * offset * depth
+                layers.add_oriented_box(
+                    trim,
+                    mid,
+                    axis,
+                    width / 2 + depth,
+                    depth * fraction,
+                    level - depth * 0.24,
+                    level + depth * 0.24,
+                    np.array(shade) * scale,
+                    bottom=True,
+                )
+            layers.add_oriented_box(
+                trim,
+                centre + axis * edge * (width / 2 + depth * 0.35),
+                axis,
+                depth * 0.4,
+                depth,
+                z,
+                z + h,
+                shade,
+                bottom=True,
+            )
+        data["estimated_stone_surrounds"] = data.get("estimated_stone_surrounds", 0) + 1
     v0, v1 = (idx + 0.01) / n, (idx + 0.99) / n
     data["mesh"].add(
         [[*left, z], [*right, z], [*right, z + h], [*left, z + h]],
@@ -168,6 +200,7 @@ def classical(p, owner, poly, ref, low, high, data, coarse):
     c, a, b, u, v = layers._rectangle_axes(owner.geom)
     centre, axis, side, w, d = layers._rectangle_axes(poly)
     z = ref + high
+    trim = None if coarse else p.trim
     arch = owner.tags.get("building") == "triumphal_arch"
     wing = owner.tags.get("mapgen:wing")
     shade = np.array([0.83, 0.75, 0.63] if arch else [0.69, 0.51, 0.31])
@@ -222,6 +255,7 @@ def classical(p, owner, poly, ref, low, high, data, coarse):
                 ref + low + 0.18 * (high - low),
                 0.61 * (high - low),
                 shade,
+                trim,
             )
             for t in (0.12, 0.82):
                 layers.add_oriented_box(
@@ -245,7 +279,7 @@ def classical(p, owner, poly, ref, low, high, data, coarse):
         span = np.ptp(xy @ along)
         front = centre + out * ((xy - centre) @ out).max()
         key = "pier_left" if (centre - c) @ along < 0 else "pier_right"
-        panel(data, key, front + out * 0.13, along, span * 0.56, ref + 0.192 * high, 0.49 * high, shade)
+        panel(data, key, front + out * 0.13, along, span * 0.56, ref + 0.192 * high, 0.49 * high, shade, trim)
         panel(data, "table", front + out * 0.13, along, span * 0.77, ref + 0.803 * high, 0.146 * high, shade)
         for ratio in (0.18, 0.72, 0.79, 0.952):
             layers.add_oriented_box(
@@ -277,7 +311,7 @@ def classical(p, owner, poly, ref, low, high, data, coarse):
         front = centre + normal * (d + 0.05)
         if arch and height > 5:
             panel(data, "attic", front, along, 2 * w, ref + low + 0.63 * height, height * 0.26, shade)
-            panel(data, "frieze", front, along, 2 * w, ref + low + 0.21 * height, height * 0.18, shade)
+            panel(data, "frieze", front, along, 2 * w, ref + low + 0.21 * height, height * 0.18, shade, trim)
             panel(
                 data,
                 "table",
@@ -289,7 +323,7 @@ def classical(p, owner, poly, ref, low, high, data, coarse):
                 shade,
             )
         elif not arch:
-            panel(data, "frieze", front, along, 2 * w, ref + low + 0.28 * height, 0.53 * height, shade)
+            panel(data, "frieze", front, along, 2 * w, ref + low + 0.28 * height, 0.53 * height, shade, trim)
         if not coarse:
             count = min(46, int(w * 1.6))
             for j in range(count):
@@ -413,6 +447,34 @@ def galleries(p, poly, ref, top, rim, tower, data, bowl, coarse, base):
         z = ref + height * (low + high) / 2
         rectangle(front + 0.05 * normal, axis, span * 0.32, ref + height * low, ref + height * high, dark)
         if not coarse:
+            # Bound the reveal by the measured interval. Keep the glazing behind its projecting edges.
+            depth = min(0.23, (high - low) * height * 0.14)
+            for edge in (low, high):
+                level = ref + height * edge
+                layers.add_oriented_box(
+                    p.trim,
+                    front + normal * depth,
+                    axis,
+                    span * 0.165,
+                    depth,
+                    level - 0.06,
+                    level + 0.06,
+                    white,
+                    bottom=True,
+                )
+            for sign in [-1, 1]:
+                layers.add_oriented_box(
+                    p.trim,
+                    front + normal * depth + axis * sign * span * 0.16,
+                    axis,
+                    0.09,
+                    depth,
+                    ref + height * low,
+                    ref + height * high,
+                    white,
+                    bottom=True,
+                )
+            p.count("estimated_window_reveals")
             for sign in [-1, 1]:
                 point = front + sign * axis * w * 0.82
                 props.tube(p.trim, [[*point, z], [*(point + 0.13 * normal), z]], 0.67, 12, dark, cap=True)
@@ -475,5 +537,6 @@ def galleries(p, poly, ref, top, rim, tower, data, bowl, coarse, base):
                 if rib.geom_type != "LineString" or rib.length < 6:
                     continue
                 a, b = np.array(rib.coords)[[0, -1]]
-                props.tube(p.trim, [[*a, rim + 5], [*mid, rim + 6.8], [*b, rim + 5]], 0.26, 5, white)
+                # Use the midpoint of the actual clipped span, not the enclosing rectangle.
+                props.tube(p.trim, [[*a, rim + 5], [*((a + b) * 0.5), rim + 6.8], [*b, rim + 5]], 0.26, 5, white)
                 p.count("estimated_canopy_ribs")

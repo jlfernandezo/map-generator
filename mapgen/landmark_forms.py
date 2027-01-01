@@ -159,7 +159,31 @@ def _vault(p, poly, z, low, shade, opening=None):
     p.count("estimated_vaults")
 
 
-def monument(poly, tags, owner, ref, low, high, colour, opening=None):
+def exposed_caps(features, parts):
+    """Give coincident roof patches to one slab, retaining holes and the union of the footprints."""
+    levels = {}
+    for f in features:
+        if id(f) not in parts or f.tags.get("roof:shape") == "pyramidal":
+            continue
+        owner, low, high = parts[id(f)]
+        levels.setdefault((id(owner), high), []).append(f)
+    caps = {}
+    for group in levels.values():
+        if len(group) < 2:
+            continue
+        tree = shapely.STRtree([f.geom for f in group])
+        claimed = set()
+        for f in sorted(group, key=lambda f: -f.geom.area):
+            peers = [group[i].geom for i in tree.query(f.geom, predicate="intersects") if id(group[i]) in claimed]
+            if peers:
+                cover = shapely.union_all(peers)
+                if f.geom.intersection(cover).area > 1e-6:
+                    caps[id(f)] = f.geom.difference(cover)
+            claimed.add(id(f))
+    return caps
+
+
+def monument(poly, tags, owner, ref, low, high, colour, opening=None, cap=None):
     """Cotas relativas al mismo datum. No imponer dos metros a frisos y cornisas."""
     p = iconic.Pieces()
     tagged = layers.parse_colour(
@@ -192,8 +216,14 @@ def monument(poly, tags, owner, ref, low, high, colour, opening=None):
     if pyramid:
         iconic.pyramid(p.solid, shape, eave, top, roof)
         p.count("mapped_pyramids")
-    else:
+    elif cap is None:
         p.solid.add(np.column_stack([verts, np.full(len(verts), top)]), iconic.UP, idx, None, roof)
+    else:
+        for piece in layers.polygons_of(cap, min_area=1e-7):
+            xy, faces = layers.triangulate(piece)
+            if len(faces):
+                p.solid.add(np.column_stack([xy, np.full(len(xy), top)]), iconic.UP, faces, None, roof)
+        p.count("deduplicated_roof_caps")
     if low:
         p.solid.add(
             np.column_stack([verts, np.full(len(verts), bottom)]),

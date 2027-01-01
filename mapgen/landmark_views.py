@@ -228,6 +228,68 @@ def consensus(one, two, frame, gaps, views):
     return score, ridges, valid, np.uint8(np.clip(patch, 24, 250))
 
 
+def relief_support(one, two, valid):
+    """Density of repeated ornamental edges, never a depth from a single image."""
+    import cv2
+    import base64
+
+    def detail(rgb):
+        layer = rgb.mean(2).astype("float32")
+        residual = np.abs(layer - cv2.GaussianBlur(layer, (0, 0), 4))
+        return cv2.blur(residual, (7, 7))
+
+    strength = np.minimum(detail(one), detail(two))
+    profile = np.clip((strength - 4) / 22, 0, 1) * valid
+    profile = cv2.resize(profile, (64, 64), interpolation=cv2.INTER_AREA)
+    if np.count_nonzero(profile > 0.12) < 48:
+        return None
+    return base64.b64encode(np.uint8(profile * 255).tobytes()).decode()
+
+
+def relief_mesh(data, points, uv, normal):
+    """Refine the visible triangles only, keeping every triangle boundary fixed."""
+    import base64
+
+    if not data.get("relief") or data.get("agreement", 0) < 0.65:
+        return False
+    density = np.frombuffer(base64.b64decode(data["relief"], validate=True), dtype=np.uint8).reshape(64, 64)
+    # Limit the additional triangles for the entire monument, across all its parts.
+    budget = 4608 - data.get("estimated_relief_triangles", 0)
+    refined = False
+    for xyz, st in zip(points.reshape(-1, 3, 3), uv.reshape(-1, 3, 2)):
+        size = np.linalg.norm(np.cross(xyz[1] - xyz[0], xyz[2] - xyz[0])) / 2
+        steps = min(28, int(np.sqrt(size * 9)), int(np.sqrt(max(0, budget))))
+        if steps >= 4:
+            i, j = np.triu_indices(steps + 1)
+            weights = np.stack([i, j - i, steps - j], axis=1) / steps
+            coords = weights @ st
+            x, y = np.clip((coords * 64).astype(int), 0, 63).T
+            strength = density[y, x].astype(float) / 255
+            strength[np.min(weights, axis=1) == 0] = 0
+            if strength.max() > 0.1:
+                surface = weights @ xyz + strength[:, None] * 0.115 * normal
+                lookup = np.zeros((steps + 1, steps + 1), dtype=int)
+                lookup[i, j] = np.arange(len(i))
+                a, b = np.triu_indices(steps)
+                first = np.stack([lookup[a, b], lookup[a + 1, b + 1], lookup[a, b + 1]], axis=1)
+                a, b = np.triu_indices(steps, 1)
+                second = np.stack([lookup[a, b], lookup[a + 1, b], lookup[a + 1, b + 1]], axis=1)
+                faces = np.vstack([first, second])
+                triangles = surface[faces]
+                normals = np.cross(triangles[:, 1] - triangles[:, 0], triangles[:, 2] - triangles[:, 0])
+                if np.all(normals @ normal > 1e-9):
+                    smooth = np.zeros_like(surface)
+                    np.add.at(smooth, faces.ravel(), np.repeat(normals, 3, axis=0))
+                    smooth /= np.linalg.norm(smooth, axis=1)[:, None]
+                    data["mesh"].add(surface, smooth, faces.ravel(), coords)
+                    budget -= len(faces) - 1
+                    refined = True
+                    continue
+        data["mesh"].add(xyz, normal, [0, 1, 2], st)
+    data["estimated_relief_triangles"] = 4608 - budget
+    return refined
+
+
 def survey(data, proj, catalog, fetcher, views, images=None, review=None):
     import base64, io, json, itertools
     from PIL import Image
@@ -322,7 +384,13 @@ def survey(data, proj, catalog, fetcher, views, images=None, review=None):
                 Image.fromarray(patch).resize((512, 256)).save(stream, "JPEG", quality=95)
                 report[key] = info
                 rules["tags"][key] = {
-                    "mapgen:survey": json.dumps(dict(info, atlas=base64.b64encode(stream.getvalue()).decode()))
+                    "mapgen:survey": json.dumps(
+                        dict(
+                            info,
+                            relief=relief_support(one, two, valid),
+                            atlas=base64.b64encode(stream.getvalue()).decode(),
+                        )
+                    )
                 }
                 if review is not None:
                     review(key, one, two, valid, patch, info)
@@ -331,6 +399,10 @@ def survey(data, proj, catalog, fetcher, views, images=None, review=None):
 
 def validate(data, feature):
     """Check a registered atlas again against the exact current footprint."""
+    import base64
+
+    if data.get("relief") and len(base64.b64decode(data["relief"], validate=True)) != 4096:
+        return False
     _, _, v, _, _ = layers._rectangle_axes(feature.geom)
     n = np.array(data["normal"], dtype=float)
     return (
@@ -350,7 +422,7 @@ def validate(data, feature):
     )
 
 
-def decorate(p, owner, ref, data, gaps, first):
+def decorate(p, owner, ref, data, gaps, first, coarse=False):
     """Project one accepted elevation on real front-facing triangles only. Other faces remain estimated."""
     from . import landmark_forms
 
@@ -377,5 +449,10 @@ def decorate(p, owner, ref, data, gaps, first):
         points = pos[ids].copy()
         points[:, :2] += 0.025 * normal
         uv = np.column_stack([0.5 + ((points[:, :2] - c) @ right) / (2 * w), 1 - (points[:, 2] - ref) / h])
-        data["mesh"].add(points, nrm[ids], np.arange(len(ids)), np.clip(uv, 0.002, 0.998))
+        uv = np.clip(uv, 0.002, 0.998)
+        if not coarse and data.get("relief") and data.get("agreement", 0) >= 0.65:
+            if relief_mesh(data, points, uv, np.r_[normal, 0.0]):
+                p.count("estimated_relief_surfaces")
+        else:
+            data["mesh"].add(points, nrm[ids], np.arange(len(ids)), uv)
         p.count("registered_gate_faces")

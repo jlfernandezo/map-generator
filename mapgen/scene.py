@@ -289,6 +289,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
     kept_features = layers.filter_building_parts(building_features)
     if opts.buildings and opts.landmarks and icon_rules.get("enabled", True) and icon_rules.get("arches", True):
         stone_parts = landmark_forms.masonry(building_features, kept_features, wings, registered)
+    caps = landmark_forms.exposed_caps(kept_features, stone_parts) if stone_parts else {}
     openings = landmark_forms.spans(kept_features, stone_parts) if stone_parts else {}
     repeated = set()
     if opts.buildings and opts.landmarks:
@@ -1556,7 +1557,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                     edge = np.asarray(owner.geom.exterior.coords)
                     datums[id(owner)] = layers.floor_level(hf.sample(edge[:, 0], edge[:, 1]))
                 datum = datums[id(owner)]
-                masonry = landmark_forms.monument(feat.geom, feat.tags, owner, datum, low, high, colour, openings.get(id(feat)))
+                masonry = landmark_forms.monument(feat.geom, feat.tags, owner, datum, low, high, colour, openings.get(id(feat)), caps.get(id(feat)))
                 if masonry.counts:
                     if first_part:
                         stats.setdefault("landmark_evidence", []).append({
@@ -1567,7 +1568,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                     coarse = opts.visual == "low"
                     if survey and "mesh" in survey:
                         if id(owner) in registered:
-                            landmark_views.decorate(masonry, owner, datum, survey, registered[id(owner)], first_part)
+                            landmark_views.decorate(masonry, owner, datum, survey, registered[id(owner)], first_part, coarse)
                         else:
                             landmark_context.classical(masonry, owner, feat.geom, datum, low, high, survey, coarse)
                         mesh = survey["mesh"]
@@ -3747,7 +3748,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
     for survey in surveys.values():
         if survey.get("used"):
             sources.append(survey["credit"])
-            stats.setdefault("landmark_surveys", []).append({k: v for k, v in survey.items() if k not in ("image", "atlas", "mesh")})
+            stats.setdefault("landmark_surveys", []).append({k: v for k, v in survey.items() if k not in ("image", "atlas", "mesh", "relief")})
     extras = {"origin_lat": opts.lat, "origin_lon": opts.lon, "origin_elevation": round(elevation, 2), "attribution": sources}
     # Cielo y bruma del lugar (ver ``mapgen.atmosphere``): en el .json y en un nodo vacío del .glb para Godot y el visor.
     atmo_rules = rules["atmosphere"]
