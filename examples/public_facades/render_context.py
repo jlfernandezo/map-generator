@@ -9,6 +9,8 @@ from mathutils import Vector
 
 # Azimut desde el norte, elevación, ancho visible en m y altura de enfoque.
 VIEWS = {
+    "lyon": (119, 47, 55, 4),
+    "lille": (6, 47, 81, 5),
     "helsinki": (205, 17, 58, 5),
     "london": (24, 16, 39, 3.5),
     "san-isidro": (231, 39, 90, 4),
@@ -16,6 +18,8 @@ VIEWS = {
 }
 
 STREET = {
+    "lyon": ((9.936, -8.797, 2.2), (4.949, -6.465, 3.45), 10),
+    "lille": ((34.042, 22.097, 2.2), (32.905, 14.701, 3.45), 19),
     "helsinki": ((-31, -25, 1.72), (-8, -10, 8.3), 17),
     "london": ((17, 22, 1.72), (1, 9, 6.1), 18),
     "san-isidro": ((-26, -15, 1.72), (-19, 6, 4.6), 20),
@@ -28,6 +32,8 @@ for name, (bearing, elevation, size, z) in VIEWS.items():
         continue
     for path in sys.argv[sys.argv.index("--") + 1 :]:
         folder = Path(path).resolve()
+        if not (folder / (name + ".glb")).is_file():
+            continue
         bpy.ops.wm.read_factory_settings(use_empty=True)
         scene = bpy.context.scene
         scene.render.engine = "CYCLES"

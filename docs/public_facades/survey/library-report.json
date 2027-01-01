@@ -1,0 +1,61 @@
+{
+  "way/40995416": {
+    "start": [
+      50.6321111,
+      3.0661364
+    ],
+    "end": [
+      50.6327016,
+      3.0663317
+    ],
+    "agreement": 0.915,
+    "sources": [
+      {
+        "id": "c6e22dac-58fa-4230-9fc4-7788f7579992",
+        "producer": "métropole européenne de lille",
+        "date": "2026-09-23T10:51:28.745000+00:00",
+        "license": "etalab-2.0",
+        "url": "https://panoramax-storage-public-fast.s3.gra.perf.cloud.ovh.net/derivates/c6/e2/2d/ac/58fa-4230-9fc4-7788f7579992/sd.jpg"
+      },
+      {
+        "id": "e11d9cb3-30b7-40c7-b44e-42a9cf7dc715",
+        "producer": "métropole européenne de lille",
+        "date": "2026-09-23T10:51:29.005000+00:00",
+        "license": "etalab-2.0",
+        "url": "https://panoramax-storage-public-fast.s3.gra.perf.cloud.ovh.net/derivates/e1/1d/9c/b3/30b7-40c7-b44e-42a9cf7dc715/sd.jpg"
+      }
+    ],
+    "width_m": 67.16503955701401,
+    "ridges": [],
+    "median_rgb": [
+      81.0,
+      82.0,
+      81.0
+    ],
+    "eye": [
+      25.751755405411245,
+      -6.85080294240142,
+      2.2
+    ],
+    "target": [
+      17.419954016773644,
+      -5.408324980392389,
+      3.45
+    ],
+    "observed_fraction": [
+      0.24,
+      0.76
+    ],
+    "estimated_height_band_m": [
+      0.75,
+      9.350000000000001
+    ],
+    "remainder": "approximation",
+    "holdout": {
+      "id": "1496eea1-9ad4-4f4f-80bb-b2190d69fc63",
+      "agreement": 0.936,
+      "ridges": 0
+    },
+    "confidence": "moderate"
+  }
+}

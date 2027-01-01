@@ -13,7 +13,7 @@ from mapgen.geo import Projection
 from mapgen.osm import QUERY
 
 
-def generate(path, folder):
+def generate(path, folder, survey=None, coarse=False):
     data = json.loads(path.read_text())
     context = path.parent.name == "context"
     geom = data["elements"][0]["geometry"]
@@ -37,6 +37,10 @@ def generate(path, folder):
             for flag in ("--no-roads", "--no-trees", "--no-furniture"):
                 args.remove(flag)
             args.extend(["--parked-cars"])
+        if coarse:
+            args.append("--no-facade-details")
+        if survey:
+            data["rules"] = json.loads((survey / path.stem / "rules.json").read_text())
         if "rules" in data:
             rules = Path(cache) / "rules.json"
             rules.write_text(json.dumps(data["rules"]))
@@ -48,7 +52,15 @@ if __name__ == "__main__":
     out = Path(sys.argv[1]).resolve()
     out.mkdir(exist_ok=True, parents=True)
     root = Path(__file__).parent
-    if "--context" in sys.argv:
+    survey = None
+    if "--survey" in sys.argv:
+        root /= "survey/context"
+        if "--before" not in sys.argv:
+            survey = out / "evidence"
+            for path in sorted(root.glob("*.json")):
+                subprocess.run([sys.executable, "-m", "mapgen.public_views", str(path),
+                                str(survey / path.stem), "--catalog", str(root.parent / path.name)], check=True)
+    elif "--context" in sys.argv:
         root /= "context"
     for path in sorted(root.glob("*.json")):
-        generate(path, out)
+        generate(path, out, survey, "--coarse" in sys.argv)

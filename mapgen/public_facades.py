@@ -93,7 +93,7 @@ def _panel(mesh, mid, axis, normal, width, low, high, colour, offset):
     iconic.quad(mesh, [[*left, low], [*right, low], [*right, high], [*left, high]], colour)
 
 
-def build(kind, poly, ref, top, levels, blind, tree, street, style, climate, latitude, free, tags, site=None):
+def build(kind, poly, ref, top, levels, blind, tree, street, style, climate, latitude, free, tags, site=None, survey=None):
     """Sólo detalle cercano. Conservar el volumen y los huecos de la malla base."""
     p = iconic.Pieces()
     if not 1 <= levels <= 6 or not 2.35 <= (top - ref) / levels <= 6:
@@ -151,6 +151,14 @@ def build(kind, poly, ref, top, levels, blind, tree, street, style, climate, lat
     trim = iconic.STONE if masonry else iconic.STEEL
     warm = climate in ("tropical_wet", "tropical_dry", "arid_hot", "mediterranean", "subtropical")
     for i, (a, axis, normal, length, inner) in enumerate(walls):
+        if survey and np.linalg.norm(a-survey[0]) < .05:
+            _, colour, ridges, observed_top = survey
+            _panel(p.trim,a+axis*length/2,axis,normal,length,ref,top,colour,.025)
+            for t in ridges:
+                layers.add_oriented_box(p.trim,a+axis*length*t+normal*.085,axis,.09,.055,
+                                        ref, ref+observed_top,iconic.STONE,bottom=True)
+            p.count("public_survey_panel")
+            continue
         n = counts[i]
         framed = front and (i == front[0] or i in returns)
         pitch = length / n

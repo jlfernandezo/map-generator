@@ -319,7 +319,9 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                 # Sobre una vía a nivel el edificio queda en alto (el tren pasa por debajo) o no se pone.
                 for sub, h, low in layers.split_over_tracks(shape, height, min_height, feat.tags, track_strip, raised_strip):
                     for poly in layers.polygons_of(sub):
-                        poly = poly if part and poly.area < 4.0 else poly.simplify(0.15)
+                        # Mantener las esquinas casi colineales que delimitan una vista rectificada.
+                        precision = .03 if opts.facade_details and feat.tags.get("mapgen:survey") and public_facades.use(feat.tags) else .15
+                        poly = poly if part and poly.area < 4.0 else poly.simplify(precision)
                         if poly.is_empty or poly.area < (0.04 if part else 4.0) or poly.geom_type != "Polygon":
                             continue
                         records.append({"feat": feat, "poly": poly, "height": h, "min_height": low, "skip": context})
@@ -1666,7 +1668,12 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             )
             fallback = public and opts.facade_details and not (observed_walls or reference or (lm and lm.styles))
             custom_public = False
-            if (fallback and public_use and not icon and number not in with_shop
+            matched = None
+            if (public and public_use and opts.facade_details and feat.tags.get("mapgen:survey")
+                    and not feat.tags.get("mapgen:front_bays") and not feat.tags.get("mapgen:elevations")):
+                from .public_views import panel
+                matched = panel(poly, proj, blind, feat.tags["mapgen:survey"], ref, eave)
+            if ((fallback or matched) and public_use and not icon and number not in with_shop
                     and style in ("institutional", "monumental", "brick", "concrete", "residential")
                     and not feat.tags.get("mapgen:elevations")):
                 mapped_floors = layers.parse_length(feat.tags.get("building:levels"))
@@ -1676,8 +1683,17 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                     if grounds_index is None:
                         grounds_index = public_grounds.context(features)
                     site = (grounds_index, hf, piece.clip if piece else area, public_trees)
+                survey = None
+                if matched and 1 <= floors <= 6 and 2.35 <= (eave - ref) / floors <= 6:
+                    survey, normal, vertices, png, evidence = matched
+                    mat = material(f"Survey_{number}", image=png, image_mime="image/png")
+                    trim(home, mat).add(vertices, [*normal, 0], [0, 1, 2, 0, 2, 3],
+                                        [(0, 1), (1, 1), (1, 0), (0, 0)])
+                    stats.setdefault("public_surveys", {})[str(feat.osm_id)] = evidence
+                elif not feat.tags.get("mapgen:front_bays"):
+                    details["public_approximation"] = details.get("public_approximation", 0) + 1
                 bays = public_facades.build(public_use, poly, ref, eave, floors, blind, public_entries,
-                                            road_point(poly), style, veg.code, opts.lat, clear_of_buildings(number), feat.tags, site)
+                                            road_point(poly), style, veg.code, opts.lat, clear_of_buildings(number), feat.tags, site, survey)
                 if bays.counts:
                     custom_public = True
                     walls = builder(home, blind_material(style))

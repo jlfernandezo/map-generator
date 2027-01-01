@@ -1,0 +1,141 @@
+{
+  "way/52438084": {
+    "start": [
+      45.7527174,
+      4.8396325
+    ],
+    "end": [
+      45.7530445,
+      4.8398591
+    ],
+    "agreement": 0.658,
+    "sources": [
+      {
+        "id": "e174e314-1682-4fb0-a840-0e1c58782003",
+        "producer": "grand lyon",
+        "date": "2021-04-15T08:23:27.146000+00:00",
+        "license": "etalab-2.0",
+        "url": "https://panoramax-storage-public-fast.s3.gra.perf.cloud.ovh.net/derivates/e1/74/e3/14/1682-4fb0-a840-0e1c58782003/sd.jpg"
+      },
+      {
+        "id": "22971eac-ed51-4197-9a1c-b39a25521b44",
+        "producer": "grand lyon",
+        "date": "2021-04-15T08:23:26.813000+00:00",
+        "license": "etalab-2.0",
+        "url": "https://panoramax-storage-public-fast.s3.gra.perf.cloud.ovh.net/derivates/22/97/1e/ac/ed51-4197-9a1c-b39a25521b44/sd.jpg"
+      }
+    ],
+    "width_m": 40.44341150294869,
+    "ridges": [
+      0.032552083333333336,
+      0.11197916666666667,
+      0.19140625,
+      0.2708333333333333,
+      0.3515625,
+      0.43359375,
+      0.5130208333333334,
+      0.59375
+    ],
+    "median_rgb": [
+      198.0,
+      160.0,
+      139.0
+    ],
+    "eye": [
+      9.936130025941077,
+      -8.797373815405814,
+      2.2
+    ],
+    "target": [
+      4.949467124335319,
+      -6.465230482926145,
+      3.45
+    ],
+    "observed_fraction": [
+      0.24,
+      0.76
+    ],
+    "estimated_height_band_m": [
+      0.75,
+      6.15
+    ],
+    "remainder": "approximation",
+    "holdout": {
+      "id": "98fbc00e-61df-4ca3-b050-319f675d0de0",
+      "agreement": 0.624,
+      "ridges": 10
+    },
+    "confidence": "low"
+  },
+  "way/52438082": {
+    "status": "approximation: insufficient matching views"
+  },
+  "way/52438458": {
+    "start": [
+      45.7527284,
+      4.8397799
+    ],
+    "end": [
+      45.7525534,
+      4.8396586
+    ],
+    "agreement": 0.814,
+    "sources": [
+      {
+        "id": "ff5f25cb-523f-4f2b-bf85-5f7a2b4256f5",
+        "producer": "grand lyon",
+        "date": "2021-04-15T08:23:24.146000+00:00",
+        "license": "etalab-2.0",
+        "url": "https://panoramax-storage-public-fast.s3.gra.perf.cloud.ovh.net/derivates/ff/5f/25/cb/523f-4f2b-bf85-5f7a2b4256f5/sd.jpg"
+      },
+      {
+        "id": "d9b44f10-2df7-4709-a41a-7de16898c0e6",
+        "producer": "grand lyon",
+        "date": "2021-04-15T08:23:24.479000+00:00",
+        "license": "etalab-2.0",
+        "url": "https://panoramax-storage-public-fast.s3.gra.perf.cloud.ovh.net/derivates/d9/b4/4f/10/2df7-4709-a41a-7de16898c0e6/sd.jpg"
+      }
+    ],
+    "width_m": 21.639708457519852,
+    "ridges": [],
+    "median_rgb": [
+      143.0,
+      127.0,
+      118.0
+    ],
+    "eye": [
+      -11.996948660998905,
+      7.793647212178847,
+      2.2
+    ],
+    "target": [
+      -7.3947714504471165,
+      4.554250029809872,
+      3.45
+    ],
+    "observed_fraction": [
+      0.24,
+      0.76
+    ],
+    "estimated_height_band_m": [
+      0.75,
+      12.0
+    ],
+    "remainder": "approximation",
+    "holdout": {
+      "id": "7d1ad38b-041c-496f-8fa1-e665266617fb",
+      "agreement": 0.46,
+      "ridges": 0
+    },
+    "confidence": "low"
+  },
+  "way/52438462": {
+    "status": "approximation: insufficient matching views"
+  },
+  "way/52438476": {
+    "status": "approximation: insufficient matching views"
+  },
+  "way/52438507": {
+    "status": "approximation: insufficient matching views"
+  }
+}
