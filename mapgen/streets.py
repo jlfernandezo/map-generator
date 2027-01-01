@@ -41,6 +41,12 @@ class Way:
     cycle: dict = field(default_factory=dict)  # lado ("left"/"right") -> "lane" | "track"
     parking: dict = field(default_factory=dict)  # lado -> "parallel" | "diagonal" | "perpendicular"
 
+    fitted_width: bool = False  # calzada estimada a partir de hileras de árboles
+
+    def lane_limit(self, default: float) -> float:
+        from .traffic import MAX_LANE
+        return MAX_LANE if self.fitted_width else default
+
     def edge(self, side: float) -> float:
         """Distancia del eje al borde de la calzada por un lado (positivo: izquierda)."""
         return self.width / 2 + (self.extra_left if side > 0 else self.extra_right)
@@ -446,7 +452,7 @@ def paint_lines(w: Way, marks: dict, lane: float) -> list[tuple[float, bool, boo
             for k in range(1, lanes):
                 offsets.append((edge - sum(widths[:k]), False, False))
         else:
-            offsets += [((k - lanes / 2) * min(lane, w.width / lanes), False, False) for k in range(1, lanes)]
+            offsets += [((k - lanes / 2) * min(w.lane_limit(lane), w.width / lanes), False, False) for k in range(1, lanes)]
     else:
         kind, half = centre_lane(w)
         if kind == "turn":
@@ -503,7 +509,7 @@ def lane_layout(w: Way, direction: int, driving_right: bool, lane: float, count:
         if widths and len(widths) == n:
             edge = sum(widths) / 2
             return [(edge - sum(widths[:k]) - widths[k] / 2, widths[k]) for k in range(n)]
-        width = min(lane, w.width / n) if n == total else w.width / n
+        width = min(w.lane_limit(lane), w.width / n) if n == total else w.width / n
         return [((n / 2 - k - 0.5) * width, width) for k in range(n)]
     forward, backward = side_lanes(w)
     _, half = centre_lane(w)
@@ -746,7 +752,9 @@ def build_streets(
     built_tree = shapely.STRtree(footprints) if footprints else None
     built_geom = unary_union(footprints) if footprints else Polygon()
     ways = [w for w in (classify_way(f, rules) for f in features if f.kind == "road") if w is not None]
+    from .regional_trees import fit_estimated_widths
     roads = [w for w in ways if w.kind == "road"]
+    fit_estimated_widths(roads, features)
     for w in roads:
         apply_context(w, urban, looks_unpaved)
         apply_lane_tags(w, rules, driving_right, built_tree)

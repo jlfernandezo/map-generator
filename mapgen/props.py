@@ -218,6 +218,7 @@ def _trunk(bark: MeshBuilder, height: float, base_r: float, lean, rng: np.random
 BROADLEAF_FORMS = {
     "round": ((0.3, 0.4), (0.3, 0.38), 0.56),  # arce, roble, fresno: copa redonda
     "oval": ((0.22, 0.3), (0.19, 0.24), 0.6),  # tilo, liquidámbar, peral: más alta que ancha
+    "umbrella": ((0.25, 0.34), (0.60, 0.75), 0.37),  # Samanea
     "spreading": ((0.3, 0.38), (0.46, 0.54), 0.42),  # plátano, olmo, ficus, jacarandá: ancha y achatada
 }
 
@@ -236,6 +237,9 @@ def tree_broadleaf(seed: int, height: float = 9.0, form: str = "round") -> Model
     spread = rng.uniform(*spread_f)  # cada variante tiene su porte: más ancha o más alta
     crown_r = np.array([height * spread, height * spread, (height - trunk_h) * tall_f])
     crown_c = top + [0, 0, (height - trunk_h) * 0.5]
+    if form in ("umbrella", "spreading"):
+        crown_r[1] *= rng.uniform(0.79, 0.96)
+        crown_c[:2] += crown_r[:2] * rng.uniform(-0.11, 0.11, 2)
     tint = np.array([1.0, 1.0, 1.0]) * rng.uniform(0.88, 1.08)
     blob(leaves, crown_c, crown_r * 0.55, rng, tint * 0.42, lump=0.12, shade_from=0.8)
 
@@ -319,29 +323,42 @@ def _card_along(mesh: MeshBuilder, a, b, c, d, normals, colours, cell: str):
     card(mesh, [a, b, c, d], normals, colours, cell)
 
 
-def tree_palm(seed: int, height: float = 11.0) -> Model:
+def tree_palm(seed: int, height: float = 11.0, *, stout: bool = False) -> Model:
     """Palmera: tronco delgado y curvo, con hojas arqueadas hechas de folíolos."""
     rng = np.random.default_rng(seed)
     bark, cards = MeshBuilder(), MeshBuilder()
     bend = rng.uniform(-0.6, 0.6, 2)
+    if stout:
+        bend *= 0.12
     steps = np.linspace(0, 1, 7)
     path = np.column_stack([bend[0] * steps**2, bend[1] * steps**2, -0.4 + (height * 0.86 + 0.4) * steps])
     radii = height * TRUNK_RATIO["palm"] * np.array([1.4, 1.1, 0.95, 0.88, 0.85, 0.88, 1.1])  # se ensancha en la base y bajo las hojas
-    tube(bark, path, radii, 8, (0.7, 0.66, 0.6), uv_scale=0.5)
+    if stout:  # Jubaea: fuste ceniciento, casi recto, copa densa
+        radii = height * np.array([0.057, 0.046, 0.045, 0.044, 0.043, 0.039, 0.033])
+    tube(bark, path, radii, 8, (0.9, 0.94, 1.0) if stout else (0.7, 0.66, 0.6), uv_scale=0.5)
     top = path[-1]
-    fronds = 15 + seed % 3
-    tint = np.array([0.8, 0.95, 0.7])
+    fronds = (21 if stout else 15) + seed % 3
+    tint = np.array([0.62, 0.79, 0.63] if stout else [0.8, 0.95, 0.7])
     u0, v0 = CARD_CELLS["frond"]
     for k in range(fronds):
         ang = k * 2.399963 + rng.uniform(-0.2, 0.2)  # ángulo áureo: no se tapan unas a otras
         old = k < 4  # las de más abajo cuelgan
-        length = height * rng.uniform(0.3, 0.38)
+        length = height * (rng.uniform(0.22, 0.30) if stout else rng.uniform(0.3, 0.38))
         rise = rng.uniform(-0.25, 0.1) if old else rng.uniform(0.2, 0.95)
         out = np.array([math.cos(ang), math.sin(ang), 0.0])
         side = np.array([-math.sin(ang), math.cos(ang), 0.0])
         ts = np.linspace(0, 1, 6)
         spine = top + out * length * (ts * (0.6 if old else 1.0))[:, None] + np.array([0, 0, 1.0]) * (length * (rise * ts - (0.55 + max(rise, 0.0)) * ts**2))[:, None]
-        width = length * 0.24
+        if stout:
+            # Espiral continua de edades: pinna central erguida, raquis exterior péndulo.
+            age = 1.0 - k / (fronds - 1)
+            angle = rng.uniform(1.18, 1.51) - age * rng.uniform(1.12, 1.65)
+            curve = age * rng.uniform(0.51, 0.97) + 0.19
+            s = ts[:, None]
+            spine = top + length * (out * (np.cos(angle) * s + 0.15 * s**2)
+                                    + [0, 0, 1] * (np.sin(angle) * s - curve * s**2)
+                                    + side * (rng.uniform(-0.15, 0.15) * s**2))
+        width = length * (rng.uniform(0.15, 0.24) if stout else 0.24)
         sink = np.array([0, 0, 0.3 * width])
         left, right = spine + side * width - sink, spine - side * width - sink
         pts = np.vstack([left, spine, right])
@@ -578,9 +595,9 @@ TREE_SPECIES = {
     "acacia": (tree_acacia, 7.0, 2),
     "shrub": (shrub, 1.5, 3),
 }  # nombre -> (constructor, altura nominal, variantes)
-PALM_WORDS = ("palm", "phoenix", "washingtonia", "jubaea", "syagrus", "arecaceae", "trachycarpus", "cocos", "roystonea", "sabal")
+PALM_WORDS = ("palm", "phoenix", "washingtonia", "jubaea", "syagrus", "arecaceae", "trachycarpus", "chamaerops", "cocos", "roystonea", "sabal")
 CYPRESS_WORDS = ("cupressus sempervirens", "cupressus", "ciprés", "cipres", "cypress", "populus nigra", "italica", "thuja", "juniperus")
-CONIFER_WORDS = ("pinus", "araucaria", "cedrus", "abies", "picea", "sequoia", "pino", "larix", "pseudotsuga", "tsuga", "taxus")
+CONIFER_WORDS = ("pinus", "araucaria", "cedrus", "abies", "picea", "sequoia", "pino", "larix", "pseudotsuga", "tsuga", "taxus", "taxodium")
 ACACIA_WORDS = ("acacia", "vachellia", "senegalia", "prosopis", "espino", "algarrobo", "mesquite", "ziziphus", "tamarix")
 SHRUB_WORDS = ("shrub", "bush", "arbusto", "matorral")
 
@@ -589,7 +606,7 @@ def tagged_species(tags: dict) -> str | None:
     """Especie que dicen las etiquetas de OSM, o ``None`` si no dicen nada. ``mixed`` = bosque mixto."""
     text = " ".join(str(tags.get(k, "")) for k in ("species", "genus", "taxon", "species:es", "species:en", "name")).lower()
     leaf = tags.get("leaf_type")
-    if any(word in text for word in PALM_WORDS) or leaf == "palm":
+    if any(word in text.split() for word in (*PALM_WORDS, "palmera", "palma", "palmier")) or leaf == "palm":
         return "palm"
     if any(word in text for word in CYPRESS_WORDS):
         return "cypress"

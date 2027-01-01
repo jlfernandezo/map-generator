@@ -16,10 +16,8 @@
 - **Hileras** (``natural=tree_row`` y arbolado de calle): todos los de una misma hilera comparten especie, forma,
   tono y edad aproximada, y van a distancia regular según la especie. Los árboles sueltos de OSM sin especie que
   bordean una misma calle también se tratan como su hilera.
-- **Especie por omisión:** sin ``species``/``genus``, la familia sale de la mezcla del clima y la especie de una
-  tabla por clima (``DEFAULT_SPECIES``): lo que de verdad se planta en veredas y en parques de esa clase de clima.
-  Las palmeras solo están en las tablas de climas cálidos. En una calle, la misma especie para toda la cuadra; en
-  un parque, cada árbol la suya.
+- **Sin taxón:** la escena usa ``regional_trees.resolve`` para seleccionar solo el porte. La API anterior
+  ``choose`` sigue disponible para quien necesite un nombre hipotético para un modelo.
 - **Jóvenes con tutor:** algunas hileras de calle (y los árboles con ``start_date`` reciente, ``height`` bajo o en
   una calle con ``start_date`` reciente) son árboles recién plantados, bajos, de copa angosta y con tutor.
 - **Estación:** los de hoja caduca (``leaf_cycle``, el género o el clima) brotan en primavera, amarillean o se
@@ -57,6 +55,7 @@ VARIANTS = {"round": 3, "oval": 2, "spreading": 2}  # modelos distintos por form
 # Género -> (forma, tono). Solo árboles comunes en calles y parques de todo el mundo; lo que no está aquí sigue la
 # regla del clima. Las palmeras, coníferas, cipreses y acacias ya los reconoce ``props.tagged_species``.
 GENERA = {
+    "samanea": ("umbrella", "dark"), "libidibia": ("spreading", "mid"),
     "acer": ("round", "mid"), "tilia": ("oval", "mid"), "quercus": ("round", "dark"), "fraxinus": ("oval", "mid"),
     "platanus": ("spreading", "light"), "ulmus": ("spreading", "mid"), "celtis": ("round", "mid"), "morus": ("round", "mid"),
     "ficus": ("spreading", "dark"), "magnolia": ("oval", "dark"), "liquidambar": ("oval", "mid"), "liriodendron": ("oval", "mid"),

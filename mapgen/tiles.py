@@ -13,11 +13,12 @@ from typing import Callable
 
 import numpy as np
 
+from .regional_trees import distant_grove
 from .gltf import Material, MeshBuilder, Node, write_glb
 
 MANIFEST = "tiles.json"
 TEXTURES = "textures"
-# Lo que se ve de lejos: el suelo, el agua, las calles y los volúmenes construidos. Árboles, mobiliario,
+# Lo que se ve de lejos: el suelo, el agua, las calles y los volúmenes construidos. Se agregan árboles simplificados. Mobiliario,
 # cierres, demarcación y luces solo existen en la versión completa.
 DISTANT_ONLY = ("PowerDistant", "PortDistant")
 FAR_LAYERS = (*DISTANT_ONLY, "AirfieldSurface", "Terrain", "Ground", "Buildings", "Water", "Roads", "Sidewalks", "Bridges", "Piers")
@@ -174,7 +175,7 @@ def _write_tile(root: Path, name: str, tile_id: str, key: Key, box, tile_nodes: 
     texture_dir = str(root / TEXTURES)
     kx, ky = key
     west, south, east, north = box
-    distant = far_version(tile_nodes) if far else []
+    distant = far_version(tile_nodes) + distant_grove(tile_nodes, materials) if far else []
     tile_nodes = [n for n in tile_nodes if not n.name.startswith(DISTANT_ONLY)]
     low, high = _height_range(tile_nodes)
     if not np.isfinite(low):
@@ -281,7 +282,7 @@ def write_part(path: str, nodes: list[Node], materials: list[Material], extras: 
     out = Path(path)
     out.parent.mkdir(parents=True, exist_ok=True)
     texture_dir = str(out.parent / TEXTURES)
-    distant = far_version(nodes) if far else []
+    distant = far_version(nodes) + distant_grove(nodes, materials) if far else []
     nodes = [n for n in nodes if not n.name.startswith(DISTANT_ONLY)]
     low, high = _height_range(nodes)
     if not np.isfinite(low):

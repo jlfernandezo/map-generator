@@ -55,8 +55,8 @@ out tags;
   relation["landuse"="forest"]["type"="multipolygon"];
   way["leisure"~"^(park|garden|pitch|golf_course|playground|common)$"];
   relation["leisure"~"^(park|garden|golf_course)$"]["type"="multipolygon"];
-  way["landuse"~"^(grass|meadow|village_green|recreation_ground|cemetery|farmland|orchard|vineyard|allotments|construction|brownfield|quarry|railway|flowerbed)$"];
-  relation["landuse"~"^(grass|meadow|farmland|orchard|vineyard|cemetery)$"]["type"="multipolygon"];
+  way["landuse"~"^(grass|meadow|village_green|recreation_ground|cemetery|farmland|greenhouse_horticulture|orchard|vineyard|allotments|construction|brownfield|quarry|railway|flowerbed)$"];
+  relation["landuse"~"^(grass|meadow|farmland|greenhouse_horticulture|orchard|vineyard|cemetery)$"]["type"="multipolygon"];
   way["natural"~"^(beach|sand|dune|bare_rock|scree|shingle|scrub|heath|grassland|wetland|glacier|shrubbery)$"];
   relation["natural"~"^(beach|sand|bare_rock|scree|scrub|heath|grassland|wetland|glacier)$"]["type"="multipolygon"];
   way["amenity"="parking"]["parking"!~"^(underground|multi-storey)$"];
@@ -132,6 +132,7 @@ def _complete(raw: bytes) -> bool:
 def _legacy_query(query):
     """Recover only the offline cache key from main before the new OSM selectors."""
     query = query.replace(AIR_SELECTORS, "").replace(PROP_SELECTORS, "")
+    query = query.replace("|greenhouse_horticulture|", "|")
     start = query.index('(way["building"]["shop"')
     end = query.index('  way["building"];', start)
     old = query[:start] + "(\n" + query[end:]
@@ -149,8 +150,11 @@ def _query(fetcher: Fetcher, south: float, west: float, north: float, east: floa
         if not getattr(fetcher, "offline", False):
             raise
         # Las escenas guardadas antes de incluir accesos siguen disponibles sin conexión.
-        for previous in (query.replace(PROP_SELECTORS, ""), query.replace(AIR_SELECTORS, ""),
-                         query.replace(AIR_SELECTORS, "").replace(PROP_SELECTORS, ""), _legacy_query(query)):
+        # Independent airport, prop and crop releases can coexist in offline caches.
+        keys = [query]
+        for selector in (AIR_SELECTORS, PROP_SELECTORS, "|greenhouse_horticulture|"):
+            keys.extend([key.replace(selector, "|" if selector.startswith("|") else "") for key in keys])
+        for previous in (*keys[1:], _legacy_query(query)):
             if fetcher._read_cache("overpass:" + previous, _complete) is not None:
                 return json.loads(fetcher.post_form(OVERPASS_URLS, {"data": previous}, cache_key="overpass:" + previous,
                                                     rounds=rounds, check=_complete))
@@ -514,7 +518,7 @@ _SURFACES = {
 _GROUND_TAGS = {
     "landuse": {
         "grass": "grass", "meadow": "grass", "village_green": "grass", "recreation_ground": "grass", "cemetery": "grass",
-        "farmland": "farmland", "orchard": "farmland", "vineyard": "farmland", "allotments": "farmland",
+        "greenhouse_horticulture": "farmland", "farmland": "farmland", "orchard": "farmland", "vineyard": "farmland", "allotments": "farmland",
         "construction": "dirt", "brownfield": "dirt", "quarry": "rock", "railway": "gravel", "forest": "forest", "flowerbed": "dirt",
     },
     "natural": {

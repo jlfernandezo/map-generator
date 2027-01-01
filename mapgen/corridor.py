@@ -552,6 +552,7 @@ class Piece:
     neighbours: list = field(default_factory=list)  # (x0, y0, paso, alturas, franja) de tramos ya generados, en metros globales
     heights: object = None  # el relieve con que quedó, para coserle los que vienen
     row: dict = field(default_factory=dict)  # lo que va al índice
+    local_tree_climate: bool = False  # el clima arquitectónico se fija para toda la línea
 
     def __post_init__(self):
         shapely.prepare(self.clip)
@@ -717,6 +718,12 @@ Progress = Callable[[float, str], None]
 def _signature(opts, plan_: Plan, extra: dict) -> str:
     hidden = ("cache_dir", "output", "mapillary_token", "piece", "lat", "lon", "radius", "chunk_size", "offline")
     data = {f.name: getattr(opts, f.name) for f in fields(opts) if f.name not in hidden}
+    if opts.tree_inventory and opts.trees:
+        digest = hashlib.sha256()
+        with open(opts.tree_inventory, "rb") as inventory:
+            for chunk in iter(lambda: inventory.read(1024 * 1024), b""):
+                digest.update(chunk)
+        data["tree_inventory"] = digest.hexdigest()
     data.update(extra)
     data["plan"] = PLAN_VERSION
     data["lines"] = [np.round(np.asarray(line.coords), 2).tolist() for line in plan_.lines]
@@ -874,7 +881,7 @@ def generate_corridor(opts, lines_geo: list[np.ndarray], width: float = 200.0, c
         piece = Piece(
             name=part.name, origin=layout.origin, offset=(cx, cy), datum=datum,
             clip=move(part.clip), cell=move(part.cell), strip=move(layout.strip.intersection(reach.buffer(2 * max(width, layout.widest)))),
-            lod=opts.tiles_lod,
+            lod=opts.tiles_lod, local_tree_climate=opts.climate == "auto",
             neighbours=[(*heights, other.clip) for other, heights in done if other.clip.distance(part.clip) < 2 * MARGIN],
         )  # fmt: skip
         sub = replace(opts, lat=float(lat), lon=float(lon), radius=part.radius, chunk_size=part.chunk_size, tiles=0.0,

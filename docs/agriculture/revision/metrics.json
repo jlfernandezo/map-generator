@@ -1,0 +1,480 @@
+{
+  "ri": {
+    "point": [
+      42.5962605,
+      -2.854594
+    ],
+    "radius": 100,
+    "photo": {
+      "file": "ri.jpg",
+      "bbox": [
+        -2.855814302854015,
+        42.59536218471588,
+        -2.8533736971459853,
+        42.59715881528412
+      ],
+      "source": "PNOA MA © IGN / scne.es",
+      "license": "CC-BY-4.0"
+    },
+    "url": "https://www.ign.es/wms-inspire/pnoa-ma?SERVICE=WMS&VERSION=1.1.1&REQUEST=GetMap&LAYERS=OI.OrthoimageCoverage&STYLES=&SRS=EPSG:4326&BBOX=-2.855814302854015,42.59536218471588,-2.8533736971459853,42.59715881528412&WIDTH=1024&HEIGHT=1024&FORMAT=image/jpeg",
+    "sha256": "2979b5a375bd305d23c71636005ef2a4d654e679eae3ca905323372dd7ad1d59",
+    "prev": {
+      "cpu": 10.01,
+      "rss": 126624,
+      "tri": 195522,
+      "mb": 10.28,
+      "cab": 221,
+      "air": 406
+    },
+    "rev": {
+      "cpu": 10.69,
+      "rss": 132048,
+      "tri": 119384,
+      "mb": 8.87,
+      "cab": 207,
+      "air": 379
+    }
+  },
+  "vi": {
+    "point": [
+      42.484422,
+      -2.634741
+    ],
+    "radius": 124,
+    "photo": {
+      "file": "vi.jpg",
+      "bbox": [
+        -2.636263648810257,
+        42.48329910589485,
+        -2.633218351189743,
+        42.48554489410515
+      ],
+      "source": "PNOA MA © IGN / scne.es",
+      "license": "CC-BY-4.0"
+    },
+    "url": "https://www.ign.es/wms-inspire/pnoa-ma?SERVICE=WMS&VERSION=1.1.1&REQUEST=GetMap&LAYERS=OI.OrthoimageCoverage&STYLES=&SRS=EPSG:4326&BBOX=-2.636263648810257,42.48329910589485,-2.633218351189743,42.48554489410515&WIDTH=1024&HEIGHT=1024&FORMAT=image/jpeg",
+    "sha256": "a5ee0317fb22077ea3cd2b026a6bb6971b453d43f4877d971e2930cef69e90d1",
+    "prev": {
+      "cpu": 24.45,
+      "rss": 233396,
+      "tri": 135640,
+      "mb": 10.49,
+      "cab": 287,
+      "air": 338
+    },
+    "rev": {
+      "cpu": 25.43,
+      "rss": 231472,
+      "tri": 79136,
+      "mb": 9.26,
+      "cab": 287,
+      "air": 338
+    }
+  },
+  "ar": {
+    "point": [
+      42.484703,
+      -2.602164
+    ],
+    "radius": 104,
+    "photo": {
+      "file": "ar.jpg",
+      "bbox": [
+        -2.6034430307455,
+        42.48375976895168,
+        -2.6008849692545004,
+        42.48564623104833
+      ],
+      "source": "PNOA MA © IGN / scne.es",
+      "license": "CC-BY-4.0"
+    },
+    "url": "https://www.ign.es/wms-inspire/pnoa-ma?SERVICE=WMS&VERSION=1.1.1&REQUEST=GetMap&LAYERS=OI.OrthoimageCoverage&STYLES=&SRS=EPSG:4326&BBOX=-2.6034430307455,42.48375976895168,-2.6008849692545004,42.48564623104833&WIDTH=1024&HEIGHT=1024&FORMAT=image/jpeg",
+    "sha256": "e877c3c650d2b4b10c80926635cbd2b02155569f6f29e3aa629e4c9ceac9311e",
+    "prev": {
+      "cpu": 6.15,
+      "rss": 123916,
+      "tri": 132974,
+      "mb": 6.4,
+      "cab": 89,
+      "air": 118
+    },
+    "rev": {
+      "cpu": 6.58,
+      "rss": 125600,
+      "tri": 54956,
+      "mb": 4.6,
+      "cab": 82,
+      "air": 112
+    }
+  },
+  "tu": {
+    "point": [
+      52.27733,
+      4.49453
+    ],
+    "radius": 32,
+    "photo": {
+      "file": "tu.jpg",
+      "bbox": [
+        4.4940895342539955,
+        52.27706050541477,
+        4.494970465746005,
+        52.27759949458523
+      ],
+      "source": "Beeldmateriaal.nl via PDOK 2025",
+      "license": "CC-BY-4.0"
+    },
+    "url": "https://service.pdok.nl/hwh/luchtfotorgb/wms/v1_0?SERVICE=WMS&VERSION=1.1.1&REQUEST=GetMap&LAYERS=2025_ortho25&STYLES=&SRS=EPSG:4326&BBOX=4.4940895342539955,52.27706050541477,4.494970465746005,52.27759949458523&WIDTH=1024&HEIGHT=1024&FORMAT=image/jpeg",
+    "sha256": "cbd35a4313e0edda46e0c0ebaf175cd7b5576d733cb3785593dbe3b9f54ebda1",
+    "prev": {
+      "cpu": 16.76,
+      "rss": 223476,
+      "tri": 3985,
+      "mb": 4.07,
+      "cab": 168,
+      "air": 185
+    },
+    "rev": {
+      "cpu": 17.29,
+      "rss": 220376,
+      "tri": 4053,
+      "mb": 4.11,
+      "cab": 168,
+      "air": 185
+    }
+  },
+  "po": {
+    "point": [
+      51.77649,
+      4.3578
+    ],
+    "radius": 68,
+    "photo": {
+      "file": "po.jpg",
+      "bbox": [
+        4.356812729943775,
+        51.7758791456068,
+        4.358787270056225,
+        51.777100854393204
+      ],
+      "source": "Beeldmateriaal.nl via PDOK 2025",
+      "license": "CC-BY-4.0"
+    },
+    "url": "https://service.pdok.nl/hwh/luchtfotorgb/wms/v1_0?SERVICE=WMS&VERSION=1.1.1&REQUEST=GetMap&LAYERS=2025_ortho25&STYLES=&SRS=EPSG:4326&BBOX=4.356812729943775,51.7758791456068,4.358787270056225,51.777100854393204&WIDTH=1024&HEIGHT=1024&FORMAT=image/jpeg",
+    "sha256": "d6f3bdec91eb48ad6ac812e6f92a2e39857673362d4994d99a60fcb72e0feb2b",
+    "prev": {
+      "cpu": 2.72,
+      "rss": 109180,
+      "tri": 100724,
+      "mb": 3.64,
+      "cab": 41,
+      "air": 41
+    },
+    "rev": {
+      "cpu": 3.12,
+      "rss": 124060,
+      "tri": 20060,
+      "mb": 1.55,
+      "cab": 31,
+      "air": 33
+    }
+  },
+  "pd": {
+    "point": [
+      51.78997,
+      4.38
+    ],
+    "radius": 68,
+    "photo": {
+      "file": "pd.jpg",
+      "bbox": [
+        4.379012434908014,
+        51.789359145606795,
+        4.380987565091986,
+        51.7905808543932
+      ],
+      "source": "Beeldmateriaal.nl via PDOK 2025",
+      "license": "CC-BY-4.0"
+    },
+    "url": "https://service.pdok.nl/hwh/luchtfotorgb/wms/v1_0?SERVICE=WMS&VERSION=1.1.1&REQUEST=GetMap&LAYERS=2025_ortho25&STYLES=&SRS=EPSG:4326&BBOX=4.379012434908014,51.789359145606795,4.380987565091986,51.7905808543932&WIDTH=1024&HEIGHT=1024&FORMAT=image/jpeg",
+    "sha256": "0de64e2eb8412e0f3a8d301a8f9452d0f8b0c66f7e1431f5ce6d2fe310eafdff",
+    "prev": {
+      "cpu": 3.14,
+      "rss": 106376,
+      "tri": 122054,
+      "mb": 4.17,
+      "cab": 47,
+      "air": 47
+    },
+    "rev": {
+      "cpu": 3.37,
+      "rss": 117348,
+      "tri": 21286,
+      "mb": 1.6,
+      "cab": 37,
+      "air": 37
+    }
+  },
+  "or": {
+    "point": [
+      51.78331,
+      4.35079
+    ],
+    "radius": 100,
+    "photo": {
+      "file": "or.jpg",
+      "bbox": [
+        4.349337912799717,
+        51.78241168471588,
+        4.352242087200283,
+        51.78420831528412
+      ],
+      "source": "Beeldmateriaal.nl via PDOK 2025",
+      "license": "CC-BY-4.0"
+    },
+    "url": "https://service.pdok.nl/hwh/luchtfotorgb/wms/v1_0?SERVICE=WMS&VERSION=1.1.1&REQUEST=GetMap&LAYERS=2025_ortho25&STYLES=&SRS=EPSG:4326&BBOX=4.349337912799717,51.78241168471588,4.352242087200283,51.78420831528412&WIDTH=1024&HEIGHT=1024&FORMAT=image/jpeg",
+    "sha256": "35f4ce6e77361599d6168b4b5436980e81ccb0ae405f03dd746d89ccb920a85f",
+    "prev": {
+      "cpu": 2.23,
+      "rss": 94936,
+      "tri": 88553,
+      "mb": 3.13,
+      "cab": 29,
+      "air": 31
+    },
+    "rev": {
+      "cpu": 2.76,
+      "rss": 110948,
+      "tri": 96364,
+      "mb": 4.04,
+      "cab": 30,
+      "air": 31
+    }
+  },
+  "cl": {
+    "point": [
+      -32.981236,
+      -71.300859
+    ],
+    "radius": 160,
+    "prev": {
+      "cpu": 6.06,
+      "rss": 123828,
+      "tri": 98724,
+      "mb": 5.19,
+      "cab": 133,
+      "air": 121
+    },
+    "rev": {
+      "cpu": 6.55,
+      "rss": 129564,
+      "tri": 84987,
+      "mb": 5.16,
+      "cab": 133,
+      "air": 121
+    }
+  },
+  "li": {
+    "point": [
+      47.165236,
+      9.500579
+    ],
+    "radius": 160,
+    "prev": {
+      "cpu": 27.18,
+      "rss": 260752,
+      "tri": 142686,
+      "mb": 13.72,
+      "cab": 519,
+      "air": 545
+    },
+    "rev": {
+      "cpu": 27.16,
+      "rss": 260864,
+      "tri": 142686,
+      "mb": 13.97,
+      "cab": 519,
+      "air": 545
+    }
+  },
+  "nl": {
+    "point": [
+      52.0068,
+      4.3045
+    ],
+    "radius": 160,
+    "photo": {
+      "file": "nl.jpg",
+      "bbox": [
+        4.30215,
+        52.00536,
+        4.30685,
+        52.00824
+      ],
+      "source": "Beeldmateriaal.nl via PDOK 2025",
+      "license": "CC-BY-4.0"
+    },
+    "url": "https://service.pdok.nl/hwh/luchtfotorgb/wms/v1_0?SERVICE=WMS&VERSION=1.1.1&REQUEST=GetMap&LAYERS=2025_ortho25&STYLES=&SRS=EPSG:4326&BBOX=4.30215,52.00536,4.30685,52.00824&WIDTH=1280&HEIGHT=1280&FORMAT=image/jpeg",
+    "sha256": "50fa18444a53a06d036fd3863fa1598d8245df25cf35fa5806fc61d0ba40c7fe",
+    "prev": {
+      "cpu": 24.49,
+      "rss": 241020,
+      "tri": 152942,
+      "mb": 13.35,
+      "cab": 324,
+      "air": 527
+    },
+    "rev": {
+      "cpu": 25.76,
+      "rss": 247044,
+      "tri": 158299,
+      "mb": 13.93,
+      "cab": 324,
+      "air": 527
+    }
+  },
+  "gl": {
+    "point": [
+      52.02778,
+      4.49983
+    ],
+    "radius": 100,
+    "photo": {
+      "file": "gl.jpg",
+      "bbox": [
+        4.4983699878811905,
+        52.02688168471588,
+        4.50129001211881,
+        52.02867831528412
+      ],
+      "source": "Beeldmateriaal.nl via PDOK 2025",
+      "license": "CC-BY-4.0"
+    },
+    "url": "https://service.pdok.nl/hwh/luchtfotorgb/wms/v1_0?SERVICE=WMS&VERSION=1.1.1&REQUEST=GetMap&LAYERS=2025_ortho25&STYLES=&SRS=EPSG:4326&BBOX=4.4983699878811905,52.02688168471588,4.50129001211881,52.02867831528412&WIDTH=1024&HEIGHT=1024&FORMAT=image/jpeg",
+    "sha256": "2dfd37e26c5abcfdc2fe0d5fd536a6e99aeed8a764aeff3bb463bf85c1cafbfb",
+    "prev": {
+      "cpu": 20.69,
+      "rss": 225940,
+      "tri": 27281,
+      "mb": 6.35,
+      "cab": 191,
+      "air": 213
+    },
+    "rev": {
+      "cpu": 20.22,
+      "rss": 226056,
+      "tri": 30115,
+      "mb": 6.77,
+      "cab": 191,
+      "air": 213
+    }
+  },
+  "fa": {
+    "point": [
+      42.557894,
+      -2.813683
+    ],
+    "radius": 80,
+    "photo": {
+      "file": "fa.jpg",
+      "bbox": [
+        -2.814658641830433,
+        42.5571753477727,
+        -2.8127073581695674,
+        42.558612652227296
+      ],
+      "source": "PNOA MA © IGN / scne.es",
+      "license": "CC-BY-4.0"
+    },
+    "url": "https://www.ign.es/wms-inspire/pnoa-ma?SERVICE=WMS&VERSION=1.1.1&REQUEST=GetMap&LAYERS=OI.OrthoimageCoverage&STYLES=&SRS=EPSG:4326&BBOX=-2.814658641830433,42.5571753477727,-2.8127073581695674,42.558612652227296&WIDTH=1024&HEIGHT=1024&FORMAT=image/jpeg",
+    "sha256": "246fb1cb26496110e7de9103d0e6e293cdd70b22d994c3832109badd056e2f27",
+    "prev": {
+      "cpu": 8.88,
+      "rss": 126992,
+      "tri": 89698,
+      "mb": 6.85,
+      "cab": 329,
+      "air": 344
+    },
+    "rev": {
+      "cpu": 8.43,
+      "rss": 126096,
+      "tri": 89962,
+      "mb": 6.96,
+      "cab": 334,
+      "air": 349
+    }
+  },
+  "fb": {
+    "point": [
+      42.48213,
+      -2.54681
+    ],
+    "radius": 80,
+    "photo": {
+      "file": "fb.jpg",
+      "bbox": [
+        -2.5477844595390997,
+        42.4814113477727,
+        -2.5458355404609,
+        42.4828486522273
+      ],
+      "source": "PNOA MA © IGN / scne.es",
+      "license": "CC-BY-4.0"
+    },
+    "url": "https://www.ign.es/wms-inspire/pnoa-ma?SERVICE=WMS&VERSION=1.1.1&REQUEST=GetMap&LAYERS=OI.OrthoimageCoverage&STYLES=&SRS=EPSG:4326&BBOX=-2.5477844595390997,42.4814113477727,-2.5458355404609,42.4828486522273&WIDTH=1024&HEIGHT=1024&FORMAT=image/jpeg",
+    "sha256": "217aafde7c8938873be4c5a857dee7c7a915f707a72ff883e70963a50ca239f2",
+    "prev": {
+      "cpu": 2.77,
+      "rss": 105924,
+      "tri": 9756,
+      "mb": 0.93,
+      "cab": 20,
+      "air": 20
+    },
+    "rev": {
+      "cpu": 2.54,
+      "rss": 107116,
+      "tri": 9372,
+      "mb": 1.03,
+      "cab": 25,
+      "air": 25
+    }
+  },
+  "hv": {
+    "point": [
+      42.515317,
+      -2.731704
+    ],
+    "radius": 100,
+    "photo": {
+      "file": "hv.jpg",
+      "bbox": [
+        -2.7329227210712204,
+        42.514418684715885,
+        -2.73048527892878,
+        42.51621531528412
+      ],
+      "source": "PNOA MA © IGN / scne.es",
+      "license": "CC-BY-4.0"
+    },
+    "url": "https://www.ign.es/wms-inspire/pnoa-ma?SERVICE=WMS&VERSION=1.1.1&REQUEST=GetMap&LAYERS=OI.OrthoimageCoverage&STYLES=&SRS=EPSG:4326&BBOX=-2.7329227210712204,42.514418684715885,-2.73048527892878,42.51621531528412&WIDTH=1024&HEIGHT=1024&FORMAT=image/jpeg",
+    "sha256": "975393595690c66b18eb7901bd550a506fed8b38cd3b9ecca4101ed26db286ba",
+    "prev": {
+      "cpu": 8.44,
+      "rss": 124852,
+      "tri": 232103,
+      "mb": 13.13,
+      "cab": 348,
+      "air": 346
+    },
+    "rev": {
+      "cpu": 8.17,
+      "rss": 129624,
+      "tri": 204615,
+      "mb": 12.72,
+      "cab": 349,
+      "air": 346
+    }
+  }
+}
