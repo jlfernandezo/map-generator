@@ -8,7 +8,7 @@ from PIL import Image, ImageDraw
 import shapely
 from shapely.geometry import LineString, Point
 
-from . import casas, casas_evidence, groundfloor, layers
+from . import casas, casas_evidence, casas_views, groundfloor, layers
 from .gltf import MeshBuilder
 
 
@@ -153,7 +153,7 @@ class Elevation:
         self.mesh.add([[*a, self.z + lo], [*b, self.z + lo], [*b, self.z + hi], [*a, self.z + hi]],
                       [*self.f.out, 0], [0, 1, 2, 0, 2, 3], [(u, bottom), (end, bottom), (end, v), (u, v)], tint)
 
-    def facade(self, height, levels, door, uid, colour, brick, garage, ratio):
+    def facade(self, height, levels, door, uid, colour, brick, garage, ratio, spans=()):
         w = self.f.width
         cream = (.91, .83, .68)
         pitch = height / levels
@@ -185,10 +185,12 @@ class Elevation:
             for a, b in rooms:
                 bays = max(1, round((b - a) / (2.35 if brick else 3.1)))
                 spacing = (b - a) / bays
-                for j in range(bays):
-                    x = a + (j + .5) * spacing
+                observed = [(x, span) for x, span in spans
+                            if floor == 0 and a + .12 < x-span/2 and x+span/2 < b - .12]
+                layout = observed or [(a + (j + .5) * spacing, None) for j in range(bays)]
+                for j, (x, span) in enumerate(layout):
                     fraction = .7 if ratio is None else np.clip(ratio * pitch / 1.5, .37, .82)
-                    wide = min(1.45 if brick else 2.1, spacing * fraction)
+                    wide = span or min(1.45 if brick else 2.1, spacing * fraction)
                     lo, hi = floor * pitch + .76, floor * pitch + min(pitch - .32, 2.29)
                     variant = (uid + floor + j) % 4 * 256
                     self.panel(x, .079, wide, lo, hi, (1, 1, 1), (variant+2, 514, variant+254, 765))
@@ -233,7 +235,7 @@ def mapped_door(front, entrances):
     return None
 
 
-def build(records, features, lots, tile_of, region, carriage, area, reference=lambda x, y: None, doors=()):
+def build(records, features, lots, tile_of, region, carriage, area, reference=lambda x, y: None, doors=(), cameras=(), fetcher=None):
     """Solo mallas cercanas. La fachada original queda disponible para el LOD lejano."""
     roads = shapely.STRtree([f.geom for f in features if f.kind == "road" and f.tags.get("highway") in casas.STREETS
                              and f.tags.get("tunnel") in (None, "no") and f.tags.get("bridge") in (None, "no")])
@@ -241,6 +243,7 @@ def build(records, features, lots, tile_of, region, carriage, area, reference=la
     entrances = shapely.STRtree(doors)
     parcels = {id(lot.house): lot for lot in lots}
     meshes, stats, planting = {}, Counter(), []
+    selected = []
     for r in records:
         if "house_finish" not in r or r.get("skip") or r.get("shopfront") or r.get("landmark"):
             continue
@@ -251,17 +254,21 @@ def build(records, features, lots, tile_of, region, carriage, area, reference=la
         front = frontage(poly, roads, obstacles, lot)
         if not front:
             continue
-        uid = feat.osm_id
         height = r["top"] - r["rise"] - r["ref"]
         if height < 2.48 or height > 10:
             continue
+        selected.append((r, front, height, lot))
+    views = casas_views.collect([(f, h) for _, f, h, _ in selected], obstacles, cameras, fetcher)
+    for i, (r, front, height, lot) in enumerate(selected):
+        poly, feat = r["poly"], r["feat"]
+        uid = feat.osm_id
+        match = casas_views.consensus(views[i], float(front.width))
         levels = round(layers.parse_length(feat.tags.get("building:levels")) or height / 2.85)
         levels = max(1, min(3, levels, int(height / 2.45)))
         mesh = meshes.setdefault(tile_of(*front.centre), StreetMesh())
         face = Elevation(mesh, front, r["ref"])
         mapped = mapped_door(front, entrances)
         door, car = access(front, lot, uid, 1.14, mapped)
-        photo = r.get("photo") or {}
         tile = reference(*front.centre)
         evidence = r.get("house_evidence", {}).copy()
         if lot:
@@ -271,7 +278,9 @@ def build(records, features, lots, tile_of, region, carriage, area, reference=la
             "front_xy": front.centre.round(2).tolist(), "front_m": round(float(front.width), 2),
             "osm": {k: feat.tags[k] for k in ("building", "height", "building:height", "building:levels",
                     "roof:shape", "roof:material", "building:material", "building:colour", "balcony", "porch") if k in feat.tags},
-            "image_inference": evidence, "candidate_photo_ids": photo.get("candidate_photo_ids", []),
+            "image_inference": evidence, "candidate_photo_ids": r.get("house_candidates", []),
+            "facade_match": match, "axis_xy": front.axis.round(6).tolist(), "wall_m": round(height, 2),
+            "floor_z": round(r["ref"], 2),
             "facade_colour_source": r.get("colour_source"), "source": feat.tags.get("mapgen:house_source"),
             "documented": {k.split("observed:")[1]: v for k, v in feat.tags.items() if k.startswith("mapgen:observed:")},
             "estimated": {"door_xy": face.at(door, 0).round(2).tolist(), "levels_drawn": levels,
@@ -286,22 +295,22 @@ def build(records, features, lots, tile_of, region, carriage, area, reference=la
             if abs(x) < front.width/2 and abs(x - door) > 2.3:
                 garage = np.clip(x, -front.width/2 + 1.38, front.width/2 - 1.38)
                 stats["house_car_entries"] += 1
-        joined = r["house_row"] or feat.tags.get("building") in ("terrace", "semidetached_house")
         material = feat.tags.get("building:material") or feat.tags.get("building:facade:material")
-        brick = material == "brick" or (not material and joined and region == "europe" and uid % 5 != 0
-                                         and r.get("colour_source") not in ("osm", "fotos de calle"))
-        tint = np.full(3, .73 + .26 * (uid % 7) / 6) if brick and r.get("colour_source") not in ("osm", "fotos de calle") else r["house_finish"]
-        ratio = photo.get("window_ratio")
-        if ratio is not None:
-            evidence["window_ratio"] = float(ratio)
-        face.facade(height, levels, door, uid, np.array(tint), brick, garage, ratio)
+        brick = material == "brick"
+        tint = r["house_finish"]
+        if "srgb" in match:
+            stats["house_multi_view"] += 1
+            if r.get("colour_source") != "osm" and not brick:
+                tint = (np.array(match["srgb"]) / 255.) ** 2.2
+                r["house_report"]["facade_colour_source"] = "multi_view_estimate"
+        face.facade(height, levels, door, uid, np.array(tint), brick, garage, None, match.get("dark_spans_m", ()))
         stats["house_fronts_estimated"] += 1
         # Los porches y balcones siempre quedan antes del borde de calzada.
         clearance = lot.setback if lot else 0
         if carriage is not None and not carriage.is_empty:
             clearance = min(clearance, Point(front.centre).distance(carriage) - 1.6) if lot else 0
         balcony = feat.tags.get("balcony", feat.tags.get("mapgen:observed:balcony"))
-        veranda = levels >= 2 and front.width < 8 and (balcony == "yes" or (balcony is None and joined and region == "oceania"))
+        veranda = levels >= 2 and front.width < 8 and balcony == "yes"
         if veranda and not lot and balcony == "yes" and carriage is not None and not carriage.is_empty:
             clearance = min(front.reach - 5, Point(front.centre).distance(carriage) - 1.55)
         depth = min(1.48, clearance - .45)
