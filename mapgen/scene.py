@@ -905,8 +905,12 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             prims = [(mesh, chunk.material)]
             if catalog:
                 finishes = ("concrete", "paved", "grass", "gravel", "dirt", "rock")
+                fringes = []
                 prims = ground_finish.detail_faces(mesh, chunk.material, classes, pad_px, img,
-                                                   ground_material, finishes)
+                                                   ground_material, finishes,
+                                                   lambda m, n: fringes.append((m, soft_ground(n))))
+                if fringes:
+                    nodes.append(Node(f"GroundFade_{chunk.name}", fringes))
             nodes.append(Node(f"Terrain_{chunk.name}{col}", prims))
     layers.GROUND_SHADE = None
 

@@ -128,7 +128,8 @@ class Catalog:
             self.used_online = True
             return self._pack(images["color"], images.get("normal"), images.get("orm"), size_m, "polyhaven", slot)
         except Exception:
-            self.failed = True
+            # An offline cache miss says nothing about other cached slots.
+            self.failed = not getattr(self.fetcher, "offline", False)
             return None
 
     def _from_ambientcg(self, asset: str, size_m: float, slot: str) -> Texture | None:

@@ -66,7 +66,7 @@ def yard(image, geom, bounds, detail, classes, pad):
     """Paint at pixel centres in a frame shared across all affected chunks."""
     from .ground import Painter, INDEX
     painter = Painter(*bounds, image.width)
-    painter.polygon(geom, 1)
+    painter.polygon(geom, 1, restore=0)
     # Respect smaller mapped surfaces and the sea inside the terminal.
     n = image.width + 2*pad
     mapping = ((np.arange(image.width)+pad+.5)*len(classes)/n).astype(int)
@@ -165,7 +165,7 @@ def catalog_tile(name, library, pixel):
         return np.asarray(image.convert("RGB").resize((side, side), Image.Resampling.LANCZOS), dtype="f")
 
 
-def detail_faces(mesh, base, classes, pad, image, get_material, enabled):
+def detail_faces(mesh, base, classes, pad, image, get_material, enabled, feather):
     """Reuse the exact terrain triangles. Mixed edges retain the painted map."""
     from .ground import CLASSES
     from .gltf import MeshBuilder
@@ -198,6 +198,24 @@ def detail_faces(mesh, base, classes, pad, image, get_material, enabled):
         mat, span, mean = get_material(name)
         if not span or span <= 0 or not np.isfinite(span):
             continue
+        # Only feather *inside* the natural patch. Keep opaque terrain and
+        # collision intact beneath the translucent outer ring. No spill onto
+        # adjacent mapped surfaces or water.
+        if name in ("grass", "gravel", "dirt", "rock"):
+            inner = np.ones(len(xyz), bool)
+            inner[faces[~select]] = False
+            ring = select & ~inner[faces].all(axis=1) & inner[faces].any(axis=1)
+            if ring.any():
+                ids, remap = np.unique(faces[ring].ravel(), return_inverse=True)
+                uu, vv = np.clip((uv[ids] * image.width).astype(int), 0, image.width-1).T
+                tone = np.clip((pixels[vv,uu] / np.maximum(1, mean))**1.8, .45, 1.)
+                rgba = np.column_stack((tint[ids]*tone, inner[ids]))
+                fringe = MeshBuilder()
+                fringe.add(xyz[ids] + [0., 0., .006], normal[ids], remap, xyz[ids,:2]/span, rgba)
+                feather(fringe, name)
+            select &= inner[faces].all(axis=1)
+            if not select.any():
+                continue
         chosen, local = np.unique(faces[select].ravel(), return_inverse=True)
         uu, vv = np.clip((uv[chosen] * image.width).astype(int), 0, image.width-1).T
         tone = np.clip((pixels[vv,uu] / np.maximum(1, mean))**1.8, .45, 1.)
