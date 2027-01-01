@@ -328,6 +328,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                      and (f.tags.get("bridge") not in (None, "no") or railways._number(f.tags.get("layer")) > 0)]  # fmt: skip
     raised_strip = unary_union([g.buffer(layers.TRACK_STRIP, cap_style="flat") for g in raised_tracks]) if raised_tracks else None
     air_items, runway_audit = runway_data.measure(airside.axes(features), proj)
+    air_items, apron_audit = runway_data.apron_evidence(air_items, runway_audit, proj)
     runway_strip = airside.clearance(air_items)
     aprons = unary_union([f.geom for f in air_items if f.kind == "apron"])
     for feat in kept_features:
@@ -2758,6 +2759,8 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
     airfield_geom = runway_strip
     if runway_audit:
         stats["runway_dimensions"] = runway_audit
+    if apron_audit:
+        stats["apron_evidence"] = apron_audit
     if opts.roads and any(f.kind in ("parking_position", "jet_bridge") for f in air_items):
         mapped = unary_union([f.geom for f in features if f.kind in ("building", "building_part")])
         obstacles = unary_union([*footprints, water_geom, *([streets.carriage] if streets else [])])
@@ -4251,6 +4254,8 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
     ]
     if any("airport" in row for row in runway_audit):
         sources.append("Runway dimensions: OurAirports (public domain, https://ourairports.com/data/)")
+    if apron_audit:
+        sources.append("Published apron data: " + apron_audit["source"])
     sources.extend(dict.fromkeys(credit for rec in records for credit in rec.get("survey_credits", [])))
     hospital_rows = hospital_rhythm.report(records)
     if hospital_rows:

@@ -1,5 +1,7 @@
 # Aviones estacionados y dimensiones de pista
 
+[Revisión actual con siete modelos, controles de puestos y comparación Santiago–Tallin](FLEET.md).
+
 Vista a 1,7–1,8 m del suelo. El punto de comparación es `49320eb`, la primera versión del PR. Las fotos documentan tipos de avión y contexto en el aeropuerto. No corresponden al mismo puesto, ángulo ni fecha de los renders. Los modelos son originales, sin copiar texturas, matrículas ni marcas de las fotos.
 
 | Lugar | Referencia fotográfica | Antes | Después |

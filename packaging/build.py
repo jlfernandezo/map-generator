@@ -26,6 +26,7 @@ def main() -> int:
         # La interfaz web y sus bibliotecas van dentro del ejecutable, en la misma ruta que en el paquete.
         "--add-data", f"{web}{os.pathsep}mapgen/web",
         "--add-data", f"{web.parent / 'runways.csv.gz'}{os.pathsep}mapgen",
+        "--add-data", f"{web.parent / 'apron_data.json'}{os.pathsep}mapgen",
         "--collect-submodules", "mapgen",
         "--collect-data", "certifi",
         "--exclude-module", "tkinter", "--exclude-module", "matplotlib", "--exclude-module", "pytest",

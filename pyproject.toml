@@ -33,7 +33,7 @@ version = { attr = "mapgen.__version__" }
 
 [tool.setuptools.package-data]
 # La interfaz web y las bibliotecas que usa (Leaflet y three.js, con sus licencias): ver mapgen/web/vendor/LEEME.md
-mapgen = ["runways.csv.gz", "web/*.html", "web/vendor/**/*"]
+mapgen = ["apron_data.json", "runways.csv.gz", "web/*.html", "web/vendor/**/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

@@ -122,3 +122,50 @@ def measure(items, proj):
                 result[j] = Feature(part.kind, part.geom, {**part.tags, "width": str(width)}, part.osm_id)
         audit.append(dict(info, length_m=round(float(distance - 2 * shift), 2), width_m=width))
     return result, audit
+
+
+def apron_evidence(items, audit, proj):
+    """Use a published table only where one airport was independently identified."""
+    import json
+
+    airports = {row["airport"] for row in audit if "airport" in row}
+    if len(airports) != 1:
+        return items, {}
+    code = airports.pop()
+    data = json.loads(Path(__file__).with_name("apron_data.json").read_text()).get(code)
+    if not data:
+        return items, {}
+    widths = {ref: width for width, refs in data["taxiway_m"].items() for ref in refs}
+    stands = data.get("stands", {})
+    result = []
+    counts = {
+        "airport": code,
+        "source": data["source"],
+        "edition": data["edition"],
+        "taxiways": 0,
+        "stands": 0,
+        "disputed": 0,
+    }
+    for f in items:
+        ref = f.tags.get("ref", "").upper()
+        tags = f.tags.copy()
+        if f.kind == "taxiway" and tags.get("aeroway") == "taxiway" and not parse_length(tags.get("width")):
+            width = widths.get(ref, widths.get("*") if ref else None)
+            if width:
+                tags["width"] = width
+                counts["taxiways"] += 1
+        if f.kind == "parking_position" and ref in stands:
+            from shapely.geometry import Point
+
+            category, lat, lon = stands[ref]
+            published = Point(proj.to_local(lat, lon))
+            distance = (f.geom.boundary if f.geom.geom_type == "LineString" else f.geom).distance(published)
+            if distance <= 20:
+                tags["mapgen:stand_code"] = category
+                counts["stands"] += 1
+                if ref in data.get("cargo", []):
+                    tags["mapgen:cargo"] = "yes"
+            else:
+                counts["disputed"] += 1
+        result.append(Feature(f.kind, f.geom, tags, f.osm_id))
+    return result, counts

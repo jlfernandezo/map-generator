@@ -11,7 +11,7 @@ from mapgen.geo import Projection
 from mapgen.osm import fetch_osm
 from mapgen.terrain import fetch_heightfield
 
-SITES = [("SCEL", -33.391, -70.794, 2150), ("EGKA", 50.8355, -.296, 800)]
+SITES = [("SCEL", -33.391, -70.794, 2150), ("EGKA", 50.8355, -.296, 800), ("EETN", 59.4133, 24.8365, 2400)]
 
 
 class Snapshot(Fetcher):

@@ -1,4 +1,4 @@
-"""Aircraft clearance, provenance and LOD checks on the two licensed extracts."""
+"""Aircraft clearance, provenance and LOD checks on the three licensed extracts."""
 
 import gzip
 import json
@@ -27,19 +27,33 @@ def test_mesh(kind):
     assert all(hull.covers(Point(p[:2])) for p in positions)
 
 
-@pytest.mark.parametrize("site,lat,lon,r", [("SCEL", -33.391, -70.794, 2150), ("EGKA", 50.8355, -0.296, 800)])
+@pytest.mark.parametrize(
+    "site,lat,lon,r",
+    [("SCEL", -33.391, -70.794, 2150), ("EGKA", 50.8355, -0.296, 800), ("EETN", 59.4133, 24.8365, 2400)],
+)
 def test_aircraft_at_mapped_stands(site, lat, lon, r):
     proj = Projection(lat, lon)
     path = Path(__file__).parents[1] / "examples" / "airports" / (site + ".json.gz")
     with gzip.open(path) as data:
         fs = parse_osm(json.load(data), proj)
     items, checks = runway_data.measure(airside.axes(fs), proj)
+    items, audit = runway_data.apron_evidence(items, checks, proj)
+    widths = {
+        f.tags.get("ref"): airfield.width_of(f)
+        for f in items
+        if f.kind == "taxiway" and f.tags.get("aeroway") == "taxiway"
+    }
     dims = {row["ref"]: (row["length_m"], row["width_m"]) for row in checks}
     if site == "SCEL":
         assert dims == {"17R/35L": (3800, 45), "17L/35R": (3750, 55)}
+        assert widths["A"] == 36 and widths["T"] == 23
+        assert audit["disputed"] > 0
+    elif site == "EETN":
+        assert dims == {"08/26": (3480, 45)}
+        assert widths["A"] == 23 and widths["D"] == 18 and widths["Y2"] == 10
     else:
         assert dims["02/20"] == (1036, 18)
-        assert dims["06/24"] == (548, 25)
+        assert not audit
     aprons = unary_union([f.geom for f in items if f.kind == "apron"])
     buildings = unary_union([f.geom for f in fs if f.kind == "building"])
     strip = airside.clearance(items)
@@ -52,11 +66,15 @@ def test_aircraft_at_mapped_stands(site, lat, lon, r):
     args = buildings, box(-r, -r, r, r), strip, aprons, hf, 1
     planes = airparking.plan(items, *args)
     assert planes == airparking.plan(items[::-1], *args)
-    assert 15 <= len(planes) <= 90 if site == "SCEL" else 3 <= len(planes) < 20
+    assert 15 <= len(planes) <= 90 if site != "EGKA" else 3 <= len(planes) < 20
     if site == "EGKA":
         assert {p[0] for p in planes} == {"light"}
     else:
         assert {"jet", "stretch"} <= {p[0] for p in planes}
+    if site == "SCEL":
+        assert {"wide", "freight"} <= {p[0] for p in planes}
+    if site == "EETN":
+        assert {"regional", "turboprop"} <= {p[0] for p in planes}
     occupied = []
     for kind, (x, y, z, yaw, *_), anchor in planes:
         assert any(f.osm_id == anchor and f.kind in ("parking_position", "jet_bridge") for f in items)
@@ -76,3 +94,19 @@ def test_reference_alone_never_moves_an_unrelated_runway():
     assert checks[0]["width_source"] == "estimated"
     assert "airport" not in checks[0]
     assert not airparking.plan([f], Polygon(), box(-500, -500, 500, 500), Polygon(), Polygon(), None, 1)
+
+
+def test_evidence_and_span_limits():
+    select = airparking.families
+    assert "wide" not in select({}, 100, True, 3800, 3)
+    assert "wide" in select({"mapgen:stand_code": "E"}, 100, True, 3800, 3)
+    assert "wide" not in select({"mapgen:stand_code": "E", "maxwingspan": "50"}, 100, True, 3800, 3)
+    assert select({"cargo": "yes", "maxwingspan": "42"}, 100, False, 3000, 1) == []
+    assert select({"cargo": "yes"}, 100, False, 3000, 1) == ["freight"]
+    assert select({"maxwingspan": "25"}, 33, False, 2000, 1) == ["regional"]
+
+
+def test_unrelated_airport_or_ambiguous_audit_never_imports_widths():
+    f = Feature("taxiway", LineString([(0, 0), (0, 200)]), {"ref": "A", "aeroway": "taxiway"})
+    for audit in ([], [{"airport": "XXXX"}], [{"airport": "SCEL"}, {"airport": "EETN"}]):
+        assert runway_data.apron_evidence([f], audit, Projection(0, 0)) == ([f], {})
