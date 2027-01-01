@@ -1,0 +1,97 @@
+"""Perfiles por tramo de fachada. Los rayos y la visibilidad pertenecen a photos."""
+from collections import defaultdict
+
+import numpy as np
+
+from . import photos
+
+
+class Views:
+    def __init__(self, sites):
+        self.sites = sites
+        self.hits = defaultdict(list)
+        self.report = []
+        self.rhythms = []
+
+    def observe(self, i, camera, hit, z, rgb):
+        if i in self.sites and z[-1] > 5:
+            self.hits[i].append((camera, np.asarray(hit), z, rgb))
+
+    def span(self, i, mid, axis, out, width, height):
+        """Agrupar por cámara antes de votar. Nunca mezclar esquinas ni aleros de otros cuerpos."""
+        rows = defaultdict(list)
+        for camera, hit, z, rgb in self.hits.get(i, ()):
+            offset = hit - mid
+            if abs(offset @ out) > .15 or abs(offset @ axis) > width / 2:
+                continue
+            ray = np.array([camera.x, camera.y]) - hit
+            if ray @ out < .5 * np.linalg.norm(ray):
+                continue
+            rows[(camera.source, camera.id)].append((camera, z, rgb))
+        if len(rows) < 2:
+            return []
+        bands = []
+        for low in np.arange(4.6, min(20, height) - .6, 1.2):
+            high = min(height, low + 1.2)
+            votes = []
+            for key, group in rows.items():
+                chunks = [rgb[(z >= low) & (z < high)] for _, z, rgb in group]
+                sample = np.concatenate(chunks)
+                useful = sample[photos._useful(sample)]
+                if len(useful) >= max(6, .6 * len(sample)):
+                    cam = group[0][0]
+                    votes.append((key, np.array([cam.x, cam.y]), np.median(useful, axis=0)))
+            if len(votes) < 2:
+                continue
+            centre = np.median([v[2] for v in votes], axis=0)
+            agree = [v for v in votes if np.max(abs(v[2] - centre)) <= 30]
+            if len(agree) < 2 or len(agree) < .6 * len(votes):
+                continue
+            if np.linalg.norm(np.ptp([v[1] for v in agree], axis=0)) < 4:
+                continue
+            rgb = np.median([v[2] for v in agree], axis=0)
+            confidence = min(len(agree) / 3, 1) * len(agree) / len(votes)
+            if confidence < .5:
+                continue
+            bands.append((low, high, (rgb / 255.) ** 2.2))
+            self.report.append(dict(osm_id=self.sites[i].osm_id, xy=mid.round(2).tolist(),
+                                    normal=out.round(3).tolist(), width=round(float(width), 2),
+                                    bottom=round(float(low), 2), top=round(float(high), 2),
+                                    rgb=rgb.round().astype(int).tolist(), confidence=round(confidence, 2),
+                                    sources=[list(v[0]) for v in agree]))
+        return bands
+
+    def rhythm(self, i, mid, axis, out, width):
+        """Confirmar una modulación vertical repetida en varias cámaras de la misma cara."""
+        rows = defaultdict(list)
+        for cam, hit, z, rgb in self.hits.get(i, ()):
+            delta = hit - mid
+            ray = np.array([cam.x, cam.y]) - hit
+            if (abs(delta @ out) <= .15 and abs(delta @ axis) < width / 2
+                    and ray @ out >= .5 * np.linalg.norm(ray)):
+                rows[(cam.source, cam.id)].append((z, rgb))
+        metrics = photos.facade_rhythm(rows)
+        periods = [(key, info["level_height"]) for key, info in metrics.items() if "level_height" in info]
+        if len(periods) < 3:
+            return None
+        # Sombras y dobles reflejos originan varios picos. No promediar ritmos incompatibles.
+        modes = [[(key, v) for key, v in periods if abs(v - centre) <= .2] for _, centre in periods]
+        cluster = max(modes, key=len)
+        pitch = np.median([v for _, v in cluster])
+        agreeing = [key for key, _ in cluster]
+        if len(agreeing) < max(4, len(periods) * .4):
+            return None
+        samples = [profile for key in agreeing for profile in rows[key]]
+        ratio = photos.facade_rhythm({i: samples})[i].get("window_ratio")
+        if ratio is None or not .08 < ratio < .8:
+            return None
+        rgb = np.concatenate([r[z >= 4.6] for z, r in samples])
+        good = rgb[photos._useful(rgb)]
+        if len(good) < max(60, len(rgb) * .5):
+            return None
+        wall = np.percentile(good, 85, axis=0)
+        self.rhythms.append(dict(osm_id=self.sites[i].osm_id, xy=mid.round(2).tolist(),
+                                 normal=out.round(3).tolist(), pitch_m=round(float(pitch), 2),
+                                 dark_fraction=ratio, confidence=round(len(agreeing) / len(periods), 2),
+                                 sources=[list(key) for key in agreeing]))
+        return pitch, ratio, (wall / 255.) ** 2.2

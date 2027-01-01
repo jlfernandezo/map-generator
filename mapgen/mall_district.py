@@ -5,7 +5,7 @@ import numpy as np
 from shapely import Point, Polygon, STRtree
 from shapely.geometry.polygon import orient
 
-from . import iconic, mall_access, props, streetlife, streets
+from . import iconic, mall_access, mall_views, props, streetlife, streets
 from .layers import add_oriented_box as block, parse_colour
 from .osm import parse_length
 
@@ -34,7 +34,7 @@ def panel(mesh, mid, axis, width, low, high, colour):
     iconic.quad(mesh, [[*a, low], [*b, low], [*b, high], [*a, high]], colour)
 
 
-def wings(p, poly, parent, tags, top, hf, closed, podium=None):
+def wings(p, poly, parent, tags, top, hf, closed, podium=None, views=None, index=None):
     """Paños de esquina y alas. No revestir cortes del mapa ni medianeras interiores."""
     tint = parse_colour(tags.get("building:colour") or tags.get("mapgen:mall_wall"))
     if tint is None:
@@ -57,17 +57,51 @@ def wings(p, poly, parent, tags, top, hf, closed, podium=None):
         n = min(budget, max(2, round(length / (4 if glass else 7))))
         budget -= n
         step = length / n
+        observed = {}
+        rhythm = None
+        if views and podium is None and not tags.get("building:colour"):
+            for i in range(n):
+                c = a + axis * (i + .5) * step
+                if closed(Point(c + out * .95)):
+                    continue
+                samples = views.span(index, c, axis, out, step, top - low + 4.6)
+                if samples:
+                    p.count("mall_bands_observed", len(samples))
+                    observed[i] = np.median([v for _, _, v in samples], axis=0)
+            if len(observed) >= max(3, n * .35):
+                rhythm = views.rhythm(index, mid, axis, out, length)
+        if rhythm:
+            pitch, fraction, wall = rhythm
+            p.count("mall_rhythm_estimated")
+            # El paso y el contraste proceden de vistas. Profundidad y fase son aproximaciones.
+            bands = np.arange(low, top - pitch * .75, pitch)[:22]
+        else:
+            bands = np.linspace(low, top, min(14, max(3, round((top - low) / 3.5) + 1)))
         for i in range(n):
             c = a + axis * (i + .5) * step
             if podium is None and closed(Point(c + out * .95)):
                 continue
             pane = glass or (n >= 4 and i in (0, n - 1))
             colour = GLASS * (1 + .19 * (i % 3)) if pane else tint * (.88 + .06 * (i % 4))
+            if rhythm:
+                # Fachada continua, con paños retraídos entre antepechos de altura variable.
+                shade = observed.get(i, wall * .6)
+                panel(p.trim, c + out * .44, axis, step - .04, low, top, shade * .68)
+                for z in bands:
+                    lintel = z + pitch * (1 - fraction)
+                    panel(p.trim, c + out * .66, axis, step - .025, z, lintel, wall * .85 + shade * .15)
+                    panel(p.trim, c + out * .53, axis, .13, lintel, min(top, z + pitch), INK)
+                continue
+            if i in observed:
+                colour = .7 * observed[i] + .3 * colour
             panel(p.trim, c + out * .44, axis, step - .06, low, top, colour)
             block(p.trim, c + out * .56 - axis * (step / 2 - .13), axis,
                   .085 if glass else .16, .19, low, top + .22, FRAME if glass else tint * 1.35)
-        bands = np.linspace(low, top, min(14, max(3, round((top - low) / 3.5) + 1)))
         for z in bands:
+            if rhythm:
+                block(p.trim, mid + out * .55, axis, length / 2, .17, z - .05, z + .05,
+                      wall * .72, bottom=True)
+                continue
             if podium is not None and z < top:
                 panel(p.trim, mid + out * .48, axis, length, z, z + 1.32, FRAME)
             block(p.trim, mid + out * .52, axis, length / 2, .28, z - .11, z + .1,
@@ -184,6 +218,7 @@ def court(p, centre, axis, out, ground, hf, blocked, paths, rng):
 class District:
     def __init__(self, features, records, rules):
         self.sites = {}
+        self.views = mall_views.Views(self.sites)
         self.roofs = [f for f in features if f.kind == "building" and f.tags.get("building") == "roof"]
         self.podium = {}
         self.links = set()
@@ -240,7 +275,8 @@ class District:
         for i, site in self.sites.items():
             name = site.tags.get("mapgen:mall_sign")
             node = site.tags.get("mapgen:mall_node")
-            if name and site.tags.get("mapgen:mall_source") and any(str(k) == node for k, _, _ in entries.get(i, [])) and len(texts) < limit:
+            if (name and site.tags.get("mapgen:mall_source") and site.tags.get("mapgen:mall_placement") != "estimated"
+                    and any(str(k) == node for k, _, _ in entries.get(i, [])) and len(texts) < limit):
                 self.signs[i] = len(texts)
                 texts.append(name[:36])
                 seeds.append((.018, .026, .038))
@@ -259,19 +295,18 @@ class District:
         upper = self.podium.get(i)
         if upper:
             upper += float(hf.sample(*poly.centroid.coords[0]))
-        wings(p, poly, poly if upper else site.geom, tags, top, hf, lambda g: not clear(g), upper)
+        wings(p, poly, poly if upper else site.geom, tags, top, hf, lambda g: not clear(g), upper, self.views, i)
         rng = np.random.default_rng(abs(site.osm_id))
+        uncertain = tags.get("mapgen:mall_placement") == "estimated"
+        if uncertain and entries:
+            p.count("mall_photo_placement_estimated")
         for key, point, data in entries:
             ground = float(hf.sample(point.x, point.y))
             mall_access.draw(p, poly, ground, top, [(0, point, data)], True, clear)
-            matched = tags.get("mapgen:mall_node") == str(key) and tags.get("mapgen:mall_source")
+            matched = not uncertain and tags.get("mapgen:mall_node") == str(key) and tags.get("mapgen:mall_source")
             roof = next((r for r in self.roofs if r.geom.distance(point) < .3 and 20 < r.geom.area < 500), None)
             portal(p, point, ring, ground, top, tags if matched else {}, sign if matched else None, roof if matched else None)
-            if matched:
-                p.count("mall_photo_placement_estimated" if tags.get("mapgen:mall_placement") == "estimated"
-                        else "mall_photo_matched")
-            else:
-                p.count("mall_portal_fallback")
+            p.count("mall_photo_matched" if matched else "mall_portal_fallback")
             axes = frame(ring, point, 3)
             if axes and roads:
                 court(p, *axes, ground, hf, lambda g: not clear(g) or poly.intersects(g)

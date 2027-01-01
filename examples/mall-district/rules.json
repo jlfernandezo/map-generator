@@ -4,13 +4,8 @@
   },
   "tags": {
     "way/27633392": {
-      "mapgen:mall_node": "303505045",
-      "mapgen:mall_sign": "Mall Marina",
-      "mapgen:mall_source": "https://segreader.emol.cl/2016/12/06/content/pages/img/mid/2I32ALKJ.jpg",
-      "mapgen:mall_portal": "arcade",
-      "mapgen:portal_ratio": 0.492,
       "mapgen:mall_wall": "#f4be95",
-      "mapgen:mall_glass": "#c3eff9",
+      "mapgen:mall_source": "https://segreader.emol.cl/2016/12/06/content/pages/img/mid/2I32ALKJ.jpg",
       "mapgen:mall_placement": "estimated"
     },
     "relation/2240382": {

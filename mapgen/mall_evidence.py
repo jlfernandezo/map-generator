@@ -26,7 +26,9 @@ def measure(image, row):
             "mapgen:portal_ratio": round(w / h, 3), "mapgen:mall_wall": colour("wall"),
             "mapgen:mall_glass": colour("window")}
     if row.get("placement") == "estimated":
-        tags["mapgen:mall_placement"] = "estimated"
+        # Una referencia del inmueble sin puerta verificable sólo prueba la paleta del muro.
+        return {key: tags[key] for key in ("mapgen:mall_wall", "mapgen:mall_source")} | {
+            "mapgen:mall_placement": "estimated"}
     if "bay_scan" in row:
         # Huecos oscuros contiguos entre machones, con ancho mínimo para excluir montantes.
         line = np.median(sample("bay_scan"), axis=(0, 2))

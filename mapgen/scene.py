@@ -928,6 +928,8 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
     footprints = [rec["poly"] for rec in records]
     used_photos: list = []
     used_logos: list = []
+    if records and opts.landmarks and opts.facade_details and icon_rules.get("enabled", True) and icon_rules.get("malls", True):
+        district = mall_district.District(features, records, rules)
     if opts.photos and records:
         say(0.54, "Buscando fotos de calle")
         token = opts.mapillary_token or os.environ.get("MAPILLARY_TOKEN") or None
@@ -935,6 +937,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             found, used_photos, photo_notes = photos.colours_from_photos(
                 fetcher, proj, geo_box, footprints, [rec["height"] for rec in records], token, opts.max_photos,
                 lambda f, m: say(0.54 + 0.1 * f, m),
+                observer=district.views.observe if district and district.sites else None,
             )  # fmt: skip
             notes += photo_notes
             for index, info in found.items():
@@ -1056,8 +1059,6 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
         footprint_tree = shapely.STRtree(footprints)
         mall_entries = {}
         if opts.landmarks and icon_rules.get("enabled", True) and icon_rules.get("malls", True):
-            if opts.facade_details:
-                district = mall_district.District(features, records, rules)
             mall_entries = mall_access.plan(records, features, fetcher, osm, geo_box, proj)
 
         # Primer piso (ver mapgen.groundfloor): calles importantes, suelo comercial, accesos vehiculares y rejas del país.
@@ -2093,6 +2094,9 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             nodes.extend(roof_gear.nodes(material("RoofGear", roughness=0.6, metallic=0.3)))
             details.update(roof_gear.counts())
         stats["building_details"] = details
+        if district and district.sites:
+            stats["mall_observations"] = district.views.report
+            stats["mall_rhythms"] = district.views.rhythms
         stats["iconic_buildings"] = icon_rows
         if brand_rows:
             stats["brand_signs"] = brand_rows

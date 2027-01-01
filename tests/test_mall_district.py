@@ -28,7 +28,9 @@ def test_measure_observed_bays_and_palette():
     assert tags["mapgen:mall_glass"] == "#132538"
     assert tags["mapgen:mall_wall"] == "#ca7250"
     row["placement"] = "estimated"
-    assert mall_evidence.measure(Image.fromarray(source), row)["mapgen:mall_placement"] == "estimated"
+    uncertain = mall_evidence.measure(Image.fromarray(source), row)
+    assert uncertain["mapgen:mall_placement"] == "estimated"
+    assert "mapgen:mall_node" not in uncertain and "mapgen:mall_sign" not in uncertain
     with pytest.raises(ValueError):
         mall_evidence.measure(Image.new("RGB", (1, 1)), row)
 
