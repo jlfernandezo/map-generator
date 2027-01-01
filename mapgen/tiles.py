@@ -19,7 +19,7 @@ MANIFEST = "tiles.json"
 TEXTURES = "textures"
 # Lo que se ve de lejos: el suelo, el agua, las calles y los volúmenes construidos. Árboles, mobiliario,
 # cierres, demarcación y luces solo existen en la versión completa.
-FAR_LAYERS = ("PowerDistant", "Terrain", "Ground", "Buildings", "Water", "Roads", "Sidewalks", "Bridges", "Piers")
+FAR_LAYERS = ("AirfieldSurface", "PowerDistant", "Terrain", "Ground", "Buildings", "Water", "Roads", "Sidewalks", "Bridges", "Piers")
 
 Key = tuple[int, int]
 

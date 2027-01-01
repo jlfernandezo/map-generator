@@ -34,7 +34,7 @@ from . import boats, brands, colliders, curbside, pedestrians, places, portals a
 from . import vehicles, waterscape
 from . import roofs as roof_styles
 from . import tiles as tile_export
-from . import airfield as airfield_marks
+from . import airfield as airfield_marks, airside
 from . import atmosphere
 from . import harbour_art, dockside
 from . import coast
@@ -327,7 +327,12 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
     raised_tracks = [f.geom for f in features if f.kind == "rail" and f.tags.get("tunnel") in (None, "no")
                      and (f.tags.get("bridge") not in (None, "no") or railways._number(f.tags.get("layer")) > 0)]  # fmt: skip
     raised_strip = unary_union([g.buffer(layers.TRACK_STRIP, cap_style="flat") for g in raised_tracks]) if raised_tracks else None
+    air_items = airside.axes(features)
+    runway_strip = airside.clearance(air_items)
+    aprons = unary_union([f.geom for f in air_items if f.kind == "apron"])
     for feat in kept_features:
+        if not runway_strip.is_empty and runway_strip.distance(feat.geom) < 1:
+            continue
         # En un corredor cada edificio va entero en un solo tramo; los de los vecinos solo sirven de contexto.
         for whole in layers.polygons_of(feat.geom):
             # La altura sin datos se estima con la planta completa: un edificio cortado por el borde del mapa
@@ -1642,6 +1647,15 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             route = rec.get("architecture") or architecture.classify(feat.tags, poly)
             routes = stats.setdefault("architecture", {})
             routes[route.kind] = routes.get(route.kind, 0) + 1
+            airport_kind = airside.classify(feat.tags)
+            if airport_kind and not min_height and feat.tags.get("roof:shape", "flat") in ("flat", "gabled", "hipped", "skillion"):
+                mat = material("AirportSkin", roughness=.58)
+                relief = trim(home, mat) if opts.facade_details and opts.visual != "low" else None
+                airside.building(builder(home, mat), relief, poly, airport_kind, base, top, feat.tags, aprons)
+                counts = stats.setdefault("airport_buildings", {})
+                counts[airport_kind] = counts.get(airport_kind, 0) + 1
+                stats["buildings"] += 1
+                continue
             site = sites.get(feat.osm_id)
             if site and feat.kind == "building" and not min_height:
                 sign = uv = None
@@ -2741,26 +2755,46 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             grime_site.surfaces(streets.meshes.get("RailBridges"), "rail")
 
     # ---- aeropuertos y muelles
-    airfield = [(f.geom, layers.parse_length(f.tags.get("width")) or (45.0 if f.kind == "runway" else 20.0)) for f in features if f.kind in ("runway", "taxiway")]
-    # las plataformas (apron) se dejan a la imagen satelital: ahí están las marcas y los aviones
-    airfield_geom = shapely.Polygon()
-    if opts.roads and airfield:
-        airfield_geom = layers.buffer_lines(airfield, area).intersection(area)
-        mesh = MeshBuilder()
-        layers.drape(mesh, airfield_geom, hf, bounds, drape_cell, 0.04, 6.0)
-        concrete = pbr("Concrete", "concrete", lambda: dict(image=textures.concrete(), repeat=True, roughness=0.9))[0]
-        if not mesh.empty:
-            nodes.append(Node(f"Airfield{col}", [(mesh, concrete)]))
-    if opts.roads and any(f.kind in ("runway", "taxiway", "apron") for f in features):
-        # Pintura OACI: blanca en pistas, amarilla en rodaje, puestos y plataformas (ver ``mapgen.airfield``).
-        painted = airfield_marks.marks(features, area)
+    airfield_geom = runway_strip
+    if opts.buildings and air_items:
+        jetways, labels = MeshBuilder(), MeshBuilder()
+        count, sheet = airside.bridges(jetways, labels, air_items, hf, own_area, runway_strip, enhanced)
+        if not jetways.empty:
+            nodes.append(Node("JetBridges", [(jetways, material("AirportSkin", roughness=.58))]))
+            stats["jet_bridges"] = count
+            if sheet:
+                nodes.append(Node("JetBridgeSigns", [(labels, material("GateLabels", image=sheet, image_mime="image/png"))]))
+    if opts.roads and air_items:
+        patches, covered = airside.surfaces(air_items, area)
+        airfield_geom = covered.union(runway_strip)
+        prims = []
+        cell = side * 2 if opts.flat else drape_cell
+        mask = None if opts.flat else np.broadcast_to(True, hf.heights.shape)
+        for kind, patch in patches.items():
+            mesh = MeshBuilder()
+            if kind in ("grass", "dirt"):
+                index, size, _ = ground_material(kind)
+            else:
+                texture = textures.asphalt if kind == "asphalt" else textures.concrete
+                index, size, _ = pbr("Air" + kind.title(), kind, lambda: dict(image=texture(), repeat=True, roughness=.9))
+            tone = (.52, .52, .50) if kind == "concrete" else None
+            layers.drape(mesh, patch, hf, bounds, cell, .04, size or 6., tone, conform=mask)
+            if not mesh.empty:
+                prims.append((mesh, index))
+        if prims:
+            nodes.append(Node(f"AirfieldSurface{col}", prims))
+        paved = unary_union([g for k, g in patches.items() if k in ("asphalt", "concrete")])
+        painted = airfield_marks.marks(air_items, paved)
         for key, colour in (("white", (0.92, 0.92, 0.88, 1.0)), ("yellow", (0.93, 0.72, 0.12, 1.0))):
             paint = MeshBuilder()
-            _add_flat(paint, layers.polygons_of(painted[key]), hf, 0.07)
+            _add_flat(paint, layers.polygons_of(painted[key]), hf, .08, conform=mask)
             if not paint.empty:
                 name = "Markings" if key == "white" else "MarkingsYellow"
                 nodes.append(Node("AirfieldMarkings" + ("" if key == "white" else "Yellow"), [(paint, material(name, color=colour, roughness=0.6))]))
         stats["airfield_marks"] = painted["counts"]
+        stats["airfield_surface_m2"] = {k: round(g.area, 1) for k, g in patches.items()}
+        stats["airfield_width_estimates"] = sum(1 for f in air_items if f.kind in ("runway", "taxiway")
+                                                and not layers.parse_length(f.tags.get("width")))
     piers = [f for f in features if f.kind == "pier"]
     if opts.water and piers:
         shapes = [f.geom if f.geom.geom_type == "Polygon" else f.geom.buffer((layers.parse_length(f.tags.get("width")) or 5.0) / 2, cap_style="flat") for f in piers]
@@ -3596,6 +3630,8 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
         kept, cells = [], set()
         for x, y, yaw in spots:
             here = Point(x, y)
+            if not runway_strip.is_empty and runway_strip.distance(here) < 10:
+                continue
             if retail_keep is not None and retail_keep.distance(here) < 2.2:
                 continue
             cell = (int(x // 2.5), int(y // 2.5))
@@ -3654,6 +3690,8 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
         moving = traffic.plan(road_graph, rules, bus_counts, way_tags, own_area, streets.carriage,
                               opts.tiles if opts.tiles > 0 else None, list(streets.parking_spots or []) if opts.parked_cars else None,
                               parked_boxes + shelter_boxes, deck_spans, moved_out, zones=land_zones, route_colours=bus_tones)  # fmt: skip
+        if not runway_strip.is_empty:
+            moving = [v for v in moving if runway_strip.distance(Point(v["x"], v["y"])) > traffic.SIZES[v["kind"]][0]]
         if any(moved_out.values()):
             stats["traffic_removed"] = {key: n for key, n in moved_out.items() if n}
         if moving:
