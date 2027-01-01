@@ -429,7 +429,8 @@ def build(site, feat, base, ref, ground, body, glass, trim, sign=None, uv=None, 
     if not 2 <= floor <= 8:
         floor = 3.7
     observations = offices.views(tags)
-    observations.extend(readings.get("runs", []))
+    measured = readings.get("runs", []) + photo.get("office_runs", [])
+    observations.extend(measured)
     lower = podium
     piers = photo_hits = 0
     for i, (poly, h) in enumerate(site.sections):
@@ -447,7 +448,7 @@ def build(site, feat, base, ref, ground, body, glass, trim, sign=None, uv=None, 
                 delta = points[-1] - points[0]
                 angle = np.degrees(np.arctan2(delta[1], -delta[0]))
                 seen = offices.match(observations, angle, length)
-                if seen and offices.match(readings.get("runs", []), angle, length) == seen:
+                if seen and offices.match(measured, angle, length) == seen:
                     photo_hits += 1
                 count = seen or default
                 if piers + count > 130:
@@ -513,4 +514,4 @@ def build(site, feat, base, ref, ground, body, glass, trim, sign=None, uv=None, 
             "part_count": site.measured_parts, "street_samples": int(photo.get("samples", 0)), "steps_m": [h for _, h in site.sections],
             "pyramid": bool(site.pyramid), "helipads": len(site.pads), "piers": piers,
             "estimated": sorted({"lobby", "bay", "door_width", "trim", "frame_width", "street_furniture"} | (set(spec) - {"photo"})), "mapped_levels": levels,
-            "photo_hits": photo_hits, "photo_regions": len(tones or []), "photo_runs": readings.get("runs", [])}
+            "photo_hits": photo_hits, "photo_regions": len(tones or []), "photo_runs": measured}

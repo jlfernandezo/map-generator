@@ -936,6 +936,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             found, used_photos, photo_notes = photos.colours_from_photos(
                 fetcher, proj, geo_box, footprints, [rec["height"] for rec in records], token, opts.max_photos,
                 lambda f, m: say(0.54 + 0.1 * f, m),
+                **({"office_indices": {j for j, rec in enumerate(records) if rec["feat"].osm_id in sites}} if sites else {}),
             )  # fmt: skip
             notes += photo_notes
             for index, info in found.items():

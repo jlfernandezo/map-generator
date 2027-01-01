@@ -124,3 +124,33 @@ def test_unannotated_district(key, centre, way, steps):
     if key == "CA":
         assert info["entry"] == "osm"
         assert abs(max(steps) - 298.1) < .2
+
+
+def test_street_front_full_visibility_and_consensus(monkeypatch):
+    import io
+    from mapgen import photos
+    from mapgen.photos import Photo, CAMERA_HEIGHT
+
+    face = box(-12, 24, 12, 44)
+    camera = Photo("test", "one", 0, 0, 0, 90, "")
+    # Frente de 24 m a 24 m, focal 512 px. Doce ciclos en 512 píxeles.
+    line = 125 + 65 * np.cos(2 * np.pi * np.arange(1024) * 12 / 512)
+    img = np.broadcast_to(line[None, :, None], (800, 1024, 3)).astype(np.uint8)
+    def detect(*others):
+        return office_evidence.street_runs(camera, img, face, shapely.STRtree([face, *others]), 60, CAMERA_HEIGHT)
+
+    assert detect() == [[180, 24., 12]]
+    assert not detect(box(-3, 9, 1, 11))
+    # La descarga se sustituye por una imagen de prueba. Se conserva la asignación por rayos.
+    monkeypatch.setattr(photos, "search_panoramax", lambda *args: [camera])
+    buf = io.BytesIO()
+    Image.fromarray(img).save(buf, "PNG")
+    class Fetch:
+        def get_many(self, urls, **kwargs):
+            return [buf.getvalue()]
+
+    found, used, _ = photos.colours_from_photos(
+        Fetch(), Projection(0, 0), (0, 0, 1, 1), [face], [60], office_indices={0})
+    assert used == [camera] and found[0]["office_runs"] == detect()
+    img[:249] = 0
+    assert not detect()

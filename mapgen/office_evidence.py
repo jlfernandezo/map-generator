@@ -31,6 +31,56 @@ def rhythm(gray):
     return float(best)
 
 
+def street_runs(photo, image, footprint, tree, height, camera_height):
+    """Rectifica frentes completos que se ven desde la cámara sin cruzar otro muro."""
+    import shapely
+    from shapely.geometry.polygon import orient
+
+    if footprint.geom_type != "Polygon" or not (0 < photo.fov < 175 or photo.fov >= 300):
+        return []
+    ring = np.asarray(orient(footprint, 1).exterior.coords)
+    eye = np.array([photo.x, photo.y])
+    rows, cols = image.shape[:2]
+    runs = []
+    for a, b in zip(ring, ring[1:]):
+        length = np.linalg.norm(b - a)
+        if length < 9:
+            continue
+        normal = np.array([b[1] - a[1], a[0] - b[0]]) / length
+        v = eye - (a + b) / 2
+        distance = v @ normal
+        if not 9 < distance < 45 or distance < .88 * np.linalg.norm(v):
+            continue
+        # El triángulo abierto descarta oclusión por vecinos y por la propia huella cóncava.
+        cone = shapely.Polygon([eye, a, b]).buffer(-.08)
+        if len(tree.query(cone, predicate="intersects")):
+            continue
+        points = np.linspace(a, b, 512, endpoint=False) - eye
+        angle = np.arctan2(points[:, 0], points[:, 1]) - np.radians(photo.heading)
+        angle = (angle + np.pi) % (2 * np.pi) - np.pi
+        d = np.linalg.norm(points, axis=1)
+        z = np.linspace(2, min(height - camera_height - .5, distance * .53), 64)[:, None]
+        if photo.fov >= 300:
+            x = cols * (.5 + angle / (2 * np.pi))
+            y = rows * (.5 - np.arctan2(z, d) / np.pi)
+            span = np.ptp(np.unwrap(angle)) * cols / (2 * np.pi)
+        else:
+            if np.abs(angle).max() >= np.radians(.47 * photo.fov):
+                continue
+            focal = cols / (2 * np.tan(np.radians(photo.fov / 2)))
+            x = cols / 2 + focal * np.tan(angle)
+            y = rows / 2 - focal * z / (d * np.cos(angle))
+            span = np.ptp(x)
+        if span < 96 or y.min() < 0 or y.max() >= rows or np.ptp(y, axis=0).min() < 28:
+            continue
+        lum = image[y.astype(int), x.astype(int) % cols] @ [.299, .587, .114]
+        first, last = rhythm(lum[:32]), rhythm(lum[32:])
+        if first and last and round(first) == round(last) and span >= 6 * first and 1 <= length / first <= 6:
+            bearing = np.degrees(np.arctan2(*normal)) % 360
+            runs.append([float(bearing), float(length), round(first)])
+    return runs
+
+
 def measure(image, box):
     x, y, right, bottom = box
     if not (0 <= x < right <= 1 and 0 <= y < bottom <= 1):

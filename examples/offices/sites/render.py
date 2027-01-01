@@ -1,4 +1,5 @@
 """blender -b -t 4 -P examples/offices/sites/render.py -- /tmp/prev /tmp/next"""
+import os
 import sys
 from pathlib import Path
 
@@ -7,9 +8,13 @@ from mathutils import Vector
 
 # Metros ENU. El segundo encuadre se eleva para incluir el coronamiento.
 CAMERAS = {
-    "US": [((6, -60, 1.8), (0, -23, 7), 21), ((105, -126, 385), (0, 0, 233), 22)],
-    "GB": [((3, 51, 1.6), (6, 25, 6), 19), ((100, 98, 286), (0, 0, 160), 23)],
-    "CL": [((43, -14, 4.15), (14, -1, 5.7), 20), ((125, -102, 276), (0, 0, 132), 25)],
+    "CA": [((10, -55, 1.9), (0, -16, 6), 24), ((94, -103, 355), (0, 0, 186), 22)],
+    "US": [((6, -60, 1.8), (0, -23, 7), 21), ((105, -126, 385), (0, 0, 233), 22),
+           ((950, 125, 332), (0, 0, 171), 86, (450, 800))],
+    "GB": [((3, 51, 1.6), (6, 25, 6), 19), ((100, 98, 286), (0, 0, 160), 23),
+           ((13.4, 37.4, 1.28), (11.5, 26.65, 5.1), 21, (800, 600))],
+    "CL": [((43, -14, 4.15), (14, -1, 5.7), 20), ((125, -102, 276), (0, 0, 132), 25),
+           ((150, -127, 9.4), (-1, -1, 88), 29, (540, 724))],
 }
 
 for folder in sys.argv[sys.argv.index("--") + 1:]:
@@ -44,12 +49,14 @@ for folder in sys.argv[sys.argv.index("--") + 1:]:
         sun = bpy.context.object
         sun.data.energy = 3.6
         sun.data.angle = .055
-        sun.rotation_euler = Vector({"GB": (-1, -.6, -1.1), "CL": (-1, .35, -1), "US": (-.55, 1, -1.2)}[path.stem]).to_track_quat("-Z", "Y").to_euler()
+        sun.rotation_euler = Vector({"CA": (-.55, 1, -1.2), "GB": (-1, -.6, -1.1), "CL": (-1, .35, -1), "US": (-.55, 1, -1.2)}[path.stem]).to_track_quat("-Z", "Y").to_euler()
         bpy.ops.object.camera_add()
         camera = scene.camera = bpy.context.object
         camera.data.clip_end = 2500
-        for i, (eye, target, lens) in enumerate(CAMERAS[path.stem]):
-            scene.render.resolution_x, scene.render.resolution_y = ((960, 600), (600, 880))[i]
+        for i, (eye, target, lens, *size) in enumerate(CAMERAS[path.stem]):
+            if str(i) not in os.getenv("OFFICE_VIEWS", "012"):
+                continue
+            scene.render.resolution_x, scene.render.resolution_y = size[0] if size else ((960, 600), (600, 880))[i]
             camera.location = eye
             camera.data.lens = lens
             camera.rotation_euler = (Vector(target) - Vector(eye)).to_track_quat("-Z", "Y").to_euler()
