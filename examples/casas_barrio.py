@@ -8,6 +8,9 @@ import requests
 
 from mapgen.fetch import Fetcher
 from mapgen.geo import Projection
+from mapgen.imagery import Imagery, PROVIDERS
+from mapgen.photos import search_panoramax, thin
+from mapgen.casas_evidence import match_addresses
 from mapgen.terrain import fetch_heightfield
 from mapgen.osm import QUERY
 
@@ -31,13 +34,18 @@ def prepare(folder, name, y, x, lat, lon):
         elements = response.json()["elements"]
         nodes = {f["id"]: {k: f[k] for k in ("lat", "lon")} for f in elements if f["type"] == "node"}
         ways = []
+        refs = json.loads(Path(__file__).with_name("casas_fuentes.json").read_text())
+        links = []
         for f in elements:
             tags = {k: v for k, v in f.get("tags", {}).items()
                     if k.startswith(("building", "roof:", "barrier", "highway", "service", "footway", "height", "lanes", "sidewalk", "parking", "oneway", "landuse", "garden", "leisure", "place", "surface", "width", "natural", "cycleway", "amenity", "shop"))}
             if f["type"] == "way" and any(k in tags for k in ("building", "highway", "barrier", "landuse", "leisure", "place", "natural")):
-                ways.append(dict(type="way", id=f["id"], tags=tags, geometry=[nodes[i] for i in f["nodes"]]))
+                way = dict(type="way", id=f["id"], tags=tags, geometry=[nodes[i] for i in f["nodes"]])
+                ways.append(way)
+                links.append({**way, "tags": f["tags"]})
             if f["type"] == "node" and tags.get("natural") == "tree":
                 ways.append(dict(type="node", id=f["id"], tags=tags, **nodes[f["id"]]))
+        (folder / (name + "-rules.json")).write_text(json.dumps({"tags": match_addresses(links, refs)}))
         path.write_text(json.dumps({"elements": ways}))
     proj = Projection(lat, lon)
     s, w = proj.to_geo(-RADIUS, -RADIUS)
@@ -49,6 +57,14 @@ def prepare(folder, name, y, x, lat, lon):
     Fetcher(cache)._write_cache("overpass:" + query, path.read_bytes())
     step = RADIUS * 2 / 28
     fetch_heightfield(Fetcher(cache), proj, -RADIUS, -RADIUS, 29, 29, step, step)
+    if not (folder / (name + ".ready")).exists():
+        fetch = Fetcher(cache)
+        imagery = Imagery(fetch, proj, **PROVIDERS["esri"])
+        imagery.pick_zoom(.3)
+        imagery.crop(-80, -80, 80, 80, imagery.pick_zoom(.7))
+        photos = thin(search_panoramax(fetch, proj, s, w, n, e))
+        fetch.get_many([p.image_url for p in photos], skip_errors=True)
+        (folder / (name + ".ready")).touch()
     return cache
 
 
@@ -61,4 +77,4 @@ if __name__ == "__main__":
         subprocess.run([sys.executable, "-m", "mapgen", "generate", str(lat), str(lon), "-r", str(RADIUS),
                         "--offline", "--cache-dir", str(cache), "--parked-cars", "--no-download-textures",
                         "--no-ml-buildings", "--no-landmarks", "--pedestrians",
-                        "--texture-size", "256", "-o", str(root / sys.argv[2] / (name + ".glb"))], check=True)
+                        "--rules", str(root / (name + "-rules.json")), "--texture-size", "256", "-o", str(root / sys.argv[2] / (name + ".glb"))], check=True)

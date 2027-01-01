@@ -293,7 +293,7 @@ def _inward(line: LineString, surface) -> tuple[Point, np.ndarray]:
 
 
 def plan(records: list[dict], features: list[Feature], rules: dict, area, *, lat: float, lon: float, climate: str | None = None,
-         urban: bool = True, seed: int = 0, keep_out=None) -> tuple[list[Lot], list[tuple[LineString, str, tuple]]]:  # fmt: skip
+         urban: bool = True, seed: int = 0, keep_out=None, separate_walks=None) -> tuple[list[Lot], list[tuple[LineString, str, tuple]]]:  # fmt: skip
     """Lotes con su antejardín, cierre y portones, y los medianeros (línea, estilo, color).
 
     ``records`` son los edificios de la escena (``poly``, ``feat``, ``height`` y ``skip`` para los de contexto);
@@ -311,6 +311,8 @@ def plan(records: list[dict], features: list[Feature], rules: dict, area, *, lat
     if not houses:
         return [], []
     surface, drives = _frontage(features, rules, urban)
+    if separate_walks is not None:
+        surface = surface.union(separate_walks)
     if surface.is_empty:
         return [], []
     every = unary_union(polys)
@@ -482,7 +484,7 @@ def plan(records: list[dict], features: list[Feature], rules: dict, area, *, lat
 
 
 def _strip(mesh: MeshBuilder, xy: np.ndarray, z0: np.ndarray, z1: np.ndarray, colour, u_scale: float = 2.0, v_full: bool = False) -> None:
-    """Lámina vertical a lo largo de ``xy`` entre ``z0`` y ``z1`` (por punto). Normal hacia la izquierda."""
+    """Lámina vertical a lo largo de ``xy`` entre ``z0`` y ``z1`` (por punto). Normal hacia la derecha, según el orden de los vértices."""
     n = len(xy) - 1
     if n < 1:
         return
@@ -490,7 +492,7 @@ def _strip(mesh: MeshBuilder, xy: np.ndarray, z0: np.ndarray, z1: np.ndarray, co
     quads = np.stack([a[:-1], a[1:], b[1:], b[:-1]], axis=1).reshape(-1, 3)
     seg = np.diff(xy, axis=0)
     seg /= np.maximum(np.linalg.norm(seg, axis=1, keepdims=True), 1e-9)
-    normal = np.column_stack([-seg[:, 1], seg[:, 0], np.zeros(n)])
+    normal = np.column_stack([seg[:, 1], -seg[:, 0], np.zeros(n)])
     run = np.concatenate([[0.0], np.cumsum(np.linalg.norm(np.diff(xy, axis=0), axis=1))]) / u_scale
     h = (z1 - z0) if not v_full else np.full(len(xy), 1.0)
     v0, v1 = np.zeros(n), (h[:-1] + h[1:]) / 2 / (1.0 if v_full else u_scale)

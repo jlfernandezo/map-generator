@@ -24,17 +24,23 @@ for arg in sys.argv[sys.argv.index("--") + 1:]:
     bpy.ops.object.camera_add()
     cam = scene.camera = bpy.context.object
     eye, target = {
-        "nunoa": ((-12, 9, 1.75), (1, 20, 2.7)),
-        "anfield": ((-10, -19, 1.75), (-7, -9, 2.7)),
-        "sydney": ((-32, 15, 1.75), (-23, 2, 3)),
+        "nunoa": ((-22, 6, 1.75), (-7, 22, 2.5)),
+        "anfield": ((-8, -21, 1.75), (-5, -9, 2.6)),
+        "sydney": ((-31, 17, 1.75), (-23, 4, 3.6)),
     }[path.stem]
-    for view in ("calle", "aerea"):
+    for view in ("calle", "aerea", "planta"):
         cam.data.type = "ORTHO" if view == "aerea" else "PERSP"
         cam.data.lens = 23
         cam.data.ortho_scale = 61
         focus = Vector(target)
         cam.location = focus + Vector((26, 55 if path.stem == "sydney" else -55, 48)) if view == "aerea" else eye
         cam.rotation_euler = (focus - cam.location).to_track_quat("-Z", "Y").to_euler()
+        if view == "planta":
+            cam.data.type = "ORTHO"
+            cam.data.ortho_scale = 110
+            cam.location = (0, 0, 110)
+            cam.rotation_euler = (0, 0, 0)
+            scene.render.resolution_x = scene.render.resolution_y = 800
         scene.render.image_settings.file_format = "JPEG"
         scene.render.filepath = str(path.with_name(path.stem + "-" + view + ".jpg"))
         bpy.ops.render.render(write_still=True)

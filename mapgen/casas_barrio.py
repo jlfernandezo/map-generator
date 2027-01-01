@@ -8,7 +8,7 @@ from PIL import Image, ImageDraw
 import shapely
 from shapely.geometry import LineString, Point
 
-from . import casas, frontyards, groundfloor, layers
+from . import casas, casas_evidence, groundfloor, layers
 from .gltf import MeshBuilder
 
 
@@ -99,18 +99,20 @@ def frontage(poly, roads, obstacles, lot):
     return min(choices, key=lambda pair: pair[0])[1] if choices else None
 
 
-def access(front, lot, uid, width):
+def access(front, lot, uid, width, entrance=None):
     """Alinear el umbral y unirlo al portón sin pavimentar fuera del lote."""
     half = front.width / 2
     edge = half - width / 2 - .22
     door = edge * (1 if uid % 2 else -1)
+    if entrance is not None:
+        door = entrance
     if not lot:
         return door, None
     gates = {kind: line.centroid for line, kind in lot.gates}
     walk, car = gates.get("walk"), gates.get("car")
-    if walk:
+    if walk and entrance is None:
         door = np.clip((np.array(walk.coords[0]) - front.centre) @ front.axis, -edge, edge)
-    if car:
+    if car and entrance is None:
         lane = (np.array(car.coords[0]) - front.centre) @ front.axis
         if abs(lane - door) < 1.95:
             door = -edge if lane > 0 else edge
@@ -124,6 +126,14 @@ def access(front, lot, uid, width):
         lot.paving = strip if lot.paving is None else lot.paving.union(strip)
         lot.shrubs = [s for s in lot.shrubs if Point(*s[:2]).distance(lot.paving) > s[2]]
     return door, car
+
+
+class StreetMesh(MeshBuilder):
+    """Los sólidos sin UV toman el blanco de la lámina."""
+    def add(self, positions, normals, indices, uvs=None, colors=None):
+        if uvs is None:
+            uvs = np.tile((532/1024, 9/1024), (len(positions), 1))
+        super().add(positions, normals, indices, uvs, colors)
 
 
 class Elevation:
@@ -143,7 +153,7 @@ class Elevation:
         self.mesh.add([[*a, self.z + lo], [*b, self.z + lo], [*b, self.z + hi], [*a, self.z + hi]],
                       [*self.f.out, 0], [0, 1, 2, 0, 2, 3], [(u, bottom), (end, bottom), (end, v), (u, v)], tint)
 
-    def facade(self, height, levels, door, uid, colour, brick, garage):
+    def facade(self, height, levels, door, uid, colour, brick, garage, ratio):
         w = self.f.width
         cream = (.91, .83, .68)
         pitch = height / levels
@@ -177,7 +187,8 @@ class Elevation:
                 spacing = (b - a) / bays
                 for j in range(bays):
                     x = a + (j + .5) * spacing
-                    wide = min(1.45 if brick else 2.1, spacing * .7)
+                    fraction = .7 if ratio is None else np.clip(ratio * pitch / 1.5, .37, .82)
+                    wide = min(1.45 if brick else 2.1, spacing * fraction)
                     lo, hi = floor * pitch + .76, floor * pitch + min(pitch - .32, 2.29)
                     variant = (uid + floor + j) % 4 * 256
                     self.panel(x, .079, wide, lo, hi, (1, 1, 1), (variant+2, 514, variant+254, 765))
@@ -212,18 +223,29 @@ class Elevation:
                 self.panel(x, depth-.08, .065, deck+.68, deck+.8, rail, (528, 8, 535, 13))
 
 
-def build(records, features, lots, tile_of, region, carriage, area):
+def mapped_door(front, entrances):
+    """Se descartan nodos de esquina, entradas ambiguas y números sin puerta."""
+    segment = LineString([front.centre + front.axis * sign * (front.width/2-.74) for sign in (-1, 1)])
+    candidates = entrances.query(segment, predicate="dwithin", distance=.15)
+    if len(candidates) == 1:
+        point = entrances.geometries[candidates[0]]
+        return round(segment.project(point) - segment.length/2, 3)
+    return None
+
+
+def build(records, features, lots, tile_of, region, carriage, area, reference=lambda x, y: None, doors=()):
     """Solo mallas cercanas. La fachada original queda disponible para el LOD lejano."""
     roads = shapely.STRtree([f.geom for f in features if f.kind == "road" and f.tags.get("highway") in casas.STREETS
                              and f.tags.get("tunnel") in (None, "no") and f.tags.get("bridge") in (None, "no")])
     obstacles = shapely.STRtree([r["poly"] for r in records if r["min_height"] <= 0])
+    entrances = shapely.STRtree(doors)
     parcels = {id(lot.house): lot for lot in lots}
     meshes, stats, planting = {}, Counter(), []
     for r in records:
         if "house_finish" not in r or r.get("skip") or r.get("shopfront") or r.get("landmark"):
             continue
         poly, feat = r["poly"], r["feat"]
-        if not area.covers(poly.centroid) or r["min_height"] > 0 or not poly.equals(feat.geom) and poly.area < .95 * feat.geom.area:
+        if not area.covers(poly.centroid) or r["min_height"] > 0 or poly.area < .95 * feat.geom.area:
             continue
         lot = parcels.get(id(poly))
         front = frontage(poly, roads, obstacles, lot)
@@ -235,9 +257,29 @@ def build(records, features, lots, tile_of, region, carriage, area):
             continue
         levels = round(layers.parse_length(feat.tags.get("building:levels")) or height / 2.85)
         levels = max(1, min(3, levels, int(height / 2.45)))
-        mesh = meshes.setdefault(tile_of(*front.centre), MeshBuilder())
+        mesh = meshes.setdefault(tile_of(*front.centre), StreetMesh())
         face = Elevation(mesh, front, r["ref"])
-        door, car = access(front, lot, uid, 1.14)
+        mapped = mapped_door(front, entrances)
+        door, car = access(front, lot, uid, 1.14, mapped)
+        photo = r.get("photo") or {}
+        tile = reference(*front.centre)
+        evidence = r.get("house_evidence", {}).copy()
+        if lot:
+            evidence.update(casas_evidence.garden(tile, lot))
+        r["house_report"] = {
+            "osm_id": uid, "footprint_m2": round(feat.geom.area, 2),
+            "front_xy": front.centre.round(2).tolist(), "front_m": round(float(front.width), 2),
+            "osm": {k: feat.tags[k] for k in ("building", "height", "building:height", "building:levels",
+                    "roof:shape", "roof:material", "building:material", "building:colour", "balcony", "porch") if k in feat.tags},
+            "image_inference": evidence, "candidate_photo_ids": photo.get("candidate_photo_ids", []),
+            "facade_colour_source": r.get("colour_source"), "source": feat.tags.get("mapgen:house_source"),
+            "documented": {k.split("observed:")[1]: v for k, v in feat.tags.items() if k.startswith("mapgen:observed:")},
+            "estimated": {"door_xy": face.at(door, 0).round(2).tolist(), "levels_drawn": levels,
+                          "opening_layout": True, "lot_setback_m": round(lot.setback, 2) if lot else None},
+        }
+        if mapped is not None:
+            report = r["house_report"]
+            report["osm"]["door_xy"] = report["estimated"].pop("door_xy")
         garage = None
         if car and front.width > 5:
             x = (np.array(car.coords[0]) - front.centre) @ front.axis
@@ -249,33 +291,54 @@ def build(records, features, lots, tile_of, region, carriage, area):
         brick = material == "brick" or (not material and joined and region == "europe" and uid % 5 != 0
                                          and r.get("colour_source") not in ("osm", "fotos de calle"))
         tint = np.full(3, .73 + .26 * (uid % 7) / 6) if brick and r.get("colour_source") not in ("osm", "fotos de calle") else r["house_finish"]
-        face.facade(height, levels, door, uid, np.array(tint), brick, garage)
+        ratio = photo.get("window_ratio")
+        if ratio is not None:
+            evidence["window_ratio"] = float(ratio)
+        face.facade(height, levels, door, uid, np.array(tint), brick, garage, ratio)
         stats["house_fronts_estimated"] += 1
         # Los porches y balcones siempre quedan antes del borde de calzada.
         clearance = lot.setback if lot else 0
         if carriage is not None and not carriage.is_empty:
             clearance = min(clearance, Point(front.centre).distance(carriage) - 1.6) if lot else 0
-        veranda = joined and region == "oceania" and levels == 2 and front.width < 8
+        balcony = feat.tags.get("balcony", feat.tags.get("mapgen:observed:balcony"))
+        veranda = levels >= 2 and front.width < 8 and (balcony == "yes" or (balcony is None and joined and region == "oceania"))
+        if veranda and not lot and balcony == "yes" and carriage is not None and not carriage.is_empty:
+            clearance = min(front.reach - 5, Point(front.centre).distance(carriage) - 1.55)
         depth = min(1.48, clearance - .45)
-        if depth > .7 and garage is None and feat.tags.get("porch") != "no":
+        if depth > .7 and garage is None and feat.tags.get("porch", feat.tags.get("mapgen:observed:porch")) != "no":
             width = front.width - .18 if veranda else min(2.4, front.width - .18)
             x = 0 if veranda else np.clip(door, -(front.width-width)/2+.08, (front.width-width)/2-.08)
             span = LineString([face.at(x-width/2, depth/2+.05), face.at(x+width/2, depth/2+.05)])
             footprint = span.buffer(depth/2, cap_style="flat")
-            if not len(obstacles.query(footprint, predicate="intersects")) and lot.cell.buffer(.05).covers(footprint):
-                face.porch(door, height, levels, depth, veranda, uid)
+            if not len(obstacles.query(footprint, predicate="intersects")) and (not lot or lot.cell.buffer(.05).covers(footprint)):
+                face.porch(door, min(height, 2 * height / levels) if veranda else height, 2 if veranda else levels, depth, veranda, uid)
+                r["house_report"]["estimated"]["veranda_depth_m" if veranda else "porch_depth_m"] = round(depth, 2)
                 stats["house_verandas" if veranda else "house_porches"] += 1
-        if lot and lot.yard.area > 19:
+        if lot and lot.yard.area > 19 and (tile is None or evidence.get("vegetation_xy")):
             garden = lot.yard.buffer(-1.05).difference(poly.buffer(2.2))
             if lot.paving is not None:
                 garden = garden.difference(lot.paving.buffer(.8))
             if garden.area > 3:
-                point = garden.representative_point()
+                point = Point(evidence["vegetation_xy"]) if tile else garden.representative_point()
                 if area.contains(point):
                     planting.append((point.x, point.y, {"height": str(3.7 + uid % 4 * .68)}, "garden", None, uid))
-    for mesh in meshes.values():
-        # Las cajas de molduras no traen UV. Muestrear el blanco del atlas.
-        for uv in mesh._uv:
-            if not uv.any():
-                uv[:] = (532/1024, 9/1024)
     return meshes, stats, planting
+
+
+def separate_walks(features, records, area):
+    """Reservar la vereda dibujada aparte entre la casa y una calle con sidewalk=separate."""
+    ways = [f for f in features if f.kind == "road" and f.geom.geom_type == "LineString"
+            and f.tags.get("tunnel") in (None, "no") and f.tags.get("bridge") in (None, "no")]
+    lines = [f.geom for f in ways if f.tags.get("sidewalk") == "separate"]
+    if not lines:
+        return None
+    walks = [f.geom.buffer(np.clip(layers.parse_length(f.tags.get("width")) or 1.8, .9, 4)/2, cap_style="flat")
+             for f in ways if f.tags.get("footway") == "sidewalk"]
+    if not walks:
+        return None
+    homes = [r["poly"] for r in records if not r.get("skip") and r["feat"].tags.get("building") in casas.KINDS]
+    if not homes:
+        return None
+    zone = shapely.union_all(lines).buffer(13).intersection(area)
+    nearby = shapely.union_all(homes).buffer(17)
+    return shapely.union_all(walks).intersection(zone).intersection(nearby)

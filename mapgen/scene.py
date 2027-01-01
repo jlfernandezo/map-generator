@@ -21,7 +21,7 @@ from shapely.ops import nearest_points, unary_union
 from . import extras as city_extras, footprints as ml_footprints
 from . import catalog as material_catalog
 from . import architecture, barriers, civic, climate, facade_types, facades, frontyards, ground, iconic, landmarks, layers, lod, photos, props, textures
-from . import casas, casas_barrio, typology, volumes, wallcolour
+from . import casas, casas_barrio, casas_evidence, typology, volumes, wallcolour
 from . import luminaires
 from . import boats, brands, colliders, curbside, pedestrians, places, portals as tunnel_portals, roadgraph, stations, streetlife, traffic, trees, vehicle_boxes
 from . import vehicles, waterscape
@@ -313,8 +313,8 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                 and len(track_tree.query(whole, predicate="intersects")) > 0
             height, min_height = layers.building_heights(feat.tags, feat.osm_id, whole.area, over_track=over_track)
             estimate = housing.get(id(feat))
-            if estimate and estimate.levels:
-                height = estimate.levels * layers.LEVEL_HEIGHT + 0.6
+            if estimate:
+                height = casas.height_with_roof(feat.tags, estimate, height)
             for shape, context in piece.building_parts(whole, area) if piece else [(whole.intersection(area), False)]:
                 # Una parte chica (``building:part``) es un pilar o una columna que sostiene otra parte: se queda.
                 part = "building:part" in feat.tags
@@ -1602,6 +1602,15 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             if estimate:
                 default = default_roofs.get(feat.tags["building"])
                 roof_tags = estimate.roof(feat.tags, default, seen_roof)
+                reference_tile = roof_refs.get(chunk_of(poly.centroid.x, poly.centroid.y))
+                evidence = casas_evidence.roof(reference_tile, poly)
+                if "roof_rgb" in evidence:
+                    seen_roof = np.asarray(evidence["roof_rgb"], dtype=float)
+                if ("possible_ridge" in evidence and not any(k in feat.tags for k in ("roof:orientation", "roof:direction"))
+                        and roof_tags.get("roof:shape", default) == "gabled" and not estimate.orientation):
+                    roof_tags["roof:orientation"] = evidence["possible_ridge"]
+                    evidence["ridge_applied"] = True
+                rec["house_evidence"] = evidence
                 if estimate.row is not None:
                     roof_seed = estimate.row
                     details["houses_joined"] = details.get("houses_joined", 0) + 1
@@ -2046,7 +2055,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                     tint = material_catalog.tint_towards(np.maximum(seen, 70.0), roof_mean, 0.75)
                 else:
                     tint = np.ones(3, dtype=np.float32)
-                centre, long_axis, short_axis, _, _ = roof_styles.axes(poly, feat.tags, shape)  # hileras paralelas a la cumbrera
+                centre, long_axis, short_axis, _, _ = roof_styles.axes(poly, roof_tags, shape)  # hileras paralelas a la cumbrera
                 aligned = lambda v, c=centre, a=long_axis, b=short_axis, k=roof_size: np.stack([(v[:, :2] - c) @ a, (v[:, :2] - c) @ b], axis=1) / k
             for index, chunk in enumerate(chunks):
                 if satellite_roof:
@@ -2386,12 +2395,17 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
         say(0.79, "Cerrando antejardines")
         yard_out = [*([streets.carriage, streets.decks, streets._raised, streets.paths] if streets else []), water_geom,
                     *([portal_plan.hole] if portal_plan is not None else [])]  # fmt: skip
+        separate = casas_barrio.separate_walks(features, records, own_area) if housing and streets else None
         lots, party = frontyards.plan(records, features, rules, own_area, lat=opts.lat, lon=opts.lon, climate=veg.code, urban=urban,
-                                      seed=opts.seed, keep_out=unary_union([g for g in yard_out if g is not None and not g.is_empty]))  # fmt: skip
+                                      seed=opts.seed, separate_walks=separate, keep_out=unary_union([g for g in yard_out if g is not None and not g.is_empty]))  # fmt: skip
         if housing and opts.facade_details:
             fronts, counts, garden_trees = casas_barrio.build(
                 records, features, lots, lambda x, y: chunks[chunk_of(x, y)].name,
-                frontyards.region_of(opts.lat, opts.lon), streets.carriage if streets else None, own_area)
+                frontyards.region_of(opts.lat, opts.lon), streets.carriage if streets else None, own_area,
+                lambda x, y: roof_refs.get(chunk_of(x, y)),
+                [Point(*proj.to_local(el["lat"], el["lon"])) for el in osm.get("elements", [])
+                 if el.get("type") == "node" and el.get("tags", {}).get("entrance") in ("yes", "main", "home")
+                 and "lat" in el and "lon" in el])
             if fronts:
                 finish = material("HouseStreet", image=casas_barrio.atlas(), double_sided=True)
                 nodes.extend(Node(f"HouseFront_{tile}", [(mesh, finish)]) for tile, mesh in fronts.items())
@@ -2401,6 +2415,15 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                          "Paving": pbr("Sidewalks", "sidewalk", lambda: dict(image=textures.pavement(), repeat=True, roughness=0.9))}  # fmt: skip
             by_tile, yard_stats = frontyards.build(lots, party, lambda xy: hf.sample(xy[:, 0], xy[:, 1]), lambda x, y: chunks[chunk_of(x, y)].name,
                                                    {k: v[1] for k, v in yard_mats.items()})  # fmt: skip
+            if separate is not None and not separate.is_empty:
+                # Solo rellenar tramos ausentes en la capa de calles.
+                blockers = [*yard_out, streets.sidewalks, *footprints]
+                missing = separate.difference(unary_union([g for g in blockers if g is not None and not g.is_empty]))
+                for part in layers.polygons_of(missing):
+                    tile = chunks[chunk_of(part.centroid.x, part.centroid.y)].name
+                    paving = by_tile.setdefault(tile, {}).setdefault("Paving", MeshBuilder())
+                    layers.drape(paving, part, hf, part.bounds, 5, .06, yard_mats["Paving"][1] or 2)
+                stats["house_walks_m2"] = round(missing.area, 1)
             yard_index: dict[str, int] = {}
 
             def yard_material(name: str) -> int:  # los mismos materiales de las rejas y muros de OSM, creados una vez
@@ -3827,6 +3850,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
         "glb": str(out) if tile_manifest is None else None,
         "origin": {"lat": opts.lat, "lon": opts.lon, "elevation_m": round(elevation, 2)},
         "size_m": side,
+        "houses": [rec["house_report"] for rec in records if "house_report" in rec],
         "axes": "X = este, Y = arriba, -Z = norte; 1 unidad = 1 metro; origen en el punto elegido",
         "terrain": {"cell_m": round(step, 3), "chunks": n_chunks**2, "mean_y": round(float(hf.heights.mean()), 2),
                     "min_y": round(float(hf.heights.min()), 2), "max_y": round(float(hf.heights.max()), 2)},
