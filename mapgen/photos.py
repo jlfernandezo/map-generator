@@ -40,6 +40,7 @@ class Photo:
     image_url: str
     page_url: str = ""
     license: str = ""
+    panorama_url: str = ""
 
 
 def search_panoramax(fetcher: Fetcher, proj: Projection, south, west, north, east, limit: int = 1000) -> list[Photo]:
@@ -55,7 +56,7 @@ def search_panoramax(fetcher: Fetcher, proj: Projection, south, west, north, eas
         fov = (props.get("pers:interior_orientation") or {}).get("field_of_view") or 70
         x, y = proj.to_local(coords[1], coords[0])
         page = next((link["href"] for link in feat.get("links", []) if link.get("rel") == "self"), "")
-        photos.append(Photo("panoramax", str(feat.get("id")), float(x), float(y), float(heading), float(fov), asset["href"], page, "CC-BY-SA-4.0"))
+        photos.append(Photo("panoramax", str(feat.get("id")), float(x), float(y), float(heading), float(fov), asset["href"], page, "CC-BY-SA-4.0", (assets.get("sd") or {}).get("href", "")))
     return photos
 
 
@@ -71,7 +72,7 @@ def search_mapillary(fetcher: Fetcher, proj: Projection, south, west, north, eas
         fov = 360.0 if item.get("camera_type") in ("spherical", "equirectangular") else 70.0
         x, y = proj.to_local(coords[1], coords[0])
         page = f"https://www.mapillary.com/app/?pKey={item['id']}"
-        photos.append(Photo("mapillary", str(item["id"]), float(x), float(y), float(heading), fov, item["thumb_1024_url"], page, "CC-BY-SA-4.0"))
+        photos.append(Photo("mapillary", str(item["id"]), float(x), float(y), float(heading), fov, item["thumb_1024_url"], page, "CC-BY-SA-4.0", item["thumb_1024_url"] if fov == 360 else ""))
     return photos
 
 

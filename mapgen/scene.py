@@ -940,7 +940,11 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             )  # fmt: skip
             notes += photo_notes
             for index, info in found.items():
-                records[index]["photo"] = info
+                rec = records[index]
+                if id(rec["feat"]) in housing and opts.facade_details and opts.front_yards and opts.barriers:
+                    rec["house_candidates"] = info.get("candidate_photo_ids", [])
+                else:
+                    rec["photo"] = info
         except Exception as exc:  # las fotos son un extra: sin ellas el modelo sale igual
             notes.append(f"No se pudo usar fotos de calle: {exc}")
         stats["photos"] = len(used_photos)
@@ -2405,7 +2409,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                 lambda x, y: roof_refs.get(chunk_of(x, y)),
                 [Point(*proj.to_local(el["lat"], el["lon"])) for el in osm.get("elements", [])
                  if el.get("type") == "node" and el.get("tags", {}).get("entrance") in ("yes", "main", "home")
-                 and "lat" in el and "lon" in el])
+                 and "lat" in el and "lon" in el], cameras=used_photos, fetcher=fetcher)
             if opts.trees and separate is not None:
                 garden_trees += casas_evidence.verge(separate, streets.carriage, streets.paths, lots,
                                                      lambda x, y: roof_refs.get(chunk_of(x, y)))
