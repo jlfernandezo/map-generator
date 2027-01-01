@@ -307,6 +307,7 @@ DEFAULT_RULES: dict = {
         "max": 1500,
         "pool": 0.8,               # con luces de noche: radio del charco de luz en el suelo, como fracción del alto (0 = sin)
     },
+    "tree_regions": [],  # mezclas por extensión WGS84 y hábitat, ver docs/regional-trees.md
     "street_trees": {"offset": 1.0, "max": 3000, "pit": 1.2, "grates": 0.3},
     # Cableado aéreo de barrio: postes de distribución por una vereda de las calles residenciales, con sus cables,
     # acometidas, transformadores y cables de telecomunicaciones (ver mapgen/overhead.py).

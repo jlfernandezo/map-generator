@@ -1,0 +1,21 @@
+Godot Engine v4.5.1.stable.official.f62fdbde1 - https://godotengine.org
+Vulkan 1.4.305 - Forward+ - Using Device #0: Unknown - llvmpipe (LLVM 19.1.7, 256 bits)
+
+base/cl.glb MultiMesh=69 trees=94
+cab ms=200.4 draws=176 triangles=104173 bytes=171414770
+air ms=1841.0 draws=196 triangles=104543 bytes=171414770
+final/cl.glb MultiMesh=69 trees=94
+cab ms=210.2 draws=178 triangles=108654 bytes=171406862
+air ms=165.8 draws=200 triangles=113752 bytes=171406862
+base/sg.glb MultiMesh=35 trees=38
+cab ms=125.8 draws=119 triangles=41387 bytes=127034956
+air ms=154.2 draws=133 triangles=41169 bytes=127034956
+final/sg.glb MultiMesh=35 trees=37
+cab ms=113.6 draws=119 triangles=41153 bytes=127057484
+air ms=167.8 draws=135 triangles=41263 bytes=127057484
+base/fr.glb MultiMesh=81 trees=161
+cab ms=379.0 draws=218 triangles=193338 bytes=152431068
+air ms=285.0 draws=236 triangles=194618 bytes=152431068
+final/fr.glb MultiMesh=90 trees=254
+cab ms=209.8 draws=225 triangles=254391 bytes=152782788
+air ms=311.4 draws=265 triangles=272862 bytes=152782788

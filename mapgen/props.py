@@ -314,28 +314,34 @@ def _card_along(mesh: MeshBuilder, a, b, c, d, normals, colours, cell: str):
     card(mesh, [a, b, c, d], normals, colours, cell)
 
 
-def tree_palm(seed: int, height: float = 11.0) -> Model:
+def tree_palm(seed: int, height: float = 11.0, *, stout: bool = False) -> Model:
     """Palmera: tronco delgado y curvo, con hojas arqueadas hechas de folíolos."""
     rng = np.random.default_rng(seed)
     bark, cards = MeshBuilder(), MeshBuilder()
     bend = rng.uniform(-0.6, 0.6, 2)
+    if stout:
+        bend *= 0.12
     steps = np.linspace(0, 1, 7)
     path = np.column_stack([bend[0] * steps**2, bend[1] * steps**2, -0.4 + (height * 0.86 + 0.4) * steps])
     radii = height * TRUNK_RATIO["palm"] * np.array([1.4, 1.1, 0.95, 0.88, 0.85, 0.88, 1.1])  # se ensancha en la base y bajo las hojas
-    tube(bark, path, radii, 8, (0.7, 0.66, 0.6), uv_scale=0.5)
+    if stout:  # Jubaea: fuste ceniciento, casi recto, copa densa
+        radii = height * np.array([0.057, 0.046, 0.045, 0.044, 0.043, 0.039, 0.033])
+    tube(bark, path, radii, 8, (0.9, 0.94, 1.0) if stout else (0.7, 0.66, 0.6), uv_scale=0.5)
     top = path[-1]
-    fronds = 15 + seed % 3
-    tint = np.array([0.8, 0.95, 0.7])
+    fronds = (21 if stout else 15) + seed % 3
+    tint = np.array([0.62, 0.79, 0.63] if stout else [0.8, 0.95, 0.7])
     u0, v0 = CARD_CELLS["frond"]
     for k in range(fronds):
         ang = k * 2.399963 + rng.uniform(-0.2, 0.2)  # ángulo áureo: no se tapan unas a otras
         old = k < 4  # las de más abajo cuelgan
-        length = height * rng.uniform(0.3, 0.38)
+        length = height * (rng.uniform(0.22, 0.30) if stout else rng.uniform(0.3, 0.38))
         rise = rng.uniform(-0.25, 0.1) if old else rng.uniform(0.2, 0.95)
         out = np.array([math.cos(ang), math.sin(ang), 0.0])
         side = np.array([-math.sin(ang), math.cos(ang), 0.0])
         ts = np.linspace(0, 1, 6)
         spine = top + out * length * (ts * (0.6 if old else 1.0))[:, None] + np.array([0, 0, 1.0]) * (length * (rise * ts - (0.55 + max(rise, 0.0)) * ts**2))[:, None]
+        if stout and k >= 13:  # hojas nuevas, erguidas en el centro
+            spine = top + length * (out * (0.48 * ts[:, None]) + np.array([0, 0, 1]) * (1.35 * ts - 0.62 * ts**2)[:, None])
         width = length * 0.24
         sink = np.array([0, 0, 0.3 * width])
         left, right = spine + side * width - sink, spine - side * width - sink
@@ -570,7 +576,7 @@ def tagged_species(tags: dict) -> str | None:
     """Especie que dicen las etiquetas de OSM, o ``None`` si no dicen nada. ``mixed`` = bosque mixto."""
     text = " ".join(str(tags.get(k, "")) for k in ("species", "genus", "taxon", "species:es", "species:en", "name")).lower()
     leaf = tags.get("leaf_type")
-    if any(word in text for word in PALM_WORDS) or leaf == "palm":
+    if any(word in text.split() for word in (*PALM_WORDS, "palmera", "palma", "palmier")) or leaf == "palm":
         return "palm"
     if any(word in text for word in CYPRESS_WORDS):
         return "cypress"

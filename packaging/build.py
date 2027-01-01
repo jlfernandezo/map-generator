@@ -25,6 +25,7 @@ def main() -> int:
         "--distpath", str(ROOT / "dist"), "--workpath", str(ROOT / "build" / "pyinstaller"), "--specpath", str(ROOT / "build"),
         # La interfaz web y sus bibliotecas van dentro del ejecutable, en la misma ruta que en el paquete.
         "--add-data", f"{web}{os.pathsep}mapgen/web",
+        "--add-data", f"{web.parent / 'koppen_1991_2020.tif'}{os.pathsep}mapgen",
         "--collect-submodules", "mapgen",
         "--collect-data", "certifi",
         "--exclude-module", "tkinter", "--exclude-module", "matplotlib", "--exclude-module", "pytest",
