@@ -8,7 +8,7 @@ import shapely
 from . import harbour_art as art
 
 
-def shell(mesh, a, b, level, boot, hull, u0, u1, ultra, draft=1.):
+def shell(mesh, a, b, level, boot, hull, u0, u1, ultra, draft=1., wear=None):
     # Cada extremo se describe por centro de sección, semimanga, altura y estación.
     bands = [(-draft, 0.69), (0.0, 0.83), (0.4, 0.87), (0.65, 0.96), (1.0, 1.0)]
     if ultra:
@@ -31,6 +31,14 @@ def shell(mesh, a, b, level, boot, hull, u0, u1, ultra, draft=1.):
         uv = np.column_stack(([u0, u1, u1, u0], pts[:, 2] / art.PAINT_TILE_M))
         shade = [0.74, 0.88, 0.91, 0.96, 1.0, 1.0]
         colours = np.asarray(boot if i < 2 else hull) * np.array([shade[i]] * 2 + [shade[i + 1]] * 2)[:, None]
+        if wear is not None and i >= 2:
+            # Desconchones en la salida de los cabos y banda de roce de las defensas.
+            # Los extremos se comparten entre paneles. Solo cambia COLOR_0 en obra muerta.
+            rub, runoff = wear
+            t = np.array([0. if i == 2 else bands[i][0]] * 2 + [bands[i+1][0]] * 2)
+            colours *= 1. - (.54 * rub * (4. * t * (1.-t)))[:, None]
+            oxide = (runoff * t**2)[:, None]
+            colours = colours * (1. - oxide) + oxide * np.array([.22, .054, .014])
         mesh.add(pts, n, [0, 1, 2, 0, 2, 3], uv, colours)
 
 

@@ -376,6 +376,14 @@ def ship_mesh(metal: MeshBuilder, boxes: MeshBuilder, ship: Ship, level: float, 
     scale = art.PAINT_TILE_M
     run = 0.0
     rail = art.tint((.77, .8, .82), paint)
+    wear = None
+    if enhanced and kind in ("fishing", "seiner", "research", "harbour_tug", "tug", "bulk", "cargo", "container", "tanker"):
+        # Zonas de trabajo en ambos costados. Ancho mínimo de una cuaderna para LOD alto.
+        contact = np.array([-.31, .29]) if L >= 60 else np.linspace(-.29, .174, 6)
+        rub = np.exp(-((us[:, None] - .5 - contact) / .039)**2).max(axis=1)
+        leads = np.array([-.274, .295, .365]) if L >= 60 else np.array([-.32, .27])
+        runoff = np.exp(-((us[:, None] - .5 - leads) * (n - 1) / .57)**2).max(axis=1)
+        wear = np.array([rub, .63 * runoff])
     water_line = level + 0.4
     for k in range(len(ring)):
         (i0, s0), (i1, s1) = ring[k], ring[(k + 1) % len(ring)]
@@ -387,7 +395,8 @@ def ship_mesh(metal: MeshBuilder, boxes: MeshBuilder, ship: Ship, level: float, 
         if enhanced:
             def section(i, sign):
                 return c+ax*x[i], side*half[i]*sign, deck_z[i]+wall, us[i]
-            dockside.shell(metal, section(i0,s0), section(i1,s1), level, t_boot, t_hull, u0, u1, detail == "ultra", draft)
+            dockside.shell(metal, section(i0,s0), section(i1,s1), level, t_boot, t_hull, u0, u1, detail == "ultra", draft,
+                           wear[:, [i0,i1,i1,i0]] if wear is not None else None)
             if (L > 30 or kind in vessels.SPECS) and kind != "skiff" and not (kind in ("yacht","flybridge") and us[i0] < .17):
                 a, b = deck_z[i0]+wall, deck_z[i1]+wall
                 art.beam(fittings if fittings is not None else metal, [*p0,a+.42], [*p1,b+.42], .04, rail)

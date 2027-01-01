@@ -342,7 +342,17 @@ def outfit(mesh, kind, c, ax, L, B, z, paint, near):
                     for i in range(7):
                         gear.drum((-0.314, 0.1 * (i - 3), 0.78), 0.263, 1.56, gear.blue)
                 else:
+                    # Pasteca suspendida y dos ramales del paño hasta la pila de red.
                     gear.tire((-0.34, 0.32, 4.29), 0.456, rubber)
+                    rod((-0.34, 0.32, 4.76), (-0.34, 0.32, 4.55), 0.086, steel)
+                    for sign in (-1, 1):
+                        rod(
+                            (-0.34 + sign * 0.022, 0.32, 4.25),
+                            (-0.34 + sign * 0.037, 0.082, 1.15),
+                            0.064,
+                            gear.blue,
+                        )
+                        rod((-0.08, 0, 6.58), (-0.19, sign * 0.41, 0.49), 0.032, steel)
                     for i in range(9):
                         gear.drum(
                             (-0.339, 0, 0.115 + i * 0.13),
@@ -386,6 +396,20 @@ def outfit(mesh, kind, c, ax, L, B, z, paint, near):
             )
     if near and kind == "fishing":
         gear.winch(-0.231, 3.44, 1.154)
+        # Dos cables del tambor al pórtico, con roldanas a ambos lados y retorno recogido.
+        for sign in (-1, 1):
+            y = sign * 0.237
+            gear.turn(
+                (-0.39, y, 4.75),
+                [(0.11, -0.085), (0.265, -0.085), (0.265, 0.085), (0.11, 0.085)],
+                gear.iron,
+                "y",
+                10,
+            )
+            rod((-0.39, y, 5.0), (-0.39, y, 4.75), 0.076, steel)
+            rod((-0.231, sign * 0.151, 2.23), (-0.39, y, 4.98), 0.054, rubber)
+            rod((-0.399, y, 4.8), (-0.446, sign * 0.327, 0.46), 0.048, rubber)
+            rod((-0.06, 0, 7.97), (0.255, sign * 0.348, 0.49), 0.035, steel)
         gear.davit(-0.066, 0.32, 3.87, 0.146)
         for i in range(13):
             gear.drum(

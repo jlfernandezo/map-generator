@@ -13,8 +13,8 @@ Los modelos son interpretaciones procedimentales propias. Los tamaños nominales
 | Tipo | Eslora × manga × calado (m) | Triángulos cerca / lejos | Rasgo visible |
 |---|---:|---:|---|
 | Bote abierto¹ | 7.2 × 2.08 × 0.43 | 3286 / 156 | Espejo con fueraborda, bancadas y regala |
-| Cerquero¹ | 15.8 × 5.1 × 1.9 | 9580 / 202 | Pluma lateral, polea y red estibada |
-| Arrastrero [STr 2607](https://www.damen.com/vessels/fishing-vessels/shrimp-trawlers/shrimp-trawler-2607) | 26.45 × 7 × 3.45 | 9642 / 304 | Pórtico, tambor y flotadores de red |
+| Cerquero¹ | 15.8 × 5.1 × 1.9 | 9620 / 202 | Pluma lateral, polea y red estibada |
+| Arrastrero [STr 2607](https://www.damen.com/vessels/fishing-vessels/shrimp-trawlers/shrimp-trawler-2607) | 26.45 × 7 × 3.45 | 9826 / 304 | Pórtico, tambor y flotadores de red |
 | Remolcador [ASD-E 2813](https://media.damen.com/image/upload/v1646317195/catalogue/tugs/electic-tugs/asd-e-2813/product-sheet-asd-tug-2813-electric.pdf) | 27.59 × 12.93 × 5.8 | 8994 / 288 | Proa llena, doble chimenea y dos maquinillas |
 | Remolcador [Stan 1606](https://media.damen.com/image/upload/v1655734257/catalogue/tugs/stan-tugs/stan-tug-1606/product-sheet-stan-tug-1606.pdf) | 16.76 × 5.94 × 2.25 | 7666 / 240 | Una chimenea y torno a popa |
 | Investigación [FRV 3609](https://www.damen.com/vessels/research-and-science-vessels/research-vessels/fishery-research-vessel-3609) | 36 × 9 × 3.6 | 11474 / 256 | Laboratorio, bastidor de popa y muestreador |
@@ -33,15 +33,29 @@ Los modelos son interpretaciones procedimentales propias. Los tamaños nominales
 
 En amarres de uso pesquero general el generador elige entre tres esloras compatibles. Un puesto de categoría específica conserva su modelo. Valores como `research_vessel`, `pilot_boat`, `purse_seiner` y `water_taxi` son indicaciones opcionales de entrada, sin presuponer cobertura ni normalización en OSM. Un muelle para pesca deportiva no implica amarres.
 
-Muestras en el orden de la tabla, de izquierda a derecha. Los mercantes se muestran con esloras de comparación de 180 m para el granelero y el cisterna y de 260 m para el portacontenedores. La tabla mide las referencias nominales, tono 0. La pintura de los amarres usa mapas procedimentales de color, normales y rugosidad.
+Galería de 241d256 en el orden de la tabla, de izquierda a derecha. Los mercantes se muestran con esloras de comparación de 180 m para el granelero y el cisterna y de 260 m para el portacontenedores. La tabla mide las referencias nominales, tono 0. La pintura de los amarres usa mapas procedimentales de color, normales y rugosidad.
 
 ![Flota civil en Godot](buques/flota.jpg)
 
-A la izquierda se ve ccb6245 y a la derecha esta revisión con idéntica cámara y luz por fila.
+A la izquierda se ve ccb6245 y a la derecha 241d256 con idéntica cámara y luz por fila.
 
 ![Remolcador, arrastrero, granelero y velero](buques/detalles.jpg)
 
 El presupuesto probado de las referencias es inferior a 17500 triángulos cerca y 850 lejos. Las detecciones de otra escala y carga pueden variar. El cambio de nivel ocurre a seis esloras, con mínimo de 65 m. El descarte ocurre a veinte esloras, con mínimo de 700 m. En juego los modelos repetidos comparten MultiMesh en celdas de 80 m. Una superficie por amarre de catálogo, hasta dos por detección con contenedores. Ambos niveles usan el mismo movimiento. El muelle, la carga terrestre y las cajas de colisión opcionales quedan estáticos. Otros lectores GLB deben ocultar los nodos con `mapgen_range_begin` si no aplican distancias de dibujo.
+
+### Desgaste y aparejos de trabajo
+
+El color de los vértices marca roces a media altura junto a las defensas y escurrimientos bajo las guías de cabos en pesqueros, remolcadores, buques de investigación y mercantes. La [IMCA](https://www.imca-int.com/resources/safety/safety-flashes/0721-vessel-hull-damage-due-to-quayside-contact/) documenta el contacto del costado con el muelle. La distribución y la intensidad del desgaste son interpretaciones artísticas. El arrastrero lleva dos cables del tambor al pórtico con roldanas y retorno, el cerquero dos ramales hacia la red y obenques. Se tomaron como referencias funcionales la [maquinaria de arrastre de FAO](https://www.fao.org/4/ad961e/ad961e00.pdf#page=6) y la [maniobra del cerquero](https://www.fao.org/fishery/vesseltype/710/en).
+
+Comparación en seco de 241d256 (izquierda) con la revisión de aparejos (derecha). Mismos encuadres y luz por fila en Forward+, 1024 × 576. Cada modelo aislado dio 10 llamadas de dibujo en ambas versiones. Las primitivas del cuadro incluyen sombras.
+
+| Modelo | Triángulos cerca | Triángulos lejos | Primitivas del cuadro |
+|---|---:|---:|---:|
+| Remolcador | 8994 → 8994 | 288 | 44970 → 44970 |
+| Arrastrero | 9642 → 9826 | 304 | 48210 → 49130 |
+| Cerquero | 9580 → 9620 | 202 | 47900 → 48100 |
+
+![Remolcador, arrastrero y cerquero antes y después](buques/aparejos.jpg)
 
 ## Contrato de agua
 
@@ -79,6 +93,16 @@ La extracción de [OSM France, Valparaíso](https://download.openstreetmap.fr/ex
 Para comprobar la selección de tamaño se hizo una **prueba sintética** en una copia independiente de la caché. Se añadieron `mooring=fishing` y `maxlength=8.3` a las vías 685150077 y 685150078 del extracto de geometría. Mismos parámetros y cámara. Arriba, ccb6245 descarta los arrastreros demasiado largos. Abajo, la revisión coloca 48 botes de 7,2 m, con 36 llamadas y 534265 primitivas en total. Es un ensayo de capacidad, sin ocupación observada ni edición de OSM.
 
 ![Ensayo sintético en Portales](buques/portales.jpg)
+
+### Recorrido de prueba con puerto y oleaje
+
+En un árbol temporal se combinaron #49, el puerto de #44 (d7dc1f8) y el agua de #45 (1accaee), resolviendo solapamientos en CLI y escena. **La combinación requiere una corrección adicional en el corredor.** En el corte de dos tramos, `corridor._reanchor_uv` intentaba restar las cuatro columnas de UV del agua a dos de posición (84322 × 4 frente a 84322 × 2). En la prueba se comparó solo `uv[:, :2]` y se sumó el desplazamiento solo a esas columnas en una copia. La máscara UV2 se conservó intacta. Ambos GLB contienen TEXCOORD_1. Ese ajuste se probó solo en el árbol de integración y queda pendiente para #45. No se modificó el shader.
+
+Se recortó `docs/ejemplos/metro_valparaiso.geojson` entre las longitudes −71,594 y −71,5895 (394,51 m), con diez vías del extracto OSM de costa, muelles, puerto y ferrocarril. Se usó `mapgen corridor --path segmento.geojson --corridor-width 470 --chunk-along 220 --terrain-step 6 --chunk-size 512 --lejania 0 --edificios-lejanos 0 --visual ultra --ground catalog --resolution 4 --texture-size 128 --no-download-textures --offline --cache-dir cache --no-buildings --no-trees --no-urban-details --no-clouds --no-haze -o prueba`, luego `mapgen recorrido prueba --vistas 10`. Los rieles dentro de los dos tramos abarcan 1294 m, con 124 vistas calculadas. Sin DEM ni ortofoto, el terreno plano y las vistas son de diagnóstico.
+
+Godot 4.5.1 Forward+ cargó ambos tramos completos con `mapgen_streamer.gd` y `mapgen_ride.gd`. Arriba, vista hacia delante al 20 % de la vía. Abajo, recortes laterales hacia el muelle desde el 50 % y el 80 % de la vía con campo vertical de 15°. La columna izquierda conserva los datos de OSM, sin barcos inferidos. La derecha repite el control de dos amarres simulados, con 47 botes en este corredor. No se usó AIS. Se registraron 653 actualizaciones de casco con cinco sondas cada una en 24 cuadros, sin recurrir a altura plana por consulta fallida. El desplazamiento vertical absoluto máximo registrado fue 0,523 m. El muelle mantuvo su transformación y el reloj de olas avanzó 0 s en tres cuadros en pausa. La prueba por muestras no certifica toda la trayectoria ni el calado real.
+
+![Recorrido de Portales, OSM a la izquierda y control simulado a la derecha](buques/recorrido.jpg)
 
 ### Reproducción
 

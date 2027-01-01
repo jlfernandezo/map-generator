@@ -140,3 +140,10 @@ def test_service_and_navigation_tags():
         assert vessels.berth({"mooring": service}) == expected
     assert vessels.berth({"leisure": "fishing", "man_made": "pier"}) is None
     assert vessels.berth({"mooring": "no"}) is None
+
+
+def test_working_gear_cost():
+    for kind, close, distant in (("fishing", 9642, 304), ("seiner", 9580, 202), ("tug", 8994, 288)):
+        for enhanced, budget in ((False, distant), (True, close * 1.03)):
+            meshes = boats.boat(kind, 0, enhanced)
+            assert sum(mesh.triangle_count for mesh in meshes.values()) <= budget
