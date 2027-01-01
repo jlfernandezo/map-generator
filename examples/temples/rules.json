@@ -4,7 +4,7 @@
       "height": "19", "building:colour": "#f7c633", "roof:colour": "#75426e",
       "roof:shape": "gabled", "roof:height": "5", "entrance:direction": "S",
       "mapgen:towers": "2", "tower:height": "42", "mapgen:dome_height": "32",
-      "mapgen:portals": "3", "mapgen:windows": "pointed"
+      "mapgen:portals": "3", "mapgen:oculus": "yes", "mapgen:windows": "pointed"
     },
     "way/225077614": {
       "height": "11", "building:colour": "#a75e46", "building:material": "brick",

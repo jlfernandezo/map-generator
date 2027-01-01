@@ -88,7 +88,7 @@ def _tower(p, poly, front, ref, eave, top, height, count, muslim, colour, cap):
             p.count("bell_towers")
 
 
-def decorate(kind, poly, ref, eave, top, tags, colour, family, road, mapped, details):
+def decorate(kind, poly, ref, eave, top, tags, colour, family, road, mapped, details, country=""):
     """Solo inventa proporciones entre las cotas indicadas. No replica el edificio por nombre."""
     p = ic.Pieces()
     direction = bearing(tags.get("entrance:direction"))
@@ -101,7 +101,7 @@ def decorate(kind, poly, ref, eave, top, tags, colour, family, road, mapped, det
     if cap is None:
         cap = ic.roof_tint(tags)
     if cap is None:
-        cap = ic.LEAD if muslim else ic.SLATE
+        cap = (ic.TURQUOISE if country in ic.PERSIAN_LANDS else ic.LEAD) if muslim else ic.SLATE
     tower = parse_length(tags.get("tower:height"))
     count = {"1": 1, "2": 2, "0": 0}.get(tags.get("mapgen:towers"), int(bool(tower or tags.get("tower") == "yes")))
     if count and not mapped and tags.get("tower") != "no" and not (muslim and tags.get("minaret") == "no"):
@@ -147,7 +147,7 @@ def decorate(kind, poly, ref, eave, top, tags, colour, family, road, mapped, det
             for tier in range(2):
                 _opening(p, loc, normal, axis, ref + (.12+tier*.45)*span, min(length*.1, 1.9),
                          .31*span, style)
-        if span > 8:
+        if span > 8 and tags.get("mapgen:oculus") == "yes":
             radius = min(span*.115, length*.09)
             ic.disc(p.trim, mid, normal, axis, ref+span*.68, radius+.18, ic.STONE)
             ic.disc(p.glass, mid+normal*.04, normal, axis, ref+span*.68, radius, ic.DARK)

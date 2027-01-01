@@ -11,7 +11,7 @@ for folder in sys.argv[sys.argv.index("--")+1:]:
         bpy.ops.wm.read_factory_settings(use_empty=True)
         scene = bpy.context.scene
         scene.render.engine = "CYCLES"
-        scene.cycles.samples = 4
+        scene.cycles.samples = 12
         scene.cycles.max_bounces = 2
         scene.cycles.use_denoising = False
         scene.render.resolution_percentage = 100

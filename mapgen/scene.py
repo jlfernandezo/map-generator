@@ -1743,7 +1743,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                 # Lo que distingue al edificio: torres, cúpulas, minaretes, aleros, remate, accesos (ver mapgen.iconic).
                 if temple:
                     pieces = temples.decorate(icon, poly, ref, eave, top, temple_tags, colour, rec.get("family"),
-                                              road_point(poly), rec.get("towers_in_osm"), opts.facade_details and not reference)
+                                              road_point(poly), rec.get("towers_in_osm"), opts.facade_details and not reference, country)
                 else:
                     pieces = iconic.decorate(icon, poly, ref, eave, top, (lm.tags if lm is not None and lm.tags else feat.tags), colour,
                                              family=rec.get("family"), country=country, seed=feat.osm_id, road_point=road_point(poly),
