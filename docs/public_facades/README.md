@@ -1,5 +1,6 @@
 # Escuelas, bibliotecas y municipalidades
 
+[Ver la revisión con contexto, medición de fotografías y comparativas peatonales y aéreas](context/README.md). Las imágenes siguientes corresponden a la primera iteración aislada.
 Estas vistas muestran reconstrucciones parciales de edificios existentes. Se aisló cada huella sobre suelo plano. La fila de imágenes compara el commit `4f2475f6` (izquierda) con esta rama (derecha) usando la misma proyección ortográfica, escala, iluminación y resolución de 780 × 490 por vista. Los dos modelos reciben las mismas reglas. Las fotos se consultaron solo para interpretar rasgos externos, sin incorporarlas al repositorio ni al GLB.
 
 ## Casos y procedencia
