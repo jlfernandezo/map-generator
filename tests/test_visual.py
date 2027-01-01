@@ -298,3 +298,75 @@ def test_water_far_lod_preserves_tile_edges_island_and_elevation():
         box(0, 0, 12, 12).difference(box(4, 4, 8, 8)))
     assert set(xyz[xyz[:, 0] == 0, 1]) == set(range(13))
     np.testing.assert_allclose(xyz[:, 2], 2.12)
+
+
+@pytest.mark.parametrize("prefix", ["Trees_", "Grass_", "Lamps_Street_", "SignPoles_", "RoofGear_tank_", "BusShelters_"])
+def test_sectors_share_only_the_same_static_model(tmp_path, prefix):
+    from mapgen.gltf import Material, Node, write_glb
+
+    def triangle(height):
+        mesh = MeshBuilder()
+        mesh.add([[0, 0, 0], [1, 0, 0], [0, 0, height]], [0, -1, 0], [0, 1, 2])
+        return mesh
+
+    a, b = triangle(1), triangle(2)
+    rows = np.array([[0, 0, 0, 0, 1, 1], [350, 0, 0, 1, 2, 3]])
+    variants = [[(a, 0), (b, 1)], [(a, 1), (b, 1)], [(b, 1), (a, 0)], [(b, 0), (b, 1)]]
+    nodes = [Node(f"{prefix}{i}", prims, rows, extras={"mapgen_range": 75 + i})
+             for i, prims in enumerate(variants)]
+    path = tmp_path / "sectors.glb"
+    write_glb(str(path), nodes, [Material("leaves", alpha_cutoff=0.5), Material("soft", blend=True)])
+    doc = read_glb(path)
+    assert len(doc["meshes"]) == len(variants)
+    assert [m["alphaMode"] for m in doc["materials"]] == ["MASK", "BLEND"]
+    for i, node in enumerate(nodes):
+        parent = next(n for n in doc["nodes"] if n["name"] == node.name)
+        sectors = [doc["nodes"][j] for j in parent["children"]]
+        assert [s["mesh"] for s in sectors] == [i, i]
+        assert [s["name"] for s in sectors] == [node.name + "_00", node.name + "_01"]
+        assert all(s["extras"]["mapgen_range"] == 75 + i for s in sectors)
+        attrs = [s["extensions"]["EXT_mesh_gpu_instancing"]["attributes"] for s in sectors]
+        for field in ("TRANSLATION", "ROTATION", "SCALE"):
+            assert attrs[0][field] != attrs[1][field]
+
+
+def test_grass_sharing_keeps_ranges_and_lod_policy(tmp_path):
+    from mapgen.gltf import Material, Node, write_glb
+
+    mesh = MeshBuilder()
+    mesh.add([[0, 0, 0], [1, 0, 0], [0, 0, 1]], [0, -1, 0], [0, 1, 2])
+    rows = np.array([[0, 0, 0, 0, 1, 1], [400, 0, 0, 0, 1, 1]])
+    node = Node("Grass_test", [(mesh, 0)], rows)
+    path = tmp_path / "grass.glb"
+    write_glb(str(path), [node], [Material("grass")])
+    doc = read_glb(path)
+    sectors = [n for n in doc["nodes"] if "mesh" in n]
+    assert len(sectors) == 2
+    assert all(n["extras"] == {"mapgen_range": 80.0, "mapgen_shadow": False} for n in sectors)
+    assert (tmp_path / "grass.glb.import").read_text().count('"generate/lods": 2') == 1
+
+    baked = tmp_path / "baked.glb"
+    write_glb(str(baked), [node], [Material("grass")], instancing=False)
+    assert len(read_glb(baked)["meshes"]) == 2
+
+
+def test_shared_primitive_does_not_link_unrelated_instance_families(tmp_path):
+    from mapgen.gltf import Material, Node, write_glb
+
+    mesh = MeshBuilder()
+    mesh.add([[0, 0, 0], [1, 0, 0], [0, 0, 1]], [0, -1, 0], [0, 1, 2])
+    rows = np.array([[0, 0, 0, 0, 1, 1], [400, 0, 0, 0, 1, 1]])
+    static = ["Lamps_Street", "Benches", "Bollards"]
+    independent = ["Pedestrians_walk", "Traffic_bus", "Boats_test", "ContactShadows_Objects_Traffic",
+                   "LampsAnimated", "TrafficLights", "Other"]
+    nodes = [Node(name, [(mesh, 0)], rows) for name in static + independent]
+    path = tmp_path / "mixed.glb"
+    write_glb(str(path), nodes, [Material("props")])
+    doc = read_glb(path)
+    seen = set()
+    for name in static + independent:
+        parent = next(n for n in doc["nodes"] if n["name"] == name)
+        indices = {doc["nodes"][i]["mesh"] for i in parent["children"]}
+        assert len(indices) == (1 if name in static else 2)
+        assert seen.isdisjoint(indices)
+        seen.update(indices)
