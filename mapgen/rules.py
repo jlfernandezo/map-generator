@@ -330,6 +330,8 @@ DEFAULT_RULES: dict = {
     # Lo correcto a la larga es agregarlo en OpenStreetMap, donde le sirve a todos.
     "tags": {},
     "buildings": {
+        "facade_region": "auto",  # clima detectado o nombre de una zona del proyecto
+        "facade_profiles": [],  # reglas ordenadas, ver docs/regional-facades.md
         # Forma de techo que se asume por tipo de edificio cuando OSM no trae roof:shape.
         # Formas: flat, gabled (dos aguas), hipped (cuatro aguas), pyramidal, dome, round, skillion.
         # Solo se aplica a plantas simples, de hasta 2.500 m² y 30 m de alto.
