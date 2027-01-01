@@ -88,7 +88,7 @@ def _tower(p, poly, front, ref, eave, top, height, count, muslim, colour, cap):
             p.count("bell_towers")
 
 
-def decorate(kind, poly, ref, eave, top, tags, colour, family, road, mapped, details, country="", context=None, accesses=(), photo=None):
+def decorate(kind, poly, ref, eave, top, tags, colour, family, road, mapped, details, country="", context=None, accesses=(), photo=None, views=()):
     """Solo inventa proporciones entre las cotas indicadas. No replica el edificio por nombre."""
     p = ic.Pieces()
     direction = bearing(tags.get("entrance:direction"))
@@ -146,6 +146,12 @@ def decorate(kind, poly, ref, eave, top, tags, colour, family, road, mapped, det
     if not details:
         return p
 
+    if views:
+        from . import temple_access
+        temple_access.decorate(p, accesses, ref, eave, family, context)
+        temple_access.recesses(p, views, ref, eave, accesses)
+        return p
+
     span = eave - ref
     style = tags.get("mapgen:windows", "pointed" if family == "gothic" else "rect")
     tiers = 2 if tags.get("mapgen:tiers") == "2" and span >= 6 else 1
@@ -157,7 +163,7 @@ def decorate(kind, poly, ref, eave, top, tags, colour, family, road, mapped, det
     if accesses:
         from . import temple_access
         temple_access.decorate(p, accesses, ref, eave, family, context)
-    for i in range(0 if p.counts.get("path_linked_portals") else doors):
+    for i in range(0 if p.counts.get("path_linked_portals") or p.counts.get("node_linked_portals") else doors):
         loc = mid + axis * (i - (doors-1)/2) * spacing
         _opening(p, loc, normal, axis, ref, spacing*.7, min(4.8, step*.78), style, True)
     if p.towers and len(p.towers) == 2:

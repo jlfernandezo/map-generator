@@ -52,3 +52,9 @@ def test_evidence_not_a_claim_about_the_whole_structure():
     assert info["height"] == "levels" and info["facade"] == "procedural"
     assert info["roof"] == "estimated" and info["entrance_source"] == "path_endpoints"
     assert temple_access.source_info({}, [], {"window_ratio": 0.35}, False)["facade"] == "projected_street_samples"
+
+
+def test_sidewalk_must_end_directly_and_perpendicularly_at_wall():
+    assert predict(([(2, 0), (2, -5)], {"footway": "sidewalk"}))
+    assert not predict(([(2, -0.25), (2, -5)], {"footway": "sidewalk"}))
+    assert not predict(([(2, 0), (6, -3)], {"footway": "sidewalk"}))

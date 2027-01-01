@@ -1,0 +1,429 @@
+[
+ {
+  "phase": "development",
+  "planes": [
+   {
+    "way": 60803772,
+    "name": "Basilique Saint-Bonaventure",
+    "length": 10.04,
+    "views": [
+     "f627f0ba-9636-40ec-8a73-c0274048a212",
+     "62ac5bf9-56ae-4d39-ba23-b5babaa7cc89",
+     "50347db7-2db3-4263-9229-d644fdb4987a",
+     "bd17798a-46ba-45a8-9575-118678dc1ebc",
+     "a069bb1d-80f5-447e-8665-2958cef0bb93",
+     "c4a22a19-dab2-4e11-8cc9-793fc0287687"
+    ],
+    "result": "abstain",
+    "proposed": []
+   },
+   {
+    "way": 60803772,
+    "name": "Basilique Saint-Bonaventure",
+    "length": 6.6,
+    "views": [
+     "bfe27939-5fe5-4cc1-99ae-6a2dfd434928",
+     "111b9fa8-61b3-499f-b6bf-d1ccb49dac5a",
+     "2c7df6bf-282c-4b08-b5a5-fbbe8e413fc3",
+     "a70f4766-0826-4a3e-b190-dddb1df1e818",
+     "a069bb1d-80f5-447e-8665-2958cef0bb93",
+     "cb69a18f-dcd8-4dd7-a57a-4c9767c1c6b6"
+    ],
+    "result": "abstain",
+    "proposed": []
+   },
+   {
+    "way": 60803772,
+    "name": "Basilique Saint-Bonaventure",
+    "length": 8.62,
+    "views": [
+     "4f06b939-96fb-4680-9285-1bea55bd0fda",
+     "b45e638d-a92d-4131-b73a-0e2089f38a0d",
+     "534e452b-c9a8-48c8-8b43-7dd1e8d74fe4",
+     "f3fefeb1-bfe6-4ee9-aa8e-c320dfd1b001",
+     "6c36db32-aa3f-4b0a-8898-9a7924713ada",
+     "d0f2683d-c1e6-44be-909d-37cf280694c7"
+    ],
+    "result": "abstain",
+    "proposed": []
+   },
+   {
+    "way": 60803772,
+    "name": "Basilique Saint-Bonaventure",
+    "length": 6.6,
+    "views": [
+     "6597d9d8-e4d2-4dc3-aa2b-ce0ba01aac21",
+     "0e7899cd-bdfb-42fc-b183-0910a8d7f917",
+     "701db677-e27e-4975-971d-88f947681a2c",
+     "409c4c33-58ec-4819-9dda-2cbc09a8394c"
+    ],
+    "result": "abstain",
+    "proposed": []
+   },
+   {
+    "way": 60803772,
+    "name": "Basilique Saint-Bonaventure",
+    "length": 7.45,
+    "views": [
+     "4390a195-4814-4843-bbd7-5a933cd3a8ee",
+     "5b57bc62-4d2f-4620-bb47-42b048a408dc",
+     "6597d9d8-e4d2-4dc3-aa2b-ce0ba01aac21",
+     "0e7899cd-bdfb-42fc-b183-0910a8d7f917"
+    ],
+    "result": "abstain",
+    "proposed": []
+   },
+   {
+    "way": 60803772,
+    "name": "Basilique Saint-Bonaventure",
+    "length": 6.16,
+    "views": [
+     "955b63b7-4935-4565-8061-098e5ee56ec7",
+     "6c36db32-aa3f-4b0a-8898-9a7924713ada",
+     "4f06b939-96fb-4680-9285-1bea55bd0fda",
+     "b45e638d-a92d-4131-b73a-0e2089f38a0d",
+     "89cb1ffc-0bc5-4bd2-a6f8-6d8ca3f6da9f",
+     "cb938058-f60e-45ca-8f50-036dc7e60284"
+    ],
+    "result": "abstain",
+    "proposed": []
+   }
+  ]
+ },
+ {
+  "phase": "development",
+  "planes": [
+   {
+    "way": 78704808,
+    "name": "Église Saint-Martin",
+    "length": 7.83,
+    "views": [
+     "a607ee93-574b-4e3c-9ff3-0eb2e5750da0",
+     "47bc2b56-cbef-4b75-96a4-d877023409e4",
+     "c6519e04-d105-4bc5-a569-52f880517d7a",
+     "8a41c520-354b-4d4e-b961-85a9f8621221",
+     "109fb268-eac7-4b61-9700-aff38191cdb2",
+     "05036bf7-835c-490b-90d0-3fbf164d824a"
+    ],
+    "result": "abstain",
+    "proposed": []
+   },
+   {
+    "way": 78704808,
+    "name": "Église Saint-Martin",
+    "length": 7.07,
+    "views": [
+     "a94ce5b0-8814-4236-be4d-b9f3d571989b",
+     "c8befa8d-a8b4-44eb-9582-028c6a9f289c",
+     "3b56d9ed-7a55-4cb4-b89e-f9c8ff6b2997"
+    ],
+    "result": "abstain",
+    "proposed": []
+   }
+  ]
+ },
+ {
+  "phase": "additional",
+  "planes": [
+   {
+    "way": 60801683,
+    "name": "Église Saint-Nizier",
+    "length": 34.29,
+    "views": [
+     "b6766ccc-c02a-4d4f-9c2b-cc89f5d6ca2e",
+     "525b1cb4-1b3c-4c65-8588-7cc7b1697bf2",
+     "b11ecf9d-a9b4-484d-8f13-d52fe7ebd532",
+     "0efdc3d5-cb38-42b7-af51-c69906f2afbb",
+     "64b27da1-8b07-40dd-86b8-ec55047afd8d",
+     "88cda8ca-e33f-436c-9b2f-1e633e1475a4"
+    ],
+    "result": "abstain",
+    "proposed": []
+   },
+   {
+    "way": 60801683,
+    "name": "Église Saint-Nizier",
+    "length": 7.92,
+    "views": [
+     "17921285-d438-45df-8bf0-3a43db75b18d",
+     "05690c9d-6c60-4c79-bd9d-5457328cec33",
+     "56c552cb-fbb9-4458-bbf9-64464dce112e",
+     "27606fe8-b340-46ad-80fb-fa1606abb5ad",
+     "8b092447-f11f-4d05-88e9-f7ec76813fb4",
+     "045f4424-0e72-49f4-bff6-fc5baebd38ba"
+    ],
+    "result": "abstain",
+    "proposed": []
+   },
+   {
+    "way": 60801683,
+    "name": "Église Saint-Nizier",
+    "length": 23.44,
+    "views": [
+     "04f21072-b456-417a-a31d-f07d654094de",
+     "0150c854-a637-4d86-8197-a55ebe467f30",
+     "491174eb-d1f9-4aea-acb8-71aa7e3cc340"
+    ],
+    "result": "abstain",
+    "proposed": []
+   }
+  ]
+ },
+ {
+  "phase": "additional",
+  "planes": [
+   {
+    "way": 60809446,
+    "name": "Église Saint-Pothin",
+    "length": 12.13,
+    "views": [
+     "9d19e995-8d2c-431f-b861-a6d6f6180e17",
+     "ae4d795b-0d77-4558-8e5d-b7b912d5ec13",
+     "d713d1af-2324-48e8-8e71-2e0c7d568e19",
+     "333a7247-1ba6-40d4-a97f-3fa0803b2cc8",
+     "b07c58c7-feaa-42a1-896e-b65d93805c3c",
+     "b9a6af2c-440e-4ae3-bf82-ec4247f041bb"
+    ],
+    "result": "abstain",
+    "proposed": []
+   },
+   {
+    "way": 60809446,
+    "name": "Église Saint-Pothin",
+    "length": 11.73,
+    "views": [
+     "df210853-94c5-4853-9006-2747f5e878c5",
+     "e29d9185-abc5-4835-9130-067462d5212e",
+     "34bce097-576c-4c78-a6f1-b9db5c832db7",
+     "2b154018-0c47-4cd0-a033-6fbe7a9e1ca6",
+     "7ace6864-41f7-4eaf-ae82-9719e2d33653",
+     "333a7247-1ba6-40d4-a97f-3fa0803b2cc8"
+    ],
+    "result": "abstain",
+    "proposed": [
+     [
+      -0.54,
+      1.61,
+      1.0,
+      1.695,
+      0.565
+     ]
+    ],
+    "control": []
+   },
+   {
+    "way": 60809446,
+    "name": "Église Saint-Pothin",
+    "length": 6.68,
+    "views": [
+     "73874d19-7700-46eb-a786-beafd1e37c9b",
+     "c11dcc6d-79a5-4e9a-a035-035f7389b4e8",
+     "790919a4-e62e-4eda-90e2-bad4fbca2890",
+     "b2b6f2c2-0b04-46e0-913f-a154eb0f9e6c",
+     "28eaf23f-64d8-4133-8272-79cc7da73526",
+     "50d54e6d-a212-4dac-aa41-97a8ae55e196"
+    ],
+    "result": "abstain",
+    "proposed": []
+   },
+   {
+    "way": 60809446,
+    "name": "Église Saint-Pothin",
+    "length": 6.87,
+    "views": [
+     "e6f5c785-09a8-4e12-a4b8-d27f49e24acd",
+     "68fac7b8-5c86-43b4-9ef0-92c99e47d3fe",
+     "b2b6f2c2-0b04-46e0-913f-a154eb0f9e6c",
+     "c1f40c3d-0e5c-47ee-a3f7-b5d52a6069c3"
+    ],
+    "result": "abstain",
+    "proposed": []
+   }
+  ]
+ },
+ {
+  "phase": "additional",
+  "planes": [
+   {
+    "way": 136200147,
+    "name": "Manécanterie",
+    "length": 15.16,
+    "views": [
+     "a1ec3ee9-9ceb-4288-9207-95e3ba30317b",
+     "85b8c17a-a8f8-497b-8ef3-47b8c2755237",
+     "2eb2f884-36b4-456e-9c73-e4fcfa72371d",
+     "fb040ebc-049f-43f3-9fa0-ada37c9e8cac",
+     "44947672-7255-4cf6-889c-62e864ae08fc",
+     "ec2b9168-b14f-4d18-9873-99486d772fdd"
+    ],
+    "result": "abstain",
+    "proposed": []
+   }
+  ]
+ },
+ {
+  "phase": "additional",
+  "planes": [
+   {
+    "way": 84631832,
+    "name": "Église Saint-Polycarpe",
+    "length": 6.6,
+    "views": [
+     "69dd568b-3f69-4315-ad80-e534ebecd2ac",
+     "2f27d6f2-c3fd-44ef-9eed-79cc1ccf0fa1",
+     "457052be-dba8-45a4-8d0d-f885a0da7d51",
+     "59906779-4fda-4487-9902-821d1b56a466",
+     "bb196567-befb-491b-8a67-f6e07d695473",
+     "f6f26f6d-792f-4ae3-8c2a-6d90470a32b2"
+    ],
+    "result": "abstain",
+    "proposed": []
+   }
+  ]
+ },
+ {
+  "phase": "additional",
+  "planes": [
+   {
+    "way": 60798750,
+    "name": "Église Saint-Paul",
+    "length": 7.36,
+    "views": [
+     "b7467e5c-b5c7-4b9d-acbb-9fa7e8585a4d",
+     "1577ab3e-e1c8-4e40-bac3-f3b4bc10ab11",
+     "c9e6fa31-0dc6-4b29-9af0-ffc84629137c"
+    ],
+    "result": "abstain",
+    "proposed": []
+   },
+   {
+    "way": 60798750,
+    "name": "Église Saint-Paul",
+    "length": 7.08,
+    "views": [
+     "d370def7-c4b5-4c0c-9d38-f591932daea8",
+     "4a2c9e84-7812-407e-aa4d-d4a86e8cb5cf",
+     "3a5c8881-e4ed-4b6d-a1e0-ff2fe4462ff6",
+     "ba06fca5-e59b-42cf-8885-1a773d4b600c",
+     "5638ae71-1ec8-4b39-8d99-f440390b9193",
+     "5be82ded-a1b6-41d7-a608-4791b65f00bf"
+    ],
+    "result": "abstain",
+    "proposed": []
+   },
+   {
+    "way": 60798750,
+    "name": "Église Saint-Paul",
+    "length": 6.45,
+    "views": [
+     "44d25fe1-f5a1-4a4a-827e-1ac8da853a42",
+     "539117ae-9c0b-47b6-81bc-a42a30ca5bdb",
+     "5a715b0b-5987-4a29-9b9d-68e000de3f56",
+     "1577ab3e-e1c8-4e40-bac3-f3b4bc10ab11",
+     "ba06fca5-e59b-42cf-8885-1a773d4b600c"
+    ],
+    "result": "abstain",
+    "proposed": []
+   },
+   {
+    "way": 60798750,
+    "name": "Église Saint-Paul",
+    "length": 7.08,
+    "views": [
+     "be50873b-d0a7-4498-8d72-dc0b36cf4965",
+     "090527cb-27af-43ad-ac37-6ccd32e12012",
+     "1240776b-d20e-485d-875f-e4b646eaa93b",
+     "8234c755-4cdc-4227-beeb-3b6175994084",
+     "9d96e2eb-1085-4560-b5c8-e41164f458f4",
+     "8d9bd697-aa00-44bd-8599-c7915ffd4d3e"
+    ],
+    "result": "abstain",
+    "proposed": []
+   }
+  ]
+ },
+ {
+  "phase": "additional",
+  "planes": [
+   {
+    "way": 122356299,
+    "name": "Église Saint-Georges",
+    "length": 7.09,
+    "views": [
+     "0ab8963d-4dcb-4130-8cde-ca145ae3199a",
+     "1e556cf1-cd79-4648-b42e-61d985b145cd",
+     "6c1e4d62-adb4-493b-b817-f02a00193251",
+     "a24a120d-485c-4578-ba47-dc05723cc86b",
+     "ba9ca176-cb6c-4856-82e5-80cc3c6a4748",
+     "6d70cc0b-d605-4c68-9fca-d01085954e02"
+    ],
+    "result": "abstain",
+    "proposed": []
+   },
+   {
+    "way": 122356299,
+    "name": "Église Saint-Georges",
+    "length": 7.17,
+    "views": [
+     "d4bd8921-08c8-4c44-afd5-f1c6ef0af311",
+     "98e8da66-e25e-4045-8970-56550dc52bbb",
+     "4f7ea32d-4fef-413b-8e14-7b65e5e1edaf",
+     "92669957-4804-4bce-9395-b6b220355358",
+     "74b66190-08b7-4cc5-b53d-a781bace6832",
+     "556ccc07-d0bb-4572-abc4-0adb71efdfdf"
+    ],
+    "result": "abstain",
+    "proposed": []
+   }
+  ]
+ },
+ {
+  "phase": "additional",
+  "planes": [
+   {
+    "way": 62342088,
+    "name": "Église du Sacré-Cœur",
+    "length": 25.5,
+    "views": [
+     "56780c52-180d-4b43-8859-e732fa829786",
+     "5ebfa097-2604-4c92-b71e-799f24b8e342",
+     "dc462bd3-efce-4792-b296-1833e6c55368",
+     "cba0b63e-1b1c-4cd0-9231-835f88f0fe65",
+     "e963be38-b488-41cd-9e1b-35895a1f614f",
+     "dc6b2f92-fecd-4ceb-9578-8fa0f21b31f5"
+    ],
+    "result": "abstain",
+    "proposed": []
+   },
+   {
+    "way": 62342088,
+    "name": "Église du Sacré-Cœur",
+    "length": 19.76,
+    "views": [
+     "122cc99c-b65d-435e-a65e-edebe6245eb2",
+     "a0effcf3-3010-4444-9ae6-f66a2500a6a0",
+     "afbf2d06-d037-4c85-be17-73d4e9e1a3b4",
+     "9f6579e3-233a-4773-b83c-17916e694f64",
+     "372afaea-7666-4dcb-9dcd-6d3acba5a2ca",
+     "26c2576e-a897-4e25-a818-d99e8619ea3e"
+    ],
+    "result": "abstain",
+    "proposed": []
+   },
+   {
+    "way": 62342088,
+    "name": "Église du Sacré-Cœur",
+    "length": 11.33,
+    "views": [
+     "ab984170-a4d0-438d-a106-ef5312ba3e71",
+     "3573df73-e0e4-4d1f-b04a-21409e4876af",
+     "1d138f56-5100-4003-9723-11e4589b7588",
+     "e5b6f9f0-b64e-47d1-8001-4ea5310a479d",
+     "3c543e07-3021-4627-b113-b2668d3d548b"
+    ],
+    "result": "abstain",
+    "proposed": []
+   }
+  ]
+ }
+]
