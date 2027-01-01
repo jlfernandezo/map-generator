@@ -1,16 +1,17 @@
-"""Compile spatially matched open data and street panoramas to numeric apartment rules."""
+"""Compile spatially matched open data and street panoramas to apartment rules."""
 
 import argparse
 import json
-import math
 from pathlib import Path
+import base64
+import io
+import uuid
 
 import numpy as np
 from PIL import Image
 import shapely
 from shapely.geometry import LineString, Point, shape
 from shapely.geometry.polygon import orient
-from shapely.ops import transform
 
 from . import layers, photos, residential
 from .geo import Projection
@@ -46,11 +47,17 @@ def match_heights(targets, geojson, proj, field="height", units=1.0):
     for row in geojson["features"]:
         try:
             h = float(row["properties"][field]) * units
-            poly = transform(
-                lambda lon, lat: proj.to_local(lat, lon),
+            poly = shapely.transform(
                 shapely.force_2d(shape(row["geometry"])),
+                lambda xy: np.column_stack(proj.to_local(xy[:, 1], xy[:, 0])),
             )
-        except (KeyError, ValueError, TypeError):
+        except (
+            KeyError,
+            ValueError,
+            TypeError,
+            AttributeError,
+            shapely.errors.GEOSException,
+        ):
             continue
         if (
             not 2.5 <= h <= 500
@@ -306,7 +313,6 @@ def compile_rules(
     raw, proj, geojson, catalog, folder, field="height", units=1.0, fetch=None
 ):
     """Return mapgen rules and a separate audit, reserving the last viewpoint before fitting."""
-    import base64, io, uuid
 
     targets, index = buildings(raw, proj)
     heights = match_heights(targets, geojson, proj, field, units)
@@ -328,6 +334,12 @@ def compile_rules(
             height_m=h or None,
             height_source=source,
             external=heights.get(key),
+            height_confidence={
+                "osm": "reported",
+                "external": "matched",
+                "missing": "none",
+            }[source],
+            facade_confidence="none",
             views=[],
             facade="fallback",
         )
@@ -371,10 +383,10 @@ def compile_rules(
         a, u, out, length, h = wall
         name = f"res_{key.replace('/','_')}_{len(row['views'])}"
         # Retain only the upper facade, excluding pedestrians and parked vehicles.
-        # Suppress strongly inconsistent pixels rather than double-exposing the two views.
+        # Keep the near-normal image intact. Restore only clipped highlights from the other exposure.
         rgb = images[i].copy()
-        bad = np.max(abs(rgb.astype(float) - aligned), axis=2) > 95
-        rgb[bad] = ((rgb[bad].astype(float) + aligned[bad]) / 2).astype("uint8")
+        bad = (rgb.min(axis=2) > 247) & (aligned.max(axis=2) < 240)
+        rgb[bad] = aligned[bad]
         buf = io.BytesIO()
         Image.fromarray(rgb[:-44]).save(buf, format="PNG")
         spec = dict(
@@ -392,6 +404,7 @@ def compile_rules(
             filter(None, [patch.get("mapgen:residential_views"), name])
         )
         row["facade"] = "partial"
+        row["facade_confidence"] = "medium"
         view.update(
             status="fit",
             key=name,

@@ -1,9 +1,10 @@
-"""Compare independent polygon heights to the height subset of residential_benchmark."""
+"""Compare external polygon heights to the height subset of residential_benchmark."""
 
 import json
 from pathlib import Path
 import sys
 import numpy as np
+import requests
 from residential_benchmark import (
     AREAS,
     extract,
@@ -18,6 +19,8 @@ from mapgen.residential_survey import match_heights, buildings
 
 
 def compare(folder, sources):
+    sources.mkdir(parents=True, exist_ok=True)
+    folder.mkdir(parents=True, exist_ok=True)
     errors = []
     for city, bbox in AREAS.items():
         w, s, e, n = map(float, bbox.split(","))
@@ -26,7 +29,26 @@ def compare(folder, sources):
         targets, _ = buildings(raw, proj)
         path = sources / (city + ".geojson")
         matched = {}
-        if path.exists():
+        if city in ("nyc", "paris") and not path.exists():
+            if city == "nyc":
+                response = requests.get(
+                    "https://data.cityofnewyork.us/resource/5zhs-2jue.geojson",
+                    params={
+                        "$where": "within_box(the_geom,40.780,-73.975,40.769,-73.960)",
+                        "$limit": 5000,
+                    },
+                    timeout=60,
+                )
+            else:
+                response = requests.get(
+                    "https://data.geopf.fr/wfs/ows?SERVICE=WFS&VERSION=2.0.0&REQUEST=GetFeature&TYPENAMES=BDTOPO_V3:batiment&OUTPUTFORMAT=application/json&SRSNAME=CRS:84&BBOX="
+                    + bbox
+                    + ",CRS:84&COUNT=10000",
+                    timeout=60,
+                )
+            response.raise_for_status()
+            path.write_bytes(response.content)
+        if city in ("nyc", "paris"):
             field, unit = {"nyc": ("height_roof", 0.3048), "paris": ("hauteur", 1.0)}[
                 city
             ]

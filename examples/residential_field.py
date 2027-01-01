@@ -107,7 +107,7 @@ def run(root, city, b):
         tags = rules["tags"][key].copy()
         if label == "before":
             tags.pop("mapgen:residential_views")
-        path = root / (city + "-" + label + ".json")
+        path = root / (city + "-" + label + ".rules.json")
         path.write_text(
             json.dumps(dict(tags={key: tags}, buildings=rules["buildings"]))
         )
@@ -138,7 +138,7 @@ def run(root, city, b):
                     "--rules",
                     str(path),
                     "-o",
-                    str(path.with_suffix(".glb")),
+                    str(root / (city + "-" + label + ".glb")),
                 ]
             ):
                 raise RuntimeError(city)

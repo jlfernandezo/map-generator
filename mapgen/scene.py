@@ -1986,7 +1986,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                     layers.add_band(plain, poly, top - 0.5, top - 0.08, 0.22, colour * 1.04)
                     details["cornices"] += 1
                 balconies = facade_types.balcony_kind(style, variant, feat.tags, floors_here, feat.osm_id)
-                if balconies and not gallery:
+                if balconies and not gallery and (not surveyed or architecture.balconies(feat.tags)):
                     if balconies == "corrido":  # losa a lo largo de todo el muro, piso a piso
                         spots = facade_types.continuous_spots(poly, ref, eave, level_height, layers.BALCONY_DEPTH, 1, clear_of_buildings(number), layers.MAX_BALCONIES)
                         details["continuous_balconies"] = details.get("continuous_balconies", 0) + int(bool(spots))

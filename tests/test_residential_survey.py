@@ -112,3 +112,53 @@ def test_wall_must_still_match():
     assert not list(
         panels(poly, proj, 0, 15, None, [dict(spec, center=proj.to_geo(5, 0))])
     )
+
+
+def test_control_cannot_affect_fit(tmp_path, monkeypatch):
+    import uuid
+    import mapgen.residential_survey as survey
+
+    pytest.importorskip("scipy")
+    row = dict(
+        type="way",
+        id=1,
+        tags=target.tags,
+        geometry=[
+            dict(zip(["lat", "lon"], proj.to_geo(*p))) for p in poly.exterior.coords
+        ],
+    )
+    props = {
+        "pers:interior_orientation": {"field_of_view": 360},
+        "quality:horizontal_accuracy": 1,
+        "view:azimuth": 0,
+        "geovisio:producer": "agency",
+        "license": "etalab-2.0",
+    }
+    items = [
+        dict(
+            id=str(uuid.UUID(int=i + 1)),
+            geometry={"coordinates": proj.to_geo(x, -10)[::-1]},
+            properties=props,
+        )
+        for i, x in enumerate([-4, 0, 4])
+    ]
+    for item in items:
+        Image.new("RGB", (256, 128)).save(tmp_path / (item["id"] + ".jpg"))
+    rgb = np.full((240, 192, 3), 197, np.uint8)
+    for y in [36, 84, 132, 180]:
+        for x in [26, 74, 122]:
+            rgb[y : y + 22, x : x + 18] = 40
+
+    def fit(control):
+        views = iter([rgb, rgb, control])
+        monkeypatch.setattr(survey, "rectify", lambda *args: next(views))
+        return compile_rules(
+            {"elements": [row]}, proj, {"features": []}, {"features": items}, tmp_path
+        )
+
+    a, positive = fit(rgb)
+    b, blank = fit(np.zeros_like(rgb))
+    assert a == b and len(a["buildings"]["volumes"]) == 1
+    assert "height" not in a["tags"]["way/1"]
+    assert positive["way/1"]["views"][0]["control"] > 0.95
+    assert blank["way/1"]["views"][0]["control"] == 0
