@@ -275,6 +275,7 @@ def colours_from_photos(
     photos = thin(photos, limit=max_photos)
     samples: dict[int, list[np.ndarray]] = {}
     profiles: dict[int, list] = {}
+    views: dict[int, set] = {}
     used = []
     failed = 0
     for start in range(0, len(photos), 16):
@@ -296,9 +297,12 @@ def colours_from_photos(
                 used.append(photo)
                 for index, pixels in found.items():
                     samples.setdefault(index, []).append(pixels)
+                    views.setdefault(index, set()).add((photo.source, photo.id))
     if failed:
         notes.append(f"No se pudieron bajar {failed} tandas de fotos")
     result = facade_colours(samples)
     for index, info in facade_rhythm(profiles).items():  # pisos, ventanas y letreros; también sin color fiable
         result.setdefault(index, {"colour": None, "glass": False, "samples": 0}).update(info)
+    for index, info in result.items():
+        info["street_views"] = len(views.get(index, ()))
     return result, used, notes

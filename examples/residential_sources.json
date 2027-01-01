@@ -1,0 +1,20 @@
+[
+  {
+    "osm":"way/25107300", "inside":[-33.42974,-70.62268], "file":"taj.jpg",
+    "source":"https://commons.wikimedia.org/wiki/File:Torres_de_Tajamar_-_Torres_C_y_D.jpg",
+    "quad":[[0.411,0.282],[0.395,0.635],[0.874,0.611],[0.858,0.242]],
+    "rows":7, "columns":10, "bearing":95, "span":[0,1,11]
+  },
+  {
+    "osm":"way/8080757", "inside":[52.51022715,13.24388555], "file":"berlinphoto",
+    "source":"https://divisare.com/projects/336972-le-corbusier-federico-covre-corbusierhaus",
+    "quad":[[0.002,0.055],[0.002,0.525],[0.995,0.525],[0.995,0.055]],
+    "rows":5, "columns":18, "bearing":270, "span":[0.23,0.78,0]
+  },
+  {
+    "osm":"way/5051212", "inside":[43.2613235,5.39627595], "file":"marseillephoto",
+    "source":"https://archeyes.com/es/la-unite-dhabitation-de-marsella-de-le-corbusier-redefiniendo-la-vida-urbana/",
+    "quad":[[0.16,0.418],[0.16,0.709],[0.749,0.709],[0.749,0.418]],
+    "rows":17, "columns":29, "bearing":90, "span":[0.10,1,0]
+  }
+]
