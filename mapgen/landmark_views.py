@@ -16,7 +16,8 @@ def gates(features):
             f.kind != "building"
             or not f.tags.get("wikidata")
             or not (
-                f.tags.get("historic") in ("yes", "monument", "city_gate") or f.tags.get("building") == "triumphal_arch"
+                f.tags.get("historic") in ("yes", "monument", "city_gate")
+                or f.tags.get("building") == "triumphal_arch"
             )
         ):
             continue
@@ -184,8 +185,8 @@ def original(fetcher, row, grid, height, views):
     # The rectified search window has margins outside the measured facade.
     x = coords[:, :, 0].ravel() / (shape[1] - 1)
     y = coords[:, :, 1].ravel() / (shape[0] - 1)
-    rays = a - xy + ((x - .5) * 1.85 + .5)[:, None] * length * right
-    z = height * 1.45 * (1-y) + views.LOW * y - photos.CAMERA_HEIGHT
+    rays = a - xy + ((x - 0.5) * 1.85 + 0.5)[:, None] * length * right
+    z = height * 1.45 * (1 - y) + views.LOW * y - photos.CAMERA_HEIGHT
     with Image.open(io.BytesIO(fetcher.get(url, retries=1)), formats=["JPEG"]) as im:
         if im.width != im.height * 2 or not 4096 <= im.width <= 13000:
             return
@@ -197,6 +198,7 @@ def original(fetcher, row, grid, height, views):
 def detail_patch(fetcher, pair, grids, frame, oriented, views, valid, coarse):
     """Abstain when the full-resolution pair contradicts the search image or one another."""
     import cv2
+
     try:
         hd = [original(fetcher, row, grids[row["id"]], frame[-1], views) for row in pair]
     except (FetchError, OSError, ValueError, KeyError):
@@ -209,16 +211,16 @@ def detail_patch(fetcher, pair, grids, frame, oriented, views, valid, coarse):
         return
     score, _, mask, patch = result
     mask &= valid
-    if score < .7 or mask.mean() < .3:
+    if score < 0.7 or mask.mean() < 0.3:
         return
     smooth = cv2.GaussianBlur(one, (7, 7), 1.5)
     corr = np.corrcoef(smooth[mask].mean(1), coarse[mask].mean(1))[0, 1]
-    if not np.isfinite(corr) or corr < .65:
+    if not np.isfinite(corr) or corr < 0.65:
         return
     # Do not transfer an unsupported pixel. Feather inwards to avoid a hard rectangular crop.
-    weight = np.clip(cv2.distanceTransform(mask.astype("uint8"), cv2.DIST_L2, 5) / 4., 0, 1)
+    weight = np.clip(cv2.distanceTransform(mask.astype("uint8"), cv2.DIST_L2, 5) / 4.0, 0, 1)
     base = np.median(patch[mask], axis=0)
-    patch = np.uint8(base + (patch.astype(float)-base) * weight[:, :, None])
+    patch = np.uint8(base + (patch.astype(float) - base) * weight[:, :, None])
     return one, two, mask, patch, [v[1] for v in hd], round(score, 3)
 
 
@@ -288,8 +290,16 @@ def rings(one, two, valid):
 
     def circles(rgb):
         gray = cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY)
-        found = cv2.HoughCircles(cv2.GaussianBlur(gray, (5, 5), 1.35), cv2.HOUGH_GRADIENT,
-                                 1, 32, param1=90, param2=40, minRadius=12, maxRadius=42)
+        found = cv2.HoughCircles(
+            cv2.GaussianBlur(gray, (5, 5), 1.35),
+            cv2.HOUGH_GRADIENT,
+            1,
+            32,
+            param1=90,
+            param2=40,
+            minRadius=12,
+            maxRadius=42,
+        )
         return found[0] if found is not None else []
 
     y, x = np.indices(valid.shape)
@@ -297,12 +307,12 @@ def rings(one, two, valid):
     second = circles(two)
     for a in circles(one):
         for b in second:
-            if np.linalg.norm(a[:2] - b[:2]) > 8 or abs(a[2] - b[2]) > .28 * max(a[2], b[2]):
+            if np.linalg.norm(a[:2] - b[:2]) > 8 or abs(a[2] - b[2]) > 0.28 * max(a[2], b[2]):
                 continue
             u, v, radius = (a + b) / 2
-            support = np.hypot(x-u, y-v) <= radius
-            if valid[support].mean() >= .75 and support.sum() > 2.9 * radius**2:
-                found.append([round(float(value), 2) for value in (u,v,radius)])
+            support = np.hypot(x - u, y - v) <= radius
+            if valid[support].mean() >= 0.75 and support.sum() > 2.9 * radius**2:
+                found.append([round(float(value), 2) for value in (u, v, radius)])
                 break
     return found
 
@@ -323,8 +333,8 @@ def relief_support(one, two, valid, circles=()):
         y, x = np.indices(valid.shape)
         for u, v, radius in circles:
             r = np.hypot(x - u, y - v) / radius
-            border = np.clip(1 - np.abs(r-1) / .28, 0, 1)
-            profile = np.maximum(profile * np.where(r < 1.25, .42, 1), border * valid)
+            border = np.clip(1 - np.abs(r - 1) / 0.28, 0, 1)
+            profile = np.maximum(profile * np.where(r < 1.25, 0.42, 1), border * valid)
     profile = cv2.resize(profile, (64, 64), interpolation=cv2.INTER_AREA)
     if np.count_nonzero(profile > 0.12) < 48:
         return None
@@ -475,7 +485,9 @@ def survey(data, proj, catalog, fetcher, views, images=None, review=None):
                 if fine:
                     front, other_front, valid, patch, urls, hd_score = fine
                     info["circular_edges_px"] = rings(front, other_front, valid)
-                    info.update(detail_urls=urls, detail_agreement=hd_score, covered_fraction=round(float(valid.mean()),3))
+                    info.update(
+                        detail_urls=urls, detail_agreement=hd_score, covered_fraction=round(float(valid.mean()), 3)
+                    )
                 stream = io.BytesIO()
                 Image.fromarray(patch).resize((512, 256)).save(stream, "JPEG", quality=95)
                 report[key] = info
@@ -491,7 +503,9 @@ def survey(data, proj, catalog, fetcher, views, images=None, review=None):
                     "mapgen:survey": json.dumps(
                         dict(
                             info,
-                            relief=relief_support(front, other_front, valid, info["circular_edges_px"]) if fine else None,
+                            relief=(
+                                relief_support(front, other_front, valid, info["circular_edges_px"]) if fine else None
+                            ),
                             atlas=base64.b64encode(stream.getvalue()).decode(),
                         )
                     )

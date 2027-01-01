@@ -191,3 +191,40 @@ def test_rotated_wide_bay_needs_both_supports_and_excludes_attic():
     assert p.counts["estimated_vaults"] == 1
     assert np.isclose(p.solid.arrays()[0][:, 2].min(), 14)
     assert "estimated_vaults" not in forms.monument(attic.geom, {}, shell, 0, 20, 27, [0.6] * 3).counts
+
+
+def test_depiction_is_bound_to_artwork_location_and_claim_not_name():
+    from types import SimpleNamespace
+
+    def claim(value):
+        return [{"mainsnak": {"datavalue": {"value": value}}}]
+
+    coord = {"latitude": 1.0, "longitude": 2.0}
+    db = {
+        "Q1": {"id": "Q1", "claims": {"P625": claim(coord), "P180": claim({"id": "Q3"})}},
+        "Q3": {"id": "Q3", "labels": {"en": {"value": "quadriga"}}},
+    }
+    cache = SimpleNamespace(get=lambda *a, **k: json.dumps({"entities": db}))
+    f = Feature(
+        "monument",
+        Point(0, 0),
+        {
+            "wikidata": "Q1",
+            "name": "unrelated",
+            "artwork_type": "statue",
+            "location": "roof",
+            "direction": "east",
+            "height": "24",
+            "min_height": "19",
+        },
+        14,
+    )
+    proj = Projection(1, 2)
+    assert context.depiction(f, proj, cache) == ("quadriga", "Q3")
+    coord["latitude"] = 1.2
+    assert context.depiction(f, proj, cache) is None
+    p = iconic.Pieces()
+    context.crown(Feature("building", box(-1, -1, 1, 1)), [f], 2, p, proj=proj, fetcher=cache)
+    pos = p.trim.arrays()[0]
+    assert pos[:, 2].min() == pytest.approx(21) and pos[:, 2].max() == pytest.approx(26)
+    assert p.counts["estimated_roof_statues"] == 1

@@ -195,7 +195,7 @@ def monument(poly, tags, owner, ref, low, high, colour, opening=None, cap=None, 
     shape = shapely.orient_polygons(poly)
     bottom, top = ref + low if low else ref - 0.5, ref + high
     if not low and ground_min is not None:
-        bottom = min(bottom, ground_min - .12)
+        bottom = min(bottom, ground_min - 0.12)
     verts, idx = layers.triangulate(shape)
     if not len(idx):
         return p
@@ -310,7 +310,9 @@ def install(p, poly, fixtures, ref, top, low_detail=False, sample=None):
             measured = h and 4 <= h <= 150
             z = ref + h - 4 if measured else top + 14
             height, span = 4, 8
-            props.tube(p.metal, [[*point, ref - 0.5], [*point, z]], [0.85, 0.42], 5 if low_detail else 8, iconic.STEEL)
+            props.tube(
+                p.metal, [[*point, ref - 0.5], [*point, z]], [0.85, 0.42], 5 if low_detail else 8, iconic.STEEL
+            )
             p.count("floodlight_towers")
             p.count("mapped_light_positions")
             p.count("tagged_light_heights" if measured else "estimated_light_heights")

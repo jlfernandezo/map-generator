@@ -1910,7 +1910,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                         if opts.barriers:
                             landmark_context.forecourt(owner, features, hf.sample, masonry, coarse)
                         if fetched_details:
-                            sculpture = landmark_context.crown(owner, fetched_details[0], datum, masonry, survey)
+                            sculpture = landmark_context.crown(owner, fetched_details[0], datum, masonry, survey, proj, fetcher)
                             if sculpture is not None:
                                 fetched_details[0].remove(sculpture)
                     add_icon_pieces(masonry, home, "arch")

@@ -334,7 +334,40 @@ def classical(p, owner, poly, ref, low, high, data, coarse):
     p.count("surveyed_entablatures")
 
 
-def crown(owner, details, ref, p, survey=None):
+def depiction(feature, proj, fetcher):
+    """Identify the depicted class via a geochecked artwork claim, never via its name."""
+    import re
+    from .fetch import FetchError
+
+    def entity(key):
+        if not re.fullmatch(r"Q[1-9][0-9]{0,12}", str(key)):
+            return {}
+        url = f"https://www.wikidata.org/wiki/Special:EntityData/{key}.json"
+        item = json.loads(fetcher.get(url, retries=1))["entities"][key]
+        return item if item["id"] == key else {}
+
+    try:
+        claims = entity(feature.tags.get("wikidata"))["claims"]
+
+        def values(prop):
+            return [c["mainsnak"]["datavalue"]["value"] for c in claims[prop] if c.get("rank") != "deprecated"]
+
+        coords = values("P625")
+        if len(coords) != 1:
+            return
+        pos = proj.to_local(coords[0]["latitude"], coords[0]["longitude"])
+        if not np.linalg.norm(pos - np.array(feature.geom.coords[0])) <= 5:
+            return
+        for subject in values("P180")[:3]:
+            item = entity(subject["id"])
+            label = item.get("labels", {}).get("en", {}).get("value", "").casefold()
+            if label == "quadriga":
+                return label, subject["id"]
+    except (FetchError, OSError, ValueError, KeyError, TypeError, AttributeError, OverflowError):
+        return
+
+
+def crown(owner, details, ref, p, survey=None, proj=None, fetcher=None):
     """A mapped rooftop chariot, with direction and vertical interval from the node."""
     for f in details:
         t = f.tags
@@ -345,8 +378,6 @@ def crown(owner, details, ref, p, survey=None):
             or not owner.geom.covers(f.geom)
         ):
             continue
-        if t.get("subject") != "quadriga" and (survey or {}).get("roof_subject") != "quadriga":
-            continue
         z0 = parse_length(t.get("min_height"))
         top = parse_length(t.get("height"))
         if not z0 or not top or not 2 < top - z0 < 15:
@@ -355,6 +386,27 @@ def crown(owner, details, ref, p, survey=None):
         bearing = {"east": 90, "north": 0, "south": 180, "west": 270}.get(direction, parse_length(direction))
         if bearing is None or not math.isfinite(bearing):
             continue
+        known = t.get("subject") == "quadriga" or (survey or {}).get("roof_subject") == "quadriga"
+        if not known and proj is not None and fetcher is not None and not t.get("subject"):
+            result = depiction(f, proj, fetcher)
+            if result:
+                known = True
+                p.count("confirmed_depictions")
+        if not known:
+            # The depicted subject is unknown. Reuse the generic artwork at the
+            # mapped interval instead of stacking its full top elevation on the roof.
+            if t.get("artwork_type") != "statue":
+                continue
+            mesh = MeshBuilder()
+            extras.robed_figure(top - z0, f.osm_id, mesh, colour=extras.statue_colour(t))
+            pos, norm, uv, col, idx = mesh.arrays()
+            pos[:, 2] -= pos[:, 2].min()
+            pos *= (top - z0) / pos[:, 2].max()
+            angle = math.radians(bearing)
+            mat = np.array([[math.sin(angle), math.cos(angle), 0], [-math.cos(angle), math.sin(angle), 0], [0, 0, 1]])
+            p.trim.add(pos @ mat + [f.geom.x, f.geom.y, ref + z0], norm @ mat, idx, uv, col)
+            p.count("estimated_roof_statues")
+            return f
         theta = math.radians(bearing)
         forwards = np.array([math.sin(theta), math.cos(theta), 0])
         across = np.array([-forwards[1], forwards[0], 0])
@@ -398,7 +450,9 @@ def forecourt(owner, features, sample, p, coarse):
             if line.length < 0.6:
                 continue
             spans = min(120, math.ceil(line.length / 3.4))
-            pts = shapely.get_coordinates(shapely.line_interpolate_point(line, np.linspace(0, line.length, spans + 1)))
+            pts = shapely.get_coordinates(
+                shapely.line_interpolate_point(line, np.linspace(0, line.length, spans + 1))
+            )
             z = sample(pts[:, 0], pts[:, 1])
             prev = None
             for xy, h in zip(pts, z):
@@ -417,37 +471,71 @@ def bowl_profile(poly, tags, features, height):
     tower, never alter an independently measured roof, stand or elevated occupied part.
     """
     levels = str(tags.get("building:levels", ""))
-    if (len(poly.interiors) != 1 or not levels.isdecimal() or not 1 <= int(levels) <= 5
-            or not 12 <= height <= 60 or parse_length(tags.get("height")) != height
-            or tags.get("covered") == "yes" or tags.get("roof:shape") in ("dome", "round")):
+    if (
+        len(poly.interiors) != 1
+        or not levels.isdecimal()
+        or not 1 <= int(levels) <= 5
+        or not 12 <= height <= 60
+        or parse_length(tags.get("height")) != height
+        or tags.get("covered") == "yes"
+        or tags.get("roof:shape") in ("dome", "round")
+    ):
         return
     candidates = []
     for f in features:
         t = f.tags
         count = str(t.get("building:levels", ""))
-        if (f.kind != "building_part" or t.get("building:part") != "yes" or not count.isdecimal()
-                or not int(levels) < int(count) <= 9 or not poly.covers(f.geom)
-                or any(k in t for k in ("height", "building:height", "building:min_level", "min_height",
-                                         "shop", "office", "amenity", "indoor", "roof:shape"))
-                or poly.exterior.distance(f.geom) > 2 or not 40 < f.geom.area < poly.area*.05):
+        if (
+            f.kind != "building_part"
+            or t.get("building:part") != "yes"
+            or not count.isdecimal()
+            or not int(levels) < int(count) <= 9
+            or not poly.covers(f.geom)
+            or any(
+                k in t
+                for k in (
+                    "height",
+                    "building:height",
+                    "building:min_level",
+                    "min_height",
+                    "shop",
+                    "office",
+                    "amenity",
+                    "indoor",
+                    "roof:shape",
+                )
+            )
+            or poly.exterior.distance(f.geom) > 2
+            or not 40 < f.geom.area < poly.area * 0.05
+        ):
             continue
         c, axis, _, w, d = layers._rectangle_axes(f.geom)
         offset = c - np.array(poly.centroid.coords[0])
-        if (not 7 < w < 35 or not 1.5 < w/d < 8 or f.geom.area < 3.2*w*d
-                or abs(axis @ offset) > .35 * np.linalg.norm(offset)):
+        if (
+            not 7 < w < 35
+            or not 1.5 < w / d < 8
+            or f.geom.area < 3.2 * w * d
+            or abs(axis @ offset) > 0.35 * np.linalg.norm(offset)
+        ):
             continue
         candidates.append((f, int(count), w))
     if len(candidates) != 1:
         return
     tower, floors, w = candidates[0]
     depth = 2 * poly.area / poly.length
-    rim = min((1.2 + depth * np.tan(np.radians(34))) / height, 1 - .8 / floors)
-    if not .50 < rim < .94:
+    rim = min((1.2 + depth * np.tan(np.radians(34))) / height, 1 - 0.8 / floors)
+    if not 0.50 < rim < 0.94:
         return
     # Floor centres and widths are explicit estimates, never label them as image measurements.
-    spacing = float(np.clip(height / floors * .65, 3, 7) / (2*w))
-    return dict(tower="way/" + str(tower.osm_id), rim=float(rim), spacing=spacing, opening=.73*spacing,
-                slots=[((i+.15)/floors, (i+.55)/floors) for i in range(1, floors)], estimated=True)
+    spacing = float(np.clip(height / floors * 0.65, 3, 7) / (2 * w))
+    return dict(
+        tower="way/" + str(tower.osm_id),
+        rim=float(rim),
+        spacing=spacing,
+        opening=0.73 * spacing,
+        slots=[((i + 0.15) / floors, (i + 0.55) / floors) for i in range(1, floors)],
+        estimated=True,
+    )
 
 
 def entrance(poly, data, features):
@@ -475,14 +563,23 @@ def galleries(p, poly, ref, top, rim, tower, data, bowl, coarse, base):
     normal = across if (axis_c - np.array(poly.centroid.coords[0])) @ across >= 0 else -across
     axis = np.array([-normal[1], normal[0]])
     span = 2 * w
-    front = axis_c + normal * (d + max(0, poly.exterior.distance(tower.geom)) + 1.1)
+    # Nearest distance places an oblique tower partly inside the bowl. Find the
+    # outermost point of the ring over the entire width of this frontage.
+    limit = d + 8.0
+    strip = shapely.Polygon(
+        [axis_c + u * axis * (w + 1) + v * normal * limit for u, v in ((1, 1), (1, -1), (-1, -1), (-1, 1))]
+    )
+    section = shapely.get_coordinates(poly.exterior.intersection(strip))
+    reach = max(d, float(np.max((section - axis_c) @ normal))) if len(section) else d
+    front = axis_c + normal * (reach + 0.55)
 
     def rectangle(mid, right, width, z0, z1, colour):
         l, r = mid - right * width / 2, mid + right * width / 2
         iconic.quad(p.trim, [[*l, z0], [*r, z0], [*r, z1], [*l, z1]], colour)
 
     height = top - ref
-    layers.add_oriented_box(p.solid, front - normal * (d + 1), axis, w, d + 1, base, top, white)
+    half_depth = (reach + 0.55 + d) / 2
+    layers.add_oriented_box(p.solid, front - normal * half_depth, axis, w, half_depth, base, top, white)
     for i, (low, high) in enumerate(data["slots"]):
         z = ref + height * (low + high) / 2
         rectangle(front + 0.05 * normal, axis, span * 0.32, ref + height * low, ref + height * high, dark)
@@ -539,8 +636,9 @@ def galleries(p, poly, ref, top, rim, tower, data, bowl, coarse, base):
     # Keep original corners on the structural wall. Sampling bays alone cuts across bends.
     edge = np.array(ring.coords)
     for a, b in zip(edge, edge[1:]):
-        if np.linalg.norm(b-a) > .001:
+        if np.linalg.norm(b - a) > 0.001:
             iconic.quad(p.solid, [[*a, base], [*b, base], [*b, rim], [*a, rim]], white)
+    emitted = 0
     for k, (a, b) in enumerate(zip(xyz, xyz[1:])):
         width = np.linalg.norm(b - a)
         if width < 0.2:
@@ -548,7 +646,12 @@ def galleries(p, poly, ref, top, rim, tower, data, bowl, coarse, base):
         right = (b - a) / width
         out = np.array([right[1], -right[0]])
         mid = (a + b) / 2
-        mid += out * max(0., float((np.array(ring.interpolate((k+.5)*ring.length/count).coords[0])-mid) @ out))
+        if abs((mid - axis_c) @ axis) < w + width * 0.52 and abs((mid - axis_c) @ normal) < limit:
+            continue  # entrance replaces these bays, including their projecting cornice
+        emitted += 1
+        mid += out * max(
+            0.0, float((np.array(ring.interpolate((k + 0.5) * ring.length / count).coords[0]) - mid) @ out)
+        )
         layers.add_oriented_box(
             p.trim, mid + out * 0.85, right, width * 0.52, 1.33, rim - 0.44, rim + 0.35, white, bottom=True
         )
@@ -570,7 +673,7 @@ def galleries(p, poly, ref, top, rim, tower, data, bowl, coarse, base):
             if k % 4 == 0:
                 props.tube(p.trim, [[*a, rim], [*a, rim + 3.4]], 0.045, 4, iconic.DARK)
             rectangle(mid + out * 0.13, right, 0.13, ref + height * 0.21, ref + height * 0.38, white)
-    p.count("estimated_gallery_bays", count)
+    p.count("estimated_gallery_bays", emitted)
     if bowl and bowl.canopy is not None and not coarse:
         for cover in shapely.get_parts(bowl.canopy):
             if cover.geom_type != "Polygon" or cover.interiors:
