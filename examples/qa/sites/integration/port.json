@@ -1,0 +1,373 @@
+{
+  "site": "port",
+  "device": "llvmpipe (LLVM 19.1.7, 256 bits)",
+  "godot": "4.5.1.stable.official.f62fdbde1",
+  "baseline": {
+    "sha": "c0a1646435fb3512a4e8a44e204f35c8d63f5713",
+    "triangles": 53890,
+    "pbr": 7,
+    "cars": 22,
+    "draws": [
+      24,
+      120,
+      19,
+      16,
+      122
+    ],
+    "cpu_ms": [
+      0.016,
+      0.016,
+      0.031,
+      0.013,
+      0.014
+    ]
+  },
+  "prior_findings": [
+    {
+      "type": "vereda_tapada",
+      "severity": "aviso",
+      "position": [
+        -182.82,
+        -8.58,
+        159.24
+      ],
+      "osm_id": 442135193,
+      "osm_type": "way",
+      "osm_url": "https://www.openstreetmap.org/way/442135193",
+      "edit_url": "https://www.openstreetmap.org/edit?way=442135193",
+      "message": "Un edificio tapa 19 m² de la vereda",
+      "road_osm_id": 27126910,
+      "covered_m2": 18.7
+    }
+  ],
+  "isolated": [
+    {
+      "sha": "8b62802285bc1a4457cd28a30e82587586cc3946",
+      "triangles": 59114,
+      "pbr": 8,
+      "cars": 22,
+      "draws": [
+        27,
+        122,
+        22,
+        19,
+        124
+      ],
+      "cpu_ms": [
+        0.016,
+        0.016,
+        0.015,
+        0.01,
+        0.015
+      ],
+      "problems": [
+        "cab0 image review",
+        "control0 image review",
+        "cab6 image review",
+        "cab12 image review",
+        "control12 image review"
+      ],
+      "differences": {
+        "cab0": {
+          "mae": 23.75041923868313,
+          "changed": 0.26558641975308644
+        },
+        "control0": {
+          "mae": 13.475745884773662,
+          "changed": 0.14547067901234567
+        },
+        "cab6": {
+          "mae": 25.05928240740741,
+          "changed": 0.3030324074074074
+        },
+        "cab12": {
+          "mae": 10.835884773662551,
+          "changed": 0.1453317901234568
+        },
+        "control12": {
+          "mae": 13.477510288065844,
+          "changed": 0.14550154320987654
+        }
+      },
+      "meshes": [
+        "Ground_0_0",
+        "Harbour-col",
+        "PortEquipment-col",
+        "YardLocks_00",
+        "YardLocks_01",
+        "YardLocks_02",
+        "YardLocks_03"
+      ],
+      "new_findings": [],
+      "removed_findings": [],
+      "same_track": true
+    },
+    {
+      "sha": "1accaee75a8b25496c2ad3f5d1891d6046b741e6",
+      "triangles": 64824,
+      "pbr": 7,
+      "cars": 22,
+      "draws": [
+        24,
+        120,
+        19,
+        16,
+        122
+      ],
+      "cpu_ms": [
+        0.017,
+        0.014,
+        0.02,
+        0.014,
+        0.015
+      ],
+      "problems": [
+        "triangle growth"
+      ],
+      "differences": {
+        "cab0": {
+          "mae": 5.6584362139917696e-05,
+          "changed": 0.0
+        },
+        "control0": {
+          "mae": 0.20063528806584363,
+          "changed": 7.71604938271605e-06
+        },
+        "cab6": {
+          "mae": 7.71604938271605e-06,
+          "changed": 0.0
+        },
+        "cab12": {
+          "mae": 8.487654320987654e-05,
+          "changed": 0.0
+        },
+        "control12": {
+          "mae": 0.19916666666666666,
+          "changed": 7.71604938271605e-06
+        }
+      },
+      "meshes": [
+        "Water"
+      ],
+      "new_findings": [],
+      "removed_findings": [],
+      "same_track": true
+    },
+    {
+      "sha": "a2ab36981f526c9b5a3d1c8acb54863e5f9cc941",
+      "triangles": 53890,
+      "pbr": 18,
+      "cars": 22,
+      "draws": [
+        24,
+        122,
+        19,
+        16,
+        124
+      ],
+      "cpu_ms": [
+        0.016,
+        0.014,
+        0.014,
+        0.013,
+        0.014
+      ],
+      "problems": [],
+      "differences": {
+        "cab0": {
+          "mae": 0.33612397119341564,
+          "changed": 0.0001234567901234568
+        },
+        "control0": {
+          "mae": 0.047752057613168725,
+          "changed": 0.0
+        },
+        "cab6": {
+          "mae": 0.3451414609053498,
+          "changed": 4.6296296296296294e-05
+        },
+        "cab12": {
+          "mae": 0.3269367283950617,
+          "changed": 0.0001080246913580247
+        },
+        "control12": {
+          "mae": 0.04816358024691358,
+          "changed": 0.0
+        }
+      },
+      "meshes": [
+        "Buildings_0_0-col",
+        "Details_0_0"
+      ],
+      "new_findings": [],
+      "removed_findings": [],
+      "same_track": true
+    },
+    {
+      "sha": "5720747669cb6449687951bbd2f6b9893ab9bace",
+      "triangles": 53890,
+      "pbr": 7,
+      "cars": 22,
+      "draws": [
+        24,
+        120,
+        19,
+        16,
+        122
+      ],
+      "cpu_ms": [
+        0.015,
+        0.016,
+        0.011,
+        0.012,
+        0.015
+      ],
+      "problems": [],
+      "differences": {
+        "cab0": {
+          "mae": 0.0,
+          "changed": 0.0
+        },
+        "control0": {
+          "mae": 0.0,
+          "changed": 0.0
+        },
+        "cab6": {
+          "mae": 0.0,
+          "changed": 0.0
+        },
+        "cab12": {
+          "mae": 0.0,
+          "changed": 0.0
+        },
+        "control12": {
+          "mae": 0.0,
+          "changed": 0.0
+        }
+      },
+      "meshes": [],
+      "new_findings": [],
+      "removed_findings": [],
+      "same_track": true
+    },
+    {
+      "sha": "ccb62459502d2cee0ec54e1aae6779d42031a2d8",
+      "triangles": 53890,
+      "pbr": 7,
+      "cars": 22,
+      "draws": [
+        24,
+        120,
+        19,
+        16,
+        122
+      ],
+      "cpu_ms": [
+        0.015,
+        0.014,
+        0.013,
+        0.016,
+        0.016
+      ],
+      "problems": [],
+      "differences": {
+        "cab0": {
+          "mae": 0.0,
+          "changed": 0.0
+        },
+        "control0": {
+          "mae": 0.0,
+          "changed": 0.0
+        },
+        "cab6": {
+          "mae": 0.0,
+          "changed": 0.0
+        },
+        "cab12": {
+          "mae": 0.0,
+          "changed": 0.0
+        },
+        "control12": {
+          "mae": 0.0,
+          "changed": 0.0
+        }
+      },
+      "meshes": [],
+      "new_findings": [],
+      "removed_findings": [],
+      "same_track": true
+    }
+  ],
+  "candidate": {
+    "sha": "b9ab61cc3a0ff41d049a0d4ab26a0ac5aa84eed4",
+    "triangles": 70048,
+    "pbr": 20,
+    "cars": 22,
+    "draws": [
+      27,
+      124,
+      22,
+      19,
+      126
+    ],
+    "cpu_ms": [
+      0.018,
+      0.015,
+      0.014,
+      0.015,
+      0.014
+    ],
+    "problems": [
+      "triangle growth",
+      "cab0 image review",
+      "control0 image review",
+      "cab6 image review",
+      "cab12 image review",
+      "control12 image review"
+    ],
+    "differences": {
+      "cab0": {
+        "mae": 24.003564814814816,
+        "changed": 0.265108024691358,
+        "outside_isolated_px": 1
+      },
+      "control0": {
+        "mae": 13.518088991769547,
+        "changed": 0.1452932098765432,
+        "outside_isolated_px": 4
+      },
+      "cab6": {
+        "mae": 25.306800411522634,
+        "changed": 0.30238425925925927,
+        "outside_isolated_px": 1
+      },
+      "cab12": {
+        "mae": 11.109025205761316,
+        "changed": 0.14503858024691357,
+        "outside_isolated_px": 0
+      },
+      "control12": {
+        "mae": 13.517047325102881,
+        "changed": 0.14532407407407408,
+        "outside_isolated_px": 5
+      }
+    },
+    "meshes": [
+      "Buildings_0_0-col",
+      "Details_0_0",
+      "Ground_0_0",
+      "Harbour-col",
+      "PortEquipment-col",
+      "Water",
+      "YardLocks_00",
+      "YardLocks_01",
+      "YardLocks_02",
+      "YardLocks_03"
+    ],
+    "new_findings": [],
+    "removed_findings": [],
+    "same_track": true,
+    "novel_meshes": [],
+    "missing_changes": []
+  }
+}

@@ -15,6 +15,8 @@ def route(path, site):
                 for axis, offset in zip((x, y, z), (0, 2.3, 0))]
 
     fixed = ([-60, 1, 20], [-90, -5, -30]) if site == "val" else ([55, 3, -25], [62, 2, -85])
+    if site == "port":
+        fixed = ([132, 27, 112], [-24, -9, -14])
     views, probes = [], []
     # Constant acceleration from rest to 60 km/h over 12 seconds.
     for t in (0, 6, 12):
@@ -40,7 +42,7 @@ def route(path, site):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("site", choices=["val", "scl"])
+    parser.add_argument("site", choices=["val", "scl", "port"])
     parser.add_argument("track", type=Path)
     args = parser.parse_args()
     print(json.dumps(route(args.track, args.site), indent=2))

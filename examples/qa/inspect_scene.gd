@@ -3,6 +3,7 @@ extends SceneTree
 var hits := {}
 var bases := {}
 var textures := {}
+var albedos := {}
 var triangles := 0
 
 func _initialize():
@@ -17,7 +18,10 @@ func inspect(node, probes):
         for i in node.mesh.get_surface_count():
             var mat = node.get_active_material(i)
             if mat is BaseMaterial3D and mat.albedo_texture:
-                textures[str(node.name) + "/" + str(i)] = mat.albedo_texture.get_width()
+                var slot = str(node.name) + "/" + str(i)
+                textures[slot] = mat.albedo_texture.get_width()
+                var name = mat.resource_name if mat.resource_name else slot
+                albedos[name] = albedos.get(name, 0) + 1
         var faces = node.global_transform * node.mesh.get_faces()
         triangles += faces.size() / 3
         var bounds = node.global_transform * node.get_aabb()
@@ -59,7 +63,7 @@ func run():
     for pattern in plan.grounded:
         bases[pattern] = []
     inspect(model, plan.probes)
-    var report = {"bases": bases, "hits": hits, "textures": textures, "triangles": triangles, "frames": []}
+    var report = {"albedos": albedos, "bases": bases, "hits": hits, "textures": textures, "triangles": triangles, "frames": []}
     if args[2] == "render":
         report.device = RenderingServer.get_video_adapter_name()
         report.renderer = RenderingServer.get_current_rendering_method()

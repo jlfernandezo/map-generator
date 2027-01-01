@@ -12,6 +12,8 @@ from mapgen import cli, rails, terrain
 from mapgen.fetch import Fetcher
 
 SITES = {
+    "port": (-33.0345, -71.6274, 1166205018, "4932/9786",
+             "848cbc7359f8c7a5d8897db30bfd0984619280920b97db4bfa1e4b88e8f72279"),
     "val": (-33.0404, -71.60535, 482978771, "4933/9786",
             "a5c41ca434dae4fefa66be0bda6847e3080a4f65f3f764996331bfbaba0f7862"),
     "scl": (-33.4632, -70.6793, 482594426, "4975/9809",
@@ -42,7 +44,7 @@ def main():
         return result
 
     with patch("mapgen.scene.fetch_osm", return_value=osm), patch.object(rails, "build", record):
-        return cli.main(["generate", str(lat), str(lon), "--radius", "155", "--offline",
+        return cli.main(["generate", str(lat), str(lon), "--radius", "195" if args.site == "port" else "155", "--offline",
                          "--visual", "high", "--traffic", "--instancing", "--no-photos",
                          "--no-ml-buildings", "--no-landmarks", "--no-download-textures",
                          "--texture-size", "256", "--cache-dir", str(cache), "-o", str(out / "map.glb")])

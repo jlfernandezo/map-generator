@@ -106,3 +106,6 @@ capturas documentan la prueba. Genera la referencia en tu máquina.
 [Reproducir y revisar Valparaíso y Santiago](sites/README.md). Incluye replay
 con tráfico, agua animada, comparaciones entre revisiones, falsos positivos y
 resultados de control sobre los PR #45 y #46.
+
+Para comparar varias propuestas aisladas con un árbol de integración local,
+consulta la [matriz de compatibilidad, capturas y comandos](sites/integration/README.md).

@@ -110,7 +110,7 @@ def review(plan, state, out, baseline=None):
             frames = state["frames"]
             if not state.get("cars") or frames[0]["traffic"] == frames[-1]["traffic"]:
                 problems.append("inactive traffic")
-            if plan["site"] == "val" and not state.get("water"):
+            if plan["site"] in ("val", "port") and not state.get("water"):
                 problems.append("missing water shader")
             for frame, view in zip(frames, plan["views"]):
                 if frame["tick"] != round(view["seconds"] * 60):
@@ -126,7 +126,12 @@ def review(plan, state, out, baseline=None):
         old = {f["id"]: f for f in ref["frames"]}
         if state["triangles"] > ref["triangles"] * 1.10:
             problems.append("triangle growth")
-        if missing := ref["textures"].keys() - state["textures"].keys():
+        if "albedos" in ref and "albedos" in state:
+            # Repartitioning may move a material to another node or slot.
+            missing = {k for k, count in ref["albedos"].items() if state["albedos"].get(k, 0) < count}
+        else:
+            missing = ref["textures"].keys() - state["textures"].keys()
+        if missing:
             problems.append(f"lost textures {sorted(missing)}")
     for frame in state["frames"]:
         name = frame["id"]

@@ -92,3 +92,19 @@ def test_unmasked_controls(tmp_path):
         image.paste(ImageOps.invert(image.crop(box)), box)
         image.save(path)
         assert "control0 image review" in review(plan, state, out, base)["problems"]
+
+
+def test_material_repartition_and_loss(tmp_path):
+    from run import save
+
+    plan = scenario()
+    plan.update(probes=[], textures=[], grounded={})
+    state = dict(mode="check", frames=[], triangles=1, textures={"Harbour/0": 256},
+                 albedos={"ShipPaint": 1})
+    save(tmp_path / "state.json", state)
+    save(tmp_path / "plan.json", plan)
+    save(tmp_path / "review.json", {"problems": []})
+    state["textures"] = {"PortEquipment/1": 256}
+    assert not review(plan, state, tmp_path, tmp_path)["problems"]
+    state["albedos"] = {"Other": 1}
+    assert review(plan, state, tmp_path, tmp_path)["problems"] == ["lost textures ['ShipPaint']"]
