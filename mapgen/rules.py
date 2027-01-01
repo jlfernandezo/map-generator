@@ -337,6 +337,7 @@ DEFAULT_RULES: dict = {
     # Lo correcto a la larga es agregarlo en OpenStreetMap, donde le sirve a todos.
     "tags": {},
     "buildings": {
+        "roof_observations": [],  # puntos de cubierta en metros sobre el suelo local
         "facade_region": "auto",  # clima detectado o nombre de una zona del proyecto
         "facade_profiles": [],  # reglas ordenadas, ver docs/regional-facades.md
         "volumes": {},
@@ -361,7 +362,7 @@ DEFAULT_RULES: dict = {
         # hindúes, retranqueos y remates de rascacielos, accesos de centros comerciales y arcos (ver mapgen.iconic).
         "iconic": {
             "enabled": True,
-            "setback_share": 0.5,   # proporción de torres de 90 m o más que se escalonan (las art déco, siempre)
+            "setback_share": 0.0,   # estimación estilística opcional de torres sin partes
             "temples": True,        # campanarios, cúpulas, minaretes, aleros y torres de templos
             "skyscrapers": True,    # retranqueos, aguja, antena, helipuerto y corona iluminada
             "malls": True,          # marquesina, acceso vidriado, claraboyas y bolardos

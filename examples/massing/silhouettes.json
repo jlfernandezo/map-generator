@@ -1,0 +1,754 @@
+{
+  "columbia": {
+    "profile_iou": [
+      {
+        "angle": 0,
+        "osm": 0.26203921011937126,
+        "adjusted": 0.26203921011937126
+      },
+      {
+        "angle": 15,
+        "osm": 0.27658932610610437,
+        "adjusted": 0.27658932610610437
+      },
+      {
+        "angle": 30,
+        "osm": 0.30716342187980206,
+        "adjusted": 0.30716342187980206
+      },
+      {
+        "angle": 45,
+        "osm": 0.31595391700342584,
+        "adjusted": 0.31595391700342584
+      },
+      {
+        "angle": 60,
+        "osm": 0.3088229327391794,
+        "adjusted": 0.3088229327391794
+      },
+      {
+        "angle": 75,
+        "osm": 0.30807633603566675,
+        "adjusted": 0.30807633603566675
+      },
+      {
+        "angle": 90,
+        "osm": 0.3091351641751772,
+        "adjusted": 0.3091351641751772
+      },
+      {
+        "angle": 105,
+        "osm": 0.31764291160317654,
+        "adjusted": 0.31764291160317654
+      },
+      {
+        "angle": 120,
+        "osm": 0.3643558078065261,
+        "adjusted": 0.3643558078065261
+      },
+      {
+        "angle": 135,
+        "osm": 0.32253572121115154,
+        "adjusted": 0.32253572121115154
+      },
+      {
+        "angle": 150,
+        "osm": 0.28622846137510366,
+        "adjusted": 0.28622846137510366
+      },
+      {
+        "angle": 165,
+        "osm": 0.25177947641943643,
+        "adjusted": 0.25177947641943643
+      }
+    ],
+    "validation": {
+      "cells": 1271,
+      "median_agl": 15.590000000000032,
+      "before": {
+        "column_iou": 0.20902740982310383,
+        "median_m": 91.44,
+        "mae_m": 55.28448465774979,
+        "relative_bias_pct": 349.64727412110176
+      },
+      "after": {
+        "column_iou": 0.20902740982310383,
+        "median_m": 91.44,
+        "mae_m": 55.28448465774979,
+        "relative_bias_pct": 349.64727412110176
+      }
+    },
+    "bands": {
+      "4.57": {
+        "cells": 303,
+        "median_agl": 5.32000000000005,
+        "before": {
+          "column_iou": 0.5853492941870251,
+          "median_m": 4.57,
+          "mae_m": 3.1443729372937392,
+          "relative_bias_pct": -38.67415426791067
+        },
+        "after": {
+          "column_iou": 0.5853492941870251,
+          "median_m": 4.57,
+          "mae_m": 3.1443729372937392,
+          "relative_bias_pct": -38.67415426791067
+        }
+      },
+      "14.63": {
+        "cells": 96,
+        "median_agl": 15.300000000000068,
+        "before": {
+          "column_iou": 0.8772098300485623,
+          "median_m": 14.63,
+          "mae_m": 1.87135416666667,
+          "relative_bias_pct": 4.655737704917893
+        },
+        "after": {
+          "column_iou": 0.8772098300485623,
+          "median_m": 14.63,
+          "mae_m": 1.87135416666667,
+          "relative_bias_pct": 4.655737704917893
+        }
+      },
+      "91.44": {
+        "cells": 434,
+        "median_agl": 15.620000000000005,
+        "before": {
+          "column_iou": 0.20959728824219565,
+          "median_m": 91.44,
+          "mae_m": 72.27442396313363,
+          "relative_bias_pct": 377.1054093240325
+        },
+        "after": {
+          "column_iou": 0.20959728824219565,
+          "median_m": 91.44,
+          "mae_m": 72.27442396313363,
+          "relative_bias_pct": 377.1054093240325
+        }
+      },
+      "103.63": {
+        "cells": 438,
+        "median_agl": 15.642500000000013,
+        "before": {
+          "column_iou": 0.1679415086250391,
+          "median_m": 103.63,
+          "mae_m": 86.2262214611872,
+          "relative_bias_pct": 495.44540726538753
+        },
+        "after": {
+          "column_iou": 0.1679415086250391,
+          "median_m": 103.63,
+          "mae_m": 86.2262214611872,
+          "relative_bias_pct": 495.44540726538753
+        }
+      }
+    },
+    "observation": null,
+    "flight_checks": [
+      {
+        "source_id": 538,
+        "first_utc": "2021-04-14T00:57:30.926433+00:00",
+        "p99_agl_m": 60.28,
+        "max_agl_m": 62.39
+      },
+      {
+        "source_id": 539,
+        "first_utc": "2021-04-14T01:07:20.058847+00:00",
+        "p99_agl_m": 60.88,
+        "max_agl_m": 62.52
+      }
+    ]
+  },
+  "mstreet": {
+    "profile_iou": [
+      {
+        "angle": 0,
+        "osm": 0.9174564856387231,
+        "adjusted": 0.9174564856387231
+      },
+      {
+        "angle": 15,
+        "osm": 0.9089778268038096,
+        "adjusted": 0.9089778268038096
+      },
+      {
+        "angle": 30,
+        "osm": 0.9224990364869452,
+        "adjusted": 0.9224990364869452
+      },
+      {
+        "angle": 45,
+        "osm": 0.9262010165961856,
+        "adjusted": 0.9262010165961856
+      },
+      {
+        "angle": 60,
+        "osm": 0.9360887861979874,
+        "adjusted": 0.9360887861979874
+      },
+      {
+        "angle": 75,
+        "osm": 0.9353880420407875,
+        "adjusted": 0.9353880420407875
+      },
+      {
+        "angle": 90,
+        "osm": 0.9361624378591252,
+        "adjusted": 0.9361624378591252
+      },
+      {
+        "angle": 105,
+        "osm": 0.9391312538856194,
+        "adjusted": 0.9391312538856194
+      },
+      {
+        "angle": 120,
+        "osm": 0.9429700476390379,
+        "adjusted": 0.9429700476390379
+      },
+      {
+        "angle": 135,
+        "osm": 0.933394315140427,
+        "adjusted": 0.933394315140427
+      },
+      {
+        "angle": 150,
+        "osm": 0.9342904036158031,
+        "adjusted": 0.9342904036158031
+      },
+      {
+        "angle": 165,
+        "osm": 0.9262160984774405,
+        "adjusted": 0.9262160984774405
+      }
+    ],
+    "validation": {
+      "cells": 1997,
+      "median_agl": 49.010000000000105,
+      "before": {
+        "column_iou": 0.9018804643968864,
+        "median_m": 51.0,
+        "mae_m": 4.555350525788668,
+        "relative_bias_pct": 5.6439478823189235
+      },
+      "after": {
+        "column_iou": 0.9018804643968864,
+        "median_m": 51.0,
+        "mae_m": 4.555350525788668,
+        "relative_bias_pct": 5.6439478823189235
+      }
+    },
+    "bands": {
+      "9.0": {
+        "cells": 15,
+        "median_agl": 6.175000000000068,
+        "before": {
+          "column_iou": 0.7261584242596064,
+          "median_m": 9.0,
+          "mae_m": 2.576666666666612,
+          "relative_bias_pct": 24.275062137529904
+        },
+        "after": {
+          "column_iou": 0.7261584242596064,
+          "median_m": 9.0,
+          "mae_m": 2.576666666666612,
+          "relative_bias_pct": 24.275062137529904
+        }
+      },
+      "30.0": {
+        "cells": 499,
+        "median_agl": 26.235000000000014,
+        "before": {
+          "column_iou": 0.6717027007356964,
+          "median_m": 30.0,
+          "mae_m": 10.53137274549095,
+          "relative_bias_pct": 26.977879808693157
+        },
+        "after": {
+          "column_iou": 0.6717027007356964,
+          "median_m": 30.0,
+          "mae_m": 10.53137274549095,
+          "relative_bias_pct": 26.977879808693157
+        }
+      },
+      "48.0": {
+        "cells": 51,
+        "median_agl": 45.67000000000007,
+        "before": {
+          "column_iou": 0.848950241550787,
+          "median_m": 48.0,
+          "mae_m": 7.310882352941148,
+          "relative_bias_pct": 15.690254466574672
+        },
+        "after": {
+          "column_iou": 0.848950241550787,
+          "median_m": 48.0,
+          "mae_m": 7.310882352941148,
+          "relative_bias_pct": 15.690254466574672
+        }
+      },
+      "51.0": {
+        "cells": 1432,
+        "median_agl": 49.607500000000016,
+        "before": {
+          "column_iou": 0.9537042222936903,
+          "median_m": 51.0,
+          "mae_m": 2.395513268156417,
+          "relative_bias_pct": 1.8130323107069795
+        },
+        "after": {
+          "column_iou": 0.9537042222936903,
+          "median_m": 51.0,
+          "mae_m": 2.395513268156417,
+          "relative_bias_pct": 1.8130323107069795
+        }
+      }
+    },
+    "observation": null
+  },
+  "salesforce": {
+    "profile_iou": [
+      {
+        "angle": 0,
+        "osm": 0.9726323233705056,
+        "adjusted": 0.9726323233705056
+      },
+      {
+        "angle": 15,
+        "osm": 0.9727049835824966,
+        "adjusted": 0.9727049835824966
+      },
+      {
+        "angle": 30,
+        "osm": 0.9576039443778164,
+        "adjusted": 0.9576039443778164
+      },
+      {
+        "angle": 45,
+        "osm": 0.9683459886364829,
+        "adjusted": 0.9683459886364829
+      },
+      {
+        "angle": 60,
+        "osm": 0.9677712435575525,
+        "adjusted": 0.9677712435575525
+      },
+      {
+        "angle": 75,
+        "osm": 0.9560443550159271,
+        "adjusted": 0.9560443550159271
+      },
+      {
+        "angle": 90,
+        "osm": 0.9572145442854655,
+        "adjusted": 0.9572145442854655
+      },
+      {
+        "angle": 105,
+        "osm": 0.9444442769586046,
+        "adjusted": 0.9444442769586046
+      },
+      {
+        "angle": 120,
+        "osm": 0.9429258047481563,
+        "adjusted": 0.9429258047481563
+      },
+      {
+        "angle": 135,
+        "osm": 0.9518035999594531,
+        "adjusted": 0.9518035999594531
+      },
+      {
+        "angle": 150,
+        "osm": 0.9690343999250137,
+        "adjusted": 0.9690343999250137
+      },
+      {
+        "angle": 165,
+        "osm": 0.9692096720333278,
+        "adjusted": 0.9692096720333278
+      }
+    ],
+    "validation": {
+      "cells": 1233,
+      "median_agl": 190.46499999999997,
+      "before": {
+        "column_iou": 0.9484140764292669,
+        "median_m": 192.0,
+        "mae_m": 9.731731549067312,
+        "relative_bias_pct": -0.771886312906225
+      },
+      "after": {
+        "column_iou": 0.9484140764292669,
+        "median_m": 192.0,
+        "mae_m": 9.731731549067312,
+        "relative_bias_pct": -0.771886312906225
+      }
+    },
+    "bands": {
+      "12.0": {
+        "cells": 32,
+        "median_agl": 193.1925,
+        "before": {
+          "column_iou": 0.08749026501125574,
+          "median_m": 12.0,
+          "mae_m": 110.395,
+          "relative_bias_pct": -89.96353942055121
+        },
+        "after": {
+          "column_iou": 0.08749026501125574,
+          "median_m": 12.0,
+          "mae_m": 110.395,
+          "relative_bias_pct": -89.96353942055121
+        }
+      },
+      "181.0": {
+        "cells": 477,
+        "median_agl": 184.745,
+        "before": {
+          "column_iou": 0.9640706388619305,
+          "median_m": 181.0,
+          "mae_m": 6.650230607966449,
+          "relative_bias_pct": -0.8400633846274662
+        },
+        "after": {
+          "column_iou": 0.9640706388619305,
+          "median_m": 181.0,
+          "mae_m": 6.650230607966449,
+          "relative_bias_pct": -0.8400633846274662
+        }
+      },
+      "192.0": {
+        "cells": 724,
+        "median_agl": 192.2375,
+        "before": {
+          "column_iou": 0.9623028879301921,
+          "median_m": 192.0,
+          "mae_m": 7.312741712707183,
+          "relative_bias_pct": 1.7699298073155887
+        },
+        "after": {
+          "column_iou": 0.9623028879301921,
+          "median_m": 192.0,
+          "mae_m": 7.312741712707183,
+          "relative_bias_pct": 1.7699298073155887
+        }
+      }
+    },
+    "observation": null
+  },
+  "interchem": {
+    "profile_iou": [
+      {
+        "angle": 0,
+        "osm": 0.9726471346267067,
+        "adjusted": 0.9729871199405371
+      },
+      {
+        "angle": 15,
+        "osm": 0.973250860333092,
+        "adjusted": 0.9736156347000442
+      },
+      {
+        "angle": 30,
+        "osm": 0.9603440608234067,
+        "adjusted": 0.9606902944915338
+      },
+      {
+        "angle": 45,
+        "osm": 0.9461876960491105,
+        "adjusted": 0.9464662718304284
+      },
+      {
+        "angle": 60,
+        "osm": 0.9395564232732059,
+        "adjusted": 0.9397225819721835
+      },
+      {
+        "angle": 75,
+        "osm": 0.9605761503811063,
+        "adjusted": 0.9605761503811063
+      },
+      {
+        "angle": 90,
+        "osm": 0.9639202440989573,
+        "adjusted": 0.9639202440989573
+      },
+      {
+        "angle": 105,
+        "osm": 0.970992602465323,
+        "adjusted": 0.970992602465323
+      },
+      {
+        "angle": 120,
+        "osm": 0.9845474646959609,
+        "adjusted": 0.9845474646959609
+      },
+      {
+        "angle": 135,
+        "osm": 0.9858860122208581,
+        "adjusted": 0.9858860122208581
+      },
+      {
+        "angle": 150,
+        "osm": 0.991981804094079,
+        "adjusted": 0.9922529930765579
+      },
+      {
+        "angle": 165,
+        "osm": 0.9712872986424967,
+        "adjusted": 0.9716251079491433
+      }
+    ],
+    "validation": {
+      "cells": 1145,
+      "median_agl": 164.57999999999998,
+      "before": {
+        "column_iou": 0.9463678582323489,
+        "median_m": 168.0,
+        "mae_m": 7.294956331877728,
+        "relative_bias_pct": 2.9150161892907436
+      },
+      "after": {
+        "column_iou": 0.9466136909378025,
+        "median_m": 168.0,
+        "mae_m": 7.261611353711789,
+        "relative_bias_pct": 2.943238126578801
+      }
+    },
+    "bands": {
+      "6.0": {
+        "cells": 157,
+        "median_agl": 6.330000000000002,
+        "before": {
+          "column_iou": 0.5155372642593666,
+          "median_m": 6.0,
+          "mae_m": 5.638343949044587,
+          "relative_bias_pct": -48.44627357406333
+        },
+        "after": {
+          "column_iou": 0.5369367103831708,
+          "median_m": 6.31,
+          "mae_m": 5.39515923566879,
+          "relative_bias_pct": -46.13894331279211
+        }
+      },
+      "40.0": {
+        "cells": 103,
+        "median_agl": 39.88,
+        "before": {
+          "column_iou": 0.6603674498594905,
+          "median_m": 40.0,
+          "mae_m": 16.450679611650482,
+          "relative_bias_pct": -1.0457447268430289
+        },
+        "after": {
+          "column_iou": 0.6603674498594905,
+          "median_m": 40.0,
+          "mae_m": 16.450679611650482,
+          "relative_bias_pct": -1.0457447268430289
+        }
+      },
+      "168.0": {
+        "cells": 885,
+        "median_agl": 167.07,
+        "before": {
+          "column_iou": 0.9612349062275242,
+          "median_m": 168.0,
+          "mae_m": 6.523259887005648,
+          "relative_bias_pct": 3.6844847933083456
+        },
+        "after": {
+          "column_iou": 0.9612349062275242,
+          "median_m": 168.0,
+          "mae_m": 6.523259887005648,
+          "relative_bias_pct": 3.6844847933083456
+        }
+      }
+    },
+    "observation": {
+      "source": "USGS NY_NewYorkCity EPT / local classified ground",
+      "boundary_estimates": [],
+      "parts": [
+        {
+          "origin": "metric_unknown",
+          "original_m": 168.0,
+          "reading_m": 167.07,
+          "roof_m": 168.0,
+          "bottom_m": 0.0
+        },
+        {
+          "origin": "metric_unknown",
+          "original_m": 40.0,
+          "reading_m": null,
+          "roof_m": 40.0,
+          "bottom_m": 0.0
+        },
+        {
+          "origin": "metric_unknown",
+          "original_m": 6.0,
+          "reading_m": 6.31,
+          "roof_m": 6.31,
+          "bottom_m": 0.0
+        },
+        {
+          "origin": "metric_unknown",
+          "original_m": 6.0,
+          "reading_m": null,
+          "roof_m": 6.0,
+          "bottom_m": 0.0
+        }
+      ],
+      "interpolated": 0,
+      "matched_parts": 2,
+      "upper_verified": true,
+      "roof_agl_m": 168.0
+    }
+  },
+  "apparel": {
+    "profile_iou": [
+      {
+        "angle": 0,
+        "osm": 0.9801443810674917,
+        "adjusted": 0.9845722912192835
+      },
+      {
+        "angle": 15,
+        "osm": 0.9758089340358882,
+        "adjusted": 0.9845866350179419
+      },
+      {
+        "angle": 30,
+        "osm": 0.9699332112751845,
+        "adjusted": 0.9838659447941693
+      },
+      {
+        "angle": 45,
+        "osm": 0.9646058621393376,
+        "adjusted": 0.9823501587620228
+      },
+      {
+        "angle": 60,
+        "osm": 0.9633057976870678,
+        "adjusted": 0.9899924245444759
+      },
+      {
+        "angle": 75,
+        "osm": 0.9683989190592621,
+        "adjusted": 0.9900721603758873
+      },
+      {
+        "angle": 90,
+        "osm": 0.9712637037433226,
+        "adjusted": 0.9850078454761169
+      },
+      {
+        "angle": 105,
+        "osm": 0.9776777700489163,
+        "adjusted": 0.9849013930074567
+      },
+      {
+        "angle": 120,
+        "osm": 0.981805741707516,
+        "adjusted": 0.9846469272703171
+      },
+      {
+        "angle": 135,
+        "osm": 0.987379035537123,
+        "adjusted": 0.987379035537123
+      },
+      {
+        "angle": 150,
+        "osm": 0.9899101357913099,
+        "adjusted": 0.9899101357913099
+      },
+      {
+        "angle": 165,
+        "osm": 0.9837924679865805,
+        "adjusted": 0.9837924679865805
+      }
+    ],
+    "validation": {
+      "cells": 1443,
+      "median_agl": 151.775,
+      "before": {
+        "column_iou": 0.956023559004923,
+        "median_m": 153.0,
+        "mae_m": 5.324909909909909,
+        "relative_bias_pct": 4.351109977584209
+      },
+      "after": {
+        "column_iou": 0.9771024773394772,
+        "median_m": 153.0,
+        "mae_m": 2.712124047124048,
+        "relative_bias_pct": 2.050982461787041
+      }
+    },
+    "bands": {
+      "55.0": {
+        "cells": 472,
+        "median_agl": 46.86000000000001,
+        "before": {
+          "column_iou": 0.8511234528476836,
+          "median_m": 55.0,
+          "mae_m": 8.198082627118639,
+          "relative_bias_pct": 17.1844759459227
+        },
+        "after": {
+          "column_iou": 0.995526026090555,
+          "median_m": 46.84,
+          "mae_m": 0.21026483050847494,
+          "relative_bias_pct": -0.1804487452210466
+        }
+      },
+      "153.0": {
+        "cells": 971,
+        "median_agl": 152.38,
+        "before": {
+          "column_iou": 0.9743547412263394,
+          "median_m": 153.0,
+          "mae_m": 3.928269824922761,
+          "relative_bias_pct": 2.3916824565567816
+        },
+        "after": {
+          "column_iou": 0.9743547412263394,
+          "median_m": 153.0,
+          "mae_m": 3.928269824922761,
+          "relative_bias_pct": 2.3916824565567816
+        }
+      }
+    },
+    "observation": {
+      "source": "USGS NY_NewYorkCity EPT / local classified ground",
+      "boundary_estimates": [],
+      "parts": [
+        {
+          "origin": "metric_unknown",
+          "original_m": 153.0,
+          "reading_m": 152.4,
+          "roof_m": 153.0,
+          "bottom_m": 0.0
+        },
+        {
+          "origin": "metric_unknown",
+          "original_m": 55.0,
+          "reading_m": 46.87,
+          "roof_m": 46.87,
+          "bottom_m": 0.0
+        },
+        {
+          "origin": "metric_unknown",
+          "original_m": 55.0,
+          "reading_m": 46.84,
+          "roof_m": 46.84,
+          "bottom_m": 0.0
+        }
+      ],
+      "interpolated": 0,
+      "matched_parts": 3,
+      "upper_verified": true,
+      "roof_agl_m": 153.0
+    }
+  }
+}

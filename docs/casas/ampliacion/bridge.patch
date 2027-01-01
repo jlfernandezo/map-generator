@@ -1,0 +1,26 @@
+--- a/mapgen/scene.py
++++ b/mapgen/scene.py
+@@ -968,6 +968,10 @@
+         for rec in records:
+             rec["protected_site"] = rec["feat"].osm_id in sites
+         solids, city_report = citymodel.load(opts.city_model, records, proj, area, hf)
++        house_details = {}
++        if solids:
++            from . import casas_accesos
++            house_details = json.loads(Path(opts.city_model).read_text()).get("house_details", {})
+         if not solids:
+             notes.append("Modelo 3D externo sin coincidencias válidas. Se conserva la generación habitual.")
+         solid_rows = {row["source_id"]: row for row in city_report["objects"] if row["status"] == "matched"}
+@@ -1677,6 +1681,12 @@
+                         variant = facade_profile[1] if facade_profile else facade_types.pick_variant(
+                             style, feat.tags, height, floors, feat.osm_id, photo)
+                     facade = builder(home, facade_material(style, variant=variant, lod2=True))
++                evidence = house_details.get(solid.identifier)
++                if opts.facade_details and evidence and evidence["osm_id"] == feat.osm_id:
++                    module, info = casas_accesos.detail(
++                        solid, floor, builder(home, material("CityModelWalls")), feat.tags,
++                        module, evidence, party_walls(number, solid.footprint))
++                    solid_rows[solid.identifier].update(info)
+                 textured = citymodel.emit(solid, floor, builder(home, material("CityModelWalls")),
+                                           builder(home, material("CityModelRoofs")), colour,
+                                           facade=facade, module=module, blind=party_walls(number, solid.footprint))

@@ -1,0 +1,129 @@
+{
+  "site": "val",
+  "samples": [
+    {
+      "build": "c0a1646-val",
+      "pbr": 3,
+      "triangles": 87639,
+      "cars": 39,
+      "water": 2,
+      "control": {
+        "mae": 0.17266975308641974,
+        "changed": 0.0,
+        "any_change": 0.1427391975308642
+      },
+      "draws": [
+        137,
+        42,
+        130,
+        88,
+        42
+      ],
+      "cpu_ms": [
+        0.022,
+        0.016,
+        0.018,
+        0.02,
+        0.017
+      ],
+      "repeat": {
+        "cab0": {
+          "mae": 0.0,
+          "changed": 0.0
+        },
+        "control0": {
+          "mae": 0.0,
+          "changed": 0.0
+        },
+        "cab6": {
+          "mae": 0.0,
+          "changed": 0.0
+        },
+        "cab12": {
+          "mae": 0.0,
+          "changed": 0.0
+        },
+        "control12": {
+          "mae": 0.0,
+          "changed": 0.0
+        }
+      },
+      "quality": []
+    },
+    {
+      "build": "1accaee-val",
+      "pbr": 3,
+      "triangles": 91709,
+      "cars": 39,
+      "water": 2,
+      "control": {
+        "mae": 0.373016975308642,
+        "changed": 0.0022376543209876544,
+        "any_change": 0.15655092592592593
+      },
+      "draws": [
+        137,
+        42,
+        130,
+        88,
+        42
+      ],
+      "cpu_ms": [
+        0.018,
+        0.017,
+        0.018,
+        0.016,
+        0.015
+      ],
+      "repeat": {
+        "cab0": {
+          "mae": 0.0,
+          "changed": 0.0
+        },
+        "control0": {
+          "mae": 0.0,
+          "changed": 0.0
+        },
+        "cab6": {
+          "mae": 0.0,
+          "changed": 0.0
+        },
+        "cab12": {
+          "mae": 0.0,
+          "changed": 0.0
+        },
+        "control12": {
+          "mae": 0.0,
+          "changed": 0.0
+        }
+      },
+      "quality": []
+    }
+  ],
+  "changed_meshes": [
+    "Water"
+  ],
+  "differences": {
+    "cab0": {
+      "mae": 0.019598765432098767,
+      "changed": 0.00020061728395061727
+    },
+    "control0": {
+      "mae": 0.24786265432098764,
+      "changed": 0.0012037037037037038
+    },
+    "cab6": {
+      "mae": 0.01881172839506173,
+      "changed": 0.00028549382716049385
+    },
+    "cab12": {
+      "mae": 0.0,
+      "changed": 0.0
+    },
+    "control12": {
+      "mae": 0.26101851851851854,
+      "changed": 0.001404320987654321
+    }
+  },
+  "problems": []
+}
