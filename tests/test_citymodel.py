@@ -106,3 +106,36 @@ def test_read_and_match(tmp_path, ext):
     assert report["matched"] == 1, report
     assert report["objects"][0]["iou"] > .98
     assert solids[0].height == 6 and abs(solids[0].volume - 400) < 5
+
+
+def test_facade_uvs_keep_ground_and_party_walls_plain():
+    solid = block()
+    original = solid.triangles.copy()
+    walls, roofs, facade = MeshBuilder(), MeshBuilder(), MeshBuilder()
+    textured = cm.emit(solid, 3, walls, roofs, [1, 1, 1], facade=facade, module=(3, 3),
+                       blind=lambda a, b: a[1] == b[1] == 0)
+    assert textured == facade.triangle_count == 8
+    assert walls.triangle_count == 4  # floor and south wall
+    assert roofs.triangle_count == 4
+    pos, normals, uv, _, _ = facade.arrays()
+    assert np.allclose(normals[:, 2], 0)
+    assert np.allclose(uv[:, 1], -(pos[:, 2] - 3) / (3 * cm.layers.FACADE_FLOORS))
+    assert np.ptp(uv[:, 0]) > 0
+    assert np.array_equal(original, solid.triangles)
+
+
+def test_solid_has_precedence_over_unconnected_thematic_surfaces(tmp_path):
+    pytest.importorskip("defusedxml")
+    path = tmp_path / "solid.gml"
+    polygons = []
+    for ring in RINGS:
+        coords = " ".join(map(str, XYZ[ring + ring[:1]].ravel()))
+        polygons.append(f"<surfaceMember><Polygon><exterior><LinearRing><posList>{coords}</posList>"
+                        "</LinearRing></exterior></Polygon></surfaceMember>")
+    path.write_text('<CityModel xmlns:gml="http://www.opengis.net/gml"><Envelope srsName="EPSG:25832"/>'
+                    '<Building gml:id="g"><lod2Solid><Solid><exterior><CompositeSurface>' + "".join(polygons)
+                    + '</CompositeSurface></exterior></Solid></lod2Solid><RoofSurface><lod2MultiSurface>'
+                    + polygons[0] + '</lod2MultiSurface></RoofSurface></Building></CityModel>')
+    key, lod, faces = next(cm._citygml(path, {}))
+    obj = cm._solid(key, lod, faces, lambda x: x, AREA)
+    assert obj.volume == 400 and obj.wall.sum() == 10 and obj.roof.sum() == 4

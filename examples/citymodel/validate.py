@@ -1,0 +1,91 @@
+"""Post-generation controls only. Federal Office of Topography swisstopo, BFS GWR, OSM contributors."""
+import json
+import sys
+from collections import Counter
+from pathlib import Path
+
+import laspy
+import numpy as np
+import shapely
+from defusedxml import ElementTree
+from pyproj import Transformer
+
+from mapgen import citymodel, osm
+from mapgen.geo import Projection
+from replay import download
+
+LAS = ("https://data.geo.admin.ch/ch.swisstopo.swisssurface3d/swisssurface3d_2024_2683-1247/"
+       "swisssurface3d_2024_2683-1247_2056_5728.copc.laz")
+GWR = "https://api3.geo.admin.ch/rest/services/ech/MapServer/ch.bfs.gebaeude_wohnungs_register/{}_0?sr=2056"
+
+
+def cloud(root, proj):
+    path = root / "ch5.laz"
+    if not path.exists():
+        path.write_bytes(download(LAS))
+    x, y = Transformer.from_crs(4326, 2056, always_xy=True).transform(proj.lon0, proj.lat0)
+    points = []
+    with laspy.open(path) as source:
+        for chunk in source.chunk_iterator(1000000):
+            mask = (abs(np.asarray(chunk.x) - x) < 140) & (abs(np.asarray(chunk.y) - y) < 140)
+            points.append(np.c_[chunk.x[mask], chunk.y[mask], chunk.z[mask], np.asarray(chunk.classification)[mask]])
+    return np.vstack(points)
+
+
+def measure(solid, roof, terrain):
+    p = solid.footprint
+    ground = terrain[shapely.contains_xy(p.buffer(5), *terrain[:, :2].T), 2]
+    interior = roof[shapely.contains_xy(p.buffer(-.35), *roof[:, :2].T)]
+    errors = []
+    for tri in solid.triangles[solid.roof]:
+        normal = np.cross(tri[1] - tri[0], tri[2] - tri[0])
+        if normal[2] <= 1e-8:
+            continue
+        points = interior[shapely.contains_xy(shapely.Polygon(tri[:, :2]), *interior[:, :2].T)]
+        predicted = solid.ground + tri[0, 2] - (points[:, :2] - tri[0, :2]) @ normal[:2] / normal[2]
+        errors.extend(abs(predicted - points[:, 2]))
+    result = dict(points=len(errors), ground_points=len(ground))
+    if len(errors) >= 30:
+        result["roof_mae_m"] = round(float(np.mean(errors)), 3)
+        if len(ground) >= 30:
+            result["laser_height_m"] = round(float(np.percentile(interior[:, 2], 99) - np.percentile(ground, 10)), 3)
+    return result
+
+
+def validate(root):
+    data = json.loads((root / "zurich.osm.json").read_text())
+    proj = Projection(data["lat"], data["lon"])
+    local = citymodel._projection("EPSG:2056", proj)
+    points = cloud(root, proj)
+    roof, terrain = [local(points[points[:, 3] == code, :3]) for code in (6, 2)]
+    objects = json.loads((root / "zurichafter.json").read_text())["city_model"]["objects"]
+    shapes = {f.osm_id: f.geom for f in osm.parse_osm(data, proj) if f.kind == "building"}
+    solids = {s.identifier: s for s in citymodel.read(root / "zurich-source.json", proj,
+                                                      shapely.box(-85, -85, 85, 85), dict(rejected=Counter()))}
+    ids = {b.get("{http://www.opengis.net/gml}id"): b.findtext('./*[@name="EGID"]/{*}value')
+           for b in ElementTree.parse(root / "zurich.gml").findall(".//{*}Building")}
+    rows = []
+    for obj in objects:
+        if obj["status"] != "matched":
+            continue
+        solid = solids[obj["source_id"]]
+        egid = ids[solid.identifier]
+        row = dict(osm=obj["osm_id"], egid=egid, height_m=obj["height_m"], previous_m=obj["previous_height_m"],
+                   volume_m3=obj["volume_m3"], **measure(solid, roof, terrain))
+        rows.append(row)
+        if not egid or not egid.isdigit():
+            continue
+        path = root / f"gwr-{egid}.json"
+        if not path.exists():
+            path.write_bytes(download(GWR.format(egid)))
+        a = json.loads(path.read_text())["feature"]["attributes"]
+        assert str(a["egid"]) == egid
+        point = shapely.Point(local(np.array([[a["gkode"], a["gkodn"], 0]]))[0, :2])
+        hits = [key for key, shape in shapes.items() if shape.contains(point)]
+        row.update(identity="unique" if hits == [row["osm"]] else "ambiguous" if len(hits) > 1 else
+                   "other" if hits else "outside", register_m3=a.get("gvol"), norm=a.get("gvolnorm"))
+    print(json.dumps(rows, indent=2))
+
+
+if __name__ == "__main__":
+    validate(Path(sys.argv[1]))

@@ -22,6 +22,7 @@ class Solid:
     footprint: shapely.Polygon
     triangles: np.ndarray
     roof: np.ndarray
+    wall: np.ndarray
     height: float
     volume: float
     ground: float
@@ -92,6 +93,16 @@ def _cityjson(path, report):
                 _reject(report, exc)
 
 
+def _gml_rings(polygon):
+    rings = []
+    for ring in polygon.findall(".//{*}LinearRing"):
+        points = np.asarray(ring.findtext("{*}posList").split(), float).reshape(-1, 3)
+        if not np.array_equal(points[0], points[-1]):
+            raise ValueError("open_ring")
+        rings.append(points[:-1])
+    return rings
+
+
 def _citygml(path, report):
     from defusedxml.ElementTree import iterparse
 
@@ -111,17 +122,30 @@ def _citygml(path, report):
             for node in element.iter():
                 if node.get("srsName", report["crs"]) != report["crs"] or node.get("srsDimension", "3") != "3":
                     raise ValueError("mixed_crs")
-                kind = node.tag.split("}")[-1]
-                if kind not in KINDS:
-                    continue
-                for polygon in node.findall("./{*}lod2MultiSurface//{*}Polygon"):
-                    rings = []
-                    for r in polygon.findall(".//{*}LinearRing"):
-                        points = np.asarray(r.findtext("{*}posList").split(), float).reshape(-1, 3)
-                        if not np.array_equal(points[0], points[-1]):
-                            raise ValueError("open_ring")
-                        rings.append(points[:-1])
+            # Some exports provide a closed shell and independent thematic
+            # surfaces (e.g. an overhanging roof). Never mix the two sets.
+            embedded = element.findall("./{*}lod2Solid/{*}Solid")
+            if len(embedded) > 1 or any(e.find("{*}interior") is not None for e in embedded):
+                raise ValueError("unsupported_solid")
+            shell = embedded[0].findall("./{*}exterior//{*}Polygon") if embedded else []
+            if shell:
+                for polygon in shell:
+                    rings = _gml_rings(polygon)
+                    outer = rings[0] - rings[0][0]
+                    normal = np.cross(outer, np.roll(outer, -1, axis=0)).sum(axis=0)
+                    if abs(normal[2]) < .01 * np.linalg.norm(normal):
+                        kind = "WallSurface"
+                    elif normal[2] > 0:
+                        kind = "RoofSurface"
+                    else:
+                        kind = "GroundSurface"
                     faces.append((kind, rings))
+            else:
+                for node in element.iter():
+                    kind = node.tag.split("}")[-1]
+                    if kind in KINDS:
+                        for polygon in node.findall("./{*}lod2MultiSurface//{*}Polygon"):
+                            faces.append((kind, _gml_rings(polygon)))
             yield key, "2", faces
         except (KeyError, TypeError, ValueError, AttributeError, IndexError) as exc:
             _reject(report, exc)
@@ -167,7 +191,7 @@ def _solid(identifier, lod, faces, local, area):
     if not area.covers(shapely.box(*points[:, :2].min(axis=0), *points[:, :2].max(axis=0))):
         raise ValueError("outside_or_clipped")
     offset = 0
-    ground, triangles, roof = [], [], []
+    ground, triangles, roof, wall = [], [], [], []
     for kind, rings in faces:
         converted = []
         for ring in rings:
@@ -177,6 +201,7 @@ def _solid(identifier, lod, faces, local, area):
             ground.append(shapely.Polygon(converted[0][:, :2], [r[:, :2] for r in converted[1:]]))
         part = _triangles(converted)
         triangles.extend(part)
+        wall.extend([kind == "WallSurface"] * len(part))
         roof.extend([kind == "RoofSurface"] * len(part))
     if len(triangles) > MAX_TRIANGLES:
         raise ValueError("triangle_budget")
@@ -199,7 +224,7 @@ def _solid(identifier, lod, faces, local, area):
     volume = float((a * np.cross(b, c)).sum() / 6)
     if not 0 < volume <= footprint.area * height * 1.25:
         raise ValueError("invalid_volume")
-    return Solid(identifier, footprint, shell, np.asarray(roof), height, volume, z0, lod)
+    return Solid(identifier, footprint, shell, np.asarray(roof), np.asarray(wall), height, volume, z0, lod)
 
 
 def _reject(report, exc):
@@ -213,7 +238,7 @@ def read(manifest, proj, area, report):
         if not isinstance(spec.get(field), str) or not spec[field].strip():
             raise ValueError("missing_provenance")
         report[field] = spec[field]
-    if spec["license"] not in ("CC-BY-4.0", "CC0-1.0", "DL-DE-ZERO-2.0"):
+    if spec["license"] not in ("CC-BY-4.0", "CC0-1.0", "DL-DE-ZERO-2.0", "LicenseRef-swisstopo-OGD"):
         raise ValueError("unsupported_license")
     path = Path(manifest).parent / spec["file"]
     reader = _citygml if path.suffix.lower() in (".gml", ".xml") else _cityjson
@@ -260,7 +285,7 @@ def match(solids, records, area, hf, report):
             row["reason"] = "ambiguous"
             continue
         if (p.centroid.distance(q.centroid) > 2 or not area.covers(f.geom) or rec.get("skip")
-                or f.kind != "building" or rec["min_height"] > 0 or rec.get("tier") or rec.get("iconic")
+                or f.kind != "building" or rec["min_height"] > 0 or rec.get("protected_site") or rec.get("tier") or rec.get("iconic")
                 or f.tags.get("building") in layers.OPEN_ROOFS or f.tags.get("mapgen:volume")
                 or f.tags.get("source") == "ml" or q.symmetric_difference(f.geom).area > .04 * q.area):
             row["reason"] = "protected_or_clipped"
@@ -298,10 +323,33 @@ def load(manifest, records, proj, area, hf):
     return matches, report
 
 
-def emit(solid, floor, walls, roofs, colour):
-    """Send the indexed source faces through the existing local ENU mesh writer."""
-    for mask, mesh, tone in ((solid.roof, roofs, [.32, .22, .17]), (~solid.roof, walls, colour)):
+def emit(solid, floor, walls, roofs, colour, *, facade=None, module=None, blind=None):
+    """Project the existing repeating facade in wall metres. Never alter shell vertices."""
+    visible = np.zeros(len(solid.wall), dtype=bool)
+    uv = np.zeros((len(visible), 3, 2))
+    if facade is not None:
+        bay, level = module
+        for i in np.flatnonzero(solid.wall):
+            face = solid.triangles[i]
+            normal = np.cross(face[1] - face[0], face[2] - face[0])
+            length = np.linalg.norm(normal[:2])
+            if length < 1e-8 or abs(normal[2]) > .05 * length:
+                continue
+            along = np.array([-normal[1], normal[0]]) / length
+            distance = (face[:, :2] - solid.footprint.centroid.coords[0]) @ along
+            a, b = face[distance.argmin(), :2], face[distance.argmax(), :2]
+            if blind and blind(a, b):
+                continue
+            visible[i] = True
+            uv[i, :, 0] = distance / (bay * layers.FACADE_BAYS)
+            uv[i, :, 1] = -face[:, 2] / (level * layers.FACADE_FLOORS)
+    for mask, mesh, tone in ((solid.roof, roofs, [.32, .22, .17]),
+                             (~solid.roof & ~visible, walls, colour), (visible, facade, colour)):
+        if not mask.any():
+            continue
         faces = solid.triangles[mask] + [0, 0, floor]
         normals = np.cross(faces[:, 1] - faces[:, 0], faces[:, 2] - faces[:, 0])
         normals /= np.linalg.norm(normals, axis=1, keepdims=True)
-        mesh.add(faces.reshape(-1, 3), np.repeat(normals, 3, axis=0), np.arange(3 * len(faces)), colors=tone)
+        mesh.add(faces.reshape(-1, 3), np.repeat(normals, 3, axis=0), np.arange(3 * len(faces)),
+                 uvs=uv[mask].reshape(-1, 2), colors=tone)
+    return int(visible.sum())

@@ -965,9 +965,12 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
     if opts.city_model and records:
         from . import citymodel
 
+        for rec in records:
+            rec["protected_site"] = rec["feat"].osm_id in sites
         solids, city_report = citymodel.load(opts.city_model, records, proj, area, hf)
         if not solids:
             notes.append("Modelo 3D externo sin coincidencias válidas. Se conserva la generación habitual.")
+        solid_rows = {row["source_id"]: row for row in city_report["objects"] if row["status"] == "matched"}
         for index, solid in solids.items():
             records[index]["height"] = solid.height
 
@@ -1021,11 +1024,11 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
     if records:
         say(0.66, "Construyendo edificios")
 
-        def facade_material(style: str, floodlit: bool = False, variant: int = 0, night: int = 0) -> int:
+        def facade_material(style: str, floodlit: bool = False, variant: int = 0, night: int = 0, *, lod2=False) -> int:
             make, _, _, roughness, metallic = textures.FACADE_STYLES[style]
             floodlit = floodlit and opts.night_lights
             night = night if opts.night_lights and not floodlit else 0
-            name = "Facade_" + style.capitalize() + (f"_{variant + 1}" if variant else "") + ("_Lit" if floodlit else "") + ("_N2" if night else "")
+            name = ("CityModel_" if lod2 else "") + "Facade_" + style.capitalize() + (f"_{variant + 1}" if variant else "") + ("_Lit" if floodlit else "") + ("_N2" if night else "")
             if name in named:
                 return named[name]
             if opts.facade_details:
@@ -1663,9 +1666,24 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                 solid = solids[number]
                 solid_ring = np.asarray(solid.footprint.exterior.coords)
                 floor = float(hf.sample(solid_ring[:, 0], solid_ring[:, 1]).min())
-                citymodel.emit(solid, floor, builder(home, material("CityModelWalls")),
-                               builder(home, material("CityModelRoofs")), colour)
+                facade = None
+                module = None
+                if opts.facade_details and feat.tags.get("window") != "no":
+                    _, bay, level, _, _ = textures.FACADE_STYLES[style]
+                    module = facade_types.measured_module(feat.tags, bay, level)
+                    variant = 0
+                    if not lm and style in facades.VARIANTS:
+                        floors = max(1, round(solid.height / module[1]))
+                        variant = facade_profile[1] if facade_profile else facade_types.pick_variant(
+                            style, feat.tags, height, floors, feat.osm_id, photo)
+                    facade = builder(home, facade_material(style, variant=variant, lod2=True))
+                textured = citymodel.emit(solid, floor, builder(home, material("CityModelWalls")),
+                                          builder(home, material("CityModelRoofs")), colour,
+                                          facade=facade, module=module, blind=party_walls(number, solid.footprint))
+                solid_rows[solid.identifier].update(facade="procedural" if textured else "plain",
+                                                    facade_triangles=textured, windows_measured=False)
                 rec.update(top=floor + solid.height, rise=0., ref=floor, roof="lod2")
+                stats["buildings"] += 1
                 continue
             site = sites.get(feat.osm_id)
             if site and feat.kind == "building" and not min_height:

@@ -1,6 +1,8 @@
 """Rebuild paired GLBs with public data, reusing the same tagged OSM ways in each pair."""
 import json
+import re
 import struct
+import zipfile
 import subprocess
 import sys
 import time
@@ -15,6 +17,9 @@ from mapgen.geo import Projection
 from mapgen.osm import QUERY
 
 SITES = {
+    "zurich": (47.3735, 8.5415, "Federal Office of Topography swisstopo",
+               "https://data.geo.admin.ch/ch.swisstopo.swissbuildings3d_3_0/swissbuildings3d_3_0_2019_1091-41/"
+               "swissbuildings3d_3_0_2019_1091-41_2056_5728.citygml.zip", ".gml"),
     "delft": (52.0111, 4.3575, "3DBAG © 3D geoinformation research group and 3DGI",
               "https://api.3dbag.nl/collections/pand/items?bbox=84257,447421,84357,447521&limit=100", ".city.json"),
     "augsburg": (48.367, 10.889, "Bayerische Vermessungsverwaltung",
@@ -39,7 +44,7 @@ def inspect_glb(path, expected):
     count = 0
     for mesh in doc["meshes"]:
         for part in mesh["primitives"]:
-            if doc["materials"][part["material"]]["name"] not in ("CityModelWalls", "CityModelRoofs"):
+            if not doc["materials"][part["material"]]["name"].startswith("CityModel"):
                 continue
             count += doc["accessors"][part["indices"]]["count"] // 3
             a = doc["accessors"][part["attributes"]["POSITION"]]
@@ -50,14 +55,44 @@ def inspect_glb(path, expected):
     assert count == expected
 
 
+def extract_sample(archive, model, lat, lon):
+    """Stream the Swiss fixture by whole XML members to avoid expanding 2.5 GB on disk."""
+    from pyproj import Transformer
+    x, y = Transformer.from_crs(4326, 2056, always_xy=True).transform(lon, lat)
+    end = b"</core:cityObjectMember>"
+    start = b"<core:cityObjectMember>"
+    with zipfile.ZipFile(archive) as z, z.open(next(k for k in z.namelist() if k.endswith(".gml"))) as f:
+        buf = b""
+        with model.open("wb") as out:
+            while chunk := f.read(2**22):
+                parts = (buf + chunk).split(end)
+                buf = parts.pop()
+                for part in parts:
+                    if b"<core:CityModel " in part:
+                        head, part = part.split(start)
+                        out.write(head)
+                        part = start + part
+                    first = re.search(rb"<gml:posList>([0-9.]+) ([0-9.]+)", part)
+                    if first and abs(float(first[1])-round(x)) < 135 and abs(float(first[2])-round(y)) < 135:
+                        out.write(part + end)
+            out.write(b"</core:CityModel>")
+
+
 def run(root, name):
     lat, lon, source, url, ext = SITES[name]
     proj = Projection(lat, lon)
     model = root / (name + ext)
     if not model.exists():
-        model.write_bytes(download(url))
+        if url.endswith(".zip"):
+            archive = root / (name + ".zip")
+            if not archive.exists():
+                archive.write_bytes(download(url))
+            extract_sample(archive, model, lat, lon)
+        else:
+            model.write_bytes(download(url))
     manifest = root / (name + "-source.json")
-    manifest.write_text(json.dumps(dict(file=model.name, source=source, license="CC-BY-4.0", url=url)))
+    license_id = "LicenseRef-swisstopo-OGD" if name == "zurich" else "CC-BY-4.0"
+    manifest.write_text(json.dumps(dict(file=model.name, source=source, license=license_id, url=url)))
     path = root / (name + ".osm.json")
     if not path.exists():
         s, w = proj.to_geo(-140, -140)
@@ -83,6 +118,10 @@ def run(root, name):
         subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL)
         meta = json.loads(out.with_suffix(".json").read_text())
         print(out, round(time.monotonic() - start, 2), "s", meta["stats"]["triangles"], "triangles", out.stat().st_size, "bytes")
+        if suffix == "before":
+            original_count = meta["stats"]["buildings"]
+        else:
+            assert meta["stats"]["buildings"] == original_count
         inspect_glb(out, meta.get("city_model", {}).get("triangles", 0))
     report = meta["city_model"]
     matches = [r for r in report["objects"] if r["status"] == "matched"]

@@ -22,7 +22,7 @@ def draw(glb, focus, extent):
     scene.world.color = (.65, .73, .85)
     bpy.ops.object.light_add(type="SUN", rotation=(.55, -.5, 0))
     bpy.context.object.data.energy = 3
-    bpy.ops.object.camera_add(location=focus + Vector((50, -70, 105)))
+    bpy.ops.object.camera_add(location=focus + Vector((50, -70, 62)))
     scene.camera = bpy.context.object
     scene.camera.rotation_euler = (focus - scene.camera.location).to_track_quat("-Z", "Y").to_euler()
     scene.camera.data.type = "ORTHO"
