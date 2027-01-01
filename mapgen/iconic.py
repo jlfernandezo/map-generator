@@ -67,7 +67,7 @@ WHITE = np.array([0.93, 0.93, 0.92], dtype=np.float32)
 
 # Techo que corresponde a cada tipo cuando OSM no trae roof:shape (las cúpulas y torres van aparte).
 ICON_ROOFS = {"church": "gabled", "orthodox": "gabled", "east_asian": "hipped", "pagoda": "hipped", "mosque": "flat", "hindu": "flat",
-              "skyscraper": "flat", "mall": "flat", "market": "hipped"}  # fmt: skip
+              "skyscraper": "flat", "mall": "flat", "supermarket": "flat", "market": "hipped"}  # fmt: skip
 
 ROOF_MATERIAL_TINT = {
     "copper": COPPER, "cobre": COPPER, "slate": SLATE, "pizarra": SLATE, "lead": LEAD, "plomo": LEAD,
@@ -152,8 +152,9 @@ def kind(tags: dict, category: str | None, height: float, area: float, country: 
     from .architecture import classify
 
     route = classify(tags)
-    if route.kind == "supermarket":
-        return "supermarket" if area >= 300 and 4 <= height <= 16 else None
+    from . import supermarkets
+    if supermarkets.applies(tags, area):
+        return "supermarket" if 3.5 <= height <= 24 else None
     if route.kind == "mall":
         return "mall" if area >= 1500 and height >= 6 else None
     if route.kind.startswith("residential") or route.kind == "part":
@@ -1363,7 +1364,8 @@ def decorate(kind_: str, poly: Polygon, ref: float, eave: float, top: float, tag
     if kind_ == "skyscraper":
         return skyscraper_crown(poly, ref, top, seed, family, total_height, night)
     if kind_ == "supermarket":
-        return mall(poly, ref, eave, road_point, seed, skylights=False, grocery=True)
+        from . import supermarkets
+        return supermarkets.decorate(poly, ref, eave, tags, road_point)[0]
     if kind_ == "mall":
         parked = rooftop_parking(tags)
         p = mall(poly, ref, top, road_point, seed, skylights=not parked, tint=parse_colour(tags.get("building:colour")))

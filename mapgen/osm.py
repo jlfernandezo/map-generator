@@ -24,6 +24,8 @@ QUERY = """[out:json][timeout:120][bbox:{s},{w},{n},{e}];
 is_in({lat},{lon})->.here;
 area.here["ISO3166-1"];
 out tags;
+(way["building"]["shop"~"^(supermarket|hypermarket|department_store|doityourself|furniture|wholesale|electronics)$"];
+ way["building"~"^(supermarket|department_store)$"];)->.stores;
 (
   way["building"];
   relation["building"]["type"="multipolygon"];
@@ -78,6 +80,7 @@ out tags;
   node["railway"~"^(station|halt|tram_stop|subway_entrance)$"];
   node["amenity"~"^(bus_station|ferry_terminal|taxi)$"];
   node["addr:housenumber"];
+  node(w.stores)["entrance"~"^(main|shop|yes|loading|service)$"];
   node["highway"~"^(stop|give_way)$"];
 );
 out geom;

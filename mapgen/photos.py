@@ -98,7 +98,7 @@ def _useful(rgb: np.ndarray) -> np.ndarray:
     return ~(sky | plant | dark)
 
 
-def sample_photo(photo: Photo, image: np.ndarray, polys: list, heights: list[float], tree, profiles: dict | None = None) -> dict[int, np.ndarray]:
+def sample_photo(photo: Photo, image: np.ndarray, polys: list, heights: list[float], tree, profiles: dict | None = None, profile_sink=None) -> dict[int, np.ndarray]:
     """Píxeles de fachada por edificio: {índice de edificio: muestras RGB}.
 
     Con ``profiles``, agrega por edificio perfiles verticales de la fachada: (alturas en m sobre el suelo, píxeles RGB)
@@ -146,7 +146,11 @@ def sample_photo(photo: Photo, image: np.ndarray, polys: list, heights: list[flo
             vrows = h / 2 - (elev / 180.0 * h if panorama else np.tan(np.radians(elev)) / tan_half_v * h / 2)
             ok = (vrows >= 0) & (vrows < h)
             if ok.sum() >= 30:
-                profiles.setdefault(p, []).append((z[ok], image[vrows[ok].astype(int), int(np.clip(col, 0, w - 1))].astype(np.float64)))
+                column = image[vrows[ok].astype(int), int(np.clip(col, 0, w - 1))].astype(np.float64)
+                profiles.setdefault(p, []).append((z[ok], column))
+                if profile_sink is not None:
+                    hit = np.array([photo.x, photo.y]) + d * np.array([np.sin(bearings[r]), np.cos(bearings[r])])
+                    profile_sink(p, photo, hit, z[ok], column)
     return {p: np.concatenate(chunks) for p, chunks in out.items()}
 
 
@@ -251,6 +255,7 @@ def colours_from_photos(
     mapillary_token: str | None = None,
     max_photos: int = 400,
     say=None,
+    profile_sink=None,
 ) -> tuple[dict[int, dict], list[Photo], list[str]]:
     """Busca fotos, las analiza y devuelve (colores por edificio, fotos usadas, avisos)."""
     south, west, north, east = bbox
@@ -291,7 +296,7 @@ def colours_from_photos(
                 image = np.asarray(Image.open(io.BytesIO(blob)).convert("RGB"))
             except OSError:
                 continue
-            found = sample_photo(photo, image, polys, heights, tree, profiles)
+            found = sample_photo(photo, image, polys, heights, tree, profiles, profile_sink)
             if found:
                 used.append(photo)
                 for index, pixels in found.items():

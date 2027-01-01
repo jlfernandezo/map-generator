@@ -1,0 +1,46 @@
+[
+  {
+    "asset": "way/106631409",
+    "fit": [
+      "43654ef7-caa7-4648-9caa-6bc8895b79e4",
+      "330803a4-5f9b-49f2-b144-0d96f1845271",
+      "10dcd249-a3cb-4307-a282-4add1f72ac06",
+      "27b5fa45-2895-4539-9dc3-d717a92c8de3",
+      "5948e082-1455-4c32-b21e-125ce2874a87"
+    ],
+    "available": 6,
+    "control": "38c0abf2-323b-4eb1-b152-c5aea01098dd",
+    "fields": [
+      "panel_left",
+      "panel_right",
+      "sign_center",
+      "sign_width",
+      "panel_top",
+      "panel_bottom"
+    ],
+    "estimate_m": [
+      4.625,
+      15.125,
+      9.844,
+      4.592,
+      6.812,
+      3.688
+    ],
+    "control_m": [
+      4.562,
+      15.188,
+      9.812,
+      4.645,
+      6.75,
+      3.625
+    ],
+    "control_abs_error_m": [
+      0.062,
+      0.062,
+      0.031,
+      0.052,
+      0.062,
+      0.062
+    ]
+  }
+]
