@@ -1,0 +1,30 @@
+{
+  "berlin": {
+    "municipal_parts": 17,
+    "footprint_m2": 2612.0810877431672,
+    "reference_m2": 2624.3586780543137,
+    "footprint_iou": 0.9941863146366413,
+    "volume_m3": 165157.3926754753,
+    "top_m": 115.0,
+    "reference_top_m": 98.784,
+    "reference_volume_m3": 146938.4629538888,
+    "volume_iou": 0.8344383807592176
+  },
+  "plaza": {
+    "municipal_parts": 1,
+    "footprint_m2": 1638.7139411779235,
+    "reference_m2": 1635.7547621425338,
+    "footprint_iou": 0.9315794700976572,
+    "volume_m3": 193240.99445644193,
+    "top_m": 149.0,
+    "reference_top_m": 128.84505600000003
+  },
+  "alden": {
+    "municipal_parts": 1,
+    "footprint_m2": 1198.7616757039086,
+    "reference_m2": 1227.78624854351,
+    "footprint_iou": 0.8813323650863351,
+    "volume_m3": 16736.263848251212,
+    "top_m": 19.200000000000003
+  }
+}

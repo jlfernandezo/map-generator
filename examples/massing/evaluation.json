@@ -1,0 +1,464 @@
+{
+  "berlin": {
+    "volume_check": {
+      "municipal_parts": 17,
+      "footprint_m2": 2612.0810877431672,
+      "reference_m2": 2624.3586780543137,
+      "footprint_iou": 0.9941863146366413,
+      "volume_m3": 142553.43975681573,
+      "top_m": 96.72,
+      "reference_top_m": 98.784,
+      "reference_volume_m3": 146938.46295388875,
+      "volume_iou": 0.9512732512864485
+    },
+    "train_cells": 1304,
+    "validation": {
+      "cells": 1304,
+      "median_agl": 50.817,
+      "before": {
+        "median_m": 57.5,
+        "mae_m": 8.908519171779144,
+        "relative_bias_pct": 15.913383520040755
+      },
+      "after": {
+        "median_m": 50.82,
+        "mae_m": 0.8821725460122704,
+        "relative_bias_pct": 0.42951284340034934
+      }
+    },
+    "reference_columns_estimate_m3": 146161.59933010832,
+    "bands": {
+      "26.538": {
+        "cells": 94,
+        "median_agl": 23.826,
+        "before": {
+          "median_m": 26.53846153846154,
+          "mae_m": 2.711536824877251,
+          "relative_bias_pct": 11.119616309412935
+        },
+        "after": {
+          "median_m": 23.83,
+          "mae_m": 0.06070212765957231,
+          "relative_bias_pct": -0.22102627103469916
+        }
+      },
+      "30.962": {
+        "cells": 344,
+        "median_agl": 29.164,
+        "before": {
+          "median_m": 30.961538461538463,
+          "mae_m": 2.296776833631485,
+          "relative_bias_pct": 8.012544682720911
+        },
+        "after": {
+          "median_m": 29.16,
+          "mae_m": 0.4999593023255816,
+          "relative_bias_pct": 1.7276905300020902
+        }
+      },
+      "39.808": {
+        "cells": 180,
+        "median_agl": 36.33,
+        "before": {
+          "median_m": 39.80769230769231,
+          "mae_m": 3.6202089743589743,
+          "relative_bias_pct": 10.004036315574057
+        },
+        "after": {
+          "median_m": 35.58,
+          "mae_m": 0.7508500000000001,
+          "relative_bias_pct": -1.6787111934190877
+        }
+      },
+      "57.5": {
+        "cells": 107,
+        "median_agl": 50.817,
+        "before": {
+          "median_m": 57.5,
+          "mae_m": 6.896747663551401,
+          "relative_bias_pct": 13.629060080361278
+        },
+        "after": {
+          "median_m": 50.82,
+          "mae_m": 0.21674766355140196,
+          "relative_bias_pct": 0.42832753537322066
+        }
+      },
+      "66.346": {
+        "cells": 145,
+        "median_agl": 57.747,
+        "before": {
+          "median_m": 66.34615384615385,
+          "mae_m": 8.953919363395233,
+          "relative_bias_pct": 15.601273315269
+        },
+        "after": {
+          "median_m": 57.33,
+          "mae_m": 0.5589517241379326,
+          "relative_bias_pct": -0.10843711404426593
+        }
+      },
+      "97.308": {
+        "cells": 69,
+        "median_agl": 82.689,
+        "before": {
+          "median_m": 97.30769230769232,
+          "mae_m": 14.99225752508363,
+          "relative_bias_pct": 18.2131790528441
+        },
+        "after": {
+          "median_m": 82.69,
+          "mae_m": 0.37456521739130905,
+          "relative_bias_pct": 0.45503643196506066
+        }
+      },
+      "106.154": {
+        "cells": 22,
+        "median_agl": 90.178,
+        "before": {
+          "median_m": 106.15384615384616,
+          "mae_m": 15.97584615384617,
+          "relative_bias_pct": 17.715902053545406
+        },
+        "after": {
+          "median_m": 89.7,
+          "mae_m": 0.47799999999999443,
+          "relative_bias_pct": -0.5300627647541469
+        }
+      },
+      "115.0": {
+        "cells": 343,
+        "median_agl": 96.718,
+        "before": {
+          "median_m": 115.0,
+          "mae_m": 18.94428862973761,
+          "relative_bias_pct": 19.72218867518847
+        },
+        "after": {
+          "median_m": 96.72,
+          "mae_m": 2.0317988338192423,
+          "relative_bias_pct": 0.6915659883845952
+        }
+      }
+    },
+    "before": {
+      "id": 658563176,
+      "source": "osm_levels_estimated",
+      "parts": 30,
+      "height_m": 115.0,
+      "module_estimate_m": 4.423076923076923,
+      "footprint_source": "osm",
+      "osm_height_m": 115.0,
+      "height_definition": "osm_envelope",
+      "roof_observation": null,
+      "tip_m": null,
+      "crown": "unknown",
+      "shared_part_colour": null,
+      "estimated_guardrail": false,
+      "part_finishes": 2,
+      "volume_m3": 165157.3926754753,
+      "sections": [
+        {
+          "bottom": 0.0,
+          "top": 8.846153846153847,
+          "area_m2": 2144.4048768037233,
+          "bodies": 16
+        },
+        {
+          "bottom": 8.846153846153847,
+          "top": 26.53846153846154,
+          "area_m2": 2612.0810877431672,
+          "bodies": 1
+        },
+        {
+          "bottom": 26.53846153846154,
+          "top": 30.961538461538463,
+          "area_m2": 2425.1881327015167,
+          "bodies": 1
+        },
+        {
+          "bottom": 30.961538461538463,
+          "top": 39.80769230769231,
+          "area_m2": 1735.915217399191,
+          "bodies": 1
+        },
+        {
+          "bottom": 39.80769230769231,
+          "top": 57.5,
+          "area_m2": 1373.635528203656,
+          "bodies": 1
+        },
+        {
+          "bottom": 57.5,
+          "top": 66.34615384615385,
+          "area_m2": 1156.4448518285876,
+          "bodies": 1
+        },
+        {
+          "bottom": 66.34615384615385,
+          "top": 97.30769230769232,
+          "area_m2": 867.444472141518,
+          "bodies": 1
+        },
+        {
+          "bottom": 97.30769230769232,
+          "top": 106.15384615384616,
+          "area_m2": 728.8530646540601,
+          "bodies": 1
+        },
+        {
+          "bottom": 106.15384615384616,
+          "top": 115.0,
+          "area_m2": 684.2651671067101,
+          "bodies": 1
+        }
+      ]
+    },
+    "after": {
+      "id": 658563176,
+      "source": "osm_levels_estimated",
+      "parts": 30,
+      "height_m": 96.72,
+      "module_estimate_m": 3.7199999999999998,
+      "footprint_source": "osm",
+      "osm_height_m": 115.0,
+      "height_definition": "roof_agl",
+      "roof_observation": {
+        "source": "Geoportal Berlin / Geb\u00e4udeh\u00f6hen (Laserscan)",
+        "interpolated": 3,
+        "matched_parts": 12,
+        "roof_agl_m": 96.72
+      },
+      "tip_m": null,
+      "crown": "unknown",
+      "shared_part_colour": null,
+      "estimated_guardrail": true,
+      "part_finishes": 2,
+      "volume_m3": 142553.43975681573,
+      "sections": [
+        {
+          "bottom": 0.0,
+          "top": 8.846153846153847,
+          "area_m2": 2144.4048768037233,
+          "bodies": 16
+        },
+        {
+          "bottom": 8.846153846153847,
+          "top": 23.83,
+          "area_m2": 2612.0810877431672,
+          "bodies": 1
+        },
+        {
+          "bottom": 23.83,
+          "top": 29.16,
+          "area_m2": 2425.1881327015167,
+          "bodies": 1
+        },
+        {
+          "bottom": 29.16,
+          "top": 35.58,
+          "area_m2": 1735.915217399191,
+          "bodies": 1
+        },
+        {
+          "bottom": 35.58,
+          "top": 50.82,
+          "area_m2": 1373.635528203656,
+          "bodies": 1
+        },
+        {
+          "bottom": 50.82,
+          "top": 57.33,
+          "area_m2": 1156.4448518285876,
+          "bodies": 1
+        },
+        {
+          "bottom": 57.33,
+          "top": 82.69,
+          "area_m2": 867.444472141518,
+          "bodies": 1
+        },
+        {
+          "bottom": 82.69,
+          "top": 89.7,
+          "area_m2": 728.8530646540601,
+          "bodies": 1
+        },
+        {
+          "bottom": 89.7,
+          "top": 96.72,
+          "area_m2": 684.2651671067101,
+          "bodies": 1
+        }
+      ]
+    }
+  },
+  "plaza": {
+    "volume_check": null,
+    "train_cells": 782,
+    "validation": {
+      "cells": 779,
+      "median_agl": 118.22,
+      "before": {
+        "median_m": 138.0,
+        "mae_m": 20.963947368421056,
+        "relative_bias_pct": 11.84363461292041
+      },
+      "after": {
+        "median_m": 115.97,
+        "mae_m": 5.187284980744543,
+        "relative_bias_pct": -3.0703515220913693
+      }
+    },
+    "reference_columns_estimate_m3": 178859.53672211245,
+    "bands": {
+      "25.0": {
+        "cells": 60,
+        "median_agl": 25.569999999999993,
+        "before": {
+          "median_m": 25.0,
+          "mae_m": 6.95341666666666,
+          "relative_bias_pct": -21.761105359103475
+        },
+        "after": {
+          "median_m": 25.52,
+          "mae_m": 6.45758333333333,
+          "relative_bias_pct": -20.133736350572832
+        }
+      },
+      "29.0": {
+        "cells": 82,
+        "median_agl": 36.04499999999999,
+        "before": {
+          "median_m": 29.0,
+          "mae_m": 33.129634146341466,
+          "relative_bias_pct": -53.261016975803045
+        },
+        "after": {
+          "median_m": 36.01,
+          "mae_m": 26.306951219512197,
+          "relative_bias_pct": -41.963076596505786
+        }
+      },
+      "138.0": {
+        "cells": 336,
+        "median_agl": 115.98,
+        "before": {
+          "median_m": 138.0,
+          "mae_m": 20.949508928571433,
+          "relative_bias_pct": 17.89783941682676
+        },
+        "after": {
+          "median_m": 115.97,
+          "mae_m": 3.5542113095238093,
+          "relative_bias_pct": -0.9230982813811637
+        }
+      },
+      "149.0": {
+        "cells": 301,
+        "median_agl": 129.435,
+        "before": {
+          "median_m": 149.0,
+          "mae_m": 20.458621262458475,
+          "relative_bias_pct": 15.91598087976893
+        },
+        "after": {
+          "median_m": 129.45,
+          "mae_m": 1.0035049833887033,
+          "relative_bias_pct": 0.7068706368193751
+        }
+      }
+    },
+    "before": {
+      "id": 42500728,
+      "source": "osm_heights",
+      "parts": 5,
+      "height_m": 149.0,
+      "module_estimate_m": 4.451612903225806,
+      "footprint_source": "osm",
+      "osm_height_m": 149.0,
+      "height_definition": "osm_envelope",
+      "roof_observation": null,
+      "tip_m": null,
+      "crown": "unknown",
+      "shared_part_colour": "#CAC3A9",
+      "estimated_guardrail": false,
+      "part_finishes": 5,
+      "volume_m3": 193240.99445644193,
+      "sections": [
+        {
+          "bottom": 0.0,
+          "top": 25.0,
+          "area_m2": 1638.7139411779235,
+          "bodies": 1
+        },
+        {
+          "bottom": 25.0,
+          "top": 29.0,
+          "area_m2": 1454.5791226058748,
+          "bodies": 1
+        },
+        {
+          "bottom": 29.0,
+          "top": 138.0,
+          "area_m2": 1282.5035089437372,
+          "bodies": 1
+        },
+        {
+          "bottom": 138.0,
+          "top": 149.0,
+          "area_m2": 605.6315419729976,
+          "bodies": 1
+        }
+      ]
+    },
+    "after": {
+      "id": 42500728,
+      "source": "osm_heights",
+      "parts": 5,
+      "height_m": 129.45,
+      "module_estimate_m": 3.8073529411764704,
+      "footprint_source": "osm",
+      "osm_height_m": 149.0,
+      "height_definition": "roof_agl",
+      "roof_observation": {
+        "source": "USGS NY_NewYorkCity EPT / local classified ground",
+        "interpolated": 0,
+        "matched_parts": 5,
+        "roof_agl_m": 129.45
+      },
+      "tip_m": null,
+      "crown": "unknown",
+      "shared_part_colour": "#CAC3A9",
+      "estimated_guardrail": false,
+      "part_finishes": 5,
+      "volume_m3": 167791.40853593347,
+      "sections": [
+        {
+          "bottom": 0.0,
+          "top": 25.52,
+          "area_m2": 1638.7139411779235,
+          "bodies": 1
+        },
+        {
+          "bottom": 25.52,
+          "top": 36.01,
+          "area_m2": 1454.5791226058748,
+          "bodies": 1
+        },
+        {
+          "bottom": 36.01,
+          "top": 115.97,
+          "area_m2": 1282.5035089437372,
+          "bodies": 1
+        },
+        {
+          "bottom": 115.97,
+          "top": 129.45,
+          "area_m2": 605.6315419729976,
+          "bodies": 1
+        }
+      ]
+    }
+  }
+}

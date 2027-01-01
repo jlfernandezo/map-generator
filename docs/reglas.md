@@ -203,10 +203,12 @@ conservan aunque midan menos de medio metro cuadrado.
 Cada grupo se puede apagar:
 
 ```json
-{ "buildings": { "iconic": { "enabled": true, "temples": true, "skyscrapers": true, "malls": true, "arches": true, "stadiums": true, "setback_share": 0.5 } } }
+{ "buildings": { "iconic": { "enabled": true, "temples": true, "skyscrapers": true, "malls": true, "arches": true, "stadiums": true, "setback_share": 0.0 } } }
 ```
 
-`setback_share` es la fracción de rascacielos sin estilo conocido que llevan retranqueos.
+`setback_share` vale cero por defecto. Un valor positivo activa el escalonado estilístico estimado en rascacielos sin partes, siempre para art déco y en esa fracción para los demás. Las partes OSM completas tienen prioridad. Véase [volúmenes escalonados](../examples/massing/README.md).
+
+`buildings.roof_observations` admite una lista opcional de levantamientos. Cada objeto lleva `source` (fuente), `datum` igual a `roof_above_ground_m` y `samples` con filas [latitud, longitud, metros sobre el suelo local]. Deben convertirse las elevaciones absolutas antes de importarlas. Solo se ajustan partes con cubiertas planas y evidencia coherente. [Método, límites y ejemplo de uso](../examples/massing/bands.md).
 
 Los monumentos puntuales (`historic=memorial/monument`, `tourism=artwork`) llevan gradas, pedestal,
 placa de bronce mirando a la calle más cercana, cadenas alrededor de los grandes y focos en el suelo que
