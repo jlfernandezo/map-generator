@@ -50,7 +50,7 @@ def frame(poly):
     return origin, axes, size
 
 
-def build(poly, base, top, spec):
+def build(poly, base, top, spec, *, palette=None):
     origin, axes, size = frame(poly)
     bays = _pair(spec["bays"], counts=True)
     stem, transfer, depth, column, slab = (
@@ -86,6 +86,9 @@ def build(poly, base, top, spec):
     structure, glazing = MeshBuilder(), MeshBuilder()
     concrete = np.array([0.63, 0.57, 0.49])
     glass = np.array([0.22, 0.39, 0.39])
+
+    if palette is not None:
+        concrete, glass = palette
 
     def quad(mesh, points, colour):
         p = np.asarray(points, dtype=float)

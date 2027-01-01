@@ -20,6 +20,7 @@ dependencies = [
 [project.optional-dependencies]
 dev = ["pytest>=7"]
 recognition = ["opencv-python-headless>=4.10"]
+fusion = ["opencv-python-headless>=4.10", "scipy>=1.11"]
 
 [project.scripts]
 mapgen = "mapgen.cli:main"
