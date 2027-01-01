@@ -1,6 +1,7 @@
 """Estimaciones locales para casas. No se modifican etiquetas ni se unen huellas."""
 from collections import Counter
 from dataclasses import dataclass
+import math
 
 import numpy as np
 import shapely
@@ -19,6 +20,14 @@ class Estimate:
     material: str | None
     orientation: str | None
     row: int | None  # semilla común de casas que comparten medianera
+
+    def pitch(self, poly, tags, height, pitch):
+        """Reservar espacio para los pisos en un volumen de altura estimada."""
+        levels = self.levels or parse_length(tags.get("building:levels"))
+        if not levels or any(k in tags for k in ("height", "building:height", "roof:height", "roof:levels", "roof:angle")):
+            return pitch
+        half_span = roofs.axes(poly, tags)[4]
+        return min(pitch, math.degrees(math.atan2(max(0.5, height - levels * 2.7), half_span)))
 
     def roof(self, tags, default, seen):
         result = tags.copy()
@@ -78,24 +87,26 @@ def _orientation(poly, shared, roads):
 
 
 def estimate(buildings, features):
-    homes = [f for f in buildings if _eligible(f)]
+    homes = sorted((f for f in buildings if _eligible(f)), key=lambda f: f.osm_id)
     if not homes:
         return {}
     tree = shapely.STRtree([f.geom for f in homes])
     roads = shapely.STRtree([f.geom for f in features if f.kind == "road" and f.geom.geom_type == "LineString"
                              and f.tags.get("highway") in STREETS and "tunnel" not in f.tags])
+    areas = [f.geom.area for f in homes]
     links = [set() for _ in homes]
     axes, local = {}, {}
     for i, home in enumerate(homes):
         poly = home.geom
         peers = []
-        for j in tree.query(poly.centroid, predicate="dwithin", distance=65):
+        touching = set(tree.query(poly, predicate="touches"))
+        for j in sorted(tree.query(poly.centroid, predicate="dwithin", distance=65)):
             other = homes[j]
-            if i == j or not 0.55 <= poly.area / other.geom.area <= 1 / 0.55:
+            if i == j or not 0.55 <= areas[i] / areas[j] <= 1 / 0.55:
                 continue
             if home.tags["building"] == other.tags["building"]:
                 peers.append(other)
-            if j < i or "detached" in (home.tags["building"], other.tags["building"]) or not poly.touches(other.geom):
+            if j < i or "detached" in (home.tags["building"], other.tags["building"]) or j not in touching:
                 continue
             shared = poly.exterior.intersection(other.geom.exterior)
             if shared.length < 3:
@@ -105,7 +116,7 @@ def estimate(buildings, features):
                 links[i].add(int(j))
                 links[j].add(i)
                 axes[i], axes[j] = left, right
-        local[i] = peers
+        local[i] = tuple(_consensus(peers, key) for key in ("building:levels", "roof:shape", "roof:material"))
 
     results = {}
     for start in range(len(homes)):
@@ -119,15 +130,13 @@ def estimate(buildings, features):
         seed = min(homes[i].osm_id for i in group) if len(group) > 1 else None
         for i in group:
             home = homes[i]
+            count, shape, material = local[i]
             levels = None
             if not any(key in home.tags for key in ("height", "building:height", "building:levels")):
-                count = _consensus(local[i], "building:levels")
                 if count in ("1", "2", "3"):
                     levels = int(count)
                 elif seed is not None:
                     levels = 1 if home.tags["building"] == "bungalow" else 2
-            shape = _consensus(local[i], "roof:shape")
-            material = _consensus(local[i], "roof:material")
             results[id(home)] = Estimate(levels, shape if shape in ("flat", "gabled", "hipped") else None,
                                          material, axes.get(i), seed)
     return results
@@ -140,9 +149,14 @@ def gate_target(features):
                              and f.tags.get("footway") not in ("sidewalk", "crossing")])
 
     def target(house, front):
+        if not len(paths) or not front:
+            return house.centroid
+        candidates = paths.query(house, predicate="dwithin", distance=1.0)
+        if not len(candidates):
+            return house.centroid
         edge = shapely.union_all(front)
         options = []
-        for index in paths.query(house, predicate="dwithin", distance=1.0):
+        for index in candidates:
             path = paths.geometries[index]
             if min(house.distance(shapely.Point(path.coords[k])) for k in (0, -1)) > 1:
                 continue
