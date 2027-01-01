@@ -133,6 +133,7 @@ def _complete(raw: bytes) -> bool:
 def _legacy_query(query):
     """Recover only the offline cache key from main before the new OSM selectors."""
     query = query.replace(ART_SELECTORS, "").replace(AIR_SELECTORS, "").replace(PROP_SELECTORS, "")
+    query = query.replace("|greenhouse_horticulture|", "|")
     start = query.index('(way["building"]["shop"')
     end = query.index('  way["building"];', start)
     old = query[:start] + "(\n" + query[end:]
@@ -150,10 +151,11 @@ def _query(fetcher: Fetcher, south: float, west: float, north: float, east: floa
         if not getattr(fetcher, "offline", False):
             raise
         # Las escenas guardadas antes de incluir accesos siguen disponibles sin conexión.
-        versions = [query, query.replace(ART_SELECTORS, "")]
-        for selectors in (AIR_SELECTORS, PROP_SELECTORS):
-            versions += [v.replace(selectors, "") for v in versions]
-        for previous in (*versions[1:], _legacy_query(query)):
+        # Independent airport, prop, crop and graffiti releases can coexist in offline caches.
+        keys = [query]
+        for selector in (ART_SELECTORS, AIR_SELECTORS, PROP_SELECTORS, "|greenhouse_horticulture|"):
+            keys.extend([key.replace(selector, "|" if selector.startswith("|") else "") for key in keys])
+        for previous in (*keys[1:], _legacy_query(query)):
             if fetcher._read_cache("overpass:" + previous, _complete) is not None:
                 return json.loads(fetcher.post_form(OVERPASS_URLS, {"data": previous}, cache_key="overpass:" + previous,
                                                     rounds=rounds, check=_complete))
