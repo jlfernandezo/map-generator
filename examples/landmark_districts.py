@@ -1,6 +1,7 @@
 """Reproducible neighbourhood inputs for the standard CLI (public OSM + Terrarium)."""
 
 import json
+from importlib.util import find_spec
 import sys
 import subprocess
 from pathlib import Path
@@ -14,6 +15,19 @@ SITES = {
     "ber": (52.5162749, 13.37770245, 190, "13.3744,52.5142,13.3810,52.5183", "DE"),
     "cl": (-33.4644748, -70.6106323, 250, "-70.6139,-33.4672,-70.6074,-33.4617", "CL"),
 }
+
+WINDOWS = {
+    "mtp": (43.61104, 3.87278, "FR"),
+    "den": (48.86977, 2.35266, "FR"),
+    "mart": (48.8689, 2.35555, "FR"),
+    "ny": (40.73123, -73.9971, "US"),
+}
+
+
+def window(lat, lon, code):
+    bbox = f"{lon-.00145:.6f},{lat-.0011:.6f},{lon+.00145:.6f},{lat+.0011:.6f}"
+    return (lat, lon, 85, bbox, code)
+
 
 # Independent checks without any survey, local overrides or photo calibration.
 CHECKS = {
@@ -46,7 +60,9 @@ def neighbourhood(cache, site):
         if e["type"] == "way":
             e["geometry"] = ways[e["id"]]
         if e["type"] == "relation":
-            if t.get("type") != "multipolygon" or any(m["ref"] not in ways for m in e["members"] if m["type"] == "way"):
+            if t.get("type") != "multipolygon" or any(
+                m["ref"] not in ways for m in e["members"] if m["type"] == "way"
+            ):
                 continue
             for m in e["members"]:
                 m["geometry"] = ways.get(m["ref"], [])
@@ -68,6 +84,17 @@ def generate(site, out, cache, baseline=False, overrides=None):
     elements = neighbourhood(cache, site)
     for query in (osm.QUERY, extras.DETAILS_QUERY):
         store._write_cache("overpass:" + query.format(**fmt), json.dumps({"elements": elements}).encode())
+    if (
+        not baseline
+        and find_spec("mapgen.landmark_context")
+        and any(e.get("tags", {}).get("location") == "roof" for e in elements)
+    ):
+        # Warm the exact same public claims cache as the interactive generator before offline replay.
+        from mapgen import landmark_context
+
+        for f in extras.fetch_details(store, s, w, n, e, proj):
+            if f.kind == "monument" and f.geom.geom_type == "Point" and f.tags.get("location") == "roof":
+                landmark_context.depiction(f, proj, store)
     cells = round(radius * 2 / 4)
     step = radius * 2 / cells
     field = terrain.fetch_heightfield(store, proj, -radius, -radius, cells + 1, cells + 1, step, step)
@@ -119,6 +146,11 @@ if __name__ == "__main__":
     out, cache = map(Path, sys.argv[1:3])
     for path in [out, cache]:
         path.mkdir(parents=True, exist_ok=True)
-    for site in [arg for arg in sys.argv[3:] if not arg.startswith("--")] or SITES:
+    reports = next((Path(arg.split("=", 1)[1]) for arg in sys.argv[3:] if arg.startswith("--reports=")), None)
+    for site in [arg for arg in sys.argv[3:] if not arg.startswith("--")] or list(SITES):
         assisted = "--assisted" in sys.argv[3:] or "--baseline" in sys.argv[3:]
-        generate(site, out, cache, "--baseline" in sys.argv[3:], overrides=None if assisted else {})
+        overrides = None if assisted else {}
+        if site in WINDOWS:
+            SITES[site] = window(*WINDOWS[site])
+            overrides = json.loads((reports / (site + ".rules.json")).read_text()) if reports else {}
+        generate(site, out, cache, "--baseline" in sys.argv[3:], overrides=overrides)

@@ -1,0 +1,54 @@
+{
+  "relation/3170072": {
+    "object": "relation/3170072",
+    "wikidata": "Q684594",
+    "anchor": [
+      48.869793270890035,
+      2.352686810370173
+    ],
+    "size": [
+      23.86916623489624,
+      7.212625932057052
+    ],
+    "height": 25.0,
+    "normal": [
+      -0.3125346159234523,
+      -0.9499063710964255
+    ],
+    "sources": [
+      {
+        "id": "962295c5-19a8-4ca5-8b89-db023847c577",
+        "producer": "nassigny",
+        "date": "2026-10-29T13:01:40+00:00",
+        "license": "etalab-2.0",
+        "url": "https://panoramax-storage-public-fast.s3.gra.perf.cloud.ovh.net/derivates/96/22/95/c5/19a8-4ca5-8b89-db023847c577/sd.jpg"
+      },
+      {
+        "id": "b891aa3f-fa9f-4858-b3a9-fdd7449a737a",
+        "producer": "nassigny",
+        "date": "2026-10-29T13:01:42+00:00",
+        "license": "etalab-2.0",
+        "url": "https://panoramax-storage-public-fast.s3.gra.perf.cloud.ovh.net/derivates/b8/91/aa/3f/fa9f-4858-b3a9-fdd7449a737a/sd.jpg"
+      }
+    ],
+    "agreement": 0.774,
+    "covered_fraction": 0.33,
+    "cornices_from_top": [
+      0.0875,
+      0.0281,
+      0.1672
+    ],
+    "panels": {
+      "registered": 0
+    },
+    "remainder": "approximation",
+    "credit": "Panoramax — 962295c5-19a8-4ca5-8b89-db023847c577 nassigny 2026-10-29T13:01:40+00:00 etalab-2.0 https://panoramax-storage-public-fast.s3.gra.perf.cloud.ovh.net/derivates/96/22/95/c5/19a8-4ca5-8b89-db023847c577/sd.jpg | b891aa3f-fa9f-4858-b3a9-fdd7449a737a nassigny 2026-10-29T13:01:42+00:00 etalab-2.0 https://panoramax-storage-public-fast.s3.gra.perf.cloud.ovh.net/derivates/b8/91/aa/3f/fa9f-4858-b3a9-fdd7449a737a/sd.jpg",
+    "holdout": {
+      "id": "9c6d44d7-37a9-40a7-b7e4-888ba28edb92",
+      "agreement": 0.645,
+      "registered": true
+    },
+    "confidence": "low",
+    "transfer": "abstain"
+  }
+}

@@ -12,8 +12,7 @@ import shapely
 from mapgen import layers, osm
 from mapgen.gltf import load_glb
 from mapgen.geo import Projection
-from landmark_districts import SITES, neighbourhood
-from landmark_panoramas import WINDOWS
+from landmark_districts import SITES, WINDOWS, neighbourhood, window
 from audit_landmark_surfaces import audit
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "qa"))
@@ -23,8 +22,7 @@ from audit import geometry
 def check(path, cache):
     site = path.stem
     if site in WINDOWS:
-        lat, lon, code = WINDOWS[site]
-        SITES[site] = (lat, lon, 85, "", code)
+        SITES[site] = window(*WINDOWS[site])
     meta = json.loads(path.with_suffix(".json").read_text())
     proj = Projection(meta["origin"]["lat"], meta["origin"]["lon"])
     features = osm.parse_osm(dict(elements=neighbourhood(cache, site)), proj)

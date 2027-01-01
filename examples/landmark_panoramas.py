@@ -9,15 +9,7 @@ from PIL import Image
 from mapgen import landmark_views, photos
 from mapgen.geo import Projection
 from mapgen.fetch import Fetcher
-from landmark_districts import SITES, generate, neighbourhood
-
-# These are search windows, not target IDs or camera annotations.
-WINDOWS = {
-    "mtp": (43.61104, 3.87278, "FR"),
-    "den": (48.86977, 2.35266, "FR"),
-    "mart": (48.8689, 2.35555, "FR"),
-    "ny": (40.73123, -73.9971, "US"),
-}
+from landmark_districts import SITES, WINDOWS, generate, neighbourhood, window
 
 
 def main():
@@ -42,8 +34,7 @@ def main():
             name = site + "-" + key.replace("/", "-")
             Image.fromarray(np.hstack([one, two, one * valid[:, :, None], patch])).save(args.out / (name + ".png"))
 
-        bbox = f"{lon-.00145:.6f},{lat-.0011:.6f},{lon+.00145:.6f},{lat+.0011:.6f}"
-        SITES[site] = (lat, lon, 85, bbox, country)
+        SITES[site] = window(lat, lon, country)
         data = {"elements": neighbourhood(args.cache, site)}
         proj = Projection(lat, lon)
         url = photos.PANORAMAX_URL.format(w=lon - 0.001, s=lat - 0.0007, e=lon + 0.001, n=lat + 0.0007, limit=500)

@@ -85,3 +85,12 @@ def test_tagged_pyramid_respects_thin_roof_and_total_height():
     p = forms.monument(shape, {"roof:shape": "pyramidal", "roof:height": "0.5"}, shell, 2, 49, 50, [0.5] * 3)
     assert p.counts["mapped_pyramids"] == 1
     assert np.allclose(np.unique(p.solid.arrays()[0][:, 2]), [51, 51.5, 52])
+
+
+def test_isolated_unmeasured_light_does_not_replace_a_whole_bowl():
+    ring = box(-80, -50, 80, 50).difference(box(-55, -35, 55, 35))
+    light = Feature("tower", Point(-82, 6), {"tower:type": "lighting"})
+    board = Feature("video_wall", Point(81, 0), {})
+    assert forms.equipment(ring, [light, board]) == [board]
+    opposite = Feature("tower", Point(82, -6), light.tags)
+    assert forms.equipment(ring, [light, opposite]) == [light, opposite]

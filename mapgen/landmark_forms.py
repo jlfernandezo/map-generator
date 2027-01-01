@@ -272,13 +272,20 @@ def equipment(poly, details):
         and field.buffer(1).covers(f.geom)
         and not f.geom.covers(field.centroid)
     ]
-    return tracks + [
+    objects = [
         f
         for f in details
         if f.geom.geom_type == "Point"
         and (f.tags.get("tower:type") == "lighting" or f.kind == "video_wall")
         and poly.exterior.distance(f.geom) <= 8
     ]
+
+    # A lone unmeasured mast next to the perimeter may just light the street.
+    # Do not replace an entire stadium lighting system on that evidence.
+    towers = [f for f in objects if f.kind == "tower"]
+    if len(towers) == 1 and not parse_length(towers[0].tags.get("height")):
+        objects = [f for f in objects if f is not towers[0]]
+    return tracks + objects
 
 
 def install(p, poly, fixtures, ref, top, low_detail=False, sample=None):
