@@ -17,6 +17,11 @@ class Surface:
 	var points: PackedVector3Array
 	var masks: PackedVector2Array
 	var indices: PackedInt32Array
+	var positions := {}
+	var seconds := -1.
+	var eye := Vector3.ZERO
+	var transform: Transform3D
+	var material: ShaderMaterial
 
 
 func _ready() -> void:
@@ -59,32 +64,55 @@ func _index(water: MeshInstance3D, i: int) -> void:
 				cells.get_or_add(Vector2i(x, z), []).append(face)
 
 
-func _sample(face: Array, xz: Vector2, eye: Vector3) -> Dictionary:
+func _sample(face: Array, xz: Vector2, eye: Vector3, seconds: float) -> Dictionary:
 	var s: Surface = face[0]
 	var mat := s.node.get_surface_override_material(s.index) as ShaderMaterial
 	if not mat or not s.node.is_visible_in_tree():
 		return {}
-	var vertices := PackedVector3Array()
-	var masks := PackedVector2Array()
+	var transform := s.node.global_transform
+	# Neighboring probes may share a vertex, never a final height or shore mask.
+	if seconds != s.seconds or eye != s.eye or transform != s.transform or mat != s.material:
+		s.positions.clear()
+		s.seconds = seconds
+		s.eye = eye
+		s.transform = transform
+		s.material = mat
+	var p := PackedVector3Array()
 	for k in 3:
 		var idx := s.indices[face[1] + k]
-		vertices.append(s.node.global_transform * s.points[idx])
-		masks.append(s.masks[idx])
-	return waves.sample_triangle(mat, xz, vertices, masks, clock.seconds, eye)
+		if not s.positions.has(idx):
+			var v: Dictionary = waves.sample(mat, transform * s.points[idx], seconds, s.masks[idx], eye)
+			s.positions[idx] = v.position
+		p.append(s.positions[idx])
+	# Intersect the displaced facet with the vertical line at the fixed probe.
+	var a := Vector2(p[0].x, p[0].z)
+	var u := Vector2(p[1].x, p[1].z) - a
+	var v := Vector2(p[2].x, p[2].z) - a
+	var area := u.cross(v)
+	if absf(area) < 1e-8:
+		return {}
+	var b := (xz - a).cross(v) / area
+	var c := u.cross(xz - a) / area
+	if minf(1. - b - c, minf(b, c)) < -.00001:
+		return {}
+	var height := p[0].y + b * (p[1].y - p[0].y) + c * (p[2].y - p[0].y)
+	var normal := (p[2] - p[0]).cross(p[1] - p[0]).normalized() * signf(area)
+	return {"height": height - waves.RENDER_OFFSET, "render_height": height, "face_normal": normal}
 
 
-func probe(xz: Vector2, eye: Vector3) -> Dictionary:
+func probe(xz: Vector2, eye: Vector3, ahead := 0.) -> Dictionary:
+	var seconds := float(clock.seconds) + ahead
 	var p: Vector3 = get_parent().to_local(Vector3(xz.x, 0, xz.y))
 	var at := Vector2(p.x, p.z)
 	var previous: Array = last.get(at, [])
 	if not previous.is_empty():
-		var hit := _sample(previous, xz, eye)
+		var hit := _sample(previous, xz, eye, seconds)
 		if not hit.is_empty():
 			return hit
 	for face in cells.get(Vector2i((at / CELL).floor()), []):
 		if not face[2].has_point(at) or is_same(face, previous):
 			continue
-		var hit := _sample(face, xz, eye)
+		var hit := _sample(face, xz, eye, seconds)
 		if not hit.is_empty():
 			last[at] = face
 			return hit

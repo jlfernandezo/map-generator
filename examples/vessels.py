@@ -16,4 +16,4 @@ for kind, (length, _, _) in vessels.SPECS.items():
         [[-r, -r, 0], [r, -r, 0], [r, r, 0], [-r, r, 0]], [0, 0, 1], [0, 1, 2, 0, 2, 3], colors=[0.016, 0.075, 0.103]
     )
     nodes = [Node("Water", [(floor, 1)]), Node("Sample", [(m, 0) for m in parts.values()])]
-    write_glb(str(out / f"fleet_{kind}.glb"), nodes, [Material("Hull", roughness=0.4), Material("Water")])
+    write_glb(str(out / f"fleet_{kind}.glb"), nodes, [Material("Hull", **vessels.enamel()), Material("Water")])

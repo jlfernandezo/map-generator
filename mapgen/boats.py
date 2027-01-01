@@ -27,7 +27,7 @@ from . import vessels
 
 # forma -> (eslora, manga, francobordo, calado)
 SHAPES = {
-    **{k: (l, b, float(np.clip(l * .045, .8, 9)) * 1.35 + (1.1 if l >= 40 else .5), d) for k, (l, b, d) in vessels.SPECS.items()},
+    **{k: (l, b, vessels.dimensions(k,l)[0]*1.35 + vessels.dimensions(k,l)[1], d) for k, (l, b, d) in vessels.SPECS.items()},
     "motor": (7.5, 2.6, 0.9, 0.4),
     "sail": (10.0, 3.2, 0.9, 0.5),
     "barge": (18.0, 2.1, 0.7, 0.5),  # barcaza o casa flotante angosta, la de los canales
@@ -162,8 +162,15 @@ def boat(shape: str, tone: int, enhanced: bool = False) -> dict:
                 if shape == "sail":
                     rod(fittings, (0,side*beam*.44,freeboard), (half*.3,0,freeboard+mast-.2), .018, METAL)
         if shape == "motor":
+            gear = vessels.Deck(fittings,(0,0),np.array([1.,0.]),length,beam,freeboard,np.full(3,255.))
+            gear.drum((-.434,0,.39),.236,.36,gear.black)
+            for sign in (-1,1):
+                gear.tire((-.292,.405*sign,.21),.19,gear.red)
+                gear.line((-.325,.24*sign,.34),(-.193,.24*sign,.34),.275,gear.white)
+                gear.line((.149,.304*sign,.48),(.193,.262*sign,1.14),.084,gear.iron)
             _box(fittings, (-half,-.24,freeboard*.25), (-half+.46,.24,freeboard+.31), GLASS)
         elif shape == "sail":
+            vessels.Deck(fittings,(0,0),np.array([1.,0.]),length,beam,freeboard,np.full(3,255.)).rig(mast)
             rod(fittings, (half*.3,0,freeboard+mast-.12), (half*.98,0,stations[-1][1][0][1]), .02, METAL)
     return {"hull": hull, "props": fittings}
 
@@ -225,6 +232,21 @@ def _shape_for(width: float, key: int, salt: int, marina: bool) -> str:
     return "sail" if _hash(key, salt) < (0.55 if marina else 0.3) else "motor"
 
 
+def _berth_shape(tags, width, available, key, salt):
+    kind = vessels.berth(tags)
+    # Un servicio general permite distintas esloras. Respetar el tipo de un puesto individual.
+    if "seamark:berth:category" in tags:
+        return kind
+    family = {"fishing": ("skiff", "seiner", "fishing"), "tug": ("harbour_tug","tug"),
+              "yacht": ("yacht","flybridge")}.get(kind)
+    if family:
+        options = [k for k in family if SHAPES[k][0] <= available and SHAPES[k][1]*2 <= width
+                   and vessels.allowed(tags,SHAPES[k])]
+        if options:
+            return options[int(_hash(key, salt+18)*len(options))]
+    return kind
+
+
 def _alongside(placer: _Placer, line: LineString, marina: bool, salt: int, tags: dict) -> None:
     """Botes de costado a lo largo de ``line``, del lado del agua."""
     along = 1.0
@@ -240,7 +262,7 @@ def _alongside(placer: _Placer, line: LineString, marina: bool, salt: int, tags:
             continue
         dx, dy = dx / norm, dy / norm
         width = _width_at(placer.water, p, -dy, dx, 250.)
-        shape = vessels.berth(tags) or _shape_for(width, _key(p.x, p.y), salt, marina)
+        shape = _berth_shape(tags,width,total-along,_key(p.x,p.y),salt) or _shape_for(width, _key(p.x, p.y), salt, marina)
         if not vessels.allowed(tags, SHAPES[shape]) or (shape in vessels.SPECS and width < 2 * SHAPES[shape][1]):
             along += 3.
             continue
@@ -286,6 +308,9 @@ def _fingers(placer: _Placer, pier, marina: bool, salt: int, tags: dict) -> None
                     shape = "sail" if _hash(_key(*base), salt + 4) < 0.55 else "motor"
                     if _hash(_key(*base), salt + 9) < .22:
                         shape = "yacht"
+                    service = _berth_shape(tags, math.inf, math.inf, _key(*base), salt)
+                    if service:
+                        shape = service
                     if not vessels.allowed(tags, SHAPES[shape]):
                         continue
                     boat_len = SHAPES[shape][0]
@@ -339,7 +364,7 @@ def plan(moorings: list[tuple], water, piers: list, area, max_boats: int = 400) 
             b = boundary.interpolate(boundary.project(near) + 1.0)
             yaw = math.atan2(b.y - a.y, b.x - a.x)
             width = _width_at(water, near, -math.sin(yaw), math.cos(yaw))
-        shape = vessels.berth(tags) or _shape_for(width, _key(geom.x, geom.y), 29, False)
+        shape = _berth_shape(tags,width,math.inf,_key(geom.x,geom.y),29) or _shape_for(width, _key(geom.x, geom.y), 29, False)
         if vessels.allowed(tags, SHAPES[shape]) and (shape not in vessels.SPECS or width >= 2 * SHAPES[shape][1]):
             placer.put(geom.x, geom.y, yaw, shape)
     return placer.out[:max_boats]

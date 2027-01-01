@@ -139,6 +139,9 @@ class Options:
     seed: int = 1
     visual: str | None = None
     fuel_mode: str = "evidence"
+    ais_snapshot: str | None = None
+    ais_at: str | None = None
+    ais_max_age: int = 300
 
 
 Progress = Callable[[float, str], None]
@@ -3823,6 +3826,40 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
         (layers.parse_length(f.tags.get("width")) or 5.0) / 2, cap_style="flat") for f in piers]
     occupied = []
     water_floor = quays.below if quays is not None else hf
+    def boat_material(detailed):
+        if "BoatHull" not in named:
+            material("BoatHull", **(vessels.enamel() if detailed else dict(roughness=.4, metallic=.1)))
+        return named["BoatHull"]
+
+    ais_info = None
+    if opts.ais_snapshot:
+        from . import ais
+
+        if not opts.water or levels is None or not boat_rule["enabled"]:
+            raise ValueError("La importación AIS requiere agua nivelada y barcos habilitados")
+        fixes, ais_info = ais.plan(opts.ais_snapshot, opts.ais_at, opts.ais_max_age, proj,
+                                   levels.geom.intersection(own_area), pier_masks, int(boat_rule["max"]))
+        ais_info["rendered"] = 0
+        for i, fix in enumerate(fixes):
+            mid = boat_material(enhanced)
+            near = [(ais.meshes(fix, enhanced), mid)]
+            far = [(ais.meshes(fix, False), mid)] if enhanced else None
+            sample = list(vessels.float_nodes(
+                f"Ships_{fix.kind}_AIS_{i}", near, far, (fix.x, fix.y, fix.yaw),
+                (fix.length, fix.beam, fix.draft), vessel_surfaces, water_floor,
+                levels.geom.boundary.distance(Point(fix.x, fix.y))))
+            for node in sample:
+                node.extras["mapgen_ais"] = {**fix.metadata, "synthetic": ais_info["synthetic"]}
+            if sample:
+                nodes.extend(sample)
+                ais_info["rendered"] += 1
+        if ais_info["rendered"]:
+            stats["ais_vessels"] = ais_info["rendered"]
+        else:
+            notes.append("Sin observaciones AIS válidas sobre agua. Se usa el modo procedural.")
+    elif opts.ais_at:
+        raise ValueError("--ais-at requiere --ais-snapshot")
+
     def boat_model(key, shape, tone, detailed):
         # Compartir una superficie pintada por vértices. Conservar los materiales de modelos externos.
         if opts.models_dir and (Path(opts.models_dir) / f"{key}.glb").is_file():
@@ -3832,9 +3869,10 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             if not mesh.empty:
                 pos, normals, uv, colors, indices = mesh.arrays()
                 merged.add(pos, normals, indices, uv, colors)
-        return [(merged, material("BoatHull", roughness=.4, metallic=.1))]
+        return [(merged, boat_material(detailed))]
 
-    if opts.water and levels is not None and boat_rule["enabled"] and not levels.geom.is_empty:
+    observed = bool(ais_info and ais_info["rendered"])
+    if not observed and opts.water and levels is not None and boat_rule["enabled"] and not levels.geom.is_empty:
         moorings = fetch_moorings(fetcher, *geo_box, proj)
         moorings = vessels.contextual_moorings(moorings, shelter, zip(piers, pier_masks))
         placed_boats = boats.plan(moorings, levels.geom, pier_masks, own_area, int(boat_rule["max"])) if moorings else []
@@ -3864,7 +3902,8 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
     port_rule = rules["harbour"]
     if opts.water and levels is not None and port_rule["enabled"] and not levels.geom.is_empty:
         yard_polys = harbour.yards(features)
-        ship_water = harbour.water_for_ships(levels.geom.intersection(own_area), [*pier_masks, *occupied])
+        ship_water = (shapely.Polygon() if observed else
+                      harbour.water_for_ships(levels.geom.intersection(own_area), [*pier_masks, *occupied]))
         sat_img = None
         if (port_rule["ships"] and not ship_water.is_empty) or (port_rule["containers"] and yard_polys):
             try:
@@ -3877,7 +3916,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
         paint = harbour_art.paint_material(library.get("ship_paint"))
         paint_mean = paint["mean"]
         box_atlas = None
-        if sat_img is not None and port_rule["ships"]:
+        if sat_img is not None and port_rule["ships"] and not ship_water.is_empty:
             candidates = harbour.find_ships(sat_img, sat_rect, ship_water, {**port_rule, "vessel_variants": enhanced})
             ships, reserved = [], []
             shoreline = levels.geom.boundary
@@ -4247,6 +4286,8 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
         opts.imagery_attribution if not catalog else "Imagen satelital usada solo como referencia de materiales y colores (no va dentro del modelo): " + opts.imagery_attribution,
         "Elevación: Mapzen Terrain Tiles (AWS Open Data)",
     ]
+    if observed:
+        sources.append(ais_info["attribution"])
     sources.extend(dict.fromkeys(credit for rec in records for credit in rec.get("survey_credits", [])))
     hospital_rows = hospital_rhythm.report(records)
     if hospital_rows:
@@ -4383,7 +4424,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                      "landmarks[].missing dice qué falta y edit_url abre el editor ahí")  # fmt: skip
     if any(row["reference_photo"] for row in landmark_rows):
         sources.append("Fotos de referencia de Wikimedia Commons (licencia de cada foto en su página)")
-    hidden = ("cache_dir", "output", "mapillary_token")
+    hidden = ("cache_dir", "output", "mapillary_token", "ais_snapshot")
     summary = {
         "glb": str(out) if tile_manifest is None else None,
         "origin": {"lat": opts.lat, "lon": opts.lon, "elevation_m": round(elevation, 2)},
@@ -4409,6 +4450,8 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
         "attribution": sources,
         "options": {k: v for k, v in asdict(replace(opts, piece=None)).items() if k not in hidden and k != "piece"},
     }
+    if ais_info:
+        summary["ais"] = ais_info
     if tile_manifest is not None:
         summary["tiles"] = {
             "folder": str(tiles_dir),

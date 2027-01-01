@@ -29,10 +29,21 @@ func capture() -> void:
 			quit(1)
 			return
 		var map := doc.generate_scene(state)
+		# Match editor and mapgen_streamer.gd. Proxy meshes are never render geometry.
+		for proxy in map.find_children("*", "MeshInstance3D", true, false):
+			if proxy.name.ends_with("-colonly") or proxy.name.ends_with("-occonly"):
+				proxy.visible = false
 		root.add_child(map)
 		var motion := map.get_node_or_null("VesselMotion")
 		var aim := Vector3(-32,1,19) if path.contains("monaco") else Vector3(67,1,-65)
+		if path.contains("portales"):
+			aim = Vector3(-21,1,40)
 		camera.position = aim + Vector3(26,18,30)
+		if path.contains("portales"):
+			camera.position = aim + Vector3(5,9,18)
+		if path.contains("helsinki"):
+			aim = Vector3(19,2,-29)
+			camera.position = aim + Vector3(31,19,26)
 		camera.look_at(aim)
 		if path.get_file().begins_with("fleet_"):
 			var sample := map.find_child("Sample") as MeshInstance3D

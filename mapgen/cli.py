@@ -31,6 +31,9 @@ def _add_generate(sub) -> None:
     p.add_argument("-o", "--output", default="output/map.glb", help="Archivo .glb de salida")
     p.add_argument("--tiles", type=float, default=0.0, metavar="METROS",
                    help="Mapa en partes para mapas grandes: en vez de un .glb, una carpeta con un .glb por baldosa de este lado, texturas compartidas y tiles.json")
+    p.add_argument("--ais-snapshot", help="Instantánea civil autorizada local (JSON mapgen-ais-1)")
+    p.add_argument("--ais-at", help="Instante de reproducción ISO 8601 con zona. Por defecto ahora")
+    p.add_argument("--ais-max-age", type=int, default=300, help="Caducidad en segundos (1 a 3600)")
     _add_options(p)
 
 
@@ -258,6 +261,9 @@ def options_from_args(args) -> Options:
         buildings=not args.no_buildings,
         roads=not args.no_roads,
         water=not args.no_water,
+        ais_snapshot=getattr(args, "ais_snapshot", None),
+        ais_at=getattr(args, "ais_at", None),
+        ais_max_age=getattr(args, "ais_max_age", 300),
         level_water=not args.no_level_water,
         trees=not args.no_trees,
         max_trees=args.max_trees,

@@ -10,10 +10,18 @@ class Hull:
 	var targets: Array = []
 	var tilt := Vector2.ZERO
 	var heave := 0.0
-	var elapsed := 0.0
+	var sampled := false
+	var dormant := 0.
+	var culled := false
+	var remaining := 0.0
+	var interval := 0.0
+	var start := Vector4.ZERO
+	var finish := Vector4.ZERO
 	var slot := 0
+	var draw_end := 0.
 
-	func pose(parent: Transform3D, provider: Node, delta: float) -> Transform3D:
+	func measure(parent: Transform3D, provider: Node) -> Vector4:
+		sampled = provider != null
 		var length := float(info.length)
 		var beam := float(info.beam)
 		var draft := float(info.draft)
@@ -41,9 +49,21 @@ class Hull:
 				slope = slope.lerp(tangent, .2 * (1. - length / 30.))
 		# Limit horizontal excursion of the submerged hull within the reserved berth.
 		slope = slope.limit_length(minf(.16, .24 / maxf(draft, 1.0)))
+		return Vector4(slope.x, slope.y, rise, center)
+
+	func pose(parent: Transform3D, provider: Node, delta: float) -> Transform3D:
+		remaining = 0.
+		return integrate(measure(parent, provider), delta, provider == null)
+
+	func integrate(state: Vector4, delta: float, reset: bool) -> Transform3D:
+		var slope := Vector2(state.x, state.y)
+		var rise := state.z
+		var center := state.w
+		var draft := float(info.draft)
+		var length := float(info.length)
 		var alpha := 1.0 - exp(-delta / (.11 + .034 * sqrt(length)))
-		tilt = tilt.lerp(slope, alpha) if provider != null else slope
-		heave = lerpf(heave, rise, alpha) if provider != null else 0.0
+		tilt = tilt.lerp(slope, alpha) if not reset else slope
+		heave = lerpf(heave, rise, alpha) if not reset else 0.0
 		heave = clampf(heave, center - .45 * draft, center + .45 * draft)
 		var normal := Vector3(-tilt.x, 1.0, tilt.y).normalized()
 		var result := rest
@@ -56,18 +76,20 @@ var hulls := {}
 var _active := false
 var surfaces: Array = []
 var eye := Vector3.ZERO
-var cycle := 0
+var lookahead := 0.0
+var missed := 0
 
 
 func sample_water(xz: Vector2, level: float, _profile: String, _shore: float) -> Vector4:
 	for surface in surfaces:
-		var hit: Dictionary = surface.probe(xz, eye)
+		var hit: Dictionary = surface.probe(xz, eye, lookahead)
 		if not hit.is_empty():
 			var n: Vector3 = hit.face_normal
 			if n.y < 0:
 				n = -n
 			return Vector4(n.x, n.y, n.z, hit.height)
-	return Vector4(0, 1, 0, level)
+	missed += 1
+	return Vector4(0, 0, 0, level)
 
 
 func _ready() -> void:
@@ -87,6 +109,7 @@ func _ready() -> void:
 			hull.info = extras.mapgen_vessel
 			hull.slot = hulls.size()
 			hulls[key] = hull
+		hulls[key].draw_end = maxf(hulls[key].draw_end, float(extras.get("mapgen_range", 0.)))
 		var cell := Vector3i((hulls[key].rest.origin / 80.0).floor())
 		var batch := [node.mesh, cell, extras.mapgen_range]
 		batches.get_or_add(batch, []).append([node, hulls[key]])
@@ -129,19 +152,63 @@ func _process(delta: float) -> void:
 
 func update_water(provider: Node, delta: float) -> void:
 	var parent: Transform3D = get_parent().global_transform
-	cycle += 1
+	var camera := get_viewport().get_camera_3d() if provider == self else null
+	var planes: Array = camera.get_frustum() if camera else []
+	missed = 0
 	for hull: Hull in hulls.values():
-		hull.elapsed += delta
-		if provider == self:
-			# Distribute distant probes across frames. Never integrate from an animated pose.
-			var distance := eye.distance_to(parent * hull.rest.origin) - .5 * float(hull.info.length)
-			var stride := 1 if distance < 45. else (4 if distance < 120. else 8)
-			if (hull.slot + cycle) % stride != 0 and hull.elapsed < .14:
+		hull.sampled = false
+		var t: Transform3D
+		if camera:
+			var center := parent * hull.rest.origin
+			var length := float(hull.info.length)
+			# Include mast, bow and a guard band before the first visible frame.
+			var distance := eye.distance_to(center) - .5 * length
+			# A MultiMesh cell may still be visible up to a cell diagonal away.
+			hull.culled = hull.draw_end > 0. and distance > hull.draw_end + 140.
+			for plane: Plane in planes:
+				if plane.distance_to(center) > 1.6 * length + 3.:
+					hull.culled = true
+					break
+			if hull.culled:
+				hull.dormant += delta
+				hull.remaining = 0.
 				continue
-		var t := hull.pose(parent, provider, hull.elapsed)
-		hull.elapsed = 0.
+			if hull.dormant > 0.:
+				# Reacquire all five current probes before showing the hull.
+				t = hull.pose(parent, provider, hull.dormant + delta)
+				hull.dormant = 0.
+			elif distance > 45. and delta < .1:
+				t = _interpolated(hull, parent, delta, 6 if distance < 120. else 12)
+			else:
+				t = hull.pose(parent, provider, delta)
+		else:
+			hull.culled = false
+			hull.dormant = 0.
+			t = hull.pose(parent, provider, delta)
 		for target in hull.targets:
 			if target[1] < 0:
 				target[0].transform = t
 			else:
 				target[0].set_instance_transform(target[1], t)
+
+## Interpolate physical targets, not transforms. Sample the next endpoint using
+## the same wave clock and material. The damping filter still runs every frame.
+func _interpolated(hull: Hull, parent: Transform3D, delta: float, stride: int) -> Transform3D:
+	if hull.remaining <= 0.:
+		hull.start = hull.measure(parent, self)
+		hull.interval = minf(.2, delta * (1 + hull.slot % stride))
+		hull.remaining = hull.interval
+		lookahead = hull.remaining
+		hull.finish = hull.measure(parent, self)
+		lookahead = 0.
+	else:
+		hull.remaining -= delta
+		if hull.remaining <= .00001:
+			hull.start = hull.finish
+			hull.interval = minf(delta * stride, .2)
+			hull.remaining += hull.interval
+			lookahead = hull.remaining
+			hull.finish = hull.measure(parent, self)
+			lookahead = 0.
+	var weight := 1. - hull.remaining / maxf(hull.interval, .00001)
+	return hull.integrate(hull.start.lerp(hull.finish, weight), delta, false)

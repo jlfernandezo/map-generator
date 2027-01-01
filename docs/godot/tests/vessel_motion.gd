@@ -64,6 +64,11 @@ func test_motion() -> void:
 	var t: Transform3D = river.pose(tile.global_transform, null, 1)
 	assert(is_equal_approx(t.basis.y.x / t.basis.y.y, -.03))
 	assert(is_equal_approx(t.basis.y.z / t.basis.y.y, .01))
+	# Missing tiles preserve the physical rest level and the river grade.
+	motion.missed = 0
+	var hydrostatic: Vector4 = river.measure(tile.global_transform, motion)
+	assert(motion.missed == 5)
+	assert(hydrostatic.is_equal_approx(Vector4(.03,.01,0.,0.)))
 	var start := Time.get_ticks_usec()
 	for i in 4000:
 		river.pose(tile.global_transform, water, .033)

@@ -31,6 +31,10 @@ func run() -> void:
 		var state := GLTFState.new()
 		assert(doc.append_from_file(file, state) == OK)
 		var scene := doc.generate_scene(state)
+		# Match editor and mapgen_streamer.gd. Proxy meshes are never render geometry.
+		for proxy in scene.find_children("*", "MeshInstance3D", true, false):
+			if proxy.name.ends_with("-colonly") or proxy.name.ends_with("-occonly"):
+				proxy.visible = false
 		for node in scene.find_children("Water*", "MeshInstance3D", true, false):
 			water.apply_water(node)
 		root.add_child(scene)
@@ -57,18 +61,36 @@ func run() -> void:
 					assert(origin.z + hull.info.beam * .5 < 0.)
 		print(file," hulls ",peaks.size()," cached probes ",adapter.last.size()," motion ", peaks if quay else peaks.values().max())
 		assert(peaks.values().max() > .001)
-		assert(adapter.last.size() == peaks.size() * 5)
+		assert(adapter.last.size() > 0 and motion.missed == 0)
+		for hull in motion.hulls.values():
+			if not hull.culled:
+				assert(adapter.last.has(Vector2(hull.rest.origin.x, hull.rest.origin.z)))
 		if quay:
 			assert(peaks.size() == 2 and peaks.values().min() > .0001)
-		var start := Time.get_ticks_usec()
-		for i in 48:
-			motion.update_water(motion, 1./60.)
-		print("exact update ms ", (Time.get_ticks_usec() - start) / 48000.)
+		var tracked = motion.hulls.values()[0]
+		var saved := camera.global_transform
+		camera.look_at_from_position(Vector3(0,0,3000),Vector3(0,0,3100))
+		await process_frame
+		await process_frame
+		assert(tracked.culled and not tracked.sampled)
+		camera.global_transform = saved
+		await process_frame
+		await process_frame
+		for hull in motion.hulls.values():
+			if not hull.culled:
+				assert(hull.dormant == 0. and hull.sampled)
+		var visible := 0
+		for hull in motion.hulls.values():
+			if not hull.culled:
+				visible += 1
+				tracked = hull
+		assert(visible > 0)
+		var pose: float = tracked.heave
 		paused = true
 		var frozen: float = clock.seconds
 		await process_frame
 		await process_frame
-		assert(clock.seconds == frozen)
+		assert(clock.seconds == frozen and tracked.heave == pose)
 		await RenderingServer.frame_post_draw
 		root.get_texture().get_image().save_jpg(file + ".waves.jpg", .93)
 		paused = false
