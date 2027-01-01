@@ -927,6 +927,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
         records = []
     footprints = [rec["poly"] for rec in records]
     used_photos: list = []
+    photo_audit = []
     used_logos: list = []
     if opts.photos and records:
         say(0.54, "Buscando fotos de calle")
@@ -935,6 +936,9 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             found, used_photos, photo_notes = photos.colours_from_photos(
                 fetcher, proj, geo_box, footprints, [rec["height"] for rec in records], token, opts.max_photos,
                 lambda f, m: say(0.54 + 0.1 * f, m),
+                audit=photo_audit, bases=[rec["min_height"] for rec in records],
+                wallless={i for i, rec in enumerate(records) if rec["feat"].tags.get("wall") == "no"
+                          or rec["feat"].tags.get("building") in ("roof", "carport", "canopy")},
             )  # fmt: skip
             notes += photo_notes
             for index, info in found.items():
@@ -3694,7 +3698,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
     if used_logos:
         sources.append(brands.attribution(used_logos))
     if used_photos:
-        sources.append("Colores de fachada a partir de fotos de " + " y ".join(sorted({p.source.capitalize() for p in used_photos})) + " (CC BY-SA)")
+        sources.append("Colores de fachada a partir de fotos de " + " y ".join(sorted({p.source.capitalize() for p in used_photos})) + " (licencias por captura en photos)")
     out = Path(opts.output)
     out.parent.mkdir(parents=True, exist_ok=True)
     extras = {"origin_lat": opts.lat, "origin_lon": opts.lon, "origin_elevation": round(elevation, 2), "attribution": sources}
@@ -3869,7 +3873,12 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             "styles": [l["style"] for l in lamp_lights],  # estilo de cada luz (ver ``mapgen.luminaires``), en el mismo orden
         },
         "landmarks": landmark_rows,
-        "photos": [{"source": p.source, "id": p.id, "url": p.page_url, "position": _godot(p.x, p.y, 0.0), "heading": p.heading} for p in used_photos],
+        "photo_evidence": {"version": 1, "frames": photo_audit,
+                           "footprints": [{"osm_id": rec["feat"].osm_id,
+                                           "colour_support": "photo_estimate" if (rec.get("photo") or {}).get("colour") is not None else "no_photo",
+                                           "outline_m": np.asarray(rec["poly"].exterior.coords).round(3).tolist()}
+                                          for rec in records] if photo_audit else []},
+        "photos": [{**p.record(), "position": _godot(p.x, p.y, 0.0), "heading": p.heading} for p in used_photos],
     }
     if opts.roads and opts.rails and rules["rails"].get("cab_views"):
         meta["cab_views"] = railways.cab_views(tracks, piece.clip if piece else area, float(rules["rails"]["cab_eye_m"]))

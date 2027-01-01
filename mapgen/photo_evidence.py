@@ -32,6 +32,7 @@ class Photo:
     accuracy_m: float | None = None
     measured_height_m: float | None = None
     projection: str = ""
+    sensor_aspect: float | None = None
 
     @property
     def height(self):
@@ -40,6 +41,8 @@ class Photo:
     def reject(self, width, height):
         if not all(math.isfinite(v) for v in (self.x, self.y, self.heading, self.height, self.fov)) or self.height <= 0:
             return "invalid_pose"
+        if self.sensor_aspect and abs(width / height - self.sensor_aspect) > .02 * self.sensor_aspect:
+            return "asset_aspect_conflict"
         if self.fov == 360:
             if self.projection not in ("", "equirectangular", "spherical"):
                 return "projection_conflict"
@@ -62,8 +65,10 @@ class Photo:
     def record(self):
         return dict(source=self.source, id=self.id, url=self.page_url, asset=self.asset,
                     license=self.license or None, license_url=self.license_url, producer=self.producer,
-                    date=self.date, sequence=self.sequence or None, xy_m=[self.x, self.y],
-                    heading=self.heading, fov=self.fov, projection=self.projection or "inferred",
+                    date=self.date, sequence=self.sequence or None, sensor_aspect=self.sensor_aspect,
+                    xy_m=[self.x, self.y],
+                    heading=self.heading, fov=self.fov, projection=self.projection or ("equirectangular" if self.fov == 360 else "perspective"),
+                    projection_source="declared" if self.projection else "inferred_from_fov",
                     horizontal_accuracy_m=self.accuracy_m, pose_confidence="unverified_level_assumed",
                     height_m=self.height, height_source="assumed" if self.measured_height_m is None else "measured")
 

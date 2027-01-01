@@ -26,3 +26,14 @@ def test_sequence_and_parallax():
     assert select_views(views[::-1]) == [views[0], views[3]]
     assert views[2]["rejection"] == "low_parallax"
     assert views[4]["rejection"] == "sequence_not_independent"
+
+
+def test_conflicting_projection_and_sensor_aspect():
+    p = Photo("panoramax", "id", 0, 0, 0, 360, "", projection="perspective")
+    assert p.reject(2048, 1024) == "projection_conflict"
+    p.fov = 80
+    p.sensor_aspect = 4 / 3
+    assert p.reject(800, 600) is None
+    assert p.reject(800, 400) == "asset_aspect_conflict"
+    p.measured_height_m = float("nan")
+    assert p.reject(800, 600) == "invalid_pose"
