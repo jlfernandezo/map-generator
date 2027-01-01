@@ -14,6 +14,7 @@ import copy
 import json
 
 DEFAULT_RULES: dict = {
+    "asset_library": True,  # modelos CC0 locales en high/ultra, después de los propios
     # Lado por el que se conduce: decide dónde van los semáforos, las señales y las pistas de cada sentido.
     # Entorno: "auto" lo deduce de cuánto hay construido; "urban" o "rural" lo fijan.
     # En entorno rural no hay veredas ni faroles (salvo que OSM los indique) y el suelo sin datos no es pavimento.

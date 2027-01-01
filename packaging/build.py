@@ -27,6 +27,7 @@ def main() -> int:
         "--add-data", f"{web}{os.pathsep}mapgen/web",
         "--add-data", f"{web.parent / 'runways.csv.gz'}{os.pathsep}mapgen",
         "--add-data", f"{web.parent / 'apron_data.json'}{os.pathsep}mapgen",
+        "--add-data", f"{ROOT / 'mapgen' / 'assets'}{os.pathsep}mapgen/assets",
         "--collect-submodules", "mapgen",
         "--collect-data", "certifi",
         "--exclude-module", "tkinter", "--exclude-module", "matplotlib", "--exclude-module", "pytest",

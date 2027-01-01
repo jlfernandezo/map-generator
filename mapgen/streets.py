@@ -1339,6 +1339,16 @@ def build_streets(
 
     benches, shelters, bollards = [], [], []
     for f in features:
+        if f.kind in ("hydrant", "planter"):
+            x, y = f.geom.x, f.geom.y
+            if free(x, y) and f.tags.get("location", "surface") == "surface":
+                if f.kind == "hydrant":
+                    key = "hydrant_aged" if f.tags.get("condition") == "poor" else "hydrant"
+                else:
+                    key = "planter_long" if (parse_length(f.tags.get("length")) or 0) >= 1.1 else "planter"
+                yaw = math.radians(-float(parse_length(f.tags.get("direction")) or 0))
+                result.props.setdefault(key, []).append((x, y, yaw))
+            continue
         if f.kind not in ("bench", "bus_stop", "bollard") or not area.contains(f.geom):
             continue
         x, y = f.geom.x, f.geom.y

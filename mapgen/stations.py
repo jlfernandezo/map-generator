@@ -141,3 +141,21 @@ def cube_faces(add, centre, z0: float, uv, side: float = 0.6) -> None:
         along = np.array([-out[1], out[0]])
         add(np.asarray(centre) + out * 0.33, along, out, side, z0, uv, side)
 
+
+
+def platform_seats(platforms, xy, yaw, contact, ground):
+    """Apoya mobiliario ya ubicado solo si cabe entero en un andén de superficie."""
+    from .layers import ground_under
+    from shapely import contains_xy
+
+    z = ground.copy()
+    radius = math.hypot(max(map(abs, contact[:2])), max(map(abs, contact[2:])))
+    for poly, top, tags in platforms:
+        if tags.get("layer", "0") != "0" or tags.get("location", "surface") != "surface":
+            continue
+        ids = np.flatnonzero(contains_xy(poly.buffer(-radius), xy[:, 0], xy[:, 1]))
+        if len(ids):
+            high, low = ground_under(lambda pts: top(pts[:, 0], pts[:, 1]), xy[ids], yaw[ids], contact)
+            ok = (high > z[ids]) & (high - ground[ids] <= 1.6) & (high - low <= .12)
+            z[ids[ok]] = high[ok]
+    return z

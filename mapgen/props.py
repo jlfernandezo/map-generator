@@ -520,6 +520,20 @@ def bench() -> Model:
     return {"props": m}
 
 
+def utility_prop(key: str) -> Model:
+    """Respaldo para los nodos explícitos de hidrantes y jardineras."""
+    m = MeshBuilder()
+    if key.startswith("hydrant"):
+        red = (.58, .06, .025)
+        tube(m, [[0, 0, 0], [0, 0, .68], [0, 0, .8]], [.12, .12, .05], 8, red, cap=True)
+        tube(m, [[-.16, 0, .5], [.16, 0, .5]], [.07, .07], 8, red, cap=True)
+    else:
+        half = .62 if key == "planter_long" else .46
+        box_mesh(m, [-half, -.21, 0], [half, .21, .43], (.39, .29, .21))
+        box_mesh(m, [-half+.04, -.17, .43], [half-.04, .17, .44], (.12, .08, .04))
+    return {"props": m}
+
+
 def bus_shelter() -> Model:
     """Paradero: techo, cuatro postes, panel trasero y banca. Abierto hacia -y."""
     m = MeshBuilder()

@@ -76,6 +76,8 @@ out tags;
   node["natural"="tree"];
   node["highway"~"^(crossing|traffic_signals|street_lamp|bus_stop)$"];
   node["amenity"="bench"];
+  node["emergency"="fire_hydrant"]["fire_hydrant:type"="pillar"];
+  node["man_made"="planter"];
   node["barrier"="bollard"];
   node["name"]["amenity"];
   node["name"]["shop"];
@@ -417,6 +419,10 @@ def _classify(tags: dict, is_node: bool) -> str | None:
             return "tree"
         if tags.get("highway") in ("crossing", "traffic_signals", "street_lamp", "bus_stop"):
             return tags["highway"]
+        if tags.get("emergency") == "fire_hydrant" and tags.get("fire_hydrant:type") == "pillar":
+            return "hydrant"
+        if tags.get("man_made") == "planter":
+            return "planter"
         if tags.get("amenity") == "bench":
             return "bench"
         if tags.get("barrier") == "bollard":

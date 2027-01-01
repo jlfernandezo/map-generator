@@ -21,6 +21,7 @@ from shapely.ops import nearest_points, unary_union
 from . import detail_surfaces
 from . import extras as city_extras, footprints as ml_footprints
 from . import catalog as material_catalog
+from .asset_library import Library
 from . import public_facades, public_grounds
 from . import architecture, barriers, civic, climate, facade_types, facades, frontyards, ground, iconic, landmarks, layers, lod, photos, props, textures
 from . import forecourts, fuel_evidence, fuel_site, typology, volumes, wallcolour
@@ -2912,11 +2913,18 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
         z = hf.sample(xy[:, 0], xy[:, 1])
         return z + streets.ground_offset(xy[:, 0], xy[:, 1]) if streets else z
 
-    def seat_z(xy: np.ndarray, yaw, prims) -> np.ndarray:
+    def seat_z(xy: np.ndarray, yaw, prims, on_platform=False) -> np.ndarray:
         """Altura donde apoyar cada copia de un mueble: la más alta del suelo bajo lo que toca el suelo."""
         if not len(xy):
             return np.zeros(0)
-        return layers.ground_under(ground_z, xy, yaw, layers.contact_box([m for m, _ in prims]))[0]
+        contact = layers.contact_box([m for m, _ in prims])
+        z = layers.ground_under(ground_z, xy, yaw, contact)[0]
+        if on_platform and opts.roads and opts.rails and railway.platform_spots:
+            raised = stations.platform_seats(railway.platform_spots, xy, yaw, contact, z)
+            if np.any(raised > z):
+                stats["platform_furniture"] = stats.get("platform_furniture", 0) + int(np.sum(raised > z))
+            return raised
+        return z
 
     def seat_tilted(xy: np.ndarray, yaw, prims) -> np.ndarray:
         """Columnas (z, dz/dx, dz/dy) para un objeto que sigue la pendiente del suelo: autos, bicicleteros."""
@@ -2944,20 +2952,26 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             distant[key] = fleet_models[key][0]
 
 
-    def model_prims(key: str, builtin) -> tuple[list, float]:
+    prop_library = Library(notes) if enhanced and rules["asset_library"] else None
+
+    def model_prims(key: str, builtin, copies=0, lamp_height=None) -> tuple[list, float]:
         """Primitivas de un modelo (propio si existe en ``models_dir``) y su altura."""
         shared_vehicle = enhanced and key.startswith(("car_", "truck_", "bus_", "moto_", "semi_"))
         if shared_vehicle and key in fleet_models:
             return fleet_models[key]
         path = Path(opts.models_dir) / f"{key}.glb" if opts.models_dir else None
-        if path and path.is_file():
+        custom = path and path.is_file()
+        selected = prop_library.select(key, copies) if prop_library and not custom else None
+        if custom or selected:
             prims = []
             scale = float(rules["vehicles"]["model_scale"].get(key.removesuffix("_far"), 1.0)) if key.startswith(
                 ("car_", "truck_", "semi_", "bus_", "moto_", "bike_rack_")
             ) else 1.0
             if not math.isfinite(scale) or scale <= 0:
                 raise ValueError(f"Escala de vehículo inválida para {key}")
-            for mesh, mat in load_glb(str(path)):
+            if selected and lamp_height is not None:
+                scale = lamp_height / float(selected[0][0].arrays()[0][:, 2].max())
+            for mesh, mat in selected or load_glb(str(path)):
                 if scale != 1.0:
                     pos, normal, uv, colour, indices = mesh.arrays()
                     attributes = mesh.attributes()
@@ -2989,6 +3003,8 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                 else material("Props", roughness=0.55, metallic=0.3),
             }
             prims = [(mesh, mat_index[name]()) for name, mesh in builtin().items() if not mesh.empty]
+        if selected:
+            prop_library.bind(key, prims[0][1], materials, scale)
         top = max(float(mesh.arrays()[0][:, 2].max()) for mesh, _ in prims)
         if shared_vehicle:
             fleet_models[key] = prims, top
@@ -3317,7 +3333,8 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                     make = lambda v=variant, f=form: props.tree_broadleaf(v + 1, form=f)  # noqa: E731
                 else:
                     make = lambda b=build, v=variant: b(v + 1)  # noqa: E731
-                prims, model_height = model_prims(f"{name}_{variant + 1}" if variant else name, lambda m=make, t=tone: trees.tinted(m(), t))
+                prims, model_height = model_prims(f"{name}_{variant + 1}" if variant else name, lambda m=make, t=tone: trees.tinted(m(), t),
+                                                   copies=len(rows) if tone == "mid" else 0)
                 wide = trees.model_width(prims)
                 if tone == "bare" and not (opts.models_dir and (Path(opts.models_dir) / f"{name}.glb").is_file()):
                     full = make()  # sin hojas se escala como el árbol con copa: el mismo tronco a la misma altura
@@ -3533,17 +3550,26 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
     lamp_lights: list[dict] = []
     lamp_nodes: dict = {}  # estilo de farol -> (nodo, filas): los de barrio se pueden montar después en un poste
 
-    def lamp_prims(style: str) -> list:
+    def lamp_prims(style: str, count: int) -> list:
         """Primitivas de un estilo de farol: ``lamp_<estilo>.glb`` o, para los de poste con brazo, ``lamp.glb`` si
         están en ``models_dir``; si no, el modelo de ``mapgen.luminaires`` al alto de su estilo."""
         key = f"lamp_{style}"
         if opts.models_dir and style in ("street", "avenue", "highway") and not (Path(opts.models_dir) / f"{key}.glb").is_file():
             key = "lamp"
-        return model_prims(key, lambda: luminaires.model(style, luminaires.heights(rules)[style]))[0]
+        height = luminaires.heights(rules)[style]
+        return model_prims(key, lambda: luminaires.model(style, height),
+                           copies=0 if opts.night_lights else count, lamp_height=height)[0]
 
     if opts.furniture and streets:
         say(0.9, "Colocando mobiliario")
-        for kind, rows in streets.props.items():
+        groups = streets.props.copy()
+        if prop_library and not (opts.models_dir and (Path(opts.models_dir) / "bench.glb").is_file()):
+            simple = {(f.geom.x, f.geom.y) for f in features if f.kind == "bench" and f.tags.get("backrest") == "no"}
+            if simple:
+                benches = groups.get("benches", [])
+                groups["bench_simple"] = [r for r in benches if tuple(r[:2]) in simple]
+                groups["benches"] = [r for r in benches if tuple(r[:2]) not in simple]
+        for kind, rows in groups.items():
             if kind == "street_trees" or not rows:
                 continue
             xy = np.array([[row[0], row[1]] for row in rows])
@@ -3597,17 +3623,26 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                 # uno, con la escala vertical de su copia.
                 z = np.zeros(len(rows))
                 for style, (ids, scale) in luminaires.groups(rows, rules).items():
-                    prims = lamp_prims(style)
+                    prims = lamp_prims(style, len(ids))
                     z[ids] = ground_z(xy[ids]) if style == "bracket" else seat_z(xy[ids], yaws[ids], prims)
                     node = Node(luminaires.node_name(style), prims, np.column_stack([xy[ids], z[ids], yaws[ids], np.ones(len(ids)), scale]))
                     nodes.append(node)
                     lamp_nodes[style] = (node, ids)
             else:
-                prims, _ = model_prims(MODEL_FILES[kind], BUILTIN_PROPS[kind])
-                z = seat_z(xy, yaws, prims)
+                if kind in ("hydrant", "hydrant_aged", "planter", "planter_long"):
+                    name = kind.capitalize()
+                    prims, _ = model_prims(kind, lambda: props.utility_prop(kind), copies=len(rows))
+                elif kind == "bench_simple":
+                    name = "BenchesSimple"
+                    prims, _ = model_prims(kind, props.bench, copies=len(rows))
+                else:
+                    name = NODE_NAMES[kind]
+                    prims, _ = model_prims(MODEL_FILES[kind], BUILTIN_PROPS[kind], copies=len(rows))
+                z = seat_z(xy, yaws, prims, on_platform=kind in ("benches", "bench_simple"))
                 inst = np.column_stack([xy, z, [row[2] for row in rows], np.ones(len(rows)), np.ones(len(rows))])
-                nodes.append(Node(NODE_NAMES[kind], prims, inst))
-            furniture[kind] = [_godot(px, py, pz) + [round(float(row[2]), 3)] for (px, py), pz, row in zip(xy, z, rows)]
+                nodes.append(Node(name, prims, inst))
+            dest = "benches" if kind == "bench_simple" else kind
+            furniture.setdefault(dest, []).extend(_godot(px, py, pz) + [round(float(row[2]), 3)] for (px, py), pz, row in zip(xy, z, rows))
             stats["furniture"] += len(rows)
             if kind == "lamps":
                 # La luz sale de cada pantalla (al final del brazo, hacia la calzada, o en la punta del poste).
@@ -3856,7 +3891,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                     name, model, build = f"BikeParking_{bikes}", f"bike_rack_{bikes}", (lambda n=bikes: streetlife.bike_rack(n, n, enhanced))
                 else:
                     name, model, build = builders[key]
-                prims, _ = model_prims(model, build)
+                prims, _ = model_prims(model, build, copies=len(rows))
                 if enhanced and key.startswith("bicycle_parking_") and not (
                     opts.models_dir and (Path(opts.models_dir) / f"{model}.glb").is_file()
                 ):
@@ -3866,7 +3901,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                 if key.startswith("bicycle_parking_"):  # el bicicletero sigue la pendiente; lo demás queda a plomo
                     seat = seat_tilted(xy, yaws, prims)
                 else:
-                    seat = np.column_stack([seat_z(xy, yaws, prims), np.zeros(len(rows)), np.zeros(len(rows))])
+                    seat = np.column_stack([seat_z(xy, yaws, prims, on_platform=key == "waste_basket"), np.zeros(len(rows)), np.zeros(len(rows))])
                 z[rows] = seat[:, 0]
                 nodes.append(Node(name, prims, np.array([[*placed[i][1:3], h, placed[i][3], 1.0, 1.0, gx, gy] for i, (h, gx, gy) in zip(rows, seat)])))
             for kind in ("waste_basket", "bicycle_parking", "post_box", "drinking_water"):
@@ -4314,6 +4349,10 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
         sources.append(material_catalog.ATTRIBUTION)
     if added_buildings:
         sources.append(ml_footprints.ATTRIBUTION)
+    if prop_library and prop_library.used:
+        stats["asset_library"] = prop_library.used
+        stats["asset_budget"] = prop_library.budget()
+        sources.append("Poly Haven (CC0) — https://polyhaven.com/license")
     stats["buildings_from_ml"] = added_buildings
     if used_logos:
         sources.append(brands.attribution(used_logos))
@@ -4347,6 +4386,10 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             nodes.append(solid)
             stats["prop_colliders"] = int(solid.primitives[0][0].arrays()[0].shape[0] // 8)
 
+    # Los niveles comparten las mismas colisiones y sombras de contacto.
+    if prop_library and prop_library.used:
+        nodes = list(prop_library.levels(nodes, opts.instancing))
+
     # Después de sombras y colisiones: el nivel lejano no es otro vehículo físico.
     if distant:
         paired = []
@@ -4366,6 +4409,9 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
         # Cada malla recibe solo unas pocas luces en la mayoría de los motores: las superficies grandes se parten.
         pieces: list[Node] = []
         for node in group:
+            if (node.extras or {}).get("mapgen_prop"):
+                pieces.append(node)  # no cortar solo parte de una pareja LOD
+                continue
             if node.primitives and node.instances is not None and not opts.instancing and not node.children:
                 node = Node(node.name, [(bake_instances(mesh, node.instances), mat) for mesh, mat in node.primitives], extras=node.extras)
             splittable = node.primitives and node.instances is None and not node.children and node.placement is None
