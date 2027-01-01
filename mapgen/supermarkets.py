@@ -56,6 +56,10 @@ class Context:
                     hits = [nodes[i] for i in dict.fromkeys(el.get("nodes", ())) if i in nodes]
                     if hits:
                         self.by_way[el["id"]] = hits
+        self.streets = {}
+        for f in features:
+            if f.kind == "road" and f.tags.get("name"):
+                self.streets.setdefault(f.tags["name"].strip().casefold(), []).append(f.geom)
         self.lots = shapely.STRtree(
             [
                 f.geom
@@ -63,6 +67,14 @@ class Context:
                 if f.tags.get("amenity") == "parking" and f.tags.get("access") != "private" and f.geom.area > 100
             ]
         )
+
+    def address_road(self, poly, tags):
+        candidates = self.streets.get(tags.get("addr:street", "").strip().casefold(), ())
+        nearby = (line for line in candidates if line.distance(poly) <= 35)
+        closest = min(nearby, key=poly.centroid.distance, default=None)
+        if closest is not None:
+            return nearest_points(closest, poly.centroid)[0].coords[0]
+        return None
 
     def parking(self, poly):
         i = self.lots.nearest(poly)
@@ -86,6 +98,7 @@ def decorate(
     climate="",
     plain=True,
     night=False,
+    address_road=None,
 ):
     from .iconic import DARK, STEEL, Pieces, quad
     from .layers import add_oriented_box
@@ -212,8 +225,15 @@ def decorate(
         key = role + "_doors" if role in ("loading", "service") else "entrances"
         if pieces.counts.get(key, 0) < 2:
             place(role, point)
-    if not pieces.counts.get("entrances") and not (tags.get("mapgen:store:source") and facing_wall(poly, parse_length(tags.get("mapgen:store:front")) or 0)):
-        for role, target in (("parking", parking), ("street", road), ("longest", None)):
+    if not pieces.counts.get("entrances") and not (
+        tags.get("mapgen:store:source") and facing_wall(poly, parse_length(tags.get("mapgen:store:front")) or 0)
+    ):
+        for role, target in (
+            ("parking", parking),
+            ("address_street", address_road),
+            ("street", road),
+            ("longest", None),
+        ):
             if (target is not None or role == "longest") and place(role, target):
                 break
     # Low plinth, coping and recessed panel joints. Keep fine geometry in the
@@ -259,16 +279,18 @@ def decorate(
 
 def facing_wall(poly, bearing):
     """Exterior edge facing the observed azimuth. Prefer long exposed spans."""
-    angle=np.radians(bearing)
-    look=np.array([np.sin(angle),np.cos(angle)])
-    walls=[]
-    for a,b in itertools.pairwise(np.array(orient(poly,1).exterior.coords)):
-        length=np.linalg.norm(b-a)
-        if length<5:continue
-        axis=(b-a)/length
-        normal=np.array([axis[1],-axis[0]])
-        if look@normal<.965:continue
-        mid=(a+b)/2
-        score=length*.5 + (mid-np.array(poly.centroid.coords[0]))@look + 80*(look@normal-1)
-        walls.append((score,(a,axis,normal,length)))
-    return max(walls,key=lambda row:row[0])[1] if walls else None
+    angle = np.radians(bearing)
+    look = np.array([np.sin(angle), np.cos(angle)])
+    walls = []
+    for a, b in itertools.pairwise(np.array(orient(poly, 1).exterior.coords)):
+        length = np.linalg.norm(b - a)
+        if length < 5:
+            continue
+        axis = (b - a) / length
+        normal = np.array([axis[1], -axis[0]])
+        if look @ normal < 0.965:
+            continue
+        mid = (a + b) / 2
+        score = length * 0.5 + (mid - np.array(poly.centroid.coords[0])) @ look + 80 * (look @ normal - 1)
+        walls.append((score, (a, axis, normal, length)))
+    return max(walls, key=lambda row: row[0])[1] if walls else None
