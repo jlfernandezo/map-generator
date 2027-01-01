@@ -77,4 +77,4 @@ godot --headless --editor --import
 godot --headless -s residential_verify.gd -- *.glb
 ```
 
-Se importaron e instanciaron los seis recursos. Una prueba distinta de lectura directa en tiempo de ejecución mediante `GLTFDocument.append_from_file` terminó con señal 11 en el entorno headless al iniciar el primer archivo. Queda pendiente aislar esa ruta.
+Se importaron e instanciaron los seis recursos. Una prueba distinta de lectura directa en tiempo de ejecución mediante `GLTFDocument.append_from_file` terminó con señal 11 en el entorno headless al iniciar el primer archivo. Al ejecutar la lectura diferida con un proyecto inicializado, los seis archivos cargaron correctamente. Para repetir esa prueba desde la raíz del proyecto, copiar [residential_runtime.gd](../../examples/residential_runtime.gd) y usar `godot --headless -s residential_runtime.gd -- /tmp/resrun/*.glb`.
