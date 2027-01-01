@@ -21,7 +21,7 @@ from shapely.ops import nearest_points, unary_union
 from . import extras as city_extras, footprints as ml_footprints
 from . import catalog as material_catalog
 from . import architecture, barriers, civic, climate, facade_types, facades, frontyards, ground, iconic, landmarks, layers, lod, photos, props, textures
-from . import residential, residential_sites
+from . import residential, residential_context, residential_sites
 from . import typology, volumes, wallcolour
 from . import luminaires
 from . import boats, brands, colliders, curbside, pedestrians, places, portals as tunnel_portals, roadgraph, stations, streetlife, traffic, trees, vehicle_boxes
@@ -434,6 +434,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                                         "iconic": "skyscraper", "family": family, "total_height": rec["total_height"],
                                         "crown": k_t == len(tiers) - 1})  # fmt: skip
     if opts.facade_details:
+        residential_context.prepare(records, kept_features)
         residential_sites.separate_wings(records)
         residential.setbacks(records)
     built_heights = np.zeros((n_cells + 1, n_cells + 1))
@@ -1631,6 +1632,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             if opts.facade_details:
                 bay_width, level_height = facade_types.measured_module(feat.tags, bay_width, level_height)
             if apartment:
+                bay_width = rec.get("residential_evidence", {}).get("bay_from_plan_m", bay_width)
                 level_height = rec.get("apartment_pitch") or residential.storeys(feat.tags, eave - ref, level_height)
             floors_here = max(1, round((eave - ref) / level_height))
             variant = 0
@@ -1754,7 +1756,8 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                 if apartment_sites is None:
                     apartment_sites = residential_sites.Sites(features, osm, proj, footprint_tree)
                 apartment_sites.build(number, poly, trim(home, material("BuildingTrim", roughness=0.85)),
-                                      hf.sample, wall_base, raised, details)
+                                      hf.sample, wall_base, raised, details, rec.get("residential_evidence"),
+                                      bool(feat.tags.get("mapgen:arcade")))
                 if raised and feat.tags.get("mapgen:glazed_hall") and residential_sites.glazed_hall(
                         supports, poly, feat.tags["mapgen:glazed_hall"], wall_base, hf.sample, apartment_sites.obstacles):
                     details["residential_halls"] = details.get("residential_halls", 0) + 1
@@ -1779,6 +1782,10 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                     feat.tags, poly, walls, lambda: trim(home, material("BuildingTrim", roughness=0.85)),
                     wall_base, eave, level_height, bay_width, colour, clear_strip, details, variant,
                     None if feat.tags.get("mapgen:gallery_faces") else road_point(poly))
+            if apartment and not rec.get("tier"):
+                evidence = residential_context.report(rec, photo, gallery, level_height)
+                if evidence:
+                    stats.setdefault("residential_evidence", []).append(evidence)
             if wall_base < eave - 0.05:
                 details["party_walls"] += layers.add_walls(walls, poly, wall_base, eave, ref, colour, feat.osm_id, style, bay_width, level_height,
                                                            blind, builder(home, blind_material(style)) if blind else None, wall_run=gallery)  # fmt: skip

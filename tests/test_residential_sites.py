@@ -86,6 +86,8 @@ def test_access_uses_path_and_respects_blockers():
         return stats
 
     assert run(osm, [])["residential_mapped_access"] == 1
+    assert not run({}, [])
+    features[0].geom = LineString([(-8, 8), (-8, 4)])
     assert run({}, [])["residential_walks"] == 1
     assert not run({}, [box(-20, 0.05, 20, 4)])
     assert not run(osm, [box(4, 0.05, 20, 4)])

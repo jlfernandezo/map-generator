@@ -193,14 +193,15 @@ class Sites:
             ]
         )
 
-    def entrance(self, poly, raised):
+    def entrance(self, poly, raised, arcade=False):
         # Un acceso en un ala o vestíbulo adosado se proyecta hacia el núcleo.
         reach = 10 if raised else 0.7
         sources = []
+        coords = list(poly.exterior.coords)
         for tree, radius in ((self.doors, reach), (self.paths, 9)):
             for i in tree.query(poly.exterior, predicate="dwithin", distance=radius):
                 target = tree.geometries[i]
-                for a, b in zip(poly.exterior.coords, list(poly.exterior.coords)[1:]):
+                for a, b in zip(coords, coords[1:]):
                     edge = LineString([a, b])
                     if edge.length < 5:
                         continue
@@ -213,6 +214,18 @@ class Sites:
                     distance = start.distance(end)
                     if distance > radius or (np.array(end.coords[0]) - start.coords[0]) @ out < -0.2:
                         continue
+                    if tree is self.paths and not arcade:
+                        # A parallel sidewalk or a crossing through an apartment is not an entrance.
+                        if distance > 5 or target.length < 1:
+                            continue
+                        reverse = Point(target.coords[-1]).distance(end) < 0.6
+                        tip = target.interpolate(0 if not reverse else target.length)
+                        if tip.distance(end) > 0.6:
+                            continue
+                        next_pt = target.interpolate(min(2, target.length) * (-1 if reverse else 1))
+                        towards = np.array(next_pt.coords[0]) - tip.coords[0]
+                        if towards @ out < 0.72 * np.linalg.norm(towards) or np.linalg.norm(towards) < 0.4:
+                            continue
                     if tree is self.paths and distance < 0.1 and target.length > 2:
                         end = max(
                             (Point(target.coords[k]) for k in (0, -1)),
@@ -225,8 +238,8 @@ class Sites:
                 break
         return min(sources, key=lambda item: item[:3]) if sources else None
 
-    def build(self, number, poly, mesh, ground, ceiling, raised, stats):
-        found = self.entrance(poly, raised)
+    def build(self, number, poly, mesh, ground, ceiling, raised, stats, evidence=None, arcade=False):
+        found = self.entrance(poly, raised, arcade)
         if not found:
             return
         distance, _, xy, u, out, target, mapped = found
@@ -243,6 +256,10 @@ class Sites:
 
         if not raised and not clear(Point(p + out * 0.25).buffer(0.2)):
             return
+        if evidence is not None:
+            evidence["access_source"] = ("door" if distance <= 0.7 else "projected_door") if mapped else "nearest_path"
+            evidence["access_confidence"] = "reported" if mapped and distance <= 0.7 else "low"
+            evidence["access_offset_m"] = round(distance, 2)
         key = "residential_mapped_access" if mapped else "residential_inferred_access"
         stats[key] = stats.get(key, 0) + 1
         frame, glass, stone = (0.09, 0.105, 0.11), (0.095, 0.19, 0.23), (0.56, 0.52, 0.43)
