@@ -86,3 +86,16 @@ def test_generate_uses_secondary_query_and_preserves_roof_parking(tmp_path, monk
     details = stats["building_details"]
     assert details["entrances"] == details["mall_entrances_osm"] == 1
     assert details["roof_parking"] and not details.get("skylights")
+
+
+def test_other_uses_are_excluded_by_body_not_parent():
+    parent = box(0, 0, 100, 80)
+    osm = {"elements": [node(1, 10, 10, tourism="hotel"), node(2, 65, 20, office="company")]}
+    bodies = [Feature("building", parent, {"shop": "mall"}, 1),
+              Feature("building_part", box(0, 0, 20, 30), {}, 2),
+              Feature("building_part", box(60, 0, 80, 30), {}, 3),
+              Feature("building_part", box(80, 0, 100, 30), {"building:part": "office"}, 4),
+              Feature("building_part", box(20, 0, 60, 30), {}, 5)]
+    blocked = mall_access.conflicts([dict(feat=f) for f in bodies], [parent], osm, Projection(0, 0))
+    assert set(blocked) == {1, 2, 3}
+    assert blocked[1]["nodes"] == [1] and blocked[2]["nodes"] == [2]

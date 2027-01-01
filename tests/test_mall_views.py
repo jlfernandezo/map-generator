@@ -69,3 +69,17 @@ def test_panoramax_uses_full_sphere_and_keeps_rectilinear_thumbnails():
 
     result = photos.search_panoramax(Catalog(), Projection(0, 0), -1, -1, 1, 1)
     assert [p.image_url for p in result] == ["sphere", "preview"]
+
+
+def test_sustained_shadow_break_needs_three_cameras_and_clear_wall():
+    bus = mall_views.Views({0: Feature("building", box(-20, 0, 20, 10), osm_id=41)})
+    z = np.arange(.8, 12, .1)
+    rgb = np.tile(np.where(z < 4.5, 32, 125)[:, None], (1, 3))
+    args = (0, np.zeros(2), np.array([1, 0]), np.array([0, -1]), 20)
+    for x in (-6, 0, 6):
+        assert bus.setback(*args) is None
+        bus.observe(0, photos.Photo("test", str(x), x, -20, 0, 70, ""), [x, 0], z, rgb)
+    assert bus.setback(*args) == pytest.approx(4.5, abs=.4)
+    assert bus.setbacks[0]["estimated"]
+    rgb[:] = 110
+    assert bus.setback(*args) is None

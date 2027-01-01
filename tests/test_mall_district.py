@@ -85,3 +85,13 @@ def test_ramp_follows_height_and_stays_outside_driveway():
     pts = p.trim.arrays()[0]
     assert np.abs(pts[:, 0]).min() > 2.5
     assert pts[:, 2].max() > 13.7 and p.counts["mall_ramp_edges_estimated"] == 2
+
+
+def test_upper_access_needs_connected_corridor_and_matching_bridge_layer():
+    door = Point(0, 0)
+    corridor = Feature("road", LineString([(0, 0), (0, 20)]), {"layer": "1"})
+    bridge = Feature("road", LineString([(0, -3), (0, -21)]), {"layer": "1"})
+    assert district.raised_access(door, [corridor], [bridge]) is bridge
+    assert district.raised_access(Point(0, 3), [corridor], [bridge]) is None
+    bridge.tags["layer"] = "2"
+    assert district.raised_access(door, [corridor], [bridge]) is None

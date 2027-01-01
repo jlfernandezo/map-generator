@@ -7,11 +7,17 @@ from . import photos
 
 
 class Views:
-    def __init__(self, sites):
+    def __init__(self, sites, records=None):
+        self.records = records
         self.sites = sites
         self.hits = defaultdict(list)
         self.report = []
         self.rhythms = []
+        self.setbacks = []
+        self.accesses = []
+
+    def body(self, i):
+        return self.records[i]["feat"].osm_id if self.records is not None else self.sites[i].osm_id
 
     def observe(self, i, camera, hit, z, rgb):
         if i in self.sites and z[-1] > 5:
@@ -54,12 +60,44 @@ class Views:
             if confidence < .5:
                 continue
             bands.append((low, high, (rgb / 255.) ** 2.2))
-            self.report.append(dict(osm_id=self.sites[i].osm_id, xy=mid.round(2).tolist(),
+            self.report.append(dict(osm_id=self.sites[i].osm_id, body_id=self.body(i), xy=mid.round(2).tolist(),
                                     normal=out.round(3).tolist(), width=round(float(width), 2),
                                     bottom=round(float(low), 2), top=round(float(high), 2),
                                     rgb=rgb.round().astype(int).tolist(), confidence=round(confidence, 2),
                                     sources=[list(v[0]) for v in agree]))
         return bands
+
+    def setback(self, i, mid, axis, out, width):
+        """Estimar el borde de un voladizo por un salto persistente de sombra bajo un paño claro."""
+        votes = defaultdict(list)
+        for cam, hit, z, rgb in self.hits.get(i, ()):
+            delta = hit - mid
+            ray = np.array([cam.x, cam.y]) - hit
+            if (abs(delta @ out) > .15 or abs(delta @ axis) > width / 2 or z[-1] < 7.5
+                    or ray @ out < .5 * np.linalg.norm(ray)):
+                continue
+            lum = rgb @ [.3, .59, .11]
+            lower = np.median(lum[(z > 1.4) & (z < 3.0)])
+            upper = (z > 6) & (z < 9)
+            if (not np.isfinite(lower) or lower > 65 or np.median(lum[upper]) < lower + 30
+                    or photos._useful(rgb[upper]).mean() < .6):
+                continue
+            candidates = np.arange(3., 6.6, .25)
+            contrast = [np.median(lum[(z >= h) & (z < h + .8)]) -
+                        np.median(lum[(z < h) & (z >= h - .8)]) for h in candidates]
+            if max(contrast) >= 24:
+                votes[(cam.source, cam.id)].append(candidates[np.argmax(contrast)])
+        if len(votes) < 3:
+            return None
+        heights = {k: np.median(v) for k, v in votes.items()}
+        level = np.median(list(heights.values()))
+        near = [k for k, h in heights.items() if abs(h - level) <= .75]
+        if len(near) < max(3, .6 * len(votes)):
+            return None
+        self.setbacks.append(dict(osm_id=self.sites[i].osm_id, body_id=self.body(i),
+                                  xy=mid.round(2).tolist(), estimated=True, edge_m=float(level),
+                                  confidence=round(len(near) / len(votes), 2), sources=[list(k) for k in near]))
+        return level
 
     def rhythm(self, i, mid, axis, out, width):
         """Confirmar una modulación vertical repetida en varias cámaras de la misma cara."""
@@ -91,9 +129,9 @@ class Views:
             return None
         wall = np.percentile(good, 85, axis=0)
         start = rhythm_start(rows, pitch)
-        self.rhythms.append(dict(osm_id=self.sites[i].osm_id, xy=mid.round(2).tolist(),
+        self.rhythms.append(dict(osm_id=self.sites[i].osm_id, body_id=self.body(i), xy=mid.round(2).tolist(),
                                  normal=out.round(3).tolist(), pitch_m=round(float(pitch), 2),
-                                 start_m=start, dark_fraction=ratio, confidence=round(len(agreeing) / len(periods), 2),
+                                 estimated=True, start_m=start, dark_fraction=ratio, confidence=round(len(agreeing) / len(periods), 2),
                                  sources=[list(key) for key in agreeing]))
         return pitch, ratio, (wall / 255.) ** 2.2, start
 

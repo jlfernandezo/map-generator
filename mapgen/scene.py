@@ -929,7 +929,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
     used_photos: list = []
     used_logos: list = []
     if records and opts.landmarks and opts.facade_details and icon_rules.get("enabled", True) and icon_rules.get("malls", True):
-        district = mall_district.District(features, records, rules)
+        district = mall_district.District(features, records, rules, osm, proj)
     if opts.photos and records:
         say(0.54, "Buscando fotos de calle")
         token = opts.mapillary_token or os.environ.get("MAPILLARY_TOKEN") or None
@@ -1059,7 +1059,8 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
         footprint_tree = shapely.STRtree(footprints)
         mall_entries = {}
         if opts.landmarks and icon_rules.get("enabled", True) and icon_rules.get("malls", True):
-            mall_entries = mall_access.plan(records, features, fetcher, osm, geo_box, proj)
+            mall_entries = mall_access.plan(records, features, fetcher, osm, geo_box, proj,
+                                            district.excluded if district else None)
 
         # Primer piso (ver mapgen.groundfloor): calles importantes, suelo comercial, accesos vehiculares y rejas del país.
         ground_rules = groundfloor.settings(rules)
@@ -2094,9 +2095,12 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             nodes.extend(roof_gear.nodes(material("RoofGear", roughness=0.6, metallic=0.3)))
             details.update(roof_gear.counts())
         stats["building_details"] = details
-        if district and district.sites:
+        if district and (district.sites or district.excluded):
+            stats["mall_excluded_bodies"] = list(district.excluded.values())
             stats["mall_observations"] = district.views.report
             stats["mall_rhythms"] = district.views.rhythms
+            stats["mall_setbacks"] = district.views.setbacks
+            stats["mall_upper_accesses"] = district.views.accesses
         stats["iconic_buildings"] = icon_rows
         if brand_rows:
             stats["brand_signs"] = brand_rows

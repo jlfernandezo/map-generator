@@ -57,11 +57,54 @@ def locate(nodes, footprint, poly):
     return entries
 
 
-def plan(records, features, fetcher, osm, bounds, projection):
+def other_use(tags):
+    if tags.get("tourism") in ("hotel", "hostel", "apartment", "guest_house"):
+        return "lodging"
+    if tags.get("office") not in (None, "no"):
+        return "office"
+    for key in ("building", "building:part", "building:use"):
+        if tags.get(key) in ("office", "hotel", "apartments", "residential", "parking", "supermarket"):
+            return tags[key]
+
+
+def conflicts(records, parents, osm, projection):
+    """Los nodos de otros usos sólo vetan un cuerpo secundario, nunca el recinto entero."""
+    result = {}
+    if not parents:
+        return result
+    tree = STRtree(parents)
+    markers = []
+    for el in osm.get("elements", ()):
+        if el.get("type") == "node" and "lat" in el and "lon" in el:
+            use = other_use(el.get("tags", {}))
+            if use:
+                markers.append((Point(projection.to_local(el["lat"], el["lon"])), el["id"], use))
+    pois = STRtree([m[0] for m in markers])
+    for i, rec in enumerate(records):
+        f = rec["feat"]
+        if f.kind != "building_part" and not (rec.get("iconic") == "mall" and not eligible(f.tags)):
+            continue
+        containers = tree.query(f.geom.representative_point(), predicate="within")
+        if not len(containers):
+            continue
+        use = other_use(f.tags)
+        evidence = []
+        if not use and not eligible(f.tags) and f.geom.area < .5 * min(parents[j].area for j in containers):
+            evidence = sorted((markers[k][1], markers[k][2]) for k in pois.query(f.geom, predicate="contains"))
+            if evidence:
+                use = "mixed_or_nonretail"
+        if use:
+            result[i] = dict(body_id=f.osm_id, use=use, nodes=[n for n, _ in evidence])
+    return result
+
+
+def plan(records, features, fetcher, osm, bounds, projection, excluded=None):
     """Repartir los accesos por cuerpo a nivel de calle, sin repetirlos en torres o medianeras."""
     parents = [f.geom for f in features if f.kind == "building" and eligible(f.tags)]
     if not parents:
         return {}
+    if excluded is None:
+        excluded = conflicts(records, parents, osm, projection)
     index = STRtree(parents)
     assigned = {}
     nodes = None
@@ -73,6 +116,8 @@ def plan(records, features, fetcher, osm, bounds, projection):
                       and rec["height"] >= 6 and rec["feat"].tags.get("building:part") not in ("roof", "parking")
                       and rec["feat"].tags.get("shop") in (None, "mall") and not rec["feat"].tags.get("amenity"))
     for i in candidates:
+        if i in excluded:
+            continue
         rec = records[i]
         poly = rec["poly"]
         for j in sorted(index.query(poly.representative_point(), predicate="within")):

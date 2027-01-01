@@ -78,6 +78,9 @@ def wings(p, poly, parent, tags, top, hf, closed, podium=None, views=None, index
             p.count("mall_rhythm_estimated")
             # El paso y el contraste proceden de vistas. Profundidad y fase son aproximaciones.
             bands = np.arange(sill, top - pitch * .75, pitch)[:22]
+            p.count("mall_rhythm_extrapolated", sum(
+                1 for i in range(n) for z in bands
+                if not any(lo <= z - low + 4.6 <= hi for lo, hi, _ in spans.get(i, ()))))
         else:
             bands = np.linspace(low, top, min(14, max(3, round((top - low) / 3.5) + 1)))
         for i in range(n):
@@ -101,6 +104,22 @@ def wings(p, poly, parent, tags, top, hf, closed, podium=None, views=None, index
                     panel(p.trim, c + out * .66, axis, step - .025, z, lintel, wall * .7 + shade * .3)
                     panel(p.trim, c + out * .53, axis, .13, lintel, min(top, z + pitch), INK)
                 continue
+            if i in observed and top - low > 4 and not glass:
+                edge = views.setback(index, c, axis, out, min(20, step * 3))
+                if edge and not closed(Point(c + out * 1.5)):
+                    # La sombra sitúa el cambio vertical, no mide la profundidad del vuelo.
+                    base = low - 4.6 + edge
+                    tone = observed[i]
+                    block(p.trim, c + out * .9, axis, step / 2, .54, base, base + .48,
+                          tone * .88, bottom=True)
+                    block(p.trim, c + out * .78, axis, step / 2 - .035, .48,
+                          base + .48, top - .26, tone, bottom=True)
+                    block(p.trim, c + out * 1.32, axis, step / 2, .13, top - .6, top, INK)
+                    for side in (-1, 1):
+                        post = c + out * 1.36 + axis * side * (step / 2 - .14)
+                        block(p.trim, post, axis, .08, .16, base + .45, top - .25, tone * .6)
+                    p.count("mall_setbacks_estimated")
+                    continue
             panel(p.trim, c + out * .44, axis, step - .06, low, top, colour)
             # Una muestra aislada no justifica teñir la altura completa de una torre.
             for z0, z1, rgb in spans.get(i, ()):
@@ -230,21 +249,32 @@ def court(p, centre, axis, out, ground, hf, blocked, paths, rng):
             p.count("mall_planters_estimated")
 
 
+def raised_access(point, corridors, bridges):
+    for corridor in corridors:
+        if corridor.geom.distance(point) > .2:
+            continue
+        for link in bridges:
+            if (link.tags.get("layer") == corridor.tags.get("layer")
+                    and min(point.distance(Point(link.geom.coords[k])) for k in (0, -1)) < 4):
+                return link
+
+
 class District:
-    def __init__(self, features, records, rules):
+    def __init__(self, features, records, rules, osm=None, projection=None):
         self.sites = {}
-        self.views = mall_views.Views(self.sites)
+        self.views = mall_views.Views(self.sites, records)
         self.roofs = [f for f in features if f.kind == "building" and f.tags.get("building") == "roof"]
         self.podium = {}
         self.links = set()
         self.signs = {}
         parents = [f for f in features if f.kind == "building" and mall_access.eligible(f.tags)]
+        self.excluded = mall_access.conflicts(records, [f.geom for f in parents], osm or {}, projection)
         if not parents:
             return
         tree = STRtree([f.geom for f in parents])
         for i, rec in enumerate(records):
             f = rec["feat"]
-            if rec.get("skip") or rec["min_height"] > 0 or rec["height"] < 6:
+            if i in self.excluded or rec.get("skip") or rec["min_height"] > 0 or rec["height"] < 6:
                 continue
             if f.kind == "building" and mall_access.eligible(f.tags) and rec.get("iconic") == "mall":
                 self.sites[i] = f
@@ -261,6 +291,10 @@ class District:
                 for j in tree.query(rec["poly"].representative_point(), predicate="within"):
                     self.sites[i] = parents[j]
                     break
+        self.corridors = [f for f in features if f.kind == "road" and f.tags.get("highway") == "corridor"
+                          and (parse_length(f.tags.get("layer")) or 0) > 0]
+        self.raised = [f for f in features if f.kind == "road" and f.tags.get("bridge") == "yes"
+                       and f.tags.get("highway") in ("footway", "pedestrian", "path")]
         self.ramps = []
         self.drawn_ramps = set()
         self.roads = []
@@ -316,6 +350,14 @@ class District:
         if uncertain and entries:
             p.count("mall_photo_placement_estimated")
         for key, point, data in entries:
+            elevated = raised_access(point, self.corridors, self.raised)
+            if elevated is not None:
+                # Un corredor y una pasarela exterior en la misma capa indican un acceso elevado.
+                # La cota real del tablero pertenece al motor vial. Evitar inventar una puerta a ras de calle.
+                p.count("mall_upper_access_osm")
+                self.views.accesses.append(dict(osm_id=site.osm_id, body_id=rec["feat"].osm_id,
+                                                node=key, bridge=elevated.osm_id, elevation_m=None))
+                continue
             ground = float(hf.sample(point.x, point.y))
             mall_access.draw(p, poly, ground, top, [(0, point, data)], True, clear)
             matched = not uncertain and tags.get("mapgen:mall_node") == str(key) and tags.get("mapgen:mall_source")
