@@ -1319,6 +1319,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
         def trim(chunk_index: int, mat: int) -> MeshBuilder:
             return trims.setdefault((chunk_index, mat), MeshBuilder())
 
+        temple_context = None
         roads_for_icons: list = []
         icon_rows: list = []
         brand_rows: list = []  # letreros con logo: dónde quedaron y hacia dónde miran
@@ -1661,7 +1662,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             reference = photo or (lm and (lm.colour is not None or lm.photo_glass)) or any(
                 feat.tags.get(key) for key in ("mapgen:facade", "mapgen:bay_width", "mapgen:floor_height")
             )
-            if temple and not observed_walls and not reference and opts.facade_details and eave-ref >= 2.5:
+            if temple and not observed_walls and (not reference or temple_tags.get("mapgen:survey")) and opts.facade_details and eave-ref >= 2.5:
                 walls = builder(home, blind_material(style))
             fallback = public and opts.facade_details and not (observed_walls or reference or (lm and lm.styles))
             if fallback and route.kind in ("school", "hospital") and style in ("institutional", "brick", "concrete") and number not in with_shop:
@@ -1739,11 +1740,15 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                 add_icon_pieces(extra, home, route.kind)
             pieces = None
             if (icon and not observed_walls and icon != "arch" and (icon != "skyscraper" or rec.get("crown", True))
-                    and not (icon == "church" and reference and not rec.get("family") and not feat.tags.get("tower:height"))):
+                    and not (icon == "church" and reference and not rec.get("family") and not feat.tags.get("tower:height") and not temple_tags.get("mapgen:survey"))):
                 # Lo que distingue al edificio: torres, cúpulas, minaretes, aleros, remate, accesos (ver mapgen.iconic).
                 if temple:
+                    if temple_context is None and temple_tags.get("mapgen:survey"):
+                        from .temple_grounds import Context
+                        temple_context = Context(features, rules, hf, area)
                     pieces = temples.decorate(icon, poly, ref, eave, top, temple_tags, colour, rec.get("family"),
-                                              road_point(poly), rec.get("towers_in_osm"), opts.facade_details and not reference, country)
+                                              road_point(poly), rec.get("towers_in_osm"), opts.facade_details and (not reference or bool(temple_tags.get("mapgen:survey"))),
+                                              country, temple_context)
                 else:
                     pieces = iconic.decorate(icon, poly, ref, eave, top, (lm.tags if lm is not None and lm.tags else feat.tags), colour,
                                              family=rec.get("family"), country=country, seed=feat.osm_id, road_point=road_point(poly),

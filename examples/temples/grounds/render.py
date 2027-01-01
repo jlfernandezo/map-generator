@@ -8,7 +8,7 @@ from mathutils import Vector
 
 shots = {
     "CL": [((9,-54,1.68), (0,-21,15), 18), ((49,-94,63), (-5,-7,11), 36)],
-    "GB": [((-9.0,20,1.68), (-6,9,5), 15), ((-34,39,63), (-4,5,5), 38)],
+    "GB": [((-9.0,20,1.68), (-5,10,5.6), 12), ((-20,22,67), (-4,5,5), 46)],
     "NZ": [((32,5.8,1.65), (12,1,5.2), 26), ((64,-34,44), (5,0,2), 37)]
 }
 for directory in sys.argv[sys.argv.index("--")+1:]:
@@ -19,7 +19,7 @@ for directory in sys.argv[sys.argv.index("--")+1:]:
         bpy.ops.wm.read_factory_settings(use_empty=True)
         scene = bpy.context.scene
         scene.render.engine = "CYCLES"
-        scene.cycles.samples = 8
+        scene.cycles.samples = 6
         scene.cycles.max_bounces = 3
         scene.cycles.use_denoising = False
         scene.render.resolution_percentage = 100
@@ -34,7 +34,7 @@ for directory in sys.argv[sys.argv.index("--")+1:]:
         sun.data.energy = 4
         sun.data.angle = .1
         sun.data.color = (1,.9,.76)
-        sun.rotation_euler = Vector(dict(CL=(-.55,.7,-1),GB=(.32,-.44,-1),NZ=(-.8,.1,-1))[code]).to_track_quat("-Z","Y").to_euler()
+        sun.rotation_euler = Vector(dict(CL=(-.55,.7,-1),GB=(.12,-.5,-1),NZ=(-.8,.1,-1))[code]).to_track_quat("-Z","Y").to_euler()
         bpy.ops.object.camera_add()
         cam = scene.camera = bpy.context.object
         cam.data.clip_start = .04

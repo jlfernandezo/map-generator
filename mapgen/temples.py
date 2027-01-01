@@ -88,7 +88,7 @@ def _tower(p, poly, front, ref, eave, top, height, count, muslim, colour, cap):
             p.count("bell_towers")
 
 
-def decorate(kind, poly, ref, eave, top, tags, colour, family, road, mapped, details, country=""):
+def decorate(kind, poly, ref, eave, top, tags, colour, family, road, mapped, details, country="", context=None):
     """Solo inventa proporciones entre las cotas indicadas. No replica el edificio por nombre."""
     p = ic.Pieces()
     direction = bearing(tags.get("entrance:direction"))
@@ -102,11 +102,20 @@ def decorate(kind, poly, ref, eave, top, tags, colour, family, road, mapped, det
         cap = ic.roof_tint(tags)
     if cap is None:
         cap = (ic.TURQUOISE if country in ic.PERSIAN_LANDS else ic.LEAD) if muslim else ic.SLATE
+    from . import temple_grounds as grounds, temple_survey
+    marks = temple_survey.read(tags)
+    if marks:
+        front = grounds.Wall(p, rows[0], ref)
+        sampled = parse_colour(tags.get("mapgen:sample_srgb"))
+        if sampled is not None:
+            colour = colour*.77 + sampled*.23
     tower = parse_length(tags.get("tower:height"))
     count = {"1": 1, "2": 2, "0": 0}.get(tags.get("mapgen:towers"), int(bool(tower or tags.get("tower") == "yes")))
     if count and not mapped and tags.get("tower") != "no" and not (muslim and tags.get("minaret") == "no"):
         z = ref + tower if tower else top + min(24, top-ref)
-        if top + 3 < z <= ref + 300:
+        if marks and any(m[0] == "tower" for m in marks):
+            grounds.crowns(front, poly, marks, eave, top, cap, colour, tags, muslim, context)
+        elif top + 3 < z <= ref + 300:
             _tower(p, poly, rows[0], ref, eave, top, z, count, muslim, colour, cap)
     dome = parse_length(tags.get("mapgen:dome_height"))
     if dome and top+1 < ref+dome <= ref+200 and tags.get("roof:shape") not in ("dome", "onion"):
@@ -119,7 +128,7 @@ def decorate(kind, poly, ref, eave, top, tags, colour, family, road, mapped, det
             drum = ref + dome - radius
             ic.lathe(p.solid, centre, eave, [(0, radius), (drum-eave, radius)], 16, colour)
             ic.lathe(p.solid, centre, drum, ic.dome_profile(radius, 7), 16, cap)
-            if details and drum-top > 1.5:
+            if details and drum-top > 1.5 and not (marks and muslim):
                 for angle in np.arange(16) * math.pi/8 + math.pi/16:
                     face = np.array([math.cos(angle), math.sin(angle)])
                     wall = centre + face*radius*math.cos(math.pi/16)
@@ -127,6 +136,13 @@ def decorate(kind, poly, ref, eave, top, tags, colour, family, road, mapped, det
                                     min(radius*.18, 1.1), .62*(drum-top), ic.DARK)
                 ic.lathe(p.trim, centre, drum-.25, [(0, radius), (.25, radius+.2)], 16, ic.STONE, cap=False)
             p.count("domes")
+    if marks:
+        p.count("surveyed_temples")
+        if details:
+            rise, reach = grounds.approach(front, poly, tags, marks, context, details)
+            grounds.frontage(front, marks, tags, eave-ref, rise, reach, colour, cap)
+            grounds.returns(p, rows, ref, eave-ref, tags, colour, cap, context.space(poly)[0] if context else None)
+        return p
     if not details:
         return p
 
@@ -175,7 +191,7 @@ def decorate(kind, poly, ref, eave, top, tags, colour, family, road, mapped, det
 def applies(kind, tags, family):
     if kind not in KINDS:
         return False
-    if any(key in tags for key in ("mapgen:windows", "mapgen:towers", "mapgen:dome_height", "mapgen:portals")):
+    if any(key in tags for key in ("mapgen:survey", "mapgen:windows", "mapgen:towers", "mapgen:dome_height", "mapgen:portals")):
         return True
     if kind == "mosque":
         return (tags.get("minaret") == "no" or tags.get("tower") == "no"
