@@ -21,7 +21,7 @@ from shapely.ops import nearest_points, unary_union
 from . import extras as city_extras, footprints as ml_footprints
 from . import catalog as material_catalog
 from . import architecture, barriers, civic, climate, facade_types, facades, frontyards, ground, iconic, landmarks, layers, lod, photos, props, textures
-from . import casas, typology, volumes, wallcolour
+from . import casas, casas_barrio, typology, volumes, wallcolour
 from . import luminaires
 from . import boats, brands, colliders, curbside, pedestrians, places, portals as tunnel_portals, roadgraph, stations, streetlife, traffic, trees, vehicle_boxes
 from . import vehicles, waterscape
@@ -1655,6 +1655,8 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                                      or (rec.get("family") == "modern" and feat.tags.get("tower") == "no"
                                          and poly.area >= .98 * poly.minimum_rotated_rectangle.area and eave - ref > 4)):
                 walls = builder(home, blind_material(style))
+            if estimate and opts.facade_details and not feat.tags.get("mapgen:facade") and not feat.tags.get("mapgen:elevations"):
+                rec["house_finish"], rec["house_row"] = colour, estimate.row is not None
             wall_base = base
             shop_low = None  # dónde parte la planta baja con vitrinas o puerta, si la hay
             blind = party_walls(number, poly) if min_height <= 0 else None
@@ -2379,12 +2381,21 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             grime_site.surfaces(barrier_meshes.get("Walls"), "wall")
 
     # ---- antejardines, rejas y medianeros de las casas (ver ``mapgen.frontyards``)
+    garden_trees = []
     if opts.barriers and opts.front_yards and records:
         say(0.79, "Cerrando antejardines")
         yard_out = [*([streets.carriage, streets.decks, streets._raised, streets.paths] if streets else []), water_geom,
                     *([portal_plan.hole] if portal_plan is not None else [])]  # fmt: skip
         lots, party = frontyards.plan(records, features, rules, own_area, lat=opts.lat, lon=opts.lon, climate=veg.code, urban=urban,
                                       seed=opts.seed, keep_out=unary_union([g for g in yard_out if g is not None and not g.is_empty]))  # fmt: skip
+        if housing and opts.facade_details:
+            fronts, counts, garden_trees = casas_barrio.build(
+                records, features, lots, lambda x, y: chunks[chunk_of(x, y)].name,
+                frontyards.region_of(opts.lat, opts.lon), streets.carriage if streets else None, own_area)
+            if fronts:
+                finish = material("HouseStreet", image=casas_barrio.atlas(), double_sided=True)
+                nodes.extend(Node(f"HouseFront_{tile}", [(mesh, finish)]) for tile, mesh in fronts.items())
+                stats.update(counts)
         if lots:
             yard_mats = {"Grass": ground_material("grass"), "Gravel": ground_material("gravel"),
                          "Paving": pbr("Sidewalks", "sidewalk", lambda: dict(image=textures.pavement(), repeat=True, roughness=0.9))}  # fmt: skip
@@ -2745,6 +2756,13 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             spots = spots[:budget]
             planted += [(float(px), float(py), {}, "imagery", None) for px, py in spots]
             stats["trees_from_imagery"] = len(spots)
+        if garden_trees and len(planted) < opts.max_trees:
+            known = shapely.STRtree([Point(*p[:2]) for p in planted])
+            extras = [p for p in garden_trees if not len(known.query(Point(*p[:2]), predicate="dwithin", distance=4))
+                      and not blocked.contains(Point(*p[:2]))]
+            extras = extras[:opts.max_trees - len(planted)]
+            planted.extend(extras)
+            stats["house_trees_estimated"] = len(extras)
         planted = planted[: opts.max_trees]
         if planted:
             xy = np.array([[p[0], p[1]] for p in planted])
