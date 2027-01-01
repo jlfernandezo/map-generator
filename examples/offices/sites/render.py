@@ -8,6 +8,7 @@ from mathutils import Vector
 
 # Metros ENU. El segundo encuadre se eleva para incluir el coronamiento.
 CAMERAS = {
+    "FR": [((-10, -26, 2.2), (-8, -8, 19), 24, (600, 720)), ((63, -77, 98), (0, 6, 51), 32)],
     "CA": [((10, -55, 1.9), (0, -16, 6), 24), ((94, -103, 355), (0, 0, 186), 22)],
     "US": [((6, -60, 1.8), (0, -23, 7), 21), ((105, -126, 385), (0, 0, 233), 22),
            ((950, 125, 332), (0, 0, 171), 86, (450, 800))],
@@ -49,7 +50,7 @@ for folder in sys.argv[sys.argv.index("--") + 1:]:
         sun = bpy.context.object
         sun.data.energy = 3.6
         sun.data.angle = .055
-        sun.rotation_euler = Vector({"CA": (-.55, 1, -1.2), "GB": (-1, -.6, -1.1), "CL": (-1, .35, -1), "US": (-.55, 1, -1.2)}[path.stem]).to_track_quat("-Z", "Y").to_euler()
+        sun.rotation_euler = Vector({"FR": (-.55, 1, -1.2), "CA": (-.55, 1, -1.2), "GB": (-1, -.6, -1.1), "CL": (-1, .35, -1), "US": (-.55, 1, -1.2)}[path.stem]).to_track_quat("-Z", "Y").to_euler()
         bpy.ops.object.camera_add()
         camera = scene.camera = bpy.context.object
         camera.data.clip_end = 2500

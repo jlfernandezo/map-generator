@@ -1,4 +1,5 @@
 # Oficinas en su entorno
+[Ensayo adicional con panorámicas reales de Lyon y secuencias reservadas](survey.md).
 
 El control más importante se ejecuta sin fichas, referencias de color ni reglas por inmueble. El segundo ensayo añade observaciones sobre tres edificios para medir cuánto falta en los datos abiertos. Todas las imágenes generadas usan el GLB exportado por `mapgen generate`. Los recortes de mapa son pequeños y acaban en un borde visible. No representan una ciudad completa.
 

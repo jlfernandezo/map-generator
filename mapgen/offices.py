@@ -57,7 +57,7 @@ def views(tags):
             az, width, bays = float(az), float(width), int(bays)
         except ValueError:
             continue
-        if 0 <= az < 360 and 1 <= bays <= 128 and 0.8 <= width / bays <= 12:
+        if 0 <= az < 360 and 1 <= bays <= 128 and .65 <= width / bays <= 12:
             result.append((az, width, bays))
     return result
 

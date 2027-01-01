@@ -31,18 +31,44 @@ def rhythm(gray):
     return float(best)
 
 
-def street_runs(photo, image, footprint, tree, height, camera_height):
+def upper_rhythm(lum, length, span):
+    """Frecuencia de montantes en altura. Las filas pueden estar desfasadas por inclinación."""
+    delta = np.diff(lum, axis=1)
+    n = delta.shape[1]
+    amp = np.abs(np.fft.rfft((delta - delta.mean(axis=1, keepdims=True)) * np.hanning(n), n * 8))
+    band = amp[:, 32:int(8 * min(65, length / .65, span / 6))]
+    if not band.size:
+        return None
+    peaks = []
+    for rows in np.array_split(band, 3):
+        spectrum = rows.mean(axis=0)
+        if spectrum.max() < max(30, np.median(spectrum) * 3):
+            continue
+        peaks.append((spectrum.argmax() + 32) / 8)
+    if len(peaks) >= 2 and np.ptp(peaks) <= .75:
+        return float(np.median(peaks))
+    return None
+
+
+def street_runs(photo, image, footprint, tree, height, camera_height, *, upper=False):
     """Rectifica frentes completos que se ven desde la cámara sin cruzar otro muro."""
     import shapely
     from shapely.geometry.polygon import orient
 
     if footprint.geom_type != "Polygon" or not (0 < photo.fov < 175 or photo.fov >= 300):
         return []
-    ring = np.asarray(orient(footprint, 1).exterior.coords)
+    from .layers import _wall_runs
+
+    ring = np.asarray(orient(footprint, 1).exterior.coords)[:-1]
     eye = np.array([photo.x, photo.y])
-    rows, cols = image.shape[:2]
+    rows, cols = (1024, 2048) if image is None else image.shape[:2]
     runs = []
-    for a, b in zip(ring, ring[1:]):
+    groups = _wall_runs(ring) if upper else ([j] for j in range(len(ring)))
+    for run in groups:
+        a, b = ring[run[0]], ring[(run[-1] + 1) % len(ring)]
+        if len(run) > 1 and shapely.LineString([a, b]).hausdorff_distance(
+                shapely.LineString([*ring[run], b])) > .08:
+            continue
         length = np.linalg.norm(b - a)
         if length < 9:
             continue
@@ -52,14 +78,28 @@ def street_runs(photo, image, footprint, tree, height, camera_height):
         if not 9 < distance < 45 or distance < .88 * np.linalg.norm(v):
             continue
         # El triángulo abierto descarta oclusión por vecinos y por la propia huella cóncava.
-        cone = shapely.Polygon([eye, a, b]).buffer(-.08)
+        left, right = a, b
+        cone = shapely.Polygon([eye, left, right]).buffer(-.08)
         if len(tree.query(cone, predicate="intersects")):
-            continue
-        points = np.linspace(a, b, 512, endpoint=False) - eye
+            if not upper or len(run) < 2:
+                continue
+            # Un acceso adosado puede ocultar una esquina del tramo colineal.
+            k = max(run, key=lambda j: np.linalg.norm(ring[(j + 1) % len(ring)] - ring[j]))
+            left, right = ring[k], ring[(k + 1) % len(ring)]
+            if np.linalg.norm(right - left) < length * .75:
+                continue
+            cone = shapely.Polygon([eye, left, right]).buffer(-.08)
+            if len(tree.query(cone, predicate="intersects")):
+                continue
+        points = np.linspace(left, right, 512, endpoint=False) - eye
         angle = np.arctan2(points[:, 0], points[:, 1]) - np.radians(photo.heading)
         angle = (angle + np.pi) % (2 * np.pi) - np.pi
         d = np.linalg.norm(points, axis=1)
         z = np.linspace(2, min(height - camera_height - .5, distance * .53), 64)[:, None]
+        if upper:
+            if photo.fov < 300 or height < 24:
+                continue
+            z = np.linspace(8, min(height - camera_height - 2, 34), 96)[:, None]
         if photo.fov >= 300:
             x = cols * (.5 + angle / (2 * np.pi))
             y = rows * (.5 - np.arctan2(z, d) / np.pi)
@@ -73,7 +113,15 @@ def street_runs(photo, image, footprint, tree, height, camera_height):
             span = np.ptp(x)
         if span < 96 or y.min() < 0 or y.max() >= rows or np.ptp(y, axis=0).min() < 28:
             continue
+        if image is None:
+            return True
         lum = image[y.astype(int), x.astype(int) % cols] @ [.299, .587, .114]
+        if upper:
+            width = float(np.linalg.norm(right - left))
+            cycles = upper_rhythm(lum, width, span)
+            if cycles is not None:
+                runs.append([float(np.degrees(np.arctan2(*normal)) % 360), float(length), cycles * float(length) / width])
+            continue
         first, last = rhythm(lum[:32]), rhythm(lum[32:])
         if first and last and round(first) == round(last) and span >= 6 * first and 1 <= length / first <= 6:
             bearing = np.degrees(np.arctan2(*normal)) % 360
