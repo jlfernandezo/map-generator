@@ -1,0 +1,14 @@
+[
+  {
+    "street": "Arthur Street", "number": "21",
+    "bbox": [151.2125, -33.8874, 151.2134, -33.8868],
+    "url": "https://www.domain.com.au/21-arthur-street-surry-hills-nsw-2010-18499023",
+    "building:levels": "3", "balcony": "yes"
+  },
+  {
+    "street": "Arthur Street", "number": "25",
+    "bbox": [151.2125, -33.8874, 151.2134, -33.8868],
+    "url": "https://www.spencerservi.com.au/1P3654/25-arthur-street-surry-hills",
+    "building:levels": "3", "balcony": "yes"
+  }
+]

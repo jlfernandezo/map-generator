@@ -166,3 +166,17 @@ def gate_target(features):
         return min(options, key=lambda p: (house.distance(p), p.x, p.y), default=house.centroid)
 
     return target
+
+
+def height_with_roof(tags, estimate, height):
+    """Los pisos bajo techo se suman solo si no hay altura total."""
+    if "height" in tags or "building:height" in tags:
+        return height
+    from .layers import LEVEL_HEIGHT
+    levels = parse_length(tags.get("building:levels")) or estimate.levels
+    if not levels:
+        return height
+    roof = parse_length(tags.get("roof:height"))
+    if roof is None:
+        roof = (parse_length(tags.get("roof:levels")) or 0) * LEVEL_HEIGHT
+    return levels * LEVEL_HEIGHT + max(.6, min(roof, 2 * LEVEL_HEIGHT))
