@@ -47,3 +47,19 @@ def test_map_requires_multiple_normals_and_rejects_neighbours():
     correction, _ = mv.align_map(np.vstack([patches, side]) + offset, buildings)
     assert correction == pytest.approx(-offset)
     assert not mv.map_matches(patches[:12], buildings + [shapely.box(0, -11, 10, -1)])
+
+
+def test_laser_requires_valid_source_and_ground():
+    from examples.multiview.laser import extract
+
+    attributes = dict(b3_pw_bron="ahn5", b3_kwaliteitsindicator=True, b3_pw_onvoldoende=False,
+                      b3_extrusie="standard", b3_val3dity_lod22="[]", b3_h_maaiveld=2., b3_h_dak_50p=14.)
+    feature = dict(id="building", CityObjects={"roof": dict(type="Building", attributes=attributes)})
+    page = dict(numberMatched=1, features=[feature])
+    assert extract(page)[0]["median_roof_above_ground_m"] == 12.
+    for key in attributes:
+        old, attributes[key] = attributes[key], None
+        assert extract(page)[0]["support"] == "no_verified_height"
+        attributes[key] = old
+    with pytest.raises(ValueError):
+        extract(dict(page, numberMatched=3))

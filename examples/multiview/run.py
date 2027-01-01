@@ -95,6 +95,18 @@ def run(path, cache):
     raw, ok = mv.triangulate(ra[i], rb[j], baseline)
     raw += centre(a)
     report.update(cycles=len(i), valid_before=int(ok.sum()), nominal_px=transfer(raw, ok, centre(c), rc[k]))
+    # Post-mortem only. Do not pass rejected hypotheses into the map fit or the generator.
+    if solution is None and "rotation_enu_deg" in report:
+        from scipy.spatial.transform import Rotation
+
+        rejected = Rotation.from_euler("xyz", report["rotation_enu_deg"], degrees=True)
+        trial, eligible = mv.triangulate(ra[i], rejected.apply(rb[j]), np.asarray(report["baseline_m"]))
+        report["rejected_diagnostic"] = dict(
+            trial_px=transfer(trial + centre(a), eligible, centre(c), rc[k]),
+            valid=int(eligible.sum()),
+            nominal_parallax_below_3_deg=int((np.sum(ra[i] * rb[j], axis=1) > np.cos(np.radians(3))).sum()),
+            cycle_sectors=len(set((u[i] // 256).astype(int))),
+            unique_image_locations=len(np.unique(np.round(ra[i], 5), axis=0)))
     if solution is not None:
         adjusted, good = mv.triangulate(ra[i], rotation.apply(rb[j]), translation)
         adjusted += centre(a)
