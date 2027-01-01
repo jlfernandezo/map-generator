@@ -17,7 +17,7 @@ def panel(mesh, points, outward, colour):
     v._face(mesh, pts, normal if normal @ outward > 0 else -normal, colour)
 
 
-def wheel(rubber, alloy, x, side, w, r, count):
+def wheel(rubber, alloy, x, side, w, r, count, steel=False):
     angles = np.arange(count + 1) * math.tau / count
     cs = np.column_stack((np.cos(angles), np.sin(angles)))
 
@@ -34,6 +34,14 @@ def wheel(rubber, alloy, x, side, w, r, count):
                 outward,
                 v.TYRE if j < 3 else (0.54, 0.56, 0.58),
             )
+    if steel:
+        # Disco prensado, orificios trapezoidales y tapa del cubo.
+        v._face(alloy, rings[-1][:-1], (0, side, 0), v.RIM)
+        inner, outer = ring(0.36, 0.069), ring(0.51, 0.069)
+        for i in range(0, count, 2):
+            panel(rubber, [inner[i], outer[i], outer[i + 1], inner[i + 1]], (0, side, 0), v.WELL)
+        v._face(alloy, ring(0.26, 0.042)[:-1], (0, side, 0), (0.19, 0.21, 0.22))
+        return
     v._face(rubber, rings[-1][:-1], (0, side, 0), v.TRIM)
     hub = ring(0.2, 0.018)
     v._face(alloy, hub[:-1], (0, side, 0), (0.18, 0.19, 0.2))
@@ -41,7 +49,7 @@ def wheel(rubber, alloy, x, side, w, r, count):
         panel(alloy, [hub[i], hub[i + 2], rings[4][i + 1], rings[4][i]], (0, side, 0), (0.44, 0.46, 0.48))
 
 
-def build(kind, paint, roof, sign, ultra, curb_side):
+def build(kind, paint, roof, sign, ultra, curb_side, touring=False):
     length, width, bottom, r, front, rear, hood, cowl, belt, tail, top, rf, rr, back = v.CAR_SPECS[kind]
     h, w = length / 2, width / 2
     body, glass, rubber, alloy, lights, rear_lights = (MeshBuilder() for _ in range(6))
@@ -85,7 +93,7 @@ def build(kind, paint, roof, sign, ultra, curb_side):
                     )
             prev = row
         for axle in (rear, front):
-            wheel(rubber, alloy, axle, s, w, r, count)
+            wheel(rubber, alloy, axle, s, w, r, count, steel=touring)
             if utility:
                 # Moldura que sigue la curva real del paso de rueda.
                 def lip(t, offset, s=s, axle=axle):
@@ -169,6 +177,8 @@ def build(kind, paint, roof, sign, ultra, curb_side):
             bottom + 0.075,
             v.TRIM,
         )
+        if touring:
+            v._end(lights, cowl - 0.106, ya + 0.02, yb - 0.02, belt + 0.057, belt + 0.079, 1, v.SIGN_AMBER)
         v._end(alloy, cowl - 0.314, ya + 0.015, yb - 0.015, belt + 0.04, belt + 0.118, -1, (0.32, 0.39, 0.45))
         for u in (0.31, 0.62) if estate else (0.12, 0.57):
             x = back + (cowl - back) * u
@@ -258,6 +268,16 @@ def build(kind, paint, roof, sign, ultra, curb_side):
         v._box(rubber, -h + 0.15, back - 0.08, -w + 0.12, w - 0.12, tail + 0.021, tail + 0.03, v.WELL)
         for a in (-1, 1):
             v._box(body, -h + 0.07, back, *sorted((a * (w - 0.14), a * (w - 0.05))), tail - 0.05, tail + 0.105, paint)
+    if touring and kind == "pickup":
+        # Barra deportiva anclada a los costados de la caja.
+        for s in (-1, 1):
+            y = s * (w - 0.105)
+            beam(alloy, (back - 0.16, y, tail + 0.10), (back - 0.24, y, top - 0.09), 0.064, v.RIM)
+            beam(alloy, (back - 0.91, y, tail + 0.10), (back - 0.24, y, top - 0.09), 0.064, v.RIM)
+        beam(alloy, (back - 0.24, 0.105 - w, top - 0.09), (back - 0.24, w - 0.105, top - 0.09), 0.064, v.RIM)
+    if touring and estate:
+        for x in (rr + 0.36, rf - 0.34):
+            beam(rubber, (x, 0.26 - w, top + 0.05), (x, w - 0.26, top + 0.05), 0.04, v.TRIM)
     if sign:
         mid = (rf + rr) / 2
         v._box(body, mid - 0.23, mid + 0.23, -0.27, 0.27, top + 0.01, top + 0.22, sign)

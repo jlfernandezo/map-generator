@@ -107,3 +107,38 @@ Geometría y colores procedurales propios bajo la licencia MIT del repositorio. 
 - [Volvo FH 4×2](https://www.volvotrucks.co.uk/content/dam/volvo-trucks/markets/uk/classic/newsroom/list/2019/nov/191115/Alcaline-UK-Ltd.pdf) para ejes y quinta rueda.
 - [Honda CB500](https://www.honda.co.uk/motorcycles/range/street/cb500-hornet/specifications-and-price.html) para disposición de motor, horquilla y ruedas.
 - [Trek FX 3](https://www.trekbikes.com/us/en_US/bikes/hybrid-bikes/active-fitness-bikes/fx/fx-3/a/5293078/) para cuadro, batalla y tamaño de rueda urbana.
+
+## Revisión desde cabina en calles reales
+
+Se conservan las láminas aisladas, las medidas y las pruebas sintéticas del checkpoint 260da8d. En la segunda revisión, las claves de pintura 3, 6 y 9 (y sus equivalentes en camiones) reciben equipamiento alternativo en high y ultra. Se mantiene el número de superficies por nivel. Para conservar la instanciación, la variante queda asociada a la clave de modelo. Según el tipo incorpora discos de acero perforados, intermitentes de espejo, portaequipajes, barra de pickup, espejos auxiliares, luces de gálibo, paño oscuro lateral o maleta de moto. El taxi y el bus conservan su equipamiento. Los máximos en ultra de las nuevas variantes probadas son 3184 triángulos en pickup y 3250 en semirremolque.
+
+Los pares siguientes comparan 43e3549 y la segunda revisión. Se importaron los dos GLB de cada calle con el mismo complemento corregido y el script del proyecto `addons/mapgen/cab_views.gd`. Cámara vial a 2,5 m, FOV 55°, 1280 × 720 por toma. Una cámara externa a altura de cabina no incluye el interior de un tren. Se fijaron dos poses por calle antes de comparar. Los archivos de cámara se usan solo en las pruebas.
+
+![Camión, furgón y sedán](cabina-1.jpg)
+
+![Pickup, moto y compactos](cabina-2.jpg)
+
+| Calle | Centro del mapa | País y circulación en reglas | Vehículos finales | Cámaras |
+|---|---|---|---:|---|
+| [Van Ness Avenue, San Francisco](https://www.openstreetmap.org/way/527829953) | 37.7862, −122.42125 | US, right | 69 | [US](US-cab.json) |
+| [Marylebone Road, Londres](https://www.openstreetmap.org/way/18769878) | 51.52255, −0.155 | GB, left | 69 | [GB](GB-cab.json) |
+| [Yasukuni-dōri, Tokio](https://www.openstreetmap.org/way/294519923) | 35.69311, 139.70255 | JP, left | 81 | [JP](JP-cab.json) |
+
+Datos [© OpenStreetMap contributors, ODbL](https://www.openstreetmap.org/copyright). Se descargaron extractos de la API 0.6 `map.json` con estas cajas en orden oeste, sur, este, norte.
+
+- US `-122.424,37.783,-122.417,37.789`
+- GB `-0.159,51.520,-0.151,51.525`
+- JP `139.697,35.688,139.705,35.694`
+
+Se unieron nodos y vías para obtener geometrías de tipo Overpass, conservando vías etiquetadas, nodos etiquetados y multipolígonos completos. Se precargó la consulta principal en una caché local por ciudad. Se excluyeron las relaciones de rutas, sin cambiar la lógica del simulador. Los buses visibles son los existentes. Los volúmenes y fachadas son interpretaciones procedurales. No se usaron fotos privadas ni se midió el tráfico en terreno.
+
+Para repetir con datos actuales, usar el centro de la tabla y un JSON con `country`, `driving_side` y `"traffic":{"scale":1.7}`. La consulta en vivo puede diferir de la caché de ensayo. Para comparar congelar la misma caché y usar `--offline` en ambas versiones. Las poses están en ejes de Godot relativos al centro de cada mapa.
+
+```sh
+mapgen generate "$LAT" "$LON" -r 145 --flat --no-landmarks --no-photos --no-ml-buildings \
+  --no-download-textures --texture-size 128 --no-urban-details --no-rails --no-roof-details \
+  --resolution 3 --traffic --parked-cars --instancing --visual ultra --rules "$REGION.rules" -o "$REGION.glb"
+# WAY es el osm_id de la toma dentro de REGION-cab.json
+godot --path docs/godot --resolution 1280x720 --rendering-method gl_compatibility \
+  --audio-driver Dummy --script addons/mapgen/cab_views.gd -- "$PWD/$REGION.glb" "$WAY" "$PWD/docs/fleet/$REGION-cab.json"
+```

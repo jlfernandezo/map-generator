@@ -66,7 +66,7 @@ def distant_semi(paint, cargo, low):
 SEMI_AXLES = (6.9, 3.3, -4.15, -5.48, -6.81)
 
 
-def commercial(kind, paint, cargo, detail, curb):
+def commercial(kind, paint, cargo, detail, curb, touring=False):
     if detail in ("low", "full"):
         return distant_semi(paint, cargo, detail == "low")
     ultra = detail == "ultra"
@@ -130,6 +130,13 @@ def commercial(kind, paint, cargo, detail, curb):
             v._box(dark, brow - 0.06, brow + 0.13, *span(s, 0, c - 0.08), lintel - 0.065, lintel + 0.015, v.TRIM)
         v._box(dark, brow - 0.33, brow - 0.22, *span(s, c - 0.12, w + 0.045), belt + 0.16, belt + 0.51, v.TRIM)
         v._end(metal, brow - 0.334, *span(s, c - 0.09, w + 0.025), belt + 0.19, belt + 0.48, -1, v.RIM)
+        if touring:
+            # Espejo auxiliar gran angular y luz de gálibo.
+            v._box(dark, brow - 0.31, brow - 0.22, *span(s, c - 0.11, w + 0.045), belt + 0.51, belt + 0.67, v.TRIM)
+            v._end(metal, brow - 0.314, *span(s, c - 0.093, w + 0.026), belt + 0.53, belt + 0.65, -1, v.RIM)
+            v._box(
+                front, brow - 0.165, brow - 0.079, *span(s, c - 0.28, c - 0.16), lintel + 0.04, lintel + 0.083, v.SIGN_AMBER
+            )
         v._box(dark, back + 0.09, back + 0.28, *span(s, c - 0.025, c + 0.014), belt - 0.14, belt - 0.1, v.TRIM)
         v._end(dark, h + 0.003, *span(s, c - 0.45, c - 0.048), base + 0.28, base + 0.55, 1, v.TRIM)
         v._end(front, h + 0.006, *span(s, c - 0.43, c - 0.07), base + 0.36, base + 0.51, 1, v.HEADLIGHT)
@@ -199,7 +206,11 @@ def commercial(kind, paint, cargo, detail, curb):
                     inset(x + 0.05 * dx, z + 0.045 * dz, 0.024)
                     for (x, z), (dx, dz) in zip(corners, [(1, 1), (-1, 1), (-1, -1), (1, -1)])
                 ]
-                panel(body, inside, (0, s, 0), paint)
+                if touring and right > 0:
+                    # Cristal de segunda fila sobre el panel de la puerta corredera.
+                    panel(dark, inside, (0, s, 0), v.GLASS)
+                else:
+                    panel(body, inside, (0, s, 0), paint)
                 for i in range(4):
                     panel(body, [inside[i - 1], inside[i], outside[i], outside[i - 1]], (0, s, 0), paint)
             v._box(dark, -1.365, -1.345, *span(s, 0.94, 1.003), 0.82, 2.12, v.TRIM)
@@ -257,7 +268,7 @@ def commercial(kind, paint, cargo, detail, curb):
             for z in (floor + 0.21, height - 0.27):
                 v._end(dark, -h - 0.01, *span(s, w - 0.25, w - 0.02), z, z + 0.064, -1, v.TRIM)
         for i, x in enumerate(axles):
-            wheel(dark, metal, x, s, c if i == 0 else w, r, 16 if ultra and (not semi or i == 0) else 12)
+            wheel(dark, metal, x, s, c if i == 0 else w, r, 16 if ultra and (not semi or i == 0) else 12, steel=touring)
             if not van and i > 0:
                 # Neumático gemelo interior, sin duplicar el detalle de la llanta.
                 profile = [(x + r * math.cos(t), r + r * math.sin(t)) for t in np.arange(12) * math.tau / 12]
@@ -272,7 +283,7 @@ def commercial(kind, paint, cargo, detail, curb):
     }
 
 
-def motorcycle(paint, black, detail):
+def motorcycle(paint, black, detail, touring=False):
     dark, frame, metal, glass = (MeshBuilder() for _ in range(4))
     count = 24 if detail == "ultra" else 16
     for x in (-0.72, 0.72):
@@ -299,6 +310,17 @@ def motorcycle(paint, black, detail):
         v.RIM,
         cap=True,
     )
+    if touring:
+        # Maleta posterior, base y reflectante.
+        v._box(metal, -0.92, -0.57, -0.17, 0.17, 0.904, 0.945, v.TRIM)
+        v._prism(
+            dark,
+            [(-0.99, 0.945), (-0.59, 0.945), (-0.59, 1.18), (-0.65, 1.24), (-0.96, 1.24), (-0.99, 1.19)],
+            -0.205,
+            0.205,
+            v.TYRE,
+        )
+        v._end(glass, -0.994, -0.19, 0.19, 1.102, 1.156, -1, v.TAILLIGHT)
     denim = (0.035, 0.056, 0.10)
     jacket = (0.054, 0.055, 0.064)
     for s in (-1, 1):

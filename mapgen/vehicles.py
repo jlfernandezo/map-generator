@@ -240,11 +240,11 @@ def car_profile(kind: str) -> list[tuple[float, float]]:
             (-h + 0.08, tail), (-h, tail - 0.18), (-h, bottom + 0.18)]  # fmt: skip
 
 
-def car(kind: str, paint, roof=None, sign=None, detail: str = "full", curb_side: int = -1) -> dict:
+def car(kind: str, paint, roof=None, sign=None, detail: str = "full", curb_side: int = -1, touring: bool = False) -> dict:
     """Auto de calle: carrocería con pasarruedas, cabina de vidrio oscuro con techo y pilares, faros y ruedas."""
     if detail in ("high", "ultra"):
         from . import coachwork
-        return coachwork.build(kind, paint, roof, sign, detail == "ultra", curb_side)
+        return coachwork.build(kind, paint, roof, sign, detail == "ultra", curb_side, touring)
     length, width, bottom, radius, front, rear, hood, cowl_x, cowl_z, tail, top, roof_f, roof_r, glass_r = CAR_SPECS[kind]
     low = detail == "low"
     h, w = length / 2, width / 2
@@ -450,14 +450,16 @@ def build(kind: str, colour: int, livery: str | None = None, curb_side: int = -1
             a, b = table[colour % len(table)][:2]
             main, accent = _srgb(a), _srgb(b)
         return bus(main, accent, curb_side, detail)
+    # Cada clave instanciada conserva su equipamiento al regenerar otro tramo.
+    touring = colour % 3 == 2
     if kind == "semi" or (kind in ("van", "truck", "moto") and detail in ("high", "ultra")):
         from . import fleet_art
 
         paint = PAINTS[colour % len(PAINTS)][1]
         if kind == "moto":
-            return fleet_art.motorcycle(paint, colour % 2 == 0, detail)
+            return fleet_art.motorcycle(paint, colour % 2 == 0, detail, touring)
         cargo = BOX_COLOURS[(colour // len(PAINTS)) % len(BOX_COLOURS)]
-        return fleet_art.commercial(kind, paint, cargo, detail, curb_side)
+        return fleet_art.commercial(kind, paint, cargo, detail, curb_side, touring)
     if kind == "truck":
         return truck(PAINTS[colour % len(PAINTS)][1], BOX_COLOURS[(colour // len(PAINTS)) % len(BOX_COLOURS)], detail)
     if kind == "taxi":
@@ -468,7 +470,7 @@ def build(kind: str, colour: int, livery: str | None = None, curb_side: int = -1
         return van(paint, detail)
     if kind == "moto":
         return moto(paint, colour % 2 == 0, detail)
-    return car(kind, paint, detail=detail, curb_side=curb_side)
+    return car(kind, paint, detail=detail, curb_side=curb_side, touring=touring)
 
 
 def model_key(kind: str, colour: int, livery: str | None = None, curb_side: int = -1) -> str:

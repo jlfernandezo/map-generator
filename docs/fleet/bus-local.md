@@ -67,3 +67,52 @@ mapgen generate "$LAT" "$LON" -r 350 --traffic --instancing --visual ultra \
 4. Recorrer en ambas direcciones una parada, una pendiente, un cruce, una curva y un límite de tramo. Revisar alineación con el bordillo, rueda y piso, ausencia de doble bus, altura de puentes, lectura del letrero de día y noche, cambio de LOD y cobertura de claves. Probar también sin archivo lejano y con una ruta sin color. Validar permisos antes de distribuir.
 
 La integración específica de SMS2 y Merval queda como procedimiento de aceptación. Esta rama solo prueba el generador y Godot.
+
+## 5. Auditar el paquete antes de distribuirlo
+
+Desde la raíz del repositorio ejecutar esta comprobación con el JSON del **mapa**, la carpeta de modelos y las reglas usadas al generarlo. El código no crea ningún bus. Informa las claves realmente solicitadas, verifica que exista cada reemplazo, aplica la misma conversión de unidades y mide ambas mallas en los ejes internos de mapgen. Un aviso de medidas exige revisar la ficha técnica y la envolvente física.
+
+```sh
+python - salida/red.json paquetes/red-local red.json <<'PY'
+import json
+import sys
+from collections import Counter
+from pathlib import Path
+
+import numpy as np
+
+from mapgen.gltf import load_glb
+
+meta, folder, rules = map(Path, sys.argv[1:])
+rows = json.loads(meta.read_text(encoding="utf-8"))["furniture"].get("traffic", [])
+models = Counter(row["model"] for row in rows if row["kind"] == "bus")
+scale = json.loads(rules.read_text(encoding="utf-8")).get("vehicles", {}).get("model_scale", {})
+if not models:
+    raise SystemExit("El mapa no contiene buses. Elegir una vía con servicio y activar --traffic.")
+missing = []
+for model, count in sorted(models.items()):
+    for suffix in ("", "_far"):
+        file = folder / (model + suffix + ".glb")
+        if not file.is_file():
+            if not suffix:
+                missing.append(file.name)
+            else:
+                print(model, "sin LOD propio")
+            continue
+        parts = load_glb(str(file))
+        pos = np.vstack([mesh.arrays()[0] for mesh, _ in parts]) * float(scale.get(model, 1))
+        lo, hi = pos.min(axis=0), pos.max(axis=0)
+        print(file.name, count, "copias", sum(m.triangle_count for m, _ in parts),
+              "triángulos", len(parts), "superficies", "metros", (hi-lo).round(3))
+        if abs(lo[2]) > 0.02 or np.max(np.abs((lo+hi)[:2])) > 0.1:
+            print("Revisar centro y contacto de ruedas", file)
+        if np.any(np.abs((hi-lo) - [12, 2.55, 3.36]) > [0.12, 0.15, 0.08]):
+            print("Revisar envolvente y espejos", file)
+if missing:
+    raise SystemExit("Faltan reemplazos locales: " + ", ".join(missing))
+PY
+```
+
+Los umbrales son tolerancias de control visual del ejemplo. El ancho incluye espejos. Para una red con circulación por la izquierda, comprobar que la variante de ruta tenga nombres como `bus_c8102e_izq.glb` y `bus_c8102e_izq_far.glb`. Registrar la escala bajo `bus_c8102e_izq`. Evitar escalas negativas para invertir la carrocería.
+
+Al exportar el juego incluir los JSON del mapa y del grafo entre los recursos adicionales. Probar una compilación instalada, cargar y descargar la misma zona dos veces y registrar versión del motor, identificador del paquete, fecha, hardware y resultado de las pruebas de andén y cabina por juego. Una ruta sin reemplazo conserva el modelo anterior del generador y debe quedar señalada en la revisión de cobertura.

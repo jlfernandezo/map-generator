@@ -91,3 +91,21 @@ def test_custom_scale_and_far(tmp_path, monkeypatch):
             assert pos["max"][0] - pos["min"][0] == pytest.approx(4.65, abs=0.1)
             counts[node["name"].split("_")[-1]] = pos["count"]
     assert counts["near"] > counts["far"]
+
+
+@pytest.mark.parametrize("kind", ["sedan", "wagon", "hatch", "pickup", "suv", "moto", "van", "truck", "semi"])
+@pytest.mark.parametrize("detail", ["high", "ultra"])
+def test_equipment_changes_geometry_without_extra_surfaces(kind, detail):
+    plain = v.build(kind, 0, detail=detail)
+    option = v.build(kind, 2, detail=detail)
+    assert set(plain) == set(option)
+    assert _all(plain).shape != _all(option).shape
+    assert all(_winding_ok(m) for m in option.values())
+    assert sum(m.triangle_count for m in option.values()) < 3400
+    length, width = v.SIZES[kind]
+    pos = _all(option)
+    assert np.ptp(pos[:, 0]) == pytest.approx(length, abs=0.08)
+    assert np.ptp(pos[:, 1]) <= width + 0.1
+    assert pos[:, 2].min() == pytest.approx(0)
+    assert pos[:, 2].max() == pytest.approx(v.HEIGHTS[kind], abs=0.06)
+    assert np.array_equal(_all(v.build(kind, 0)), _all(v.build(kind, 2)))
