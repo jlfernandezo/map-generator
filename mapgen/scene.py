@@ -1498,6 +1498,8 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                 spec = rules["buildings"]["volumes"].get(volume)
                 if spec is not None and "envelope" in spec:
                     try:
+                        if not any(layers.parse_length(feat.tags.get(key)) for key in ("height", "building:height")):
+                            raise ValueError("Falta altura medida")
                         solid = volumes.envelope(poly, base, top, spec)
                     except ValueError:
                         stats["photo_fallback"] = stats.get("photo_fallback", 0) + 1

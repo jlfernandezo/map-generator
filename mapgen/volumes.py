@@ -2,6 +2,7 @@
 
 import base64
 import io
+from itertools import pairwise
 
 import numpy as np
 from PIL import Image
@@ -206,6 +207,8 @@ def build(poly, base, top, spec):
 def envelope(poly, base, top, spec):
     """Centred visual hull from elevation widths. UV samples only observed sides."""
     origin, axes, size = frame(poly)
+    if spec.get("reverse"):
+        axes = -axes
     for length, ratio in zip(size, spec.get("ratios", [])):
         if ratio is not None and (
             top <= base or not 0.8 <= length / (top - base) / ratio <= 1.2
@@ -238,7 +241,7 @@ def envelope(poly, base, top, spec):
     rings = np.dstack((rings, np.repeat(levels[:, None], 4, axis=1)))
     add(rings[0, ::-1])
     add(rings[-1])
-    for i, (low, high) in enumerate(zip(rings, rings[1:])):
+    for i, (low, high) in enumerate(pairwise(rings)):
         v = 1 - i / (len(rings) - 1)
         t = 1 - (i + 1) / (len(rings) - 1)
         for j in range(4):

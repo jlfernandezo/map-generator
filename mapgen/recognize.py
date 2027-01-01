@@ -79,18 +79,18 @@ def observe(image, probability):
     colors = np.array(
         [np.median(line[inside], axis=0) for line, inside in zip(rgb, crop)]
     )
-    return dict(
-        tile=tile,
-        aspect=image.width / image.height,
-        mask=component,
-        centre=float(mid),
-        span=span,
-        top=y,
-        height=h,
-        stability=certainty,
-        widths=np.minimum(widths / span, 1),
-        colors=colors,
-    )
+    return {
+        "tile": tile,
+        "aspect": image.width / image.height,
+        "mask": component,
+        "centre": float(mid),
+        "span": span,
+        "top": y,
+        "height": h,
+        "stability": certainty,
+        "widths": np.minimum(widths / span, 1),
+        "colors": colors,
+    }
 
 
 def read(path, segment):
@@ -128,14 +128,16 @@ def ratio(obs):
     return obs["aspect"] * obs["span"] / obs["height"]
 
 
-def export(folder, obs, spec):
+def export(folder, obs, spec, side=None):
     """Two isolated GLBs in common image units. Unobserved depth is illustrative."""
     from shapely.geometry import box
-    from . import volumes, gltf
+
+    from . import gltf, volumes
 
     folder.mkdir(parents=True, exist_ok=True)
     half = ratio(obs) * 0.5
-    poly = box(-half, -half, half, half)
+    depth = min(half, ratio(side) / 2) if side is not None else half
+    poly = box(-half, -depth, half, depth)
     for name, params in (("before", {"envelope": [[1, 1], [1, 1]]}), ("after", spec)):
         mesh = volumes.envelope(poly, 0, 1, params)
         mat = (
@@ -153,29 +155,122 @@ def export(folder, obs, spec):
         )
 
 
-def process(path, segment, output, rectified=False):
+def camera(path):
+    """Only true north is usable without a magnetic declination model."""
+    with Image.open(path) as photo:
+        gps = photo.getexif().get_ifd(34853)
+    try:
+
+        def degrees(key, positive, negative):
+            d, m, s = gps[key]
+            return {positive: 1, negative: -1}[gps[key - 1]] * (
+                float(d) + float(m) / 60 + float(s) / 3600
+            )
+
+        if gps.get(16) == "T":
+            return degrees(2, "N", "S"), degrees(4, "E", "W"), float(gps[17])
+    except (KeyError, ValueError, TypeError, ZeroDivisionError):
+        return None
+    return None
+
+
+def associate(pose, features):
+    """Require a unique polygon across a +/- 3 degree heading uncertainty."""
+    from shapely.geometry import LineString, Polygon
+
+    from .geo import Projection
+    from .volumes import frame
+
+    lat, lon, heading = pose
+    proj = Projection(lat, lon)
+    angles = np.radians(heading + np.array([-3, 0, 3]))
+    rays = [LineString([(0, 0), (500 * np.sin(a), 500 * np.cos(a))]) for a in angles]
+    hits = []
+    for feature in features:
+        geom = feature["geometry"]
+        if geom["type"] != "Polygon":
+            continue
+        ring = geom["coordinates"][0]
+        poly = Polygon([proj.to_local(y, x) for x, y, *_ in ring])
+        if any(poly.intersects(ray) for ray in rays):
+            hits.append((feature, poly))
+    if len(hits) != 1:
+        return None
+    feature, poly = hits[0]
+    key = feature.get("id", "")
+    if not (
+        re.fullmatch(r"(way|relation)/[0-9]+", str(key))
+        and poly.is_valid
+        and len(feature["geometry"]["coordinates"]) == 1
+        and all(poly.intersects(ray) for ray in rays)
+    ):
+        return None
+    try:
+        origin, axes, _ = frame(poly)
+    except ValueError:
+        return None
+    if np.linalg.norm(origin) < 1 or poly.contains(rays[0].boundary.geoms[0]):
+        return None
+    # The first texture strip faces the local negative Y axis.
+    if abs(origin @ axes[1]) / np.linalg.norm(origin) < 0.98:
+        return None
+    return key, bool(origin @ axes[1] < 0)
+
+
+def process(path, segment, output, rectified=False, features=None):
     obs = read(path, segment)
     side_path = path.with_stem(path.stem + ".side")
     side = read(side_path, segment) if side_path.exists() else None
     spec = profile(obs, side)
     folder = output / path.stem
-    export(folder, obs, spec)
+    export(folder, obs, spec, side)
     Image.fromarray(obs["mask"]).save(folder / "mask.png")
-    report = dict(
-        status="preview",
-        centre=obs["centre"],
-        top=obs["top"],
-        span=obs["span"],
-        height=obs["height"],
-        stability=obs["stability"],
-        depth="footprint",
-        confidence="low",
-        envelope=spec["envelope"],
-    )
+    report = {
+        "status": "preview",
+        "centre": obs["centre"],
+        "top": obs["top"],
+        "span": obs["span"],
+        "height": obs["height"],
+        "stability": obs["stability"],
+        "depth": "unknown",
+        "confidence": "low",
+        "envelope": spec["envelope"],
+    }
     if side is not None:
         report.update(depth="side", side_stability=side["stability"])
+    from .elevation_review import iou, render
+
+    for name in ("before", "after"):
+        size = (round(640 * obs["aspect"]), 640)
+        view, triangles, primitives = render(folder / (name + ".glb"), report, size)
+        mask = Image.fromarray(obs["mask"]).resize(size, Image.Resampling.NEAREST)
+        report[name] = {
+            "triangles": triangles,
+            "primitives": primitives,
+            "mask_iou": iou(np.asarray(view)[:, :, 3] > 0, np.asarray(mask)),
+        }
+        view.save(folder / (name + ".png"))
+    for measurement in (obs, side):
+        if measurement is None:
+            continue
+        widths = measurement["widths"]
+        if np.median(widths[-3:]) < 0.55 * np.median(widths[-30:-10]):
+            report["reason"] = "Uncertain base or occlusion"
+            return report, None
+    if report["after"]["mask_iou"] < 0.82:
+        report["reason"] = "Poor centred fit"
+        return report, None
     match = re.fullmatch(r"(way|relation)_(\d+)", path.stem)
-    if not rectified or not match:
+    feature = "/".join(match.groups()) if match else None
+    if features is not None:
+        pose = camera(path)
+        hit = associate(pose, features) if pose else None
+        if not hit or (feature and feature != hit[0]):
+            report["reason"] = "Unresolved camera position, orientation or footprint"
+            return report, None
+        feature, spec["reverse"] = hit
+        report["feature"] = feature
+    if not rectified or not feature:
         report["reason"] = "Requires rectified elevations and OSM id"
         return report, None
     if side is not None and ratio(side) > ratio(obs) * 1.05:
@@ -185,7 +280,7 @@ def process(path, segment, output, rectified=False):
         status="candidate", confidence="medium" if side is not None else "low"
     )
     spec["ratios"] = [ratio(obs), ratio(side) if side is not None else None]
-    return report, ("/".join(match.groups()), spec)
+    return report, (feature, spec)
 
 
 def main():
@@ -198,7 +293,11 @@ def main():
         action="store_true",
         help="Input is aligned elevation imagery; emit local rules",
     )
+    parser.add_argument("--footprints", type=Path)
     args = parser.parse_args()
+    features = (
+        json.loads(args.footprints.read_text())["features"] if args.footprints else None
+    )
     segment = segmenter(args.model)
     args.output.mkdir(exist_ok=True, parents=True)
     report, volumes, tags = {}, {}, {}
@@ -214,20 +313,32 @@ def main():
             raise ValueError("Duplicate image stem: " + path.stem)
         try:
             report[path.stem], result = process(
-                path, segment, args.output, args.rectified
+                path, segment, args.output, args.rectified, features
             )
         except (Unresolved, OSError) as exc:
-            report[path.stem] = dict(
-                status="fallback", confidence="none", reason=str(exc)
-            )
+            report[path.stem] = {
+                "status": "fallback",
+                "confidence": "none",
+                "reason": str(exc),
+            }
             continue
         if result:
             feature, spec = result
+            if feature in tags:
+                old = tags[feature]["mapgen:volume"]
+                if (
+                    report[old]["after"]["mask_iou"]
+                    >= report[path.stem]["after"]["mask_iou"]
+                ):
+                    report[path.stem]["status"] = "alternate"
+                    continue
+                report[old]["status"] = "alternate"
+                del volumes[old]
             volumes[path.stem] = spec
             tags[feature] = {"mapgen:volume": path.stem}
     (args.output / "report.json").write_text(json.dumps(report, indent=2))
     (args.output / "rules.json").write_text(
-        json.dumps(dict(tags=tags, buildings=dict(volumes=volumes)))
+        json.dumps({"tags": tags, "buildings": {"volumes": volumes}})
     )
 
 
