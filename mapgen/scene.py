@@ -2534,25 +2534,29 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                 # cortada con la misma grilla del terreno para que en pendiente fuerte no se asome el suelo.
                 shelter = fetch_shelter(fetcher, geo_box, proj) if enhanced and levels.bodies else []
                 areas = stats.setdefault("water_m2", {})
+                wave_cell = waterscape.wave_spacing(levels.bodies, opts.visual) if rules["water_waves"] else None
                 for name, body in waterscape.surfaces(levels.bodies, features + shelter, harbour.yards(features), enhanced):
                     areas[name] = round(areas.get(name, 0) + body["geom"].area, 2)
                     blend = "others" in body
-                    mesh = sheets.setdefault((name, blend), MeshBuilder())
+                    target = sheets.setdefault((name, blend), MeshBuilder())
+                    mesh = MeshBuilder() if wave_cell else target
                     scale = waterscape.SURFACES[name][2]
                     if "level" in body:
                         for strip in waterscape.strips(body):
-                            for sheet in layers.split_by_grid(strip, bounds, max(drape_cell * 8, 64.0)):
+                            for sheet in layers.split_by_grid(strip, bounds, wave_cell or max(drape_cell * 8, 64.0), street=bool(wave_cell)):
                                 verts, idx = layers.triangulate(sheet)
                                 if len(idx):
                                     colours = waterscape.gradient(name, body, verts) if blend else None
-                                    positions = np.column_stack([verts, np.full(len(verts), body["level"] + 0.12)])
+                                    positions = np.column_stack([verts, np.full(len(verts), body["level"] + waterscape.RENDER_OFFSET)])
                                     mesh.add(positions, layers.UP, idx, verts / (18.0 if blend else scale), colours)
                     else:
                         surface = quays.below if quays is not None else hf  # junto a un muelle, el agua sigue a su nivel
-                        layers.drape(mesh, body["geom"], surface, bounds, step if body["geom"].area < 40000.0 else drape_cell, 0.12, scale)
+                        layers.drape(mesh, body["geom"], surface, bounds, step if body["geom"].area < 40000.0 else drape_cell, waterscape.RENDER_OFFSET, scale)
+                    if wave_cell and not mesh.empty:
+                        waterscape.append_waves(target, mesh, body["geom"], opts.visual)
             else:
                 sheets["Water", False] = MeshBuilder()
-                layers.drape(sheets["Water", False], water_geom, hf, bounds, drape_cell, 0.12, 8.0)
+                layers.drape(sheets["Water", False], water_geom, hf, bounds, drape_cell, waterscape.RENDER_OFFSET, 8.0)
             if sheets:
                 ripples = textures.water_ripples()
                 wet = []

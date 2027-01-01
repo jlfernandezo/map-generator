@@ -124,7 +124,12 @@ def far_version(nodes: list[Node]) -> list[Node]:
     out = []
     for node in nodes:
         if node.name.startswith(FAR_LAYERS) and node.primitives and node.instances is None:
-            out.append(Node(node.name[:-4] if node.name.endswith("-col") else node.name, node.primitives))
+            primitives = node.primitives
+            if node.name.startswith("Water"):
+                from .waterscape import distant_mesh
+
+                primitives = [(distant_mesh(mesh), material) for mesh, material in primitives]
+            out.append(Node(node.name[:-4] if node.name.endswith("-col") else node.name, primitives))
     return out
 
 

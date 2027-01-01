@@ -53,6 +53,8 @@ The Cairo row describes the earlier global plane experiment. The current `terrai
 
 ## Water in Godot
 
+[Godot 4.5.1 Gerstner waves, quality controls and CPU sampling for boats (Spanish)](gerstner.md)
+
 Update the entire `docs/godot/addons/mapgen` directory, enable the plugin and reimport the GLBs. High and Ultra use 14 m bands of vertex colour and synchronised waves between types of level water. Forward+ adds Fresnel, depth-based opacity and contact foam. Mobile and Compatibility use fixed 0.9 opacity without sampling depth. Water renders at priority 0 and soft ground at −1. Disabling water levels (`--no-level-water`) keeps the standard material. The web viewer pauses waves when hidden, with reduced motion or with `?hq=0`.
 
 ## Godot measurements

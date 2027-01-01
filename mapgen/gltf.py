@@ -49,7 +49,7 @@ class MeshBuilder:
         normals = np.asarray(normals, dtype=np.float32)
         if normals.ndim == 1:
             normals = np.tile(normals, (n, 1))
-        uvs = np.zeros((n, 2), np.float32) if uvs is None else np.asarray(uvs, dtype=np.float32).reshape(-1, 2)
+        uvs = np.zeros((n, 2), np.float32) if uvs is None else np.asarray(uvs, dtype=np.float32).reshape(n, -1)
         if colors is None:
             colors = np.ones((n, 3), np.float32)
         else:
@@ -475,6 +475,10 @@ def write_glb(
                 "POSITION": add_accessor(_to_gltf_axes(pos), 5126, "VEC3", 34962, minmax=True),
                 "NORMAL": add_accessor(_to_gltf_axes(nrm), 5126, "VEC3", 34962),
             }
+            # Keep both UV sets together through welding and tile partitioning.
+            if uv.shape[1] == 4:
+                attributes["TEXCOORD_1"] = add_accessor(uv[:, 2:].astype(np.float32), 5126, "VEC2", 34962)
+                uv = uv[:, :2]
             if compact and len(uv) and uv.min() >= 0.0 and uv.max() <= 1.0:
                 attributes["TEXCOORD_0"] = add_accessor(np.round(uv * 65535.0).astype(np.uint16), 5123, "VEC2", 34962, normalized=True)
             else:

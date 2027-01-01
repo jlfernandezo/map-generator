@@ -53,6 +53,8 @@ La fila de El Cairo corresponde al ensayo anterior del plano global. La versión
 
 ## Agua en Godot
 
+[Ondas Gerstner, controles de calidad y muestreo para barcos](gerstner.md)
+
 Actualiza la carpeta completa `docs/godot/addons/mapgen`, activa el complemento y reimporta los GLB. Alto y Ultra usan franjas de 14 m con color por vértice y ondas sincronizadas entre tipos de agua quieta. Forward+ agrega Fresnel, opacidad por profundidad y espuma de contacto. Mobile y Compatibility usan opacidad fija de 0,9 sin leer la profundidad. El agua se dibuja con prioridad 0 y el suelo blando con −1. Sin niveles de agua (`--no-level-water`) se conserva el material estándar. El visor web pausa las ondas al ocultarse, con movimiento reducido o con `?hq=0`.
 
 ## Mediciones en Godot
