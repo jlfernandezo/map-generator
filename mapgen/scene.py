@@ -1624,6 +1624,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                 bay_width, level_height = facade_types.measured_module(feat.tags, bay_width, level_height)
             floors_here = max(1, round((eave - ref) / level_height))
             variant = 0
+            facade_label = None
             if opts.facade_details and not lm and style in facades.VARIANTS:
                 # Variante según tipo, pisos, año y fotos de calle (ver mapgen.facade_types).
                 variant = facade_types.pick_variant(style, feat.tags, height, floors_here, feat.osm_id, photo)
@@ -1631,11 +1632,11 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                     variant = facades.SOCIAL_VARIANT
                 if photo and photo.get("window_ratio") is not None and style == "residential":
                     details["windows_from_photos"] = details.get("windows_from_photos", 0) + 1
-                kinds = details.setdefault("facade_types", {})
-                kinds[facade_types.label(style, variant)] = kinds.get(facade_types.label(style, variant), 0) + 1
+                facade_label = facade_types.label(style, variant)
             rec["facade_variant"] = variant + 1
             twin = facade_types.twin_night(style, variant) or variant == 0
-            walls = builder(home, facade_material(style, lit, variant, int(twin and _hash(feat.osm_id, 37) < 0.5)))
+            medical = route.kind == "hospital"
+            walls = None if medical else builder(home, facade_material(style, lit, variant, int(twin and _hash(feat.osm_id, 37) < 0.5)))
             if icon == "church" and (iconic.nave_windows(poly, rec.get("family"), eave - ref)
                                      or (rec.get("family") == "modern" and feat.tags.get("tower") == "no"
                                          and poly.area >= .98 * poly.minimum_rotated_rectangle.area and eave - ref > 4)):
@@ -1661,20 +1662,24 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                 feat.tags.get(key) for key in ("mapgen:facade", "mapgen:bay_width", "mapgen:floor_height")
             )
             fallback = public and opts.facade_details and not (observed_walls or reference or (lm and lm.styles))
-            medical = route.kind == "hospital"
             if public and medical and opts.facade_details and not observed_walls and number not in with_shop:
-                if fallback and style in ("institutional", "concrete", "office", "residential"):
+                if fallback and style in ("institutional", "concrete", "office", "residential") and hospitals.can_estimate(feat.tags):
                     module = hospitals.module(feat.tags, eave - ref, floors_here)
                     if module:
                         pattern, level_height, source = module
                         bay_width = 3.6 if pattern == "ribbon" else 4.2
-                        walls = builder(home, material("Hospital_" + pattern, image=hospitals.sheet(pattern),
-                                                       image_mime="image/png", repeat=True))
+                        walls = builder(home, material("Hospital_" + pattern, **hospitals.finish(pattern, opts.night_lights)))
+                        facade_label = "hospital_" + pattern
                         key = "hospital_levels_" + source
                         details[key] = details.get(key, 0) + 1
                 canopy = hospitals.exterior(feat.tags, poly, ref, eave, blind,
                                             lambda shape: not len(footprint_tree.query(shape, predicate="intersects")))
                 add_icon_pieces(canopy, home, route.kind)
+            if facade_label:
+                kinds = details.setdefault("facade_types", {})
+                kinds[facade_label] = kinds.get(facade_label, 0) + 1
+            if walls is None:
+                walls = builder(home, facade_material(style, lit, variant, int(twin and _hash(feat.osm_id, 37) < 0.5)))
             if fallback and route.kind == "school" and style in ("institutional", "brick", "concrete") and number not in with_shop:
                 levels = layers.parse_length(feat.tags.get("building:levels"))
                 floors = int(levels) if levels and 1 <= levels <= 100 else floors_here

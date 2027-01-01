@@ -9,6 +9,8 @@ from mapgen.geo import Projection
 
 root = Path(sys.argv[1]).resolve()
 for path in sorted(Path(__file__).parent.glob("*.osm.json")):
+    if len(sys.argv) > 2 and path.name.split(".")[0] != sys.argv[2]:
+        continue
     data = json.loads(path.read_text())
     element = data["elements"][0]
     points = [point for member in element.get("members", [element]) for point in member["geometry"]]
@@ -29,5 +31,8 @@ for path in sorted(Path(__file__).parent.glob("*.osm.json")):
             "--cache-dir", str(cache), "--offline", "--flat", "--no-photos", "--no-landmarks",
             "--no-ml-buildings", "--no-roof-details", "--no-download-textures",
             "--no-trees", "--no-urban-details", "--ground", "tiled", "--quiet"]
+    rules = path.with_name(path.name.replace(".osm.", ".rules."))
+    if rules.exists():
+        args.extend(["--rules", str(rules)])
     if cli.main(args):
         raise SystemExit(1)
