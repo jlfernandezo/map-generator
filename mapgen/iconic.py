@@ -90,7 +90,7 @@ def _plain(text: str) -> str:
 
 def style_family(tags: dict, wikidata_styles=(), year: float | None = None) -> str | None:
     """Familia de estilo arquitectónico: la etiqueta de OSM manda; después Wikidata; si no, ``None``."""
-    for text in (tags.get("building:architecture", ""), *wikidata_styles):
+    for text in (tags.get("building:architecture", ""), tags.get("architectural_style", ""), tags.get("architecture", ""), *wikidata_styles):
         low = _plain(str(text))
         if not low:
             continue
@@ -543,7 +543,7 @@ def _tapered_belfry(p, spot, along, normal, half, ref, top, total):
 
 
 def nave_windows(poly, family, span):
-    if family not in ("gothic", "romanesque") or span < 6 or poly.interiors:
+    if family not in ("gothic", "romanesque") or span < 4.5 or poly.interiors:
         return False
     _, _, _, hl, hs = _rectangle_axes(poly)
     return hl >= 5 and hs >= 2.5 and poly.area >= .97 * (4*hl*hs)
@@ -559,14 +559,18 @@ def church(poly: Polygon, ref: float, eave: float, top: float, family: str | Non
     if hl < 5.0 or hs < 2.5:
         return p
     round_ = 4 * math.pi * poly.area / max(1.0, poly.exterior.length) ** 2 > 0.82  # círculo, octógono: sin eje de nave
+    # Capillas y templos modernos sin evidencia de torre conservan su silueta.
+    simple = tags.get("building") == "chapel" or family == "modern" or (not family and tags.get("building") == "church" and not orthodox)
+    if tags.get("tower") == "no" or (simple and not tags.get("tower:height") and tags.get("tower") != "yes" and not total_height):
+        towers_in_osm = True
     if round_ or poly.area / max(1.0, poly.minimum_rotated_rectangle.area) < 0.55:
         return _odd_plan_church(poly, ref, top, family, tags, road_point, total_height, towers_in_osm)
     front = front_sign(poly, road_point)
+    direction = parse_length(tags.get("entrance:direction"))
+    if direction is not None:
+        angle = math.radians(direction)
+        front = 1 if np.dot(la, [math.sin(angle), math.cos(angle)]) >= 0 else -1
     if family == "modern" and not towers_in_osm and total_height and total_height > 2.5 * (top - ref) and hs > 12:
-        direction = parse_length(tags.get("entrance:direction"))
-        if direction is not None:
-            angle = math.radians(direction)
-            front = 1 if np.dot(la, [math.sin(angle), math.cos(angle)]) >= 0 else -1
         half = min(7.5, 0.23 * hs)
         _tapered_belfry(p, c + la * front * (hl - half), sa, la * front, half, ref, top, total_height)
         return p
@@ -614,6 +618,26 @@ def church(poly: Polygon, ref: float, eave: float, top: float, family: str | Non
             dome_top += r * 0.45
             p.count("domes")
         cross(p.metal, centre, dome_top, max(1.0, min(3.0, r * 0.25)), GOLD if orthodox else DARK * 2.2)
+    from .layers import add_oriented_box
+
+    if family == "modern" and towers_in_osm and not p.towers and poly.area >= .98 * 4 * hl * hs:
+        # El frente de vidrio queda dentro del ancho de la nave.
+        wall, normal, along, half_w = facade_frame(poly, front)
+        span = eave - ref
+        if span > 4:
+            width = half_w * .64
+            add_oriented_box(p.glass, wall + normal*.09, along, width, .07,
+                             ref, ref+.88*span, [.055, .14, .19])
+            for x in np.linspace(-width, width, 9):
+                add_oriented_box(p.trim, wall + normal*.26 + along*x, along, .075, .14, ref, ref+.9*span, STONE)
+            add_oriented_box(p.solid, wall + normal*.85, along, width+.25, .85,
+                             ref+3.1, ref+3.34, STONE, bottom=True)
+            for sign in (-1, 1):
+                for offset in np.linspace(-.8*hl, .8*hl, max(3, min(12, int(hl/1.65)))):
+                    centre = c + sa*sign*(hs+.04) + la*offset
+                    add_oriented_box(p.glass, centre, la, .47, .035, ref+.28*span, ref+.88*span, [.08,.21,.28])
+                    add_oriented_box(p.trim, centre + la*.58, la, .12, .33, ref, eave, STONE)
+            p.count("glazed_portals")
     # Portal y rosetón en el frente (en las iglesias de una torre, quedan en la cara de la torre).
     if family not in ("modern",):
         wall, normal, along, half_w = facade_frame(poly, front)
@@ -626,17 +650,47 @@ def church(poly: Polygon, ref: float, eave: float, top: float, family: str | Non
         arch_opening(p.trim, wall, normal, along, ref - 0.02, width + 0.8, min(span * 0.42, width * 2.2) + 0.5, STONE, pointed=family == "gothic")
         p.count("portals")
         if nave_windows(poly, family, span):
-            for sign in (-1,1):
+            offsets = np.linspace(-.6 * hl, .6 * hl, max(2, min(8, int(hl / 2.5))))
+            gothic = family == "gothic"
+            for sign in (-1, 1):
                 face = sa * sign
-                for offset in np.linspace(-.6*hl,.6*hl,max(2,min(8,int(hl/2.5)))):
-                    arch_opening(p.glass, c+face*hs+la*offset, face, la, ref+span*.3, 1.25, span*.48, DARK, pointed=family=="gothic")
+                for offset in offsets:
+                    mid = c + face * hs + la * offset
+                    arch_opening(p.trim, mid, face, la, ref+span*.24, 1.93, span*.61, STONE, pointed=gothic)
+                    arch_opening(p.glass, mid + face*.04, face, la, ref+span*.26, 1.53, span*.56, [.07,.14,.23], pointed=gothic)
+                    if gothic:
+                        add_oriented_box(p.trim, mid+face*.14, la, .065, .06, ref+span*.26, ref+span*.73, STONE)
                     p.count("nave_windows")
+                for offset in (offsets[:-1]+offsets[1:])/2:
+                    mid = c + face * hs + la * offset
+                    for bottom, end, depth in ((0, .23, .75), (.23, .7, .5), (.7, .94, .29)):
+                        add_oriented_box(p.solid, mid+face*depth/2, la, .32, depth/2,
+                                         ref+bottom*span, ref+end*span, STONE if gothic else colour)
+                    p.count("buttresses")
+        if family == "romanesque" and towers_in_osm and half_w > 5 and span >= 4.5:
+            for sign in (-1, 1):
+                arch_opening(p.glass, wall+along*sign*half_w*.69, normal, along,
+                             ref+.27*span, 1.18, span*.49, DARK)
         if family in ("gothic", "romanesque", None) and span >= 7.0:
             r = float(np.clip(half_w * 0.3, 0.8, 4.0))
             z = ref + span * 0.68
             disc(p.trim, wall, normal, along, z, r + 0.25, STONE)
             disc(night_glass if night_glass is not None else p.glass, wall + normal * 0.01, normal, along, z, r,
                  np.array([0.55, 0.25, 0.30], dtype=np.float32))  # fmt: skip
+            if family == "gothic":
+                for angle in np.linspace(0, 2 * math.pi, 9)[:-1]:
+                    disc(p.trim, wall + normal*.05 + along*(.65*r*math.cos(angle)), normal,
+                         along, z+.65*r*math.sin(angle), .19*r, SLATE, 8)
+                disc(p.trim, wall + normal*.055, normal, along, z, .27*r, STONE)
+                for sign in (-1, 1):
+                    post = wall + along*sign*(half_w-.25)
+                    add_oriented_box(p.solid, post + normal*.23, along, .23, .27,
+                                     ref, eave, STONE)
+                    if not twin and not towers_in_osm and hs-half > 2.6:
+                        side = c + la*front*hl + sa*sign*(hs+half)/2
+                        arch_opening(p.trim, side, normal, along, ref+.19*span, 1.85, .62*span, STONE, pointed=True)
+                        arch_opening(p.glass, side+normal*.05, normal, along, ref+.21*span, 1.45, .57*span, [.08,.14,.23], pointed=True)
+                p.count("tracery")
             p.count("rose_windows")
     p.roof_shape = "gabled"
     return p

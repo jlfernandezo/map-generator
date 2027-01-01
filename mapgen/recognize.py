@@ -248,6 +248,21 @@ def rhythm(tile, height):
     return {key: info[key] for key in ("level_height", "window_ratio") if key in info}
 
 
+def wall_texture(image, obs):
+    """Keep the original rectified pixels at up to 1024 px, without EXIF or background."""
+    mask = Image.fromarray(obs["mask"])
+    bounds = mask.getbbox()
+    scale = np.array(image.size * 2) / np.array(mask.size * 2)
+    crop = image.crop(tuple(np.rint(np.array(bounds) * scale).astype(int)))
+    crop.thumbnail((1024, 1024), Image.Resampling.LANCZOS)
+    fill = tuple(np.median(obs["colors"], axis=0).astype(int).tolist())
+    wall = Image.new("RGB", crop.size, fill)
+    wall.paste(crop, mask=mask.crop(bounds).resize(crop.size, Image.Resampling.NEAREST))
+    data = io.BytesIO()
+    wall.save(data, "PNG")
+    return base64.b64encode(data.getvalue()).decode()
+
+
 def mapped_observation(path, segment, features, rectified):
     """Use IDs for review only. Writing a metric module requires a camera match."""
     from dataclasses import asdict
@@ -298,6 +313,33 @@ def mapped_observation(path, segment, features, rectified):
         return report
     report["stability"] = obs["stability"]
     report["foreground_rgb"] = np.median(obs["colors"], axis=0).astype(int).tolist()
+    if target and rectified and route.kind in ("school", "hospital", "church"):
+        from . import civic
+        from .layers import parse_length
+
+        height = parse_length(str(tags.get("height", "")))
+        angle = np.radians(pose[2])
+        normal = -np.array([np.sin(angle), np.cos(angle)])
+        face = civic.match(target[1], normal, ratio(obs), height or 0)
+        if (
+            face is not None
+            and not poly.interiors
+            and not tags.get("min_height")
+            and tags.get("roof:shape", "flat" if route.kind != "church" else None)
+            == "flat"
+            and not tags.get("tower:height")
+            and obs["stability"] >= 0.9
+            and obs["widths"].min() >= 0.93
+            and obs["mask"].sum() >= 0.96 * obs["span"] * obs["height"]
+        ):
+            report.update(
+                status="wall_candidate",
+                confidence="medium",
+                reason="Rectified face matches mapped direction, width and height",
+                normal=face[3].tolist(),
+                aspect=ratio(obs),
+            )
+            report["_wall"] = wall_texture(image, obs)
     if target and rectified and route.kind in ("residential", "residential_balconies"):
         hit = associate(pose, features)
         if hit and hit[2]:
@@ -444,6 +486,33 @@ def main(argv=None):
                 "reason": str(exc),
             }
             continue
+        row = report[path.stem]
+        if "_wall" in row:
+            key = row["feature"]
+            texture = row.pop("_wall")
+            selected = tags.setdefault(key, {})
+            views = selected.get("mapgen:elevations", "").split(",") if selected else []
+            previous = next(
+                (
+                    v
+                    for v in views
+                    if np.dot(volumes[v]["wall_normal"], row["normal"]) > 0.985
+                ),
+                None,
+            )
+            if previous:
+                if report[previous]["stability"] >= row["stability"]:
+                    row["status"] = "alternate"
+                    continue
+                report[previous]["status"] = "alternate"
+                del volumes[previous]
+                views.remove(previous)
+            volumes[path.stem] = {
+                "wall_normal": row["normal"],
+                "aspect": row["aspect"],
+                "wall_png": texture,
+            }
+            selected["mapgen:elevations"] = ",".join(views + [path.stem])
         if result:
             feature, spec = result
             if feature in tags:

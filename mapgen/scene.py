@@ -20,7 +20,7 @@ from shapely.ops import nearest_points, unary_union
 
 from . import extras as city_extras, footprints as ml_footprints
 from . import catalog as material_catalog
-from . import architecture, barriers, climate, facade_types, facades, frontyards, ground, iconic, landmarks, layers, lod, photos, props, textures
+from . import architecture, barriers, civic, climate, facade_types, facades, frontyards, ground, iconic, landmarks, layers, lod, photos, props, textures
 from . import typology, volumes, wallcolour
 from . import luminaires
 from . import boats, brands, colliders, curbside, pedestrians, places, portals as tunnel_portals, roadgraph, stations, streetlife, traffic, trees, vehicle_boxes
@@ -1635,11 +1635,38 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             rec["facade_variant"] = variant + 1
             twin = facade_types.twin_night(style, variant) or variant == 0
             walls = builder(home, facade_material(style, lit, variant, int(twin and _hash(feat.osm_id, 37) < 0.5)))
-            if icon == "church" and iconic.nave_windows(poly, rec.get("family"), eave - ref):
+            if icon == "church" and (iconic.nave_windows(poly, rec.get("family"), eave - ref)
+                                     or (rec.get("family") == "modern" and feat.tags.get("tower") == "no"
+                                         and poly.area >= .98 * poly.minimum_rotated_rectangle.area and eave - ref > 4)):
                 walls = builder(home, blind_material(style))
             wall_base = base
             shop_low = None  # dónde parte la planta baja con vitrinas o puerta, si la hay
             blind = party_walls(number, poly) if min_height <= 0 else None
+            observed_walls = []
+            public = route.kind in ("hospital", "school", "church") and min_height <= 0 and not rec.get("tier")
+            if (public and opts.facade_details and feat.tags.get("mapgen:elevations") and not rise
+                    and layers.parse_length(feat.tags.get("height")) and not feat.tags.get("tower:height")):
+                keys = feat.tags["mapgen:elevations"].split(",")
+                specs = [rules["buildings"]["volumes"].get(key) for key in keys]
+                observed_walls = civic.observed(poly, ref, eave, specs, blind)
+                for i, (normal, vertices, image) in enumerate(observed_walls):
+                    mat = material(f"Observed_{number}_{i}", image=image, image_mime="image/png")
+                    builder(home, mat).add(vertices, [*normal, 0], [0, 1, 2, 0, 2, 3],
+                                           [(0, 1), (1, 1), (1, 0), (0, 0)])
+                    details["observed_walls"] = details.get("observed_walls", 0) + 1
+                if not observed_walls:
+                    stats["photo_fallback"] = stats.get("photo_fallback", 0) + 1
+            reference = photo or (lm and (lm.colour is not None or lm.photo_glass)) or any(
+                feat.tags.get(key) for key in ("mapgen:facade", "mapgen:bay_width", "mapgen:floor_height")
+            )
+            fallback = public and opts.facade_details and not (observed_walls or reference or (lm and lm.styles))
+            if fallback and route.kind in ("school", "hospital") and style in ("institutional", "brick", "concrete") and number not in with_shop:
+                levels = layers.parse_length(feat.tags.get("building:levels"))
+                floors = int(levels) if levels and 1 <= levels <= 100 else floors_here
+                bays = civic.bays(route.kind, poly, ref, eave, floors, blind, feat.osm_id)
+                if bays.counts:
+                    walls = builder(home, blind_material(style))
+                    add_icon_pieces(bays, home, route.kind)
             if number not in with_shop and min_height <= 0 and not lm and ground_becomes_shop(number, feat, poly, style, floors_here):
                 with_shop.add(number)  # uso mixto o suelo comercial frente a una avenida: locales en la planta baja
                 details["mixed_use_shops"] = details.get("mixed_use_shops", 0) + 1
@@ -1703,11 +1730,12 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                     blind=blind, shop=number in with_shop and shop_low is not None and style != "residential", variant=variant,
                     level_height=level_height, bay_width=bay_width, wall_base=wall_base, neighbours=near,
                     windows=opts.facade_details and not lm and style == "residential", wear=wear)  # fmt: skip
-            if opts.facade_details and route.kind in ("fuel", "hospital", "school") and (open_roof if route.kind == "fuel" else min_height <= 0):
+            if opts.facade_details and ((route.kind == "fuel" and open_roof) or (fallback and route.kind in ("school", "hospital"))):
                 extra = iconic.civic(route.kind, poly, ref, eave, road_point(poly), clear_of_buildings(-1))
                 add_icon_pieces(extra, home, route.kind)
             pieces = None
-            if icon and icon != "arch" and (icon != "skyscraper" or rec.get("crown", True)):
+            if (icon and not observed_walls and icon != "arch" and (icon != "skyscraper" or rec.get("crown", True))
+                    and not (icon == "church" and reference and not rec.get("family") and not feat.tags.get("tower:height"))):
                 # Lo que distingue al edificio: torres, cúpulas, minaretes, aleros, remate, accesos (ver mapgen.iconic).
                 pieces = iconic.decorate(icon, poly, ref, eave, top, (lm.tags if lm is not None and lm.tags else feat.tags), colour,
                                          family=rec.get("family"), country=country, seed=feat.osm_id, road_point=road_point(poly),

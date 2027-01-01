@@ -84,3 +84,24 @@ def test_church_nave_windows():
         family="gothic",
     )
     assert p.counts["nave_windows"] == 10 and p.counts["portals"] == 1
+
+
+def test_civic_variants_and_chapel():
+    from mapgen import civic
+
+    poly = box(-7, -14, 7, 14)
+    for kind, name in (("school", "classroom_bays"), ("hospital", "ward_bays")):
+        options = [civic.bays(kind, poly, 0, 10, 3, None, i) for i in (1, 2)]
+        assert options[0].counts[name] != options[1].counts[name]
+        assert not civic.bays(kind, poly, 0, 10, 3, lambda a, b: True, 1).counts
+    for tags in ({"building": "chapel"}, {"building": "church", "tower": "no"}):
+        pieces = iconic.church(poly, 0, 10, 14, "gothic", tags, np.ones(3), False)
+        assert not pieces.towers and pieces.counts["buttresses"] == 8
+
+
+def test_church_uses_mapped_style():
+    poly = box(-7, -14, 7, 14)
+    tags = {"building": "church", "architectural_style": "modern", "tower": "no"}
+    pieces = iconic.church(poly, 0, 10, 10, iconic.style_family(tags), tags, np.ones(3), False)
+    assert not pieces.towers and pieces.counts["glazed_portals"] == 1
+    assert not iconic.church(poly, 0, 10, 10, None, {"building": "church"}, np.ones(3), False).towers

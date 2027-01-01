@@ -279,3 +279,29 @@ arcos. Son detalles procedurales. No se midieron en las fotos comerciales.
 La generación en modos `tiled` y `satellite` respeta los colores explícitos de OSM y reconoce cubiertas vegetales mediante `roof:material`, `roof:green=yes`, `roof:garden=yes` o `roof:type=green`. Para estimar el tono se muestrea el interior de la huella y se descartan píxeles repetidos, verdes dominantes, sombras profundas y blancos saturados. Se exigen cuatro píxeles válidos y al menos un 40 % de la muestra para la mediana. La proyección directa exige un 90 % porque conserva también las zonas contaminadas.
 
 Si la muestra cruza los límites de la imagen, es insuficiente o el edificio supera el límite de altura, se usa una textura según el material y el uso. El contador `stats.building_details.roofs_estimated` indica cuántas cubiertas recibieron un tono estimado. Un techo de metal pintado de verde sin etiquetar puede confundirse con vegetación. La prueba de regresión simula una imagen verde uniforme y cubiertas etiquetadas en ambos modos.
+
+### Fachadas de escuelas, hospitales e iglesias
+
+Para usar fotografías autorizadas del edificio, ejecutar el comando de
+reconocimiento con `--rectified --footprints edificios.geojson` y aplicar el
+`rules.json` local al generar la escena. Se exige altura explícita, un único
+edificio según GPS y rumbo, planta casi rectangular sin patio y una vista
+frontal completa. La relación ancho/alto puede diferir como máximo un 8 %
+de la cara cartografiada. Para iglesias se requiere cubierta plana explícita
+y se excluyen las que indican altura de torre.
+
+La selección `wall_candidate` guarda hasta 1024 píxeles por lado, sin EXIF.
+Por orientación se conserva la observación con contorno más estable.
+El generador vuelve a validar la geometría, evita medianeras y cubiertas
+inclinadas y registra `stats.building_details.observed_walls`. Cada vista
+aceptada añade una superficie de dos triángulos al muro correspondiente.
+Se conservan la huella y el techo. Las otras caras mantienen los materiales
+del generador. Las reglas y el GLB contienen píxeles fotográficos y deben
+mantenerse privados salvo autorización para redistribuirlos.
+
+Sin una referencia utilizable se pueden estimar módulos de salas o
+habitaciones según uso y niveles. Los contadores `classroom_bays` y
+`ward_bays` registran las estimaciones. Los elementos de iglesias como
+arcos, contrafuertes, rosetones y portales son interpretaciones del estilo.
+La prueba de integración usa dos vistas sintéticas y una toma repetida.
+No mide la fidelidad fotográfica en terreno.

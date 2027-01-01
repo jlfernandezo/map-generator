@@ -193,3 +193,40 @@ def test_mapped_facade_without_tower(tmp_path, monkeypatch):
     report, value = rec.process(path, lambda image: np.zeros((320, 320)), out, True, [feature])
     assert value is None and report["architecture"]["kind"] == "supermarket"
     assert "photo_rejection" in report
+
+
+def test_civic_observation_preserves_mass_and_only_textures_confirmed_face(tmp_path, monkeypatch):
+    from shapely.geometry import mapping
+
+    photos = tmp_path / "photos"
+    photos.mkdir()
+    for name in ("south", "north", "south2"):
+        Image.new("RGB", (320, 320), "orange").save(photos / (name + ".png"))
+    feature = {
+        "id": "way/83",
+        "properties": {"building": "school", "height": "19", "roof:shape": "flat"},
+        "geometry": mapping(box(-.000171, -.000171, .000171, .000171)),
+    }
+    mapped = tmp_path / "map.geojson"
+    mapped.write_text(json.dumps({"features": [feature]}))
+    mask = np.zeros((320, 320))
+    mask[90:230, 20:300] = 1
+    monkeypatch.setattr(rec, "segmenter", lambda _: lambda image: mask)
+    monkeypatch.setattr(rec, "camera", lambda path: (.001, 0, 180) if path.stem == "north" else (-.001, 0, 0))
+    out = tmp_path / "out"
+    rec.main(list(map(str, ["unused", photos, out, "--footprints", mapped, "--rectified"])))
+    result = json.loads((out / "rules.json").read_text())
+    assert result["tags"]["way/83"]["mapgen:elevations"] == "north,south"
+    result["tags"]["way/83"].update(feature["properties"])
+    result["tags"]["way/83"]["building:levels"] = "5"
+    stats = generate(out / "school.glb", 35.18, -83.38, result)["stats"]
+    assert stats["building_details"]["observed_walls"] == 2
+    assert "classroom_bays" not in stats["building_details"]
+    assert not stats.get("volume_buildings")
+    for kind in ("church", "hospital"):
+        feature["properties"]["building"] = kind
+        row, _ = rec.process(photos / "south.png", lambda _: mask, out, True, [feature])
+        assert row["status"] == "wall_candidate"
+    feature["properties"]["height"] = "9"
+    row, _ = rec.process(photos / "south.png", lambda _: mask, out, True, [feature])
+    assert row["status"] == "footprint"
