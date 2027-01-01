@@ -1,0 +1,2 @@
+site,osm,controls,control,old_source,new_source,old_card,new_card,estimate,street,portal,rejected,old_label,new_label
+sn1,101590389,7,https://api.panoramax.xyz/api/collections/ae340b5a-0f94-411a-a1eb-72680637d143/items/4802d474-ac71-4db6-8ba7-51143e0740ae,,,,,fallback,40592099,False,"{""adjacent_front_possible"": 2, ""centre_obscured"": 1, ""oblique"": 1}",-,-

@@ -40,6 +40,11 @@ class Photo:
     image_url: str
     page_url: str = ""
     license: str = ""
+    panorama_url: str = ""
+    collection: str = ""
+    captured: str = ""
+    seconds: float | None = None
+    track: float | None = None
 
 
 def search_panoramax(fetcher: Fetcher, proj: Projection, south, west, north, east, limit: int = 1000) -> list[Photo]:
@@ -55,7 +60,7 @@ def search_panoramax(fetcher: Fetcher, proj: Projection, south, west, north, eas
         fov = (props.get("pers:interior_orientation") or {}).get("field_of_view") or 70
         x, y = proj.to_local(coords[1], coords[0])
         page = next((link["href"] for link in feat.get("links", []) if link.get("rel") == "self"), "")
-        photos.append(Photo("panoramax", str(feat.get("id")), float(x), float(y), float(heading), float(fov), asset["href"], page, "CC-BY-SA-4.0"))
+        photos.append(Photo("panoramax", str(feat.get("id")), float(x), float(y), float(heading), float(fov), asset["href"], page, "CC-BY-SA-4.0", (assets.get("sd") or {}).get("href", ""), feat.get("collection") or "", props.get("datetime") or ""))
     return photos
 
 
@@ -71,7 +76,7 @@ def search_mapillary(fetcher: Fetcher, proj: Projection, south, west, north, eas
         fov = 360.0 if item.get("camera_type") in ("spherical", "equirectangular") else 70.0
         x, y = proj.to_local(coords[1], coords[0])
         page = f"https://www.mapillary.com/app/?pKey={item['id']}"
-        photos.append(Photo("mapillary", str(item["id"]), float(x), float(y), float(heading), fov, item["thumb_1024_url"], page, "CC-BY-SA-4.0"))
+        photos.append(Photo("mapillary", str(item["id"]), float(x), float(y), float(heading), fov, item["thumb_1024_url"], page, "CC-BY-SA-4.0", item["thumb_1024_url"] if fov == 360 else ""))
     return photos
 
 
@@ -251,6 +256,7 @@ def colours_from_photos(
     mapillary_token: str | None = None,
     max_photos: int = 400,
     say=None,
+    prepare_tracks=None,
 ) -> tuple[dict[int, dict], list[Photo], list[str]]:
     """Busca fotos, las analiza y devuelve (colores por edificio, fotos usadas, avisos)."""
     south, west, north, east = bbox
@@ -272,10 +278,13 @@ def colours_from_photos(
     if not photos or not polys:
         return {}, [], notes
     tree = shapely.STRtree(polys)
+    if prepare_tracks:
+        prepare_tracks(photos)
     photos = thin(photos, limit=max_photos)
     samples: dict[int, list[np.ndarray]] = {}
     profiles: dict[int, list] = {}
     used = []
+    sources = {}
     failed = 0
     for start in range(0, len(photos), 16):
         batch = photos[start : start + 16]
@@ -296,9 +305,12 @@ def colours_from_photos(
                 used.append(photo)
                 for index, pixels in found.items():
                     samples.setdefault(index, []).append(pixels)
+                    sources.setdefault(index, []).append(photo.id)
     if failed:
         notes.append(f"No se pudieron bajar {failed} tandas de fotos")
     result = facade_colours(samples)
     for index, info in facade_rhythm(profiles).items():  # pisos, ventanas y letreros; también sin color fiable
         result.setdefault(index, {"colour": None, "glass": False, "samples": 0}).update(info)
+    for index, info in result.items():
+        info["candidate_photo_ids"] = sources.get(index, [])
     return result, used, notes

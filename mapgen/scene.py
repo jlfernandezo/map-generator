@@ -21,7 +21,7 @@ from shapely.ops import nearest_points, unary_union
 from . import extras as city_extras, footprints as ml_footprints
 from . import catalog as material_catalog
 from . import architecture, barriers, civic, climate, facade_types, facades, frontyards, ground, iconic, landmarks, layers, lod, photos, props, textures
-from . import typology, volumes, wallcolour
+from . import casas, casas_barrio, casas_evidence, casas_identity, typology, volumes, wallcolour
 from . import luminaires
 from . import boats, brands, colliders, curbside, pedestrians, places, portals as tunnel_portals, roadgraph, stations, streetlife, traffic, trees, vehicle_boxes
 from . import vehicles, waterscape
@@ -303,6 +303,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
     raised_tracks = [f.geom for f in features if f.kind == "rail" and f.tags.get("tunnel") in (None, "no")
                      and (f.tags.get("bridge") not in (None, "no") or railways._number(f.tags.get("layer")) > 0)]  # fmt: skip
     raised_strip = unary_union([g.buffer(layers.TRACK_STRIP, cap_style="flat") for g in raised_tracks]) if raised_tracks else None
+    housing = casas.estimate(kept_features, features) if opts.buildings else {}
     for feat in kept_features:
         # En un corredor cada edificio va entero en un solo tramo; los de los vecinos solo sirven de contexto.
         for whole in layers.polygons_of(feat.geom):
@@ -311,6 +312,9 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             over_track = track_tree is not None and feat.tags.get("building") in layers.OPEN_ROOFS \
                 and len(track_tree.query(whole, predicate="intersects")) > 0
             height, min_height = layers.building_heights(feat.tags, feat.osm_id, whole.area, over_track=over_track)
+            estimate = housing.get(id(feat))
+            if estimate:
+                height = casas.height_with_roof(feat.tags, estimate, height)
             for shape, context in piece.building_parts(whole, area) if piece else [(whole.intersection(area), False)]:
                 # Una parte chica (``building:part``) es un pilar o una columna que sostiene otra parte: se queda.
                 part = "building:part" in feat.tags
@@ -933,10 +937,17 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             found, used_photos, photo_notes = photos.colours_from_photos(
                 fetcher, proj, geo_box, footprints, [rec["height"] for rec in records], token, opts.max_photos,
                 lambda f, m: say(0.54 + 0.1 * f, m),
+                prepare_tracks=casas_identity.sequence_tracks if housing else None,
             )  # fmt: skip
             notes += photo_notes
             for index, info in found.items():
-                records[index]["photo"] = info
+                rec = records[index]
+                if id(rec["feat"]) in housing and opts.facade_details and opts.front_yards and opts.barriers:
+                    rec["house_candidates"] = info.get("candidate_photo_ids", [])
+                    if info.get("colour") is not None:
+                        rec["house_luma"] = float((info["colour"] ** (1/2.2)) @ [.30, .59, .11])
+                else:
+                    rec["photo"] = info
         except Exception as exc:  # las fotos son un extra: sin ellas el modelo sale igual
             notes.append(f"No se pudo usar fotos de calle: {exc}")
         stats["photos"] = len(used_photos)
@@ -1591,11 +1602,30 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             seen_roof = roof_seen(poly) if height <= opts.roof_satellite_max_height else None
             tiled = seen_roof is not None and seen_roof[0] > seen_roof[1] * 1.12 and seen_roof[0] > seen_roof[2] * 1.25
             homely = not lm and default_roofs.get("house", "flat") != "flat" and layers.looks_like_house(feat.tags, poly, height, urban, bool(tiled))
-            shape = layers.roof_shape(feat.tags, default_roofs, poly, height, homely)
             # Techos variados: formas y materiales plausibles donde OSM no los dice (no en iconos, hitos ni techos sueltos).
             plain_roof = not lm and not open_roof and not rec.get("pedestal") and not rec.get("iconic")
+            estimate = housing.get(id(feat)) if plain_roof else None
+            roof_tags, roof_seed = feat.tags, feat.osm_id
+            if estimate:
+                default = default_roofs.get(feat.tags["building"])
+                roof_tags = estimate.roof(feat.tags, default, seen_roof)
+                reference_tile = roof_refs.get(chunk_of(poly.centroid.x, poly.centroid.y))
+                evidence = casas_evidence.roof(reference_tile, poly)
+                if "roof_rgb" in evidence:
+                    seen_roof = np.asarray(evidence["roof_rgb"], dtype=float)
+                if ("possible_ridge" in evidence and not any(k in feat.tags for k in ("roof:orientation", "roof:direction"))
+                        and roof_tags.get("roof:shape", default) == "gabled" and not estimate.orientation):
+                    roof_tags["roof:orientation"] = evidence["possible_ridge"]
+                    evidence["ridge_applied"] = True
+                rec["house_evidence"] = evidence
+                if estimate.row is not None:
+                    roof_seed = estimate.row
+                    details["houses_joined"] = details.get("houses_joined", 0) + 1
+                if estimate.levels:
+                    details["house_levels_estimated"] = details.get("house_levels_estimated", 0) + 1
+            shape = layers.roof_shape(roof_tags, default_roofs, poly, height, homely)
             if plain_roof:
-                shape = roof_styles.vary_shape(feat.tags, shape, poly, height, feat.osm_id, roof_climate,
+                shape = roof_styles.vary_shape(roof_tags, shape, poly, height, feat.osm_id, roof_climate,
                                                homely or feat.tags.get("building") in layers.HOUSE_KINDS)  # fmt: skip
             if rec.get("pedestal"):
                 shape = "flat"  # sostiene una estatua
@@ -1604,10 +1634,12 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                 wanted_roof = iconic.ICON_ROOFS.get(icon)
                 if wanted_roof == "flat" or (wanted_roof and layers._simple_plan(poly) and height <= 60.0):
                     shape = wanted_roof
-            roof_pick = roof_styles.material(feat.tags, seen_roof, shape != "flat", poly.area, style, feat.osm_id, roof_climate) if plain_roof else None
-            roof_pitch = roof_styles.pitch(shape, roof_pick, pitch, feat.osm_id) if plain_roof else pitch
-            rise, profile = layers.roof_profile(poly, shape, feat.tags, top - ref, roof_pitch) if shape != "flat" else (0.0, None)
-            faces = layers.roof_faces(poly, shape, feat.tags) if rise > 0 else None
+            roof_pick = roof_styles.material(roof_tags, seen_roof, shape != "flat", poly.area, style, roof_seed, roof_climate) if plain_roof else None
+            roof_pitch = roof_styles.pitch(shape, roof_pick, pitch, roof_seed) if plain_roof else pitch
+            if estimate and shape in ("gabled", "hipped"):
+                roof_pitch = estimate.pitch(poly, roof_tags, top - ref, roof_pitch)
+            rise, profile = layers.roof_profile(poly, shape, roof_tags, top - ref, roof_pitch) if shape != "flat" else (0.0, None)
+            faces = layers.roof_faces(poly, shape, roof_tags) if rise > 0 else None
             eave = top - rise
             rec["top"], rec["rise"], rec["ref"] = top, rise, ref  # para lo que va sobre el techo y para los oclusores
             _, bay_width, level_height, _, _ = textures.FACADE_STYLES[style]
@@ -1639,6 +1671,8 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                                      or (rec.get("family") == "modern" and feat.tags.get("tower") == "no"
                                          and poly.area >= .98 * poly.minimum_rotated_rectangle.area and eave - ref > 4)):
                 walls = builder(home, blind_material(style))
+            if estimate and opts.facade_details and not feat.tags.get("mapgen:facade") and not feat.tags.get("mapgen:elevations"):
+                rec["house_finish"], rec["house_row"] = colour, estimate.row is not None
             wall_base = base
             shop_low = None  # dónde parte la planta baja con vitrinas o puerta, si la hay
             blind = party_walls(number, poly) if min_height <= 0 else None
@@ -2011,7 +2045,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                     warm = veg.summary().get("climate") in WARM_CLIMATES or veg.summary().get("climate") in ("mediterranean", "subtropical")
                     kind = ground.flat_finish(feat.tags, poly.area, style, warm, _hash(feat.osm_id, 97))
                 if seen is None and roof_tint is None and kind != "green":
-                    seen = roof_styles.fallback_colour(kind, feat.osm_id)
+                    seen = roof_styles.fallback_colour(kind, roof_seed)
                     details["roofs_estimated"] = details.get("roofs_estimated", 0) + 1
                 rec["roof_material"] = kind
                 details["roof_" + kind] = details.get("roof_" + kind, 0) + 1
@@ -2028,7 +2062,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                     tint = material_catalog.tint_towards(np.maximum(seen, 70.0), roof_mean, 0.75)
                 else:
                     tint = np.ones(3, dtype=np.float32)
-                centre, long_axis, short_axis, _, _ = roof_styles.axes(poly, feat.tags, shape)  # hileras paralelas a la cumbrera
+                centre, long_axis, short_axis, _, _ = roof_styles.axes(poly, roof_tags, shape)  # hileras paralelas a la cumbrera
                 aligned = lambda v, c=centre, a=long_axis, b=short_axis, k=roof_size: np.stack([(v[:, :2] - c) @ a, (v[:, :2] - c) @ b], axis=1) / k
             for index, chunk in enumerate(chunks):
                 if satellite_roof:
@@ -2363,17 +2397,43 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             grime_site.surfaces(barrier_meshes.get("Walls"), "wall")
 
     # ---- antejardines, rejas y medianeros de las casas (ver ``mapgen.frontyards``)
+    garden_trees = []
     if opts.barriers and opts.front_yards and records:
         say(0.79, "Cerrando antejardines")
         yard_out = [*([streets.carriage, streets.decks, streets._raised, streets.paths] if streets else []), water_geom,
                     *([portal_plan.hole] if portal_plan is not None else [])]  # fmt: skip
+        separate = casas_barrio.separate_walks(features, records, own_area) if housing and streets else None
         lots, party = frontyards.plan(records, features, rules, own_area, lat=opts.lat, lon=opts.lon, climate=veg.code, urban=urban,
-                                      seed=opts.seed, keep_out=unary_union([g for g in yard_out if g is not None and not g.is_empty]))  # fmt: skip
+                                      seed=opts.seed, separate_walks=separate, keep_out=unary_union([g for g in yard_out if g is not None and not g.is_empty]))  # fmt: skip
+        if housing and opts.facade_details:
+            fronts, counts, garden_trees = casas_barrio.build(
+                records, features, lots, lambda x, y: chunks[chunk_of(x, y)].name,
+                streets.carriage if streets else None, own_area,
+                lambda x, y: roof_refs.get(chunk_of(x, y)),
+                [Point(*proj.to_local(el["lat"], el["lon"])) for el in osm.get("elements", [])
+                 if el.get("type") == "node" and el.get("tags", {}).get("entrance") in ("yes", "main", "home")
+                 and "lat" in el and "lon" in el], cameras=used_photos, fetcher=fetcher)
+            if opts.trees and separate is not None:
+                garden_trees += casas_evidence.verge(separate, streets.carriage, streets.paths, lots,
+                                                     lambda x, y: roof_refs.get(chunk_of(x, y)))
+            if fronts:
+                finish = material("HouseStreet", image=casas_barrio.atlas(), double_sided=True)
+                nodes.extend(Node(f"HouseFront_{tile}", [(mesh, finish)]) for tile, mesh in fronts.items())
+                stats.update(counts)
         if lots:
             yard_mats = {"Grass": ground_material("grass"), "Gravel": ground_material("gravel"),
                          "Paving": pbr("Sidewalks", "sidewalk", lambda: dict(image=textures.pavement(), repeat=True, roughness=0.9))}  # fmt: skip
             by_tile, yard_stats = frontyards.build(lots, party, lambda xy: hf.sample(xy[:, 0], xy[:, 1]), lambda x, y: chunks[chunk_of(x, y)].name,
                                                    {k: v[1] for k, v in yard_mats.items()})  # fmt: skip
+            if separate is not None and not separate.is_empty:
+                # Solo rellenar tramos ausentes en la capa de calles.
+                blockers = [*yard_out, streets.sidewalks, *footprints]
+                missing = separate.difference(unary_union([g for g in blockers if g is not None and not g.is_empty]))
+                for part in layers.polygons_of(missing):
+                    tile = chunks[chunk_of(part.centroid.x, part.centroid.y)].name
+                    paving = by_tile.setdefault(tile, {}).setdefault("Paving", MeshBuilder())
+                    layers.drape(paving, part, hf, part.bounds, 5, .06, yard_mats["Paving"][1] or 2)
+                stats["house_walks_m2"] = round(missing.area, 1)
             yard_index: dict[str, int] = {}
 
             def yard_material(name: str) -> int:  # los mismos materiales de las rejas y muros de OSM, creados una vez
@@ -2729,6 +2789,13 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             spots = spots[:budget]
             planted += [(float(px), float(py), {}, "imagery", None) for px, py in spots]
             stats["trees_from_imagery"] = len(spots)
+        if garden_trees and len(planted) < opts.max_trees:
+            known = shapely.STRtree([Point(*p[:2]) for p in planted])
+            extras = [p for p in garden_trees if not len(known.query(Point(*p[:2]), predicate="dwithin", distance=4))
+                      and not blocked.contains(Point(*p[:2]))]
+            extras = extras[:opts.max_trees - len(planted)]
+            planted.extend(extras)
+            stats["house_trees_estimated"] = len(extras)
         planted = planted[: opts.max_trees]
         if planted:
             xy = np.array([[p[0], p[1]] for p in planted])
@@ -3793,6 +3860,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
         "glb": str(out) if tile_manifest is None else None,
         "origin": {"lat": opts.lat, "lon": opts.lon, "elevation_m": round(elevation, 2)},
         "size_m": side,
+        "houses": [rec["house_report"] for rec in records if "house_report" in rec],
         "axes": "X = este, Y = arriba, -Z = norte; 1 unidad = 1 metro; origen en el punto elegido",
         "terrain": {"cell_m": round(step, 3), "chunks": n_chunks**2, "mean_y": round(float(hf.heights.mean()), 2),
                     "min_y": round(float(hf.heights.min()), 2), "max_y": round(float(hf.heights.max()), 2)},
