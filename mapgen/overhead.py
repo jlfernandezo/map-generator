@@ -333,7 +333,7 @@ HOUSE_HEIGHT = 12.0
 
 
 def street_poles(rules: dict, country: str, urban: bool, features: list, records: list, streets, power_data, area, own_area, footprints: list,
-                 trunks=None, lamps=None) -> dict:  # fmt: skip
+                 trunks=None, lamps=None, near_rail=None) -> dict:  # fmt: skip
     """Junta lo que la escena sabe (calles, edificios, árboles, faroles, tendido de OSM) y planifica los postes.
     Devuelve lo mismo que :func:`plan`, vacío si la regla está apagada o no hay calles."""
     rule = rules.get("overhead_lines", {})
@@ -360,6 +360,8 @@ def street_poles(rules: dict, country: str, urban: bool, features: list, records
             shapely.prepare(g)
 
     def free(x: float, y: float) -> bool:
+        if near_rail is not None and near_rail(Point(x, y), 0.55):
+            return False
         if not shapely.contains_xy(own_area, x, y):
             return False
         return not (built is not None and shapely.contains_xy(built, x, y)) and not (carriage is not None and shapely.contains_xy(carriage, x, y))

@@ -62,7 +62,7 @@ def _number(text) -> float | None:
     return float(m.group(1).replace(",", ".")) if m else None
 
 
-def voltage_kv(tags: dict) -> float | None:
+def voltage_kv(tags: dict, kind: str = "") -> float | None:
     """La tensión más alta de la línea en kV (``voltage=220000;110000`` -> 220)."""
     best = None
     for part in re.split(r"[;,/]", str(tags.get("voltage", ""))):
@@ -71,7 +71,8 @@ def voltage_kv(tags: dict) -> float | None:
             continue
         # OSM expresa voltios. Mantener la abreviatura local en kV para "13.2", "66", etc.
         explicit_kv = "kv" in part.lower()
-        volts = v >= 1000 or part.lower().strip().endswith("v")
+        minor = (kind or tags.get("power")) == "minor_line"
+        volts = v >= 1000 or (minor and v >= 100) or part.lower().strip().endswith("v")
         kv = v / 1000.0 if volts and not explicit_kv else v
         best = kv if best is None else max(best, kv)
     return best
@@ -79,9 +80,7 @@ def voltage_kv(tags: dict) -> float | None:
 
 def voltage_class(kind: str, tags: dict) -> str:
     """``distribution`` (< 35 kV), ``subtransmission`` (< 150), ``high`` (< 400) o ``extra``."""
-    kv = voltage_kv(tags)
-    if kind == "minor_line" and kv and 100 <= kv < 1000 and "kv" not in str(tags["voltage"]).lower() and _number(tags["voltage"]) == kv:
-        return "distribution"
+    kv = voltage_kv(tags, kind)
     if kv is None:
         return "distribution" if kind == "minor_line" else "high"
     return "distribution" if kv < 35 else "subtransmission" if kv < 150 else "high" if kv < 400 else "extra"
@@ -494,8 +493,15 @@ def add_transformer(mesh: MeshBuilder, x: float, y: float, z: float, across, spe
     zt = z + spec.height - 2.2
     tube(mesh, [[c[0], c[1], zt], [c[0], c[1], zt + 1.1]], 0.32, 10, TRANSFORMER, cap=True)
     tube(mesh, [[c[0], c[1], zt - 0.05], [c[0], c[1], zt]], [0.2, 0.32], 10, TRANSFORMER)  # fondo
+    # Tapa rebordeada, dos abrazaderas y un puente corto a la cruceta, sin trazar un circuito.
+    tube(mesh, [[*c, zt + 1.06], [*c, zt + 1.13]], 0.355, 10, GALVANISED, cap=True)
+    for dz in (0.18, 0.88):
+        tube(mesh, [[*c, zt + dz], [*c, zt + dz + 0.05]], 0.336, 10, LATTICE)
     for s in (-1, 1):
         b = c + a * s * 0.15
+        lug = np.array([x, y]) + a * s * 0.52
+        tube(mesh, [[*b, zt + 1.45], [*(b + along * 0.12), zt + 1.68],
+                    [*lug, zt + 1.92], [*lug, zt + 2.08]], 0.019, 3, CABLE)
         tube(mesh, [[b[0], b[1], zt + 1.1], [b[0], b[1], zt + 1.45]], [0.05, 0.03], 5, PORCELAIN)
     _box(mesh, np.array([x, y]) + along * 0.15, along, 0.2, 0.06, zt + 0.3, zt + 0.42, GALVANISED)  # el soporte
 

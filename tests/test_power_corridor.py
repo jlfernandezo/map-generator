@@ -2,7 +2,7 @@
 import json
 
 import numpy as np
-from shapely.geometry import LineString, Point, box
+from shapely.geometry import LineString, box
 
 from mapgen import cli, power, rails, scene, streetlife
 from mapgen.geo import Projection
@@ -25,6 +25,8 @@ def test_voltage_and_local_poles():
         pole = power.support_spec("minor_line", {"voltage": "400"}, {}, cc)
         assert pole.material == material and pole.design == "pole"
         assert not power.wants_transformer(pole, {"node": {"transformer": "no"}}, 0, 12)
+    assert power.voltage_kv({"power": "minor_line", "voltage": "400;230"}) == 0.4
+    assert power.voltage_class("minor_line", {"voltage": "11000;400"}) == "distribution"
     assert power.voltage_class("line", {"voltage": "400 kV"}) == "extra"
     assert power.support_spec("line", {"voltage": "69000"}, {}, "us", style="tall_pole").design == "monopole"
 
@@ -60,6 +62,7 @@ class CrossingFetcher(FakeFetcher):
                              "geometry": [node(*p) for p in points]})
 
         if '"power"' in data["data"]:
+            way({"power": "substation"}, box(-73, 15, -45, 35).exterior.coords)
             for y, kind, voltage in [(0, "minor_line", "400"), (45, "line", "220000")]:
                 points = [(-65, y), (-30, y), (30, y), (65, y)]
                 way({"power": kind, "voltage": voltage}, points)
@@ -69,6 +72,8 @@ class CrossingFetcher(FakeFetcher):
                         tags["transformer"] = "distribution"
                     elements.append({"type": "node", "id": len(elements), "tags": tags, **node(x, yy)})
         else:
+            for x, y in [(-42, 6), (-36, -36), (36, 6)]:
+                way({"building": "house", "height": "5"}, box(x, y, x + 9, y + 9).exterior.coords)
             way({"railway": "rail"}, [(0, -110), (0, 110)])
             way({"highway": "primary", "lanes": "4"}, [(-100, -18), (100, -18)])
         return json.dumps({"elements": elements}).encode()
@@ -82,6 +87,9 @@ def export_crossing(path, *args):
 def test_cli_lod_crossing(tmp_path, monkeypatch):
     monkeypatch.setattr(scene, "Fetcher", CrossingFetcher)
     assert export_crossing(tmp_path / "cross.glb", "--tiles", "80") == 0
+    stats = json.loads((tmp_path / "cross.json").read_text())["stats"]
+    assert stats["power_transformers"] == 1 and stats["power_substations"] == 1
+    assert stats["power_spans"] == 6 and stats["power_service_drops"] == 2
     files = list(tmp_path.rglob("tile_*.glb"))
     assert files
     for path in files:
@@ -90,3 +98,22 @@ def test_cli_lod_crossing(tmp_path, monkeypatch):
             assert "PowerDistant" not in names
     assert any("PowerDistant" in [n.get("name") for n in read_glb(path)["nodes"]]
                for path in files if path.stem.endswith("_lod"))
+
+
+def test_three_isolated_poles_do_not_form_a_triangle():
+    from shapely.geometry import Point
+
+    area = box(-80, -80, 80, 80)
+    poles = [(Point(x, 0), "pole") for x in (-30, 0, 30)]
+    _, spans = streetlife.power_layout([], poles, area, area)
+    assert len(spans) == 2 and all(s[6]["line"]["inferred"] for s in spans)
+
+
+def test_corridor_seam_owns_whole_spans_once():
+    area = box(-100, -50, 100, 50)
+    line = ("minor_line", LineString([(-60, 0), (-20, 0), (20, 0), (60, 0)]))
+    for cut in (0, 20):
+        pieces = [box(-100, -50, cut, 50), box(cut, -50, 100, 50)]
+        rows = [streetlife.power_layout([line], [], area, clip) for clip in pieces]
+        assert sorted(s[0] for supports, _ in rows for s in supports) == [-60, -20, 20, 60]
+        assert sorted(s[0][0] for _, spans in rows for s in spans) == [-60, -20, 20]
