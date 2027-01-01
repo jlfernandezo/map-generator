@@ -48,7 +48,7 @@ from . import rails as railways
 from . import earthworks, overhead, pole_streets, power, railgear, trackside
 from . import grime, weathering
 from . import occlusion
-from . import soil
+from . import soil, agriculture
 from . import signs as road_signs
 from . import signage as road_signage
 from . import groundfloor
@@ -132,6 +132,7 @@ class Options:
     tiles: float = 0.0  # > 0: el mapa se escribe en partes de este lado (m), en una carpeta con índice, en vez de un solo .glb
     tiles_lod: bool = True  # con ``tiles``, además una versión liviana de cada parte para ver de lejos
     compact: bool = True  # datos de malla en formato compacto (color en bytes, índices de 16 bits, vértices unidos)
+    agriculture: str | None = None  # GeoJSON opcional con licencia y procedencia
     # Modo corredor (ver ``mapgen.corridor``): este mapa es un tramo de una franja y solo se escribe su parte.
     piece: object | None = None
     cache_dir: str = ".mapgen-cache"
@@ -291,6 +292,9 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
     if opts.buildings and opts.facade_details:
         building_features, sites = office_sites.collect(building_features, osm, proj, rules["buildings"]["volumes"], area)
     kept_features = layers.filter_building_parts(building_features)
+    houses = [Feature(f.kind, f.geom, f.tags, f.osm_id) for f in kept_features if agriculture.greenhouse(f)]
+    if houses:
+        kept_features = [f for f in kept_features if not agriculture.greenhouse(f)]
     if opts.buildings:
         kept_features = hospital_campus.restore_envelopes(building_features, kept_features)
     repeated = set()
@@ -3092,6 +3096,18 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             nodes.append(Node("BuildingOccluders-occonly", [(blockers, material("Occluders", roughness=1.0))]))
             stats["occluders"] = blockers.triangle_count
 
+    # ---- parcelas e invernaderos, una vez conocidas las superficies de transporte
+    fields = [f for f in features if f.kind == "ground" and agriculture.classify(f.tags)] if opts.ground == "tiled" else []
+    if opts.ground == "tiled" and opts.agriculture:
+        fields += agriculture.read(opts.agriculture, proj, own_area, houses)
+    if fields or (houses and opts.buildings):
+        exclude = [*footprints, open_water, water_geom, airfield_geom, track_strip, raised_strip]
+        if streets:
+            exclude.extend([streets.carriage, streets.paths, streets.decks, streets.sidewalks, streets._raised])
+        stats["agriculture"] = agriculture.build(
+            nodes, material, fields, houses if opts.buildings else [], features, exclude, own_area, bed,
+            opts.lat, opts.date, opts.visual, opts.collision)
+
     # ---- árboles
     tree_points = []
     trunk_xy = np.zeros((0, 2))  # dónde quedó cada árbol: al pie crece pasto que la cortadora no alcanza
@@ -4199,6 +4215,8 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
         "Elevación: Mapzen Terrain Tiles (AWS Open Data)",
     ]
     sources.extend(dict.fromkeys(credit for rec in records for credit in rec.get("survey_credits", [])))
+    sources.extend(sorted({row[key] for row in stats.get("agriculture", []) for key in ("source", "ortho")
+                           if key in row and row[key] != "OpenStreetMap"}))
     hospital_rows = hospital_rhythm.report(records)
     if hospital_rows:
         stats["hospital_evidence"] = hospital_rows

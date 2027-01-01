@@ -1,0 +1,167 @@
+import json
+from types import SimpleNamespace
+
+import numpy as np
+import pytest
+import shapely as sh
+from PIL import Image
+
+from mapgen import agriculture as ag
+from mapgen.geo import Projection
+from mapgen.gltf import bake_instances
+from mapgen.osm import Feature, parse_osm
+from mapgen.terrain import HeightField
+
+
+def build(tags, *, excluded=(), extra=(), visual=None, date=None, lat=45, field=None):
+    mats = {}
+    nodes = []
+
+    def material(name, **kwargs):
+        mats[name] = kwargs
+        return name
+
+    x, y = np.meshgrid(np.arange(11), np.arange(11))
+    hf = HeightField(0, 0, 4, 4, 0.05 * x * y)
+    area = sh.box(0, 0, 40, 40)
+    f = Feature("building" if "building" in tags else "ground", field if field is not None else area, tags, 1)
+    house = ag.greenhouse(f)
+    report = ag.build(
+        nodes,
+        material,
+        [] if house else [f],
+        [f] if house else [],
+        [f, *extra],
+        excluded,
+        area,
+        hf,
+        lat,
+        date,
+        visual,
+        True,
+    )
+    return SimpleNamespace(nodes=nodes, mats=mats, report=report, hf=hf)
+
+
+def projected(mesh):
+    pos, _, _, _, idx = mesh.arrays()
+    return sh.union_all(sh.polygons(pos[idx.reshape(-1, 3), :2]))
+
+
+def test_field_clipping_slope_and_exclusions():
+    hole = sh.box(14, 14, 18, 18)
+    parcel = sh.box(1, 1, 39, 39).difference(hole)
+    rail = Feature("rail", sh.LineString([(0, 8), (40, 8)]))
+    wet = Feature("waterway", sh.LineString([(27, 0), (27, 40)]), {"width": "4"})
+    house = Feature("building", sh.box(8, 26, 15, 35))
+    road = sh.box(0, 20, 40, 23)
+    expected = parcel.difference(sh.union_all([rail.geom.buffer(3), wet.geom.buffer(2), house.geom, road]))
+    result = build({"landuse": "orchard"}, field=parcel, excluded=[road], extra=[rail, wet, house])
+    ground = result.nodes[0].primitives[0][0]
+    assert projected(ground).symmetric_difference(expected).area < 0.001
+    pos = ground.arrays()[0]
+    assert np.allclose(pos[:, 2], result.hf.sample(*pos[:, :2].T) + 0.046)
+    assert result.report[0]["area_m2"] == pytest.approx(expected.area)
+    assert result.report[0]["instances"] > 0
+    for node in result.nodes[1:]:
+        assert projected(bake_instances(node.primitives[0][0], node.instances)).difference(expected).area < 0.001
+
+
+@pytest.mark.parametrize(
+    "tags,kind",
+    [
+        ({"landuse": "farmland"}, "farmland"),
+        ({"landuse": "farmland", "crop": "maize"}, "rows"),
+        ({"landuse": "farmland", "surface": "ploughed"}, "ploughed"),
+        ({"landuse": "vineyard"}, "vineyard"),
+        ({"landuse": "meadow"}, "meadow"),
+        ({"landuse": "greenhouse_horticulture"}, "greenhouse_horticulture"),
+    ],
+)
+def test_evidence_and_low_lod(tags, kind):
+    result = build(tags)
+    row = result.report[0]
+    assert row["kind"] == kind
+    assert row.get("crop") == tags.get("crop")
+    assert all(m["normal_image"] and m["orm_image"] for m in result.mats.values())
+    assert not any(n.name.startswith("Greenhouses") for n in result.nodes)
+    if kind in ("rows", "ploughed"):
+        assert row["ridge_segments"] > 0
+    if kind in ("vineyard", "rows"):
+        assert row["instances"] > 0
+    assert len(build(tags, visual="low").nodes) == 1
+
+
+def test_protected_landuse_parses_without_building():
+    data = {
+        "elements": [
+            {
+                "type": "way",
+                "tags": {"landuse": "greenhouse_horticulture"},
+                "geometry": [{"lat": x, "lon": y} for x, y in sh.box(0, 0, 0.001, 0.001).exterior.coords],
+            }
+        ]
+    }
+    assert parse_osm(data, Projection(0, 0))[0].kind == "ground"
+
+
+def test_tunnel_clipped_and_translucent():
+    g = sh.Polygon([(1, 1), (37, 5), (30, 37), (1, 30)]).difference(sh.box(8, 9, 15, 19))
+    result = build({"building": "polytunnel", "row_direction": "35", "height": "4.5", "material": "glass"}, field=g)
+    assert result.report[0]["roof"] == "round"
+    assert result.report[0]["height_m"] == 4.5
+    assert result.report[0]["bearing_deg"] == 35
+    assert result.mats["Cover_glass"]["color"][-1] < 1
+    assert "GreenhouseFrames" in result.mats
+    panel = result.nodes[0].primitives[0][0]
+    assert projected(panel).symmetric_difference(g).area < 0.001
+
+
+def test_season_needs_date_and_respects_hemisphere():
+    def tint(lat, date):
+        return build({"landuse": "meadow"}, lat=lat, date=date).nodes[0].primitives[0][0].arrays()[3][0]
+
+    assert np.array_equal(tint(45, None), tint(-45, None))
+    assert not np.array_equal(tint(45, "2025-07-01"), tint(-45, "2025-07-01"))
+
+
+def test_local_geojson_license_and_orthophoto(tmp_path):
+    path = tmp_path / "parcels.json"
+    data = {
+        "type": "FeatureCollection",
+        "features": [
+            {"properties": {"landuse": "meadow"}, "geometry": sh.geometry.mapping(sh.box(0, 0, 0.001, 0.001))}
+        ],
+        "source": "test",
+        "license": "CC0-1.0",
+        "ortho": {"file": "photo.jpg", "bbox": [0, 0, 0.001, 0.001], "source": "test", "license": "CC-BY-NC"},
+    }
+    args = path, Projection(0, 0), sh.box(0, 0, 120, 120)
+    path.write_text(json.dumps(data))
+    with pytest.raises(ValueError):
+        ag.read(*args)
+    data["ortho"]["license"] = "CC-BY-4.0"
+    path.write_text(json.dumps(data))
+    Image.new("RGB", (40, 40), (90, 100, 80)).save(tmp_path / "photo.jpg")
+    (f,) = ag.read(*args)
+    assert np.allclose(f.tags["_rgb"], [90, 100, 80], atol=2)
+    assert f.tags["_ortho"] == "test (CC-BY-4.0)"
+
+
+def test_orthophoto_pattern_requires_repeated_contrast():
+    poly = sh.box(0, 0, 100, 80)
+    rgb = np.full((320, 400, 3), 120.0)
+    args = (0, 0, 100, 80), ag.axes(poly, {})
+    assert ag._roof_pattern(poly, rgb, *args) is None
+    rgb += 35 * np.cos(np.arange(400) * np.pi / 8)[None, :, None]
+    spacing, bearing = ag._roof_pattern(poly, rgb, *args)
+    assert spacing == pytest.approx(4, abs=0.15)
+    assert bearing % 180 == pytest.approx(0, abs=0.01)
+
+
+def test_invalid_orientation_and_flat_roof():
+    assert ag._bearing({"row_direction": "Inf"}) is None
+    assert ag._bearing({"row_direction": "SE"}) is None
+    result = build({"building": "greenhouse", "roof:shape": "flat", "roof:direction": "90"})
+    assert result.report[0]["roof"] == "flat"
+    assert result.report[0]["bearing_deg"] == 0
