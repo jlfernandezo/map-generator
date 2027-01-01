@@ -93,10 +93,27 @@ def monument(poly, tags, owner, ref, low, high, colour):
     verts, idx = layers.triangulate(shape)
     if not len(idx):
         return p
+    roof = layers.parse_colour(tags.get("roof:colour") or tags.get("roof:color"))
+    if roof is None:
+        roof = iconic.roof_tint(tags)
+    if roof is None:
+        roof = shade
+    rise = parse_length(tags.get("roof:height")) or 0
+    pyramid = (
+        tags.get("roof:shape") == "pyramidal"
+        and 0 < rise < high - low
+        and not shape.interiors
+        and shape.equals(shape.convex_hull)
+    )
+    eave = top - rise if pyramid else top
     for line in [shape.exterior, *shape.interiors]:
         for a, b in zip(line.coords, list(line.coords)[1:]):
-            iconic.quad(p.solid, [[*a, bottom], [*b, bottom], [*b, top], [*a, top]], shade)
-    p.solid.add(np.column_stack([verts, np.full(len(verts), top)]), iconic.UP, idx, None, shade)
+            iconic.quad(p.solid, [[*a, bottom], [*b, bottom], [*b, eave], [*a, eave]], shade)
+    if pyramid:
+        iconic.pyramid(p.solid, shape, eave, top, roof)
+        p.count("mapped_pyramids")
+    else:
+        p.solid.add(np.column_stack([verts, np.full(len(verts), top)]), iconic.UP, idx, None, roof)
     if low:
         p.solid.add(
             np.column_stack([verts, np.full(len(verts), bottom)]),
@@ -107,7 +124,7 @@ def monument(poly, tags, owner, ref, low, high, colour):
         )
         if owner.tags.get("building") == "triumphal_arch" and low >= 4 and high - low >= 2 and not shape.interiors:
             _vault(p, shape, bottom, low, shade)
-    elif iconic.roundness(shape) > 0.93 and high > 4 * np.sqrt(shape.area):
+    elif not pyramid and iconic.roundness(shape) > 0.93 and high > 4 * np.sqrt(shape.area):
         radius = np.sqrt(shape.area / np.pi)
         layers.add_oriented_box(
             p.solid,

@@ -77,3 +77,11 @@ def test_low_detail_keeps_perimeter_and_reduces_steps():
     assert low.counts["stepped_rows"] == 1
     for func in [np.min, np.max]:
         assert np.allclose(func(low.solid.arrays()[0], axis=0), func(full.solid.arrays()[0], axis=0))
+
+
+def test_tagged_pyramid_respects_thin_roof_and_total_height():
+    shape = box(-6, -3, 6, 3)
+    shell = Feature("building", shape, {"building": "gate"})
+    p = forms.monument(shape, {"roof:shape": "pyramidal", "roof:height": "0.5"}, shell, 2, 49, 50, [0.5] * 3)
+    assert p.counts["mapped_pyramids"] == 1
+    assert np.allclose(np.unique(p.solid.arrays()[0][:, 2]), [51, 51.5, 52])
