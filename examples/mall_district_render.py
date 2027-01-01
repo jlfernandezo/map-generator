@@ -6,6 +6,7 @@ import bpy
 from mathutils import Vector
 
 VIEWS = {
+    "bordeaux": [((93.63, 37.11, 2.7), (100, 23, 7)), ((-65, 106, 94), (59, -18, 10))],
     "lille": [((-39.61, 60.54, 2.5), (-23, 33, 15)), ((-105, 122, 95), (25, -20, 10))],
     "paris": [((62.61, 4.72, 2.4), (47, -11, 8)), ((98, 91, 93), (0, -58, 10))],
     "marina": [((70, 61, 4.5), (20, 31, 12)), ((95, 110, 91), (-17, 3, 10))],
@@ -39,7 +40,7 @@ for name, views in VIEWS.items():
     sun.rotation_euler = Vector((-26, -30, -42)).to_track_quat('-Z', 'Y').to_euler()
     bpy.ops.object.camera_add()
     scene.camera = bpy.context.object
-    scene.camera.data.lens = 19 if name in ("lille", "paris") else 30
+    scene.camera.data.lens = 19 if name in ("lille", "paris", "bordeaux") else 30
     scene.render.engine = 'CYCLES'
     scene.cycles.samples = 12
     scene.cycles.max_bounces = 3

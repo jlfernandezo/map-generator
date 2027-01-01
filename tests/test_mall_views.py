@@ -79,7 +79,12 @@ def test_sustained_shadow_break_needs_three_cameras_and_clear_wall():
     for x in (-6, 0, 6):
         assert bus.setback(*args) is None
         bus.observe(0, photos.Photo("test", str(x), x, -20, 0, 70, ""), [x, 0], z, rgb)
-    assert bus.setback(*args) == pytest.approx(4.5, abs=.4)
-    assert bus.setbacks[0]["estimated"]
+    vote = bus.setback(*args)
+    assert vote["edge_m"] == pytest.approx(4.5, abs=.4)
+    assert vote["estimated"]
+    from mapgen.mall_district import continuous_edge
+    assert not continuous_edge({0: vote}, 0)
+    assert not continuous_edge({0: vote, 1: {"edge_m": 7}}, 0)
+    assert continuous_edge({0: vote, 1: {"edge_m": 4.25}}, 0)
     rgb[:] = 110
     assert bus.setback(*args) is None

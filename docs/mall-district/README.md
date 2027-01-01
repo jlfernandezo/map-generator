@@ -1,6 +1,6 @@
 # Centros comerciales en su entorno
 
-**[Prueba automática sin anotaciones en otros dos inmuebles](automatic.md)** · Asociación por rayos, cámaras de control y límites de confianza.
+**[Prueba automática sin anotaciones en otros tres inmuebles](automatic.md)** · Asociación por rayos, cámaras de control y límites de confianza.
 
 ## Ejemplos con fotografías anotadas opcionales
 

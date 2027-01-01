@@ -34,6 +34,12 @@ def panel(mesh, mid, axis, width, low, high, colour):
     iconic.quad(mesh, [[*a, low], [*b, low], [*b, high], [*a, high]], colour)
 
 
+def continuous_edge(edges, index):
+    """Una sombra aislada no basta para alterar la silueta."""
+    return any(j in edges and abs(edges[index]["edge_m"] - edges[j]["edge_m"]) <= 1
+               for j in (index - 1, index + 1))
+
+
 def wings(p, poly, parent, tags, top, hf, closed, podium=None, views=None, index=None):
     """Paños de esquina y alas. No revestir cortes del mapa ni medianeras interiores."""
     tint = parse_colour(tags.get("building:colour") or tags.get("mapgen:mall_wall"))
@@ -72,6 +78,14 @@ def wings(p, poly, parent, tags, top, hf, closed, podium=None, views=None, index
                     observed[i] = np.median([v for _, _, v in samples], axis=0)
             if len(observed) >= max(3, n * .35):
                 rhythm = views.rhythm(index, mid, axis, out, length)
+        edges = {}
+        if not rhythm and not glass and top - low > 4:
+            for i in observed:
+                c = a + axis * (i + .5) * step
+                if not closed(Point(c + out * 1.5)):
+                    vote = views.setback(index, c, axis, out, min(20, step * 3))
+                    if vote:
+                        edges[i] = vote
         if rhythm:
             pitch, fraction, wall, start = rhythm
             sill = min(top, low + max(0., (start or 4.6) - 4.6))
@@ -104,9 +118,11 @@ def wings(p, poly, parent, tags, top, hf, closed, podium=None, views=None, index
                     panel(p.trim, c + out * .66, axis, step - .025, z, lintel, wall * .7 + shade * .3)
                     panel(p.trim, c + out * .53, axis, .13, lintel, min(top, z + pitch), INK)
                 continue
-            if i in observed and top - low > 4 and not glass:
-                edge = views.setback(index, c, axis, out, min(20, step * 3))
-                if edge and not closed(Point(c + out * 1.5)):
+            if i in edges:
+                vote = edges[i]
+                edge = vote["edge_m"]
+                if continuous_edge(edges, i):
+                    views.setbacks.append(vote)
                     # La sombra sitúa el cambio vertical, no mide la profundidad del vuelo.
                     base = low - 4.6 + edge
                     tone = observed[i]

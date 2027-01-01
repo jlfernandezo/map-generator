@@ -94,10 +94,9 @@ class Views:
         near = [k for k, h in heights.items() if abs(h - level) <= .75]
         if len(near) < max(3, .6 * len(votes)):
             return None
-        self.setbacks.append(dict(osm_id=self.sites[i].osm_id, body_id=self.body(i),
-                                  xy=mid.round(2).tolist(), estimated=True, edge_m=float(level),
-                                  confidence=round(len(near) / len(votes), 2), sources=[list(k) for k in near]))
-        return level
+        return dict(osm_id=self.sites[i].osm_id, body_id=self.body(i),
+                    xy=mid.round(2).tolist(), estimated=True, edge_m=float(level),
+                    confidence=round(len(near) / len(votes), 2), sources=[list(k) for k in near])
 
     def rhythm(self, i, mid, axis, out, width):
         """Confirmar una modulación vertical repetida en varias cámaras de la misma cara."""
