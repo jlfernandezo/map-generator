@@ -6,9 +6,9 @@ import bpy
 from mathutils import Vector
 
 VIEWS = {
-    "marina": [((70, 61, 4.5), (20, 31, 12)), ((140, 148, 125), (-20, 3, 8))],
-    "america": [((-5, 124, 2.4), (-3, 70, 11)), ((-145, 176, 128), (0, 43, 9))],
-    "alexa": [((33, -33, 3), (-5, -77, 9)), ((-88, 54, 120), (1, -96, 7))],
+    "marina": [((70, 61, 4.5), (20, 31, 12)), ((95, 110, 91), (-17, 3, 10))],
+    "america": [((14, 142, 2.4), (3, 70, 16)), ((-111, 158, 104), (0, 50, 14))],
+    "alexa": [((-39, -30, 2.4), (-8, -68, 8)), ((-65, 22, 89), (0, -90, 7))],
 }
 folder = Path(sys.argv[-1])
 for name, views in VIEWS.items():
@@ -39,7 +39,7 @@ for name, views in VIEWS.items():
     scene.camera = bpy.context.object
     scene.camera.data.lens = 30
     scene.render.engine = 'CYCLES'
-    scene.cycles.samples = 5
+    scene.cycles.samples = 12
     scene.cycles.max_bounces = 3
     scene.cycles.use_denoising = False
     scene.render.resolution_x, scene.render.resolution_y = 960, 540

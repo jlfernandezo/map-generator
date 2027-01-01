@@ -1,0 +1,38 @@
+{
+  "shop_signs": {
+    "logos": false
+  },
+  "tags": {
+    "way/27633392": {
+      "mapgen:mall_node": "303505045",
+      "mapgen:mall_sign": "Mall Marina",
+      "mapgen:mall_source": "https://segreader.emol.cl/2016/12/06/content/pages/img/mid/2I32ALKJ.jpg",
+      "mapgen:mall_portal": "arcade",
+      "mapgen:portal_ratio": 0.492,
+      "mapgen:mall_wall": "#f4be95",
+      "mapgen:mall_glass": "#c3eff9"
+    },
+    "relation/2240382": {
+      "mapgen:mall_node": "1793634330",
+      "mapgen:mall_sign": "MALL OF AMERICA",
+      "mapgen:mall_source": "https://media.bizj.us/view/img/12376971/north-entrance-2%2A1200xx5103-3835-657-0.jpg",
+      "mapgen:mall_portal": "glass",
+      "mapgen:portal_ratio": 1.884,
+      "mapgen:mall_wall": "#969c9f",
+      "mapgen:mall_glass": "#8ca5bf"
+    },
+    "way/473522346": {
+      "building:levels": 15
+    },
+    "way/258898047": {
+      "mapgen:mall_node": "2938440447",
+      "mapgen:mall_sign": "ALEXA",
+      "mapgen:mall_source": "https://www.berlin.de/binaries/asset/image_assets/8133401/ratio_4_3/1688624971/800x600/",
+      "mapgen:mall_portal": "arch",
+      "mapgen:portal_ratio": 0.91,
+      "mapgen:mall_wall": "#d7a497",
+      "mapgen:mall_glass": "#47534a",
+      "mapgen:mall_bays": 5
+    }
+  }
+}
