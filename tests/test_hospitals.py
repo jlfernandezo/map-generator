@@ -74,3 +74,23 @@ def test_retains_mapped_materials():
     assert not hospitals.can_estimate({"building:material": "glass"})
     assert not hospitals.can_estimate({"building:facade:material": "brick"})
     assert hospitals.can_estimate({"building:material": "plaster"})
+
+
+def test_clinic_generation_with_exterior_rule(tmp_path, monkeypatch):
+    from mapgen import scene
+
+    tags = {"building": "yes", "healthcare": "clinic", "building:levels": "2", "height": "7"}
+    geometry = [{"lat": y, "lon": x} for x, y in box(-.0001, -.0001, .0001, .0001).exterior.coords]
+    element = {"type": "way", "id": 42, "tags": tags, "geometry": geometry}
+    monkeypatch.setattr(scene, "fetch_osm", lambda *_: {"elements": [element]})
+    rules = {"tags": {"way/42": {"mapgen:canopy:public": "180,.5,5,3,3"}}}
+    options = scene.Options(lat=0, lon=0, radius=30, output=str(tmp_path / "clinic.glb"),
+                            flat=True, offline=True, cache_dir=str(tmp_path), rules=rules,
+                            landmarks=False, photos=False, roof_details=False, ml_buildings=False,
+                            trees=False, urban_details=False, download_textures=False)
+    stats = scene.generate(options)["stats"]
+    assert stats["architecture"]["hospital"] == 1
+    detail = stats["building_details"]
+    assert detail["hospital_canopy_public"] == detail["hospital_levels_mapped"] == 1
+    assert detail["facade_types"] == {"hospital_paired": 1}
+    assert not detail.get("covered_dropoff") and not detail["ground_floors"]
