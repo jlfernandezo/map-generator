@@ -3330,6 +3330,15 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
         street_grid = overhead.street_poles(rules, country, urban, features, records, streets, power_data, area, own_area, footprints,
                                             trunk_xy, streets.props.get("lamps", []) if opts.furniture and streets else [])  # fmt: skip
         power_lines, power_poles = power_lines + street_grid["lines"], power_poles + street_grid["poles"]
+        rail_reserve = power.RailEnvelope(tracks if streets is not None else [], layers.TRACK_STRIP)
+        carriage = streets.carriage if streets is not None else None
+
+        def near_rail(geom, margin=0.0):
+            return track_tree is not None and len(track_tree.query(geom, predicate="dwithin", distance=layers.TRACK_STRIP + margin)) > 0
+
+        def crosses_transport(line):
+            return near_rail(line) or (carriage is not None and carriage.intersects(line))
+
         if street_grid.get("lamp_ids") and lamp_nodes:
             # Los faroles de barrio que quedaron donde va un poste se montan en él: solo el brazo, sin poste propio.
             stats["lamps_mounted"] = luminaires.remount(nodes, lamp_nodes, streets.props["lamps"], street_grid["lamp_ids"], lamp_lights,
@@ -3338,7 +3347,8 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
         if power_lines or power_poles:
             walls = shapely.STRtree(footprints) if footprints else None
             supports, spans = streetlife.power_layout(power_lines, power_poles, area, own_area,
-                                                      None if walls is None else lambda line: len(walls.query(line, predicate="intersects")) > 0)
+                                                      lambda line: crosses_transport(line) or
+                                                      (walls is not None and len(walls.query(line, predicate="intersects")) > 0))
         if supports or spans:
             say(0.94, "Tendiendo cables")
             specs: dict[int, power.Spec] = {}
@@ -3349,6 +3359,8 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                     specs[id(info)] = power.support_spec(info["kind"], info["line"], info["node"], country, info["turn"], info["end"], style)
                 return specs[id(info)]
 
+            # El tramo es dueño del vano entero por su punto medio (power_layout).
+            far_power = MeshBuilder() if (piece.lod if piece else opts.tiles and opts.tiles_lod) else None
             masts, cables, insulators = MeshBuilder(), MeshBuilder(), MeshBuilder()
             kinds: dict[str, int] = {}
             # Casas para las acometidas y los transformadores: plantas chicas y bajas, enteras.
@@ -3372,6 +3384,8 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             for x, y, across, style, info in supports:
                 spec = spec_of(info, style)
                 zg = ground1(x, y)
+                if far_power is not None and spec.vclass != "distribution":
+                    power.add_silhouette(far_power, x, y, zg, across, spec)
                 groups.setdefault(power.signature(spec), [spec, []])[1].append((x, y, zg, math.atan2(across[1], across[0]), across))
             for k_g, (spec, rows) in enumerate(groups.values()):
                 if len(rows) >= power.INSTANCE_MIN:
@@ -3408,7 +3422,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                 if power.wants_transformer(spec, info, int(abs(x) * 7 + abs(y) * 13), len(near)):
                     power.add_transformer(masts, x, y, zg, across, spec)
                     extras_count["transformers"] += 1
-                if power.needs_guy(spec, info):
+                if power.needs_guy(spec, info) and not crosses_transport(LineString([(x, y), power.guy_anchor(x, y, spec, info["pull"])])):
                     power.add_guy(cables, x, y, zg, spec, info["pull"], ground1)
                     extras_count["guys"] += 1
                 drops = 0
@@ -3419,7 +3433,11 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                     if id(rec) in served or not own_area.contains(here):
                         continue
                     wall = nearest_points(rec["poly"].exterior, here)[0]
-                    if wall.distance(here) > power.DROP_REACH:
+                    drop = LineString([here, wall])
+                    if wall.distance(here) > power.DROP_REACH or crosses_transport(drop):
+                        continue
+                    if walls is not None and any(walls.geometries[j].intersects(drop) and not walls.geometries[j].covers(wall)
+                                                 for j in walls.query(drop)) :
                         continue
                     zw = ground1(wall.x, wall.y) + min(rec["height"] - 0.6, 3.6)
                     power.add_drop(cables, (x, y, zg + spec.height - 0.9), (wall.x, wall.y, zw))
@@ -3433,16 +3451,29 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                 inside = [area.contains(Point(a)), area.contains(Point(b))]
                 za, zb = ground_z(np.array([a if inside[0] else b, b if inside[1] else a]))  # fuera del mapa no hay terreno
                 spec_a, spec_b = spec_of(info_a, style_a), spec_of(info_b, style_b)
-                drawn = power.add_span(cables, (a[0], a[1], float(za)), (b[0], b[1], float(zb)), across_a, across_b,
-                                       spec_a, spec_b, steps=8 if all(inside) else 24,
-                                       inside=None if all(inside) else lambda x, y: area.contains(Point(x, y)))  # fmt: skip
+                route = LineString([a, b])
+                width = max(abs(u) for sp in (spec_a, spec_b) for u, _ in sp.phases) + 0.3
+                crossing = near_rail(route, width)
+                ceiling = rail_reserve.ceiling(route, width) if crossing else None
                 generated = bool(info_a["node"].get("generated")) and bool(info_b["node"].get("generated"))
+                if crossing and (generated or info_a["line"].get("inferred") or ceiling is None):
+                    extras_count["omitted_spans"] = extras_count.get("omitted_spans", 0) + 1
+                    continue
+                drawn = power.add_span(cables, (a[0], a[1], float(za)), (b[0], b[1], float(zb)), across_a, across_b,
+                                       spec_a, spec_b, steps=8 if all(inside) else 24, ceiling=ceiling,
+                                       distant=far_power if all(sp.vclass != "distribution" for sp in (spec_a, spec_b)) else None,
+                                       inside=None if all(inside) else lambda x, y: area.contains(Point(x, y)))  # fmt: skip
+                if not drawn:
+                    extras_count["omitted_spans"] = extras_count.get("omitted_spans", 0) + 1
+                    continue
+                if info_a["line"].get("inferred") or generated:
+                    extras_count["inferred_spans"] = extras_count.get("inferred_spans", 0) + 1
                 if generated:
                     extras_count["street_spans"] = extras_count.get("street_spans", 0) + 1
                 else:
                     conductors += drawn
                 # Bajo los cables de energía de un barrio, los de telecomunicaciones, de poste en poste.
-                if telecom and all(inside) and (generated or urban) and all(sp.design == "pole" and sp.vclass == "distribution" for sp in (spec_a, spec_b)):
+                if telecom and not crossing and all(inside) and (generated or urban) and all(sp.design == "pole" and sp.vclass == "distribution" for sp in (spec_a, spec_b)):
                     overhead.add_telecom_span(cables, (a[0], a[1], float(za)), (b[0], b[1], float(zb)), across_a, across_b,
                                               int(abs(a[0] + b[0]) * 7 + abs(a[1] + b[1]) * 13))  # fmt: skip
                     for p, zp in ((a, za), (b, zb)):
@@ -3455,6 +3486,8 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                 prims.append((lights, material("AviationLight", color=(0.9, 0.05, 0.03, 1.0), roughness=0.4, emissive=(1.0, 0.0, 0.0), emissive_strength=1.2)))
             if any(not p[0].empty for p in prims):
                 nodes.append(Node("PowerLines", [p for p in prims if not p[0].empty]))
+            if far_power is not None and not far_power.empty:
+                nodes.append(Node("PowerDistant", [(far_power, material("PowerPoles", roughness=0.85))]))
             if not cables.empty:
                 # Los cables, finos y muchos, van en una malla por baldosa: el motor descarta las que no ve.
                 for key, part in sorted(tile_export._split_mesh(cables, tile_export.Grid(area.bounds, opts.chunk_size)).items()):
@@ -3465,7 +3498,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                 for s_made in made:
                     kinds[spec_of(s_made[4], s_made[3]).design] -= 1
                 kinds = {k: v for k, v in kinds.items() if v > 0}
-            stats["power_supports"], stats["power_spans"] = len(supports) - len(made), len(spans) - extras_count.get("street_spans", 0)
+            stats["power_supports"], stats["power_spans"] = len(supports) - len(made), len(spans) - extras_count.get("street_spans", 0) - extras_count.get("omitted_spans", 0)
             stats["power_designs"], stats["power_conductors"] = dict(sorted(kinds.items())), conductors
             stats.update({f"power_{k}": v for k, v in extras_count.items()})
         # Instalaciones: subestaciones, aerogeneradores, pórticos sueltos y ductos sobre el suelo.

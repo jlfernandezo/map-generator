@@ -597,6 +597,20 @@ def power_layout(lines: list[tuple[str, LineString]], poles: list[tuple[Point, s
             if any(ends) and own.contains(anchor):
                 spans.append((stops[i], stops[i + 1], across[i], across[i + 1], styles[i], styles[i + 1], infos[i], infos[i + 1]))
 
+    # En una unión de ways hay una sola cruceta física. Reutilizar su orientación y ficha
+    # también en el segundo way y evitar vanos superpuestos en trazados duplicados.
+    unique = {}
+    for a, b, ua, ub, sa, sb, ia, ib in spans:
+        ka, kb = key(a), key(b)
+        if ka in supports:
+            x, y, ua, sa, ia = supports[ka]
+            a = np.array([x, y])
+        if kb in supports:
+            x, y, ub, sb, ib = supports[kb]
+            b = np.array([x, y])
+        unique.setdefault(tuple(sorted((ka, kb))), (a, b, np.asarray(ua), np.asarray(ub), sa, sb, ia, ib))
+    spans = list(unique.values())
+
     # Postes dibujados sin su línea: se unen con sus vecinos como en una calle cualquiera, de poste en poste.
     lone: list[np.ndarray] = []
     for p, kind, *_ in poles:
@@ -625,7 +639,7 @@ def power_layout(lines: list[tuple[str, LineString]], poles: list[tuple[Point, s
         if len(links[i]) == 2:
             u0, u1 = (q - lone[links[i][0]]), (lone[links[i][1]] - q)
             turn = math.degrees(math.acos(float(np.clip(u0 @ u1 / (np.linalg.norm(u0) * np.linalg.norm(u1)), -1, 1))))
-        supports[key(q)] = (float(q[0]), float(q[1]), across, "pole", {"kind": "minor_line", "line": {}, "node": node_tags.get(key(q), {}),
+        supports[key(q)] = (float(q[0]), float(q[1]), across, "pole", {"kind": "minor_line", "line": {"inferred": True}, "node": node_tags.get(key(q), {}),
                                                                        "turn": turn, "end": len(links[i]) == 1,
                                                                        "pull": (float(pull[0]), float(pull[1]))})  # fmt: skip
     for i, q in enumerate(lone):

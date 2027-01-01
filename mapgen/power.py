@@ -69,7 +69,10 @@ def voltage_kv(tags: dict) -> float | None:
         v = _number(part)
         if v is None or v <= 0:
             continue
-        kv = v / 1000.0 if v >= 1000 else v
+        # OSM expresa voltios. Mantener la abreviatura local en kV para "13.2", "66", etc.
+        explicit_kv = "kv" in part.lower()
+        volts = v >= 1000 or part.lower().strip().endswith("v")
+        kv = v / 1000.0 if volts and not explicit_kv else v
         best = kv if best is None else max(best, kv)
     return best
 
@@ -77,6 +80,8 @@ def voltage_kv(tags: dict) -> float | None:
 def voltage_class(kind: str, tags: dict) -> str:
     """``distribution`` (< 35 kV), ``subtransmission`` (< 150), ``high`` (< 400) o ``extra``."""
     kv = voltage_kv(tags)
+    if kind == "minor_line" and kv and 100 <= kv < 1000 and "kv" not in str(tags["voltage"]).lower() and _number(tags["voltage"]) == kv:
+        return "distribution"
     if kv is None:
         return "distribution" if kind == "minor_line" else "high"
     return "distribution" if kv < 35 else "subtransmission" if kv < 150 else "high" if kv < 400 else "extra"
@@ -137,6 +142,8 @@ def support_spec(kind: str, line_tags: dict, node_tags: dict | None = None, coun
     node_tags = node_tags or {}
     tags = {**line_tags, **{k: v for k, v in node_tags.items() if k in ("voltage", "circuits", "cables")}}
     vclass = voltage_class(kind, tags)
+    if style == "tall_pole":
+        style = "pole"
     if style == "pole" and vclass in ("high", "extra") and not voltage_kv(tags):
         vclass = "subtransmission"  # una «línea» colgada de postes es de tensión media
     n = circuits(tags, vclass)
@@ -365,7 +372,7 @@ def ground_points(spec: Spec, x: float, y: float, z: float, across) -> list[np.n
     return [np.array([*(np.array([x, y]) + a * u), z + gz]) for u, gz in spec.ground]
 
 
-def add_span(mesh: MeshBuilder, a, b, across_a, across_b, spec_a: Spec, spec_b: Spec, steps: int = 8, inside=None) -> int:
+def add_span(mesh: MeshBuilder, a, b, across_a, across_b, spec_a: Spec, spec_b: Spec, steps: int = 8, inside=None, ceiling=None, distant=None) -> int:
     """Los cables de un vano entre dos apoyos (x, y, z del suelo): las fases, en haces, y los de guarda.
     Devuelve cuántos conductores dibujó. ``inside(x, y)`` corta el cable donde sale del mapa."""
     from .props import tube
@@ -392,6 +399,13 @@ def add_span(mesh: MeshBuilder, a, b, across_a, across_b, spec_a: Spec, spec_b: 
     offsets = [np.zeros(3)] if nb == 1 else [(side * math.cos(k * 2 * math.pi / nb + math.pi / 4) + up * math.sin(k * 2 * math.pi / nb + math.pi / 4)) * 0.22
                                               for k in range(nb)]  # fmt: skip
     radius = min(spec_a.radius, spec_b.radius)
+    if ceiling is not None:
+        # Limitar la flecha sin mover apoyos. Si ni tenso cabe, omitir el vano entero.
+        reserve = radius + (0.22 if nb > 1 else 0.0)
+        available = min(p[2] for p in pa + pb) - ceiling - reserve
+        if available < 0:
+            return 0
+        sag = min(sag, available / span)
     drawn = 0
 
     def hang(start, end, r):
@@ -403,9 +417,24 @@ def add_span(mesh: MeshBuilder, a, b, across_a, across_b, spec_a: Spec, spec_b: 
             if not keep.any():
                 return
             if not keep.all():
-                path = path[: int(np.argmin(keep))] if keep[0] else path[len(keep) - int(np.argmin(keep[::-1])) :]
+                # Conservar el tramo interior y acercar los extremos al borde por bisección.
+                first, last = np.flatnonzero(keep)[[0, -1]]
+                clipped = list(path[first:last + 1])
+                for i, j in ((first, first - 1), (last, last + 1)):
+                    if 0 <= j < len(path):
+                        lo, hi = path[i], path[j]
+                        for _ in range(12):
+                            mid = (lo + hi) / 2
+                            if inside(*mid[:2]):
+                                lo = mid
+                            else:
+                                hi = mid
+                        clipped.insert(0 if j < i else len(clipped), lo)
+                path = np.asarray(clipped)
         if len(path) >= 2:
             tube(mesh, path, r, 3, CABLE)
+            if distant is not None and drawn == 0:
+                tube(distant, path[::2] if len(path) % 2 else np.vstack([path[::2], path[-1]]), 0.08, 3, CABLE)
             drawn += 1
 
     for p, q in zip(pa[:n], pb[:n]):
@@ -435,15 +464,18 @@ def needs_guy(spec: Spec, info: dict) -> bool:
     return float(np.linalg.norm(pull)) > 0.3 and (info.get("end") or info.get("turn", 0.0) >= GUY_ANGLE)
 
 
+def guy_anchor(x, y, spec, pull):
+    away = -np.asarray(pull, dtype=float)
+    away /= max(1e-9, float(np.linalg.norm(away)))
+    return np.array([x, y]) + away * (spec.height * 0.55)
+
+
 def add_guy(mesh: MeshBuilder, x: float, y: float, z: float, spec: Spec, pull, ground=None) -> None:
     """Tirante: un cable desde la punta del poste hasta un ancla en el suelo, del lado contrario al que tiran los
     cables, con su ancla de hormigón y un protector amarillo. ``ground(x, y)`` da la altura del suelo en el ancla."""
     from .props import box_mesh, tube
 
-    away = -np.asarray(pull, dtype=float)
-    away /= max(1e-9, float(np.linalg.norm(away)))
-    reach = spec.height * 0.55
-    ax, ay = x + away[0] * reach, y + away[1] * reach
+    ax, ay = guy_anchor(x, y, spec, pull)
     az = float(ground(ax, ay)) if ground is not None else z
     tube(mesh, [[x, y, z + spec.height - 0.4], [ax, ay, az]], 0.012, 3, CABLE)
     lo = np.array([ax - 0.2, ay - 0.2, az - 0.1])
@@ -472,6 +504,8 @@ def wants_transformer(spec: Spec, info: dict, seed: int, houses_near: int) -> bo
     """¿Va un transformador en este poste? Si OSM lo marca (``transformer`` en el nodo, o un ``power=transformer``
     pegado); si no, uno de cada tantos postes de distribución con casas cerca."""
     node = info.get("node", {})
+    if node.get("transformer") == "no":
+        return False
     if node.get("transformer") or node.get("power") == "transformer" or info.get("transformer"):
         return True
     if spec.design != "pole" or spec.vclass != "distribution" or houses_near < 3:
@@ -736,3 +770,51 @@ def signature(spec: Spec) -> tuple:
     """Dos apoyos con la misma firma son la misma malla: se dibujan como copias."""
     return (spec.design, round(spec.height, 1), spec.vclass, spec.material, spec.lattice, spec.strain, spec.bundle,
             round(spec.insulator, 2), tuple(spec.phases), tuple(spec.ground), tuple(spec.arms))
+
+
+class RailEnvelope:
+    """Reserva visual del simulador. Usa el perfil construido, incluso sobre viaductos."""
+
+    def __init__(self, tracks, strip):
+        import shapely
+
+        self.tracks = [track for track in tracks if track.rail_top is not None]
+        self.tree = shapely.STRtree([track.line for track in self.tracks])
+        self.strip = strip
+
+    def ceiling(self, segment, width):
+        """Altura a salvar por todo el haz. None si la proyección no toca una vía."""
+        import shapely
+
+        radius = self.strip + width
+        result = None
+        for i in self.tree.query(segment, predicate="dwithin", distance=radius):
+            track = self.tracks[i]
+            # Incluir las dos muestras que encierran el cruce aunque caiga entre ellas.
+            xy = track.xy
+            margin = np.linalg.norm(np.diff(xy, axis=0), axis=1).max(initial=0)
+            near = shapely.dwithin(shapely.points(xy), segment, radius + margin)
+            if near.any():
+                z = float(track.rail_top[near].max()) + 8.0
+                result = z if result is None else max(result, z)
+        return result
+
+
+def add_silhouette(mesh, x, y, z, across, spec):
+    """LOD lejano sin diagonales ni aisladores. Solo el contorno de transmisión."""
+    from .props import tube
+
+    axis = np.asarray(across)
+    centre = np.array([x, y])
+
+    def point(u, h):
+        return [*(centre + u * axis), z + h]
+
+    base, tip = body_width(spec)
+    if spec.design == "monopole":
+        tube(mesh, [point(0, 0), point(0, spec.height)], [0.48, 0.25], 4, spec.colour())
+    else:
+        for sign in (-1, 1):
+            tube(mesh, [point(sign * base, 0), point(sign * tip, spec.height)], 0.25, 3, spec.colour())
+    for h, left, right in spec.arms:
+        tube(mesh, [point(left, h), point(right, h)], 0.21, 3, spec.colour())
