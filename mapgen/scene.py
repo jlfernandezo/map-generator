@@ -543,20 +543,32 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
 
     def material(name: str, **kwargs) -> int:
         if name not in named:
+            if name in {"Ballast", "RoadsSetts", "RoadsSlabs", "Bark"}:
+                kwargs = material_catalog.complete_surface(kwargs, opts.texture_size)
             materials.append(Material(name, **kwargs))
             named[name] = len(materials) - 1
         return named[name]
+
+    surface_cache = {}
 
     def pbr(name: str, slot: str, fallback: Callable[[], dict]):
         """Material del catálogo (color, relieve y rugosidad). Devuelve (material, metros por repetición, color medio).
 
         Si no hay textura de catálogo, usa la generada por código que describe ``fallback``.
         """
+        if name in surface_cache:
+            return surface_cache[name]
         tex = library.get(slot)
         if tex is None:
             spec = fallback()
-            return material(name, **{k: v for k, v in spec.items() if k not in ("size_m", "mean")}), spec.get("size_m"), spec.get("mean")
-        return material(name, image=tex.color, normal_image=tex.normal, orm_image=tex.orm, repeat=True, roughness=0.9), tex.size_m, tex.mean
+            size, mean = spec.pop("size_m", None), spec.pop("mean", None)
+        else:
+            spec = dict(image=tex.color, normal_image=tex.normal, orm_image=tex.orm, repeat=True, roughness=0.9)
+            size, mean = tex.size_m, tex.mean
+        if name not in named:
+            material(name, **material_catalog.complete_surface(spec, opts.texture_size))
+        surface_cache[name] = named[name], size, mean
+        return surface_cache[name]
 
     def ground_material(name: str):
         def generated() -> dict:
@@ -2888,8 +2900,9 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             for mesh, mat in load_glb(str(path)):
                 if scale != 1.0:
                     pos, normal, uv, colour, indices = mesh.arrays()
+                    attributes = mesh.attributes()
                     mesh = MeshBuilder()
-                    mesh.add(pos * scale, normal, indices, uv, colour)
+                    mesh.add(pos * scale, normal, indices, uv, colour, attributes)
                 mat.name = f"{key}_{mat.name}"
                 materials.append(mat)
                 prims.append((mesh, len(materials) - 1))

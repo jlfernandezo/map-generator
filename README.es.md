@@ -998,6 +998,10 @@ azul). Los nombres son: `grass`, `forest`, `scrub`, `farmland`, `dirt`, `sand`, 
 `paved`, `concrete`, `snow`, `asphalt`, `sidewalk`, `roof_tiles`, `roof_slate`, `roof_metal`,
 `roof_flat`, `container_steel` (contenedores) y `ship_paint` (barcos y grúas). Un archivo `sizes.json` (`{"grass": 3.0}`) indica cuántos metros cubre cada una.
 
+Usa normales OpenGL (+Y). En lugar de `nombre_orm` puedes dar `nombre_ao`, `nombre_roughness`
+y `nombre_metallic` en escala de grises. El ORM tiene prioridad. Los suelos y techos repetibles
+completan los mapas que faltan. Ver [cobertura, excepciones y prueba en Godot](docs/pbr/README.md).
+
 `--ground catalog` vuelve a la versión anterior: una imagen pintada por baldosa, con transiciones más
 suaves entre suelos pero borrosa de cerca.
 
@@ -1351,7 +1355,9 @@ tuyos, deja archivos `.glb` en una carpeta y pásala con `--models`:
 | `tree_pit.glb`, `tree_pit_grate.glb` | Alcorques (1 m de lado, se escalan) | Lados paralelos a X e Y |
 
 Los modelos van con Y hacia arriba, en metros y con la base en el origen. Los árboles se escalan a la
-altura de cada ejemplar. Se lee la geometría con su color o textura base; no animaciones.
+altura de cada ejemplar. Se leen mallas estáticas con texturas PBR PNG/JPEG incrustadas, UV, tangentes,
+alfa y emisión. Se conservan los factores glTF tanto si los mapas de oclusión y rugosidad-metal
+comparten imagen como si van separados. No se importan animaciones ni huesos.
 
 ## Sin conexión y con mala red
 
