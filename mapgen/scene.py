@@ -2311,7 +2311,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
         # Los modelos propios y la flota sin carrocería detallada conservan su geometría.
         if not enhanced or key in distant:
             return
-        if (kind in vehicles.CAR_SPECS or kind in ("bus", "van")) and not (opts.models_dir and (Path(opts.models_dir) / f"{key}.glb").is_file()):
+        if (kind in vehicles.CAR_SPECS or kind in ("bus", "van", "truck")) and not (opts.models_dir and (Path(opts.models_dir) / f"{key}.glb").is_file()):
             distant[key] = model_prims(key + "_far", lambda: vehicles.build(
                 kind, tone, livery, fleet.curb_side, "full", fleet.liveries))[0]
         else:
@@ -2994,6 +2994,11 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
         furniture["signs"] = [_godot(px, py, pz) + [round(float(row[2]), 3), row[3], row[4]] for (px, py), pz, row in zip(xy, z, streets.signs)]
         stats["signs"] = len(streets.signs)
 
+    road_graph = None
+    if opts.traffic and streets is not None:
+        road_graph = roadgraph.build(osm, proj, bounds, tunnel_portals.Field(hf, portal_plan) if portal_plan is not None else hf, rules, country, urban, streets,
+                                     clip=piece.clip if piece else None)  # fmt: skip
+
     # ---- autos estacionados: en las franjas de estacionamiento de las calles y en las playas
     parked_boxes: list = []  # sus cajas, para que el tránsito no los pise (ver mapgen.vehicle_boxes)
     if opts.parked_cars:
@@ -3029,6 +3034,10 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
         car_kind = [fleet.parked((int(x * 7.0) * 100_003 + int(y * 7.0), 67)) for x, y, _ in kept]
         stop_boxes = [vehicle_boxes.box(float(r[0]), float(r[1]), float(r[2]), 4.2, 1.6, "shelter") for r in (streets.props.get("bus_shelters", []) if streets else [])]
         alone, overlapped = curbside.untangle(kept, [vehicles.SIZES[k[0]] for k in car_kind], stop_boxes)
+        if road_graph is not None:
+            blocked = traffic.obstructed_stalls(road_graph, kept, car_kind)
+            overlapped += sum(i in blocked for i in alone)
+            alone = [i for i in alone if i not in blocked]
         kept, car_kind = [kept[i] for i in alone], [car_kind[i] for i in alone]
         if overlapped:
             stats["parked_cars_removed"] = overlapped
@@ -3052,10 +3061,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                             for (x, y, yaw), k, h in zip(kept, car_kind, z)]  # fmt: skip
 
     # ---- tránsito: vehículos en las pistas, sacados del grafo de calles (el mismo que va en «_grafo.json»)
-    road_graph = None
-    if opts.traffic and streets is not None:
-        road_graph = roadgraph.build(osm, proj, bounds, tunnel_portals.Field(hf, portal_plan) if portal_plan is not None else hf, rules, country, urban, streets,
-                                     clip=piece.clip if piece else None)  # fmt: skip
+    if road_graph is not None:
         way_tags = {int(el["id"]): el["tags"] for el in osm.get("elements", []) if el.get("type") == "way" and "highway" in (el.get("tags") or {})}
         # Obstáculos de la revisión final con cajas orientadas: autos estacionados de verdad, paraderos y tableros
         # de puentes y viaductos (los de calle y los ferroviarios) bajo los que no cabe un vehículo.
@@ -3734,6 +3740,11 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
     # ---- datos para el juego: grafo de calles (archivo aparte) y lugares con nombre
     if opts.graph:
         graph = road_graph or roadgraph.build(osm, proj, bounds, tunnel_portals.Field(hf, portal_plan) if portal_plan is not None else hf, rules, country, urban, streets, clip=piece.clip if piece else None)
+        # Preserve the terrain diagonal for moving tyres. Bound metadata on
+        # large maps, where the original per-edge height profile remains valid.
+        if opts.traffic and stats.get("traffic") and hf.heights.size <= 262144:
+            graph["traffic_ground"] = dict(x=hf.x0, y=hf.y0, dx=hf.dx, dy=hf.dy, nx=hf.nx, ny=hf.ny,
+                                           cm=np.rint(hf.heights.ravel() * 100).astype(int).tolist())
         meta["graph"] = summary["graph"] = roadgraph.export(out.with_name(out.stem + "_grafo.json"), graph)
     if opts.places:
         found = places.collect(osm, features, proj, own_area, hf, {rec["feat"].osm_id: rec["height"] for rec in records})

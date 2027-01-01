@@ -6,6 +6,8 @@ const Data := preload("mapgen_data.gd")
 const GAP := 2.0
 const BRAKE := 3.0
 var data: Data
+const Ground := preload("traffic_ground.gd")
+var ground: Ground
 const Visits := preload("road_visits.gd")
 var visits: Visits
 var cars: Array[Dictionary] = []
@@ -16,6 +18,7 @@ var _routes := {}
 ## Occupied graph node IDs supplied by the pedestrian controller.
 var occupied_crossings := {}
 var _priority := {}
+var _incoming := {}
 var _check_priority := false
 var _corner_speed := {}
 
@@ -24,6 +27,7 @@ func _init(source: Data, light_state: Callable) -> void:
 	data = source
 	clock = light_state
 	visits = Visits.new(data)
+	ground = Ground.new(data.graph.get("traffic_ground", {}))
 
 
 func _lane(edge: int, forward: bool, number: int) -> Dictionary:
@@ -66,8 +70,18 @@ func _lane(edge: int, forward: bool, number: int) -> Dictionary:
 		_check_priority = true
 		if total == 1:
 			offset = 0.0
-	var lane := {"service":service, "key":key, "dest":dest, "points":points, "cum":cum, "length":length,
+	var setback := minf(4.0, length * 0.3)
+	if data.nodes[dest].get("junction", false):
+		for link in data.edges_from(dest):
+			var cross: Dictionary = data.edges[link.edge]
+			if cross.get("osm_id") != e.get("osm_id") and cross.in_model:
+				setback = maxf(setback, minf(length * 0.75, float(cross.width) * 0.5 + 0.5))
+	var lane := {"setback":setback, "service":service, "key":key, "dest":dest, "points":points, "cum":cum, "length":length,
 		"offset":side * offset, "bars":bars, "limit":maxf(1.0, limit / 3.6), "queue":[]}
+	lane["start"] = int(e.from if forward else e.to)
+	if not _incoming.has(dest):
+		_incoming[dest] = []
+	_incoming[dest].append(key)
 	lanes[key] = lane
 	return lane
 
@@ -84,6 +98,8 @@ func spawn(row: Dictionary) -> Dictionary:
 		"bus":bus, "shift":0.0, "source":null, "start_offset":0.0,
 		"offset":float(row.offset), "half":float(row.get("length", 4.6)) * 0.5,
 		"tail":{}, "previous":null, "prior_offset":0.0, "passed":-1, "wait":0.0, "next":null, "origin_lane":lane.key, "exited":false}
+	if not car.route.is_empty():
+		car.v = minf(car.v, _planned_speed(car, lane))
 	for i in lane.bars.size():
 		if lane.bars[i].d < d - 0.1:
 			car.passed = i
@@ -132,6 +148,25 @@ func _next(f: Dictionary, car: Dictionary) -> Variant:
 	return _lane(key.x, bool(key.y), key.z).key
 
 
+# A turn can follow immediately after a short split at a crossing.
+# Scan only the bounded, preselected path, never search the network per frame.
+func _planned_speed(car: Dictionary, f: Dictionary) -> float:
+	var hops := 0
+	var distance: float = f.length - car.d
+	var limit: float = f.limit
+	while car.route.has(f.key) and hops < 12:
+		hops += 1
+		var key: Vector3i = car.route[f.key]
+		var g := _lane(key.x, bool(key.y), key.z)
+		var a: Vector3 = f.points[-2].direction_to(f.points[-1])
+		var b: Vector3 = g.points[0].direction_to(g.points[1])
+		var cap: float = minf(3.0, g.limit) if a.dot(b) < 0.85 else g.limit
+		limit = minf(limit, sqrt(cap * cap + 2 * BRAKE * maxf(0, distance - _reach(f))))
+		distance += g.length
+		f = g
+	return limit
+
+
 func _choose(f: Dictionary, car: Dictionary) -> void:
 	car.next = _next(f, car)
 	car.bend = _corner_speed.get(_route_key(f.key, car.bus), INF)
@@ -158,6 +193,19 @@ func _space(g: Dictionary, car: Dictionary) -> bool:
 	for other in g.queue:
 		if other.d - other.half < car.half + GAP:
 			return false
+	return true
+
+
+func _can_recycle(g: Dictionary, car: Dictionary) -> bool:
+	# A map can recycle at an interior edge. A vehicle already crossing
+	# into this lane has priority over an invisible returning one.
+	if reserved.has(g.start) or not _space(g, car):
+		return false
+	for key in _incoming.get(g.start, []):
+		var f: Dictionary = lanes[key]
+		for front in f.queue:
+			if (front.next == g.key or front.lane.z == g.key.z) and f.length - front.d < car.half + front.half + GAP + front.v * 1.5:
+				return false
 	return true
 
 
@@ -301,7 +349,7 @@ func _step(dt: float) -> void:
 				if car.next == null:
 					_choose(f, car)
 				remaining -= car.trim.x
-				var approach: float = remaining - car.half - minf(4.0, f.length * 0.3)
+				var approach: float = remaining - car.half - f.setback
 				if pending:
 					var bar: Dictionary = f.bars[car.passed + 1]
 					var distance: float = bar.d - car.d - car.half
@@ -316,6 +364,8 @@ func _step(dt: float) -> void:
 				var limit: float = lanes[car.next].limit
 				var speed := minf(limit, car.bend)
 				target = minf(target, sqrt(speed * speed + 2.0 * BRAKE * maxf(0, remaining - _reach(f))))
+			if car.route.has(f.key):
+				target = minf(target, _planned_speed(car, f))
 			if car.previous != null and car.d - car.past_trim.y < _reach(f, car.past_trim.y):
 				target = minf(target, car.prior_bend)
 			car.v = move_toward(car.v, target, dt * ((1.1 if car.bus else 2.0) if target > car.v else BRAKE))
@@ -354,7 +404,7 @@ func _step(dt: float) -> void:
 					reserved.erase(node)
 			car.tail.clear()
 		elif reserved.get(f.dest, -1) == car.id:
-			car.tail[f.dest] = car.half + GAP - overflow
+			car.tail[f.dest] = car.half + maxf(GAP, f.setback - 2.0) - overflow
 		car.lane = car.origin_lane if car.exited else car.next
 		car.d = 0.0 if car.exited else overflow + car.past_trim.y
 		car.next = null
@@ -365,7 +415,7 @@ func _step(dt: float) -> void:
 			car.v = minf(car.v, lanes[car.lane].limit)
 			lanes[car.lane].queue.append(car)
 	for car in cars:
-		if car.exited and _space(lanes[car.lane], car):
+		if car.exited and _can_recycle(lanes[car.lane], car):
 			car.exited = false
 			car.v = 0.0
 			car.offset = lanes[car.lane].offset
@@ -380,8 +430,24 @@ func _basis(forward: Vector3) -> Basis:
 func _straight(f: Dictionary, d: float, offset: float) -> Transform3D:
 	var k := clampi(f.cum.bsearch(d) - 1, 0, f.points.size() - 2)
 	var a: Vector3 = f.points[k]
-	var basis := _basis(a.direction_to(f.points[k + 1]))
-	return Transform3D(basis, a + basis.x * (d - f.cum[k]) + basis.z * offset)
+	var direction := a.direction_to(f.points[k + 1])
+	var centre: Vector3 = a + direction * (d - f.cum[k])
+	# Interpolate the heading before applying the lane offset. Otherwise
+	# each shape point displaces an outer lane by several metres in one frame.
+	if f.points.size() > 2:
+		var i: int = k if d - f.cum[k] < f.cum[k+1] - d else k + 1
+		if i > 0 and i + 1 < f.points.size():
+			var span := minf(5.0, minf(f.cum[i] - f.cum[i-1], f.cum[i+1] - f.cum[i]) * 0.5)
+			var t: float = d - f.cum[i]
+			if absf(t) < span:
+				var vertex: Vector3 = f.points[i]
+				var u: Vector3 = f.points[i-1].direction_to(vertex)
+				var v: Vector3 = vertex.direction_to(f.points[i+1])
+				var weight := (t + span) / (2.0 * span)
+				centre = vertex + (v * weight * weight - u * (1-weight) * (1-weight)) * span
+				direction = u.lerp(v, weight).normalized()
+	var basis := _basis(direction)
+	return Transform3D(basis, centre + basis.z * offset)
 
 
 func _reach(f: Dictionary, trim := 0.0) -> float:
@@ -407,6 +473,13 @@ func _turn(f: Dictionary, g: Dictionary, offset: float, s: float, trim: Vector2)
 
 
 func pose(car: Dictionary) -> Transform3D:
+	var result := _path_pose(car)
+	if ground.cm.is_empty() or car.half <= 0 or data.edges[car.lane.x].get("bridge", false):
+		return result
+	return ground.seat(result, car.half)
+
+
+func _path_pose(car: Dictionary) -> Transform3D:
 	var f: Dictionary = lanes[car.lane]
 	if car.previous != null and car.d - car.past_trim.y < _reach(f, car.past_trim.y):
 		return _turn(lanes[car.previous], f, car.prior_offset, car.d - car.past_trim.y, car.past_trim)

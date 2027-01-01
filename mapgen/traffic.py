@@ -651,3 +651,34 @@ def on_deck(vehicle, spans):
         if span.kind == "road" and shapely.contains_xy(span.footprint(), x, y) and abs(span.height(x, y) - vehicle["z"]) < 0.5:
             return True  # rampa sobre la prolongación de la calle a nivel
     return False
+
+
+def obstructed_stalls(graph, spots, shapes):
+    """Indices of synthetic parked vehicles covering a moving lane, including driveway mouths."""
+    if not spots:
+        return set()
+    footprints = [
+        shapely.Polygon(vehicle_boxes.box(x, y, yaw, *SIZES[kind]).corners())
+        for (x, y, yaw), (kind, _) in zip(spots, shapes)
+    ]
+    index = shapely.STRtree(footprints)
+    blocked = set()
+    for edge in graph["edges"]:
+        if not edge["in_model"] or edge.get("bridge") or not (edge["car"] or edge["highway"] == "busway"):
+            continue
+        # Local streets often share space with curb parking. Keep these
+        # stalls and exclude obstructed streets from discretionary turns.
+        if edge["highway"] in ("residential", "living_street", "unclassified", "track"):
+            continue
+        line = shapely.LineString([(x, -z) for x, _, z in edge["points"]])
+        left = edge.get("driving_side", graph.get("driving_side")) == "left"
+        if not len(index.query(line, predicate="dwithin", distance=edge["width"] + 2)):
+            continue
+        for forward in (True, False):
+            offsets = lane_offsets(edge, forward, left)
+            if offsets and edge["highway"] == "service" and edge["lanes"] == 1:
+                offsets = [0.0]
+            for offset in offsets:
+                centre = line.offset_curve(-offset if forward else offset) if offset else line
+                blocked.update(index.query(centre, predicate="dwithin", distance=1.05))
+    return blocked

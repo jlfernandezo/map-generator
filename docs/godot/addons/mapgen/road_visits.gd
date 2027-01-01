@@ -76,7 +76,7 @@ func plan(row: Dictionary, start: Vector3i) -> Dictionary:
 	if not row.get("kind","") in ["sedan","hatch","suv","taxi","van","pickup"]:
 		return {}
 	var e: Dictionary = data.edges[start.x]
-	if not e.has("osm_id") or e.highway in ["service","motorway"] or (e.highway == "trunk" and e.maxspeed > 50) or e.get("roundabout",false):
+	if not e.has("osm_id") or start.z < 1 or e.highway in ["service","motorway"] or (e.highway == "trunk" and e.maxspeed > 50) or e.get("roundabout",false):
 		return {}
 	if start.z + 1 != int(e.lanes_forward if start.y else e.lanes_backward):
 		return {}
@@ -100,7 +100,7 @@ func plan(row: Dictionary, start: Vector3i) -> Dictionary:
 			var path := [branch]
 			if data.edges[branch.x].highway == "service":
 				path = _access(branch)
-			if not path.is_empty():
+			if not path.is_empty() and not _blocked(branch):
 				claimed[current.x] = true
 				for key in path:
 					route[current] = key
