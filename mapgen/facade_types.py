@@ -132,6 +132,9 @@ def pick_variant(style: str, tags: dict, height: float, floors: int, osm_id: int
     profile = PROFILES.get(tags.get("mapgen:facade"))
     if profile and profile[0] == style:
         return profile[1]
+    from .architecture import balconies
+    if style == "residential" and floors >= 2 and balconies(tags) in ("yes", "individual", "continuous"):
+        return facades.BALCONY_VARIANT
     count = len(facades.VARIANTS.get(style, [None]))
     pick = _hash(osm_id, 31)
     kind, year = _kind(tags), build_year(tags)
@@ -209,7 +212,8 @@ def balcony_kind(style: str, variant: int, tags: dict, floors: int, osm_id: int)
 
     Corridos en edificios de cuatro pisos o más, más en los modernos; en el bloque de vivienda social, a veces
     (la galería de acceso a los departamentos)."""
-    observed = tags.get("mapgen:balconies")
+    from .architecture import balconies
+    observed = balconies(tags)
     if observed == "none":
         return None
     year = build_year(tags)

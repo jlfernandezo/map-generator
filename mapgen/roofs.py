@@ -237,17 +237,42 @@ MATERIALS = {
     "paving_stones": "pavers", "gravel": "flat",
     "glass": "glass", "polycarbonate": "glass", "acrylic_glass": "glass",
     "thatch": "thatch", "reed": "thatch", "straw": "thatch", "palm": "thatch", "palm_leaves": "thatch",
-    "grass": "green", "plants": "green", "sedum": "green", "green": "green",
+    "grass": "green", "plants": "green", "sedum": "green", "green": "green", "vegetation": "green", "turf": "green", "sod": "green", "moss": "green",
 }  # fmt: skip
 PITCHED_ONLY = {"tiles", "slate", "shingles", "thatch"}
 # Lo que en un techo inclinado se ve distinto que en uno plano: el asfalto inclinado son tejuelas.
 PITCHED_AS = {"membrane": "shingles"}
 
 
+def observed_colour(samples, *, direct=False):
+    """Median sRGB from usable interior pixels. Reject foliage and deep shadows."""
+    rgb = np.asarray(samples, dtype=np.float32).reshape(-1, 3)
+    if len(rgb) < 4:
+        return None
+    red, green, blue = rgb.T
+    vegetation = (green > red * 1.08) & (green > blue * 1.10) & (2 * green - red - blue > 22)
+    usable = ~vegetation & (rgb.mean(axis=1) >= 38) & (rgb.mean(axis=1) < 250)
+    # A projected photograph cannot exclude individual contaminated pixels.
+    if usable.sum() < max(4, len(rgb) * (.90 if direct else .4)):
+        return None
+    return np.median(rgb[usable], axis=0)
+
+
+def fallback_colour(kind, osm_id):
+    """Stable finish variation even for two untagged flat roofs of the same type."""
+    bases = {"flat": (151, 149, 145), "pavers": (179, 161, 143),
+             "membrane": (113, 118, 125), "cool": (198, 197, 191)}
+    if kind not in bases:
+        return palette_colour(kind, osm_id)
+    return np.asarray(bases[kind], dtype=np.float32) * (.91 + .18 * _hash01(osm_id, 705))
+
+
 def tagged_material(tags: dict, pitched: bool) -> str | None:
     """Tipo de techo según ``roof:material`` (o ``None`` si no lo dice o no se reconoce)."""
     value = str(tags.get("roof:material") or "").strip().lower().replace(" ", "_")
     if not value:
+        if tags.get("roof:green") == "yes" or tags.get("roof:garden") == "yes" or tags.get("roof:type") in ("green", "garden"):
+            return "green"
         return None
     kind = MATERIALS.get(value)
     if kind is None:
@@ -348,7 +373,7 @@ def pitch(shape: str, kind: str, base: float, osm_id: int) -> float:
 # Colores típicos (sRGB) cuando no hay imagen de dónde leer el techo: varían de casa en casa.
 PALETTES = {
     "tiles": [(178, 92, 64), (160, 78, 52), (190, 112, 76), (132, 72, 56), (110, 104, 100), (150, 66, 48)],
-    "metal": [(170, 174, 178), (150, 154, 158), (182, 60, 46), (64, 104, 82), (70, 96, 140), (128, 132, 136)],
+    "metal": [(170, 174, 178), (150, 154, 158), (182, 60, 46), (122, 130, 139), (70, 96, 140), (128, 132, 136)],
     "shingles": [(78, 78, 80), (96, 86, 76), (60, 62, 66), (112, 100, 86), (72, 86, 78)],
     "slate": [(84, 90, 100), (96, 100, 108), (74, 78, 88)],
     "concrete": [(196, 194, 188), (180, 178, 172), (206, 202, 192)],

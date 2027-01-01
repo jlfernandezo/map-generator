@@ -1877,3 +1877,28 @@ def test_a_road_alongside_the_track_does_not_sink_it():
     beside = (track.xy[:, 0] > -100) & (track.xy[:, 0] < 40)
     assert (track.proud[beside] > 0.99).all()
     assert track.proud[np.abs(track.xy[:, 0] - 60) < 1].max() < 0.05  # el cruce sí queda a ras
+
+
+@pytest.mark.parametrize("mode", ["tiled", "satellite"])
+def test_grass_imagery_preserves_explicit_roofs(tmp_path, monkeypatch, mode):
+    ways = [
+        {"type": "way", "id": 81 + i, "geometry": _square(LAT, LON + (i - 1) * .00035),
+         "tags": {"building": "school", "height": "7", "roof:shape": "flat", **tags}}
+        for i, tags in enumerate([{}, {"roof:green": "yes"}, {"roof:colour": "#008000"}])
+    ]
+
+    class Rooftops(FakeFetcher):
+        def post_form(self, *args, **kwargs):
+            return json.dumps({"elements": ways}).encode()
+
+    monkeypatch.setattr(scene, "Fetcher", Rooftops)
+    out = tmp_path / "roofs.glb"
+    meta = scene.generate(scene.Options(
+        lat=LAT, lon=LON, radius=70, output=str(out), cache_dir=str(tmp_path), ground=mode,
+        flat=True, resolution=3, texture_size=256, download_textures=False, trees=False,
+        ml_buildings=False, photos=False, roads=False, rules={"context": "urban"},
+    ))
+    details = meta["stats"]["building_details"]
+    assert details["roofs_estimated"] == 1
+    assert details["roof_green"] == 1
+    assert b"Roof_Green" in out.read_bytes()

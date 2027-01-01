@@ -188,3 +188,48 @@ def test_recognisability_report_lists_what_osm_lacks():
     temple.height, temple.materials = 90.0, ["concrete"]
     full = landmarks.recognisability(temple, {"roof:shape": "dome"}, "foto de referencia", (-33.51, -70.75))
     assert full["missing"] == [] and full["edit_url"] == "" and full["data_score"] == 1.0
+
+
+def test_shared_identity():
+    store = {"brand": "  TEST Store ", "shop": "supermarket"}
+    tagged = {**store, "brand:wikidata": "Q23"}
+    remote = {"Q23": object()}
+    known = brands.branch_ids([tagged, store])
+    assert brands.branch_logo({**store, "brand": "test store"}, known, {}, remote) is remote["Q23"]
+    assert brands.branch_logo({**store, "shop": "sports"}, known, {}, remote) is None
+    assert brands.branch_logo({"name": "TEST Store", "shop": "supermarket"}, known, {}, remote) is None
+    known = brands.branch_ids([tagged, {**store, "brand:wikidata": "Q24"}])
+    assert brands.branch_logo(store, known, {}, remote) is None
+    assert brands.branch_logo(tagged, known, {}, remote) is remote["Q23"]
+
+
+def test_sign_photo_catalog(tmp_path):
+    import pytest
+    from PIL import ImageDraw
+
+    from mapgen import sign_photo
+
+    pytest.importorskip("cv2")
+    photo = Image.new("RGB", (500, 250), "gray")
+    draw = ImageDraw.Draw(photo)
+    for x in (35, 335):
+        draw.rectangle((x, 25, x + 100, 185), fill="blue")
+        draw.ellipse((x + 25, 50, x + 75, 135), fill="yellow")
+    with pytest.raises(ValueError):
+        sign_photo.repeated(photo.crop((0, 0, 250, 250)))
+    path = tmp_path / "photo.png"
+    photo.save(path)
+    out = tmp_path / "rules.json"
+    args = [str(path), str(out), "--brand", "Test", "--shop", "supermarket", "--country", "cl", "--credit", "Synthetic"]
+    sign_photo.main(args)
+    sign_photo.main(args)
+    entries = rules.load_rules(str(out))["shop_signs"]["catalog"]
+    assert len(entries) == 1
+    assert not brands.local_logos(entries, "NL")
+    catalog = brands.local_logos(entries, "CL")
+    store = {"shop": "supermarket", "brand": "TEST"}
+    item = brands.branch_logo(store, {}, catalog, {})
+    assert item.local and item.image.size == (100, 160)
+    assert "Synthetic" in brands.attribution([item])
+    assert brands.branch_logo({**store, "brand:wikidata": "Q3"}, {}, catalog, {}) is None
+    assert brands.branch_logo(store, {}, brands.local_logos(entries * 2, "CL"), {}) is None
