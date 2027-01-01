@@ -58,7 +58,7 @@ def fetch(folder, key="plaza"):
         f = laspy.read(get("ept-data/" + key + ".laz"))
         xyz = f.xyz
         xyz[:, :2] -= center
-        return np.c_[xyz, f.classification, f.point_source_id][np.all(abs(xyz[:, :2]) < 65, axis=1)]
+        return np.c_[xyz, f.classification, f.point_source_id, f.gps_time][np.all(abs(xyz[:, :2]) < 65, axis=1)]
 
     with ThreadPoolExecutor(4) as pool:
         return np.vstack(list(pool.map(read, collect("0-0-0-0"))))

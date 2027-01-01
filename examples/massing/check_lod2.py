@@ -78,14 +78,26 @@ samples = [[*p.to_geo(x, y), 6.4 if x < 6 else 3.5] for x in range(1, 10) if x !
 for name, flags, h in [
     ("osm", [], 7),
     ("survey", ["--rules", str(d / "rules.json")], 6.4),
+    ("protected", ["--rules", str(d / "rules.json"), "--city-model", str(d / "manifest.json")], 6.4),
     ("city", ["--rules", str(d / "rules.json"), "--city-model", str(d / "manifest.json")], 6),
 ]:
+    if name == "city":
+        # The current importer intentionally protects multiple mapped building parts.
+        # Verify an eligible single outline separately using the same CityJSON solid.
+        path = d / "check.json"
+        data = json.loads(path.read_text())
+        data["elements"] = data["elements"][:1]
+        path.write_text(json.dumps(data))
     r = ex.export("check", d / name, flags)
     assert r["stats"]["buildings"] == 1
     if name == "city":
         assert "massing" not in r["stats"] and r["city_model"]["matched"] == 1
     else:
         assert r["stats"]["massing"][0]["height_m"] == h
+        if name == "protected":
+            assert r["city_model"]["matched"] == 0
+            assert r["city_model"]["objects"][0]["reason"] == "protected_or_clipped"
+            assert (d / "survey/check.glb").read_bytes() == (d / "protected/check.glb").read_bytes()
     glb = (d / name / "check.glb").read_bytes()
     length = struct.unpack_from("<I", glb, 12)[0]
     doc = json.loads(glb[20 : 20 + length])

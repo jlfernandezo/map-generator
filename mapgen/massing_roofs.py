@@ -188,14 +188,19 @@ def reconcile(solids, surveys, estimated=False, origins=None, uncapped=False, li
             continue
         if not partial and any(s.top == original and h is None for s, h in zip(solids, hits)):
             continue
+        # Keep explicit elevations within the relative inlier tolerance of the
+        # observed plane. A median roof return need not capture a parapet.
+        keep = [
+            lock or (h is not None and origin == "metric_unknown" and abs(s.top - h) <= 0.018 * h)
+            for lock, h, s, origin in zip(protected, hits, solids, origins)
+        ]
         # Equal nominal levels need not share an actual elevation.
         levels = {}
         for s, h in zip(solids, hits):
             if h is not None:
                 levels.setdefault(s.top, []).append(h)
         updated = [
-            Solid(s.footprint, s.bottom, h) if h and not lock else s
-            for s, h, lock in zip(solids, hits, protected)
+            Solid(s.footprint, s.bottom, h) if h and not lock else s for s, h, lock in zip(solids, hits, keep)
         ]
         # Only move an inferred support plane with its directly attached upper body.
         # Explicit clearances and overhangs are immutable.
@@ -230,6 +235,8 @@ def reconcile(solids, surveys, estimated=False, origins=None, uncapped=False, li
         ):
             continue
         updated, shifts = align_breaks(updated, hits, survey, protected)
+        if not shifts and all(a.top == b.top and a.bottom == b.bottom for a, b in zip(solids, updated)):
+            continue
         candidates.append(
             (
                 updated,

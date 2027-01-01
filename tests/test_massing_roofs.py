@@ -140,9 +140,18 @@ def test_height_source_is_not_assumed_measured():
 
 def test_measured_parent_is_never_scaled_by_lower_observations():
     parent = Feature("building", A.union(B), {"height": "30", "source:height": "lidar"})
-    parts = [Feature("building_part", g, {"height": str(h)}, i)
-             for i, (g, h) in enumerate([(A, 15), (B, 30)])]
+    parts = [
+        Feature("building_part", g, {"height": str(h)}, i) for i, (g, h) in enumerate([(A, 15), (B, 30)])
+    ]
     plan = massing.from_parts(parent, parts, survey())
     assert plan.observation is None
     assert plan.bands[-1].top == 30
     assert plan.report(10)["part_heights"][1] == dict(id=1, origin="metric_unknown", height_m=30)
+
+
+def test_small_metric_deltas_do_not_lower_silhouette():
+    assert roofs.reconcile(SOLIDS, survey(15.1, 29.6)) == (SOLIDS, None)
+    result, report = roofs.reconcile(SOLIDS, survey(12, 29.6))
+    assert [s.top for s in result] == [12, 30]
+    assert report["parts"][1]["reading_m"] == 29.6
+    assert report["parts"][1]["roof_m"] == 30

@@ -1,5 +1,7 @@
 # Volúmenes escalonados por partes de edificio
 
+[Control de siluetas, 800 Columbia y compatibilidad con el importador actualizado](silhouettes.md).
+
 [Actualización por cuerpo con contraste de pasadas de LiDAR y edificios reservados](bands.md).
 
 Ver [ajuste opcional por cubierta y comparación Forward+](roofs.md). Esta página conserva el ensayo inicial de 892393f con OSM como única fuente de alturas.

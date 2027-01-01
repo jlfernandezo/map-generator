@@ -1,5 +1,7 @@
 # Altura y posición de cada cuerpo
 
+Ensayo histórico de b441762. Ver [revisión de siluetas y abstención por conflicto de fuentes](silhouettes.md) para la validación posterior y el contrato vigente de #41.
+
 [Lecturas, áreas, cotas, errores por banda y volúmenes](bands.json) · [Ensayo anterior](roofs.md)
 
 ## One Rockefeller Plaza

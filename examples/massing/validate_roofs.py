@@ -79,6 +79,28 @@ def plot_transition(before, after, x, y, z):
     (HERE / "plaza_boundary.svg").write_text("\n".join(svg) + "\n")
 
 
+def silhouette(x, y, reference, before, after):
+    """Compare the upper envelope on identical held-out columns from 12 viewing axes."""
+    rows = []
+    for angle in range(0, 180, 15):
+        theta = np.deg2rad(angle)
+        projected = np.floor(x * np.cos(theta) + y * np.sin(theta) + 1e-8)
+        bins, ix = np.unique(projected, return_inverse=True)
+
+        def profile(values):
+            result = np.zeros(len(bins))
+            np.maximum.at(result, ix, values)
+            return result
+
+        observed = profile(reference)
+        row = {"angle": angle}
+        for name, h in (("osm", before), ("adjusted", after)):
+            p = profile(h)
+            row[name] = float(np.minimum(observed, p).sum() / np.maximum(observed, p).sum())
+        rows.append(row)
+    return rows
+
+
 def compare(key, path, folder):
     proj = geo.Projection(*CASES[key])
     raw = json.loads((HERE / (key + ".json")).read_text())
@@ -137,6 +159,7 @@ def compare(key, path, folder):
     # Reference as vertical columns to grade. The solid model separately excludes underpasses.
     columns = float(np.mean(z[~train]) * outline.area)
     return dict(
+        silhouette=silhouette(x[~train], y[~train], z[~train], old_h[~train], new_h[~train]),
         volume_check=reference,
         fit_source=source,
         train_cells=int(train.sum()),
