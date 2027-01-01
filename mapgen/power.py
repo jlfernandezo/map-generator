@@ -178,9 +178,9 @@ def support_spec(kind: str, line_tags: dict, node_tags: dict | None = None, coun
     spec = Spec(design, height, vclass, material, lattice, insulator=insulator, bundle=bundle(tags, vclass), radius=radius,
                 strain=end or abs(turn) >= 12.0)  # fmt: skip
     if design == "pole" and vclass == "distribution":
-        # El perfil explícito prevalece sobre los ejemplos regionales.
-        default = "square" if country == "cl" and material == "concrete" else "round"
-        spec.shaft = str(node_tags.get("mapgen:shaft", default))
+        # El perfil de un fuste solo se deduce de una observación del objeto.
+        profile = node_tags.get("mapgen:shaft", node_tags.get("pole:shape"))
+        spec.shaft = "square" if profile in ("square", "rectangular") else "round"
         spec.coil = node_tags.get("mapgen:coil") == "yes"
     _arrange(spec, n)
     return spec

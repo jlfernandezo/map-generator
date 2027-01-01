@@ -527,7 +527,8 @@ def add_span(mesh: MeshBuilder, a, b, across_a, across_b, style_a: str, style_b:
             tube(mesh, path, radius, 3, CABLE)
 
 
-def power_layout(lines: list[tuple[str, LineString]], poles: list[tuple[Point, str]], area, own, blocked=None) -> tuple[list, list]:
+def power_layout(lines: list[tuple[str, LineString]], poles: list[tuple[Point, str]], area, own, blocked=None, *,
+                 observed_only=False) -> tuple[list, list]:
     """Apoyos y vanos de las líneas eléctricas.
 
     ``poles`` son los nodos de OSM: (punto, "pole" | "tower"). Devuelve (apoyos, vanos): cada apoyo es
@@ -558,7 +559,7 @@ def power_layout(lines: list[tuple[str, LineString]], poles: list[tuple[Point, s
         if len(pts) < 2:
             continue
         marked = [key(p) in tagged for p in pts]
-        if not any(marked):
+        if not observed_only and not any(marked):
             gap = np.linalg.norm(np.diff(pts, axis=0), axis=1)
             near = np.minimum(np.r_[np.inf, gap], np.r_[gap, np.inf])
             marked = list(near >= 15.0)
@@ -637,7 +638,8 @@ def power_layout(lines: list[tuple[str, LineString]], poles: list[tuple[Point, s
         if any(d <= 4.0 for d, _ in nearby):
             continue
         j = len(lone)
-        pairs.extend((d, i, j) for d, i in nearby if i is not None and LONE_SPAN[0] <= d <= LONE_SPAN[1])
+        if not observed_only:
+            pairs.extend((d, i, j) for d, i in nearby if i is not None and LONE_SPAN[0] <= d <= LONE_SPAN[1])
         buckets.setdefault((cx, cy), []).append((x, y, j))
         lone.append(np.array([x, y]))
     links: dict[int, list[int]] = {i: [] for i in range(len(lone))}

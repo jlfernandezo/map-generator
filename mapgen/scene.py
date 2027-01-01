@@ -3354,8 +3354,9 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
         if power_lines or power_poles:
             walls = shapely.STRtree(footprints) if footprints else None
             supports, spans = streetlife.power_layout(power_lines, power_poles, area, own_area,
-                                                      lambda line: observed_only or crosses_transport(line) or
-                                                      (walls is not None and len(walls.query(line, predicate="intersects")) > 0))
+                                                      lambda line: crosses_transport(line) or
+                                                      (walls is not None and len(walls.query(line, predicate="intersects")) > 0),
+                                                      observed_only=observed_only)
         if supports or spans:
             say(0.94, "Tendiendo cables")
             specs: dict[int, power.Spec] = {}

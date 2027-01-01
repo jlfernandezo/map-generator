@@ -62,7 +62,7 @@ def test_regional_geometry_colour_and_budget():
     assert len(power.tint_texture()) < 4096
     tex = np.asarray(Image.open(io.BytesIO(power.tint_texture())))
     signatures = set()
-    for cc, tags in [("cl", {}), ("us", {}), ("jp", {"mapgen:coil": "yes"})]:
+    for cc, tags in [("cl", {"pole:shape": "square"}), ("us", {}), ("jp", {"mapgen:coil": "yes"})]:
         spec = power.support_spec("minor_line", {}, tags, cc)
         signatures.add(power.signature(spec))
         mesh = MeshBuilder()
@@ -96,3 +96,20 @@ def test_distribution_silhouette_has_one_shaft_and_one_arm():
     power.add_silhouette(mesh, 0, 0, 0, (0, 1), spec)
     assert mesh.triangle_count == 12
     assert mesh.arrays()[0][:, 2].max() >= spec.height
+
+
+def test_surveyed_distribution_profile_is_independent_of_country():
+    tags = {"material": "wood", "pole:shape": "square", "height": "9.3", "mapgen:coil": "yes"}
+    specs = [power.support_spec("minor_line", {}, tags, cc) for cc in ("", "us", "jp", "cl", "zz")]
+    assert all(s == specs[0] for s in specs)
+
+
+def test_observed_only_requires_both_mapped_supports_and_a_mapped_line():
+    from mapgen.streetlife import power_layout
+
+    area = box(-50, -50, 50, 50)
+    line = [("minor_line", LineString([(0, 0), (30, 0)]))]
+    poles = [(Point(x, 0), "pole") for x in (0, 30)]
+    for lines, nodes, expected in [(line, [], (0, 0)), ([], poles, (2, 0)), (line, poles, (2, 1))]:
+        result = power_layout(lines, nodes, area, area, observed_only=True)
+        assert tuple(map(len, result)) == expected
