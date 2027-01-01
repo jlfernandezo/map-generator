@@ -44,9 +44,14 @@ func run():
     var cam = Camera3D.new()
     root.add_child(cam)
     # Plaza de Armas de Santiago, mismo origen y encuadre para las dos versiones.
-    for view in ["aerial", "street"]:
-        cam.position = Vector3(0, 95, 55) if view == "aerial" else Vector3(12, 1.7, 9)
-        cam.look_at(Vector3.ZERO if view == "aerial" else Vector3(-6, 0.4, 0))
+    var views = {
+        "aerial": [Vector3(0, 95, 55), Vector3.ZERO],
+        "street": [Vector3(12, 1.7, 9), Vector3(-6, 0.4, 0)],
+        "bench": [Vector3(27.6, 1.25, 82.3), Vector3(26.71, .48, 83.78)]
+    }
+    for view in views:
+        cam.position = views[view][0]
+        cam.look_at(views[view][1])
         for i in 8:
             await process_frame
         await RenderingServer.frame_post_draw

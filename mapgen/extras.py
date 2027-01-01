@@ -674,7 +674,7 @@ def playground_spots(poly: Polygon, blocked) -> list[tuple[str, float, float, fl
 
 
 def build(features: list[Feature], details: list[Feature], hf, area, blocked=None, cell: float = 4.0, carriage=None, ground=None,
-          pedestal_top=None) -> dict:  # fmt: skip
+          pedestal_top=None, stone=None) -> dict:  # fmt: skip
     """Mallas de los detalles: ``objects`` (con color por vértice), ``paint`` (líneas blancas), ``courts`` (carpetas de
     color), ``water`` y ``keep_out`` (lo que ocupan, para no plantar ni poner muebles ahí). ``counts`` cuenta cada cosa.
 
@@ -682,6 +682,9 @@ def build(features: list[Feature], details: list[Feature], hf, area, blocked=Non
     la altura del techo del edificio-pedestal de una estatua grande (o None): ahí va la figura, no en el suelo."""
     ground = ground or hf.sample
     objects, paint_mesh, courts, water = MeshBuilder(), MeshBuilder(), MeshBuilder(), MeshBuilder()
+    # Si el destino no distingue materiales se conserva el lote único.
+    if stone is None:
+        stone = objects
     bronze, uplights = MeshBuilder(), MeshBuilder()
     paint, taken = [], []
     counts = {"parking_lines": 0, "pitches": 0, "playgrounds": 0, "headstones": 0, "fountains": 0, "monuments": 0, "equestrian": 0}
@@ -730,7 +733,8 @@ def build(features: list[Feature], details: list[Feature], hf, area, blocked=Non
             spots = headstone_spots(f.geom.intersection(area) if not area.contains(f.geom) else f.geom, blocked, left)
             kinds = [headstone(k) for k in range(6)]
             for x, y, yaw in spots:
-                put(kinds[int(_hash(int(x * 10) * 7919 + int(y * 10), 11) * 6)], x, y, yaw, 0.4)
+                part = kinds[int(_hash(int(x * 10) * 7919 + int(y * 10), 11) * 6)]
+                _place(stone, part, (x, y), yaw, z_at(x, y, .4) - .02)
             counts["headstones"] += len(spots)
             if spots:
                 taken.append(unary_union([Point(x, y).buffer(0.9) for x, y, _ in spots]))
@@ -747,7 +751,7 @@ def build(features: list[Feature], details: list[Feature], hf, area, blocked=Non
             reach = 80.0
             low = [z_at(f.geom.x + reach * math.cos(a), f.geom.y + reach * math.sin(a), 0.0) for a in angles]
             yaw = float(angles[int(np.argmin(low))])
-            for key, target in (("stone", objects), ("bronze", bronze), ("lights", uplights)):
+            for key, target in (("stone", stone), ("bronze", bronze), ("lights", uplights)):
                 if not parts[key].empty:
                     _place(target, parts[key], (f.geom.x, f.geom.y), yaw, roof)
             counts["monuments"] += 1
@@ -758,7 +762,7 @@ def build(features: list[Feature], details: list[Feature], hf, area, blocked=Non
             if carriage is not None and carriage.intersects(basin):
                 continue
             z = min(z_at(p[0], p[1], 0.0) for p in np.asarray(basin.exterior.coords)) - 0.02
-            fountain_basin(objects, water, basin, z, f.osm_id)
+            fountain_basin(stone, water, basin, z, f.osm_id)
             taken.append(basin.buffer(0.3))
             counts["fountains"] += 1
         elif f.kind == "monument" and f.geom.geom_type == "Point":
@@ -773,7 +777,7 @@ def build(features: list[Feature], details: list[Feature], hf, area, blocked=Non
                 near = road[0].geom.interpolate(road[0].geom.project(f.geom))
                 yaw = math.atan2(near.y - f.geom.y, near.x - f.geom.x)
             z = z_at(f.geom.x, f.geom.y, max(0.6, parts["reach"] * 0.6)) - 0.02
-            for key, target in (("stone", objects), ("bronze", bronze), ("lights", uplights)):
+            for key, target in (("stone", stone), ("bronze", bronze), ("lights", uplights)):
                 if not parts[key].empty:
                     _place(target, parts[key], (f.geom.x, f.geom.y), yaw, z)
             taken.append(f.geom.buffer(parts["reach"] + 0.4))

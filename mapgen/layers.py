@@ -1111,7 +1111,8 @@ def add_ridges(mesh: MeshBuilder, lines: list, profile, eave: float, uv, colour,
                     idx = [0, 1, 2, 0, 2, 3]
                 else:
                     idx = [0, 2, 1, 0, 3, 2]
-                mesh.add(quad, nrm, idx, np.tile(np.asarray(uv, dtype=np.float32), (4, 1)), colour)
+                coords = uv(q) if callable(uv) else np.tile(np.asarray(uv, dtype=np.float32), (4, 1))
+                mesh.add(quad, nrm, idx, coords, colour)
 
 
 def add_roof_gables(mesh: MeshBuilder, poly: Polygon, profile, eave: float, colour, cell: float, faces: list | None = None, metric: float | None = None,
@@ -1582,7 +1583,7 @@ def add_cylinder(mesh: MeshBuilder, centre, radius: float, z0: float, z1: float,
 
 
 def add_roof_extras(mesh: MeshBuilder, poly: Polygon, osm_id: int, height: float, top: float, style: str, colour, taken: list | None = None,
-                    floors: int | None = None, instanced: bool = False) -> int:  # fmt: skip
+                    floors: int | None = None, instanced: bool = False, masonry: MeshBuilder | None = None) -> int:  # fmt: skip
     """Lo que hay sobre un techo plano corriente: salida de escalera (con la sala de máquinas del ascensor desde
     4 pisos), estanque, equipos de aire, ductos o tragaluces.
 
@@ -1610,6 +1611,7 @@ def add_roof_extras(mesh: MeshBuilder, poly: Polygon, osm_id: int, height: float
                 return c
         return None
 
+    masonry = mesh if masonry is None else masonry
     wall = np.asarray(colour, dtype=np.float32)
     if style in ("industrial", "retail") and poly.area >= (250.0 if style == "industrial" else 400.0):
         # Tragaluces en fila, a lo largo del galpón.
@@ -1627,12 +1629,12 @@ def add_roof_extras(mesh: MeshBuilder, poly: Polygon, osm_id: int, height: float
             lift, c = False, place(2.1)  # salida de la escalera a la azotea
         if c is not None:
             stair = c - long_axis * 1.1 if lift else c
-            add_oriented_box(mesh, stair, long_axis, 1.6, 1.25, top, top + 2.4, wall * 0.95)
+            add_oriented_box(masonry, stair, long_axis, 1.6, 1.25, top, top + 2.4, wall * 0.95)
             door = stair + short_axis * 1.26
             add_oriented_box(mesh, door, long_axis, 0.45, 0.02, top + 0.05, top + 2.0, (0.3, 0.3, 0.32))
             if lift:
                 room = c + long_axis * 1.6
-                add_oriented_box(mesh, room, long_axis, 1.1, 1.2, top, top + 2.9, wall * 0.9)
+                add_oriented_box(masonry, room, long_axis, 1.1, 1.2, top, top + 2.9, wall * 0.9)
                 vent = room + short_axis * 1.21
                 add_oriented_box(mesh, vent, long_axis, 0.35, 0.02, top + 2.2, top + 2.6, (0.35, 0.36, 0.38))  # celosía
                 count += 1

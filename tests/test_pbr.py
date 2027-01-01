@@ -127,3 +127,83 @@ def test_single_data_map_and_missing_normals(tmp_path, channel):
     np.testing.assert_allclose(back.arrays()[1], [[0, -1, 0]] * 3)
     assert mat.ao_image == (image if channel == "ao_image" else None)
     assert mat.mr_image == (image if channel == "mr_image" else None)
+
+
+def test_metric_projection_preserves_slopes_colours_and_geometry():
+    from mapgen import detail_surfaces
+
+    mesh = gltf.MeshBuilder()
+    points = [[1, 2, 0], [4, 6, 0], [4, 6, 2], [1, 2, 2]]
+    mesh.add(points, [.8, -.6, 0], [0, 1, 2, 0, 2, 3], colors=[.2, .4, .6])
+    mesh.add([[0, 0, 0], [1, 0, 1], [0, 2, 0]], [-.707, 0, .707], [0, 1, 2])
+    pos, nrm, uv, col, idx = detail_surfaces.project(mesh, .1).arrays()
+    for data, original in zip((pos, nrm, uv, col), mesh.arrays()[:4]):
+        if data is not uv:
+            np.testing.assert_array_equal(data[idx], original[mesh.arrays()[4]])
+    for a in (pos, uv):
+        assert np.isfinite(a).all()
+    def lengths(values):
+        tris = values[idx].reshape(-1, 3, values.shape[1])
+        return np.linalg.norm(tris - np.roll(tris, 1, axis=1), axis=2)
+    np.testing.assert_allclose(lengths(uv) * .1, lengths(pos), atol=1e-5)
+
+
+def test_bench_single_atlas_keeps_steel_smooth_and_wood_dielectric(tmp_path):
+    from mapgen import detail_surfaces, props
+
+    mesh, = props.bench().values()
+    spec = detail_surfaces.finish(detail_surfaces.BENCH, 128)
+    material = gltf.Material(detail_surfaces.BENCH, **spec)
+    copies = np.array([[1., 2., 0., .7, 1., 1.], [3., 4., 0., 1., 1., 1.]])
+    for instanced in (True, False):
+        path = tmp_path / "bench.glb"
+        gltf.write_glb(str(path), [gltf.Node("Benches", [(mesh, 0)], copies)], [material], instancing=instanced)
+        doc = document(path)
+        assert len(doc["meshes"]) == len(doc["meshes"][0]["primitives"]) == 1
+        assert len(doc["images"]) == 2
+        (back, mat), = gltf.load_glb(str(path))
+        _, _, uv, col, idx = back.arrays()
+        steel = np.all(np.isclose(col, props.STEEL, atol=.005), axis=1)
+        assert steel.any() and (~steel).any()
+        assert np.all((0 < uv) & (uv < 1))
+        px, py = (uv * 128).astype(int).T
+        orm = np.asarray(Image.open(io.BytesIO(mat.mr_image)))[py, px]
+        np.testing.assert_array_equal(orm[:, 2], steel * 255)
+        normal = np.asarray(Image.open(io.BytesIO(mat.normal_image)))[py, px]
+        assert (normal[steel] == [128, 128, 255]).all()
+        assert np.ptp(normal[~steel, 1]) > 0
+        assert len(idx) == mesh.triangle_count * 3 * (1 if instanced else 2)
+
+
+def test_shared_maps_are_not_reencoded_or_duplicated(tmp_path):
+    from mapgen import detail_surfaces
+
+    mesh = gltf.MeshBuilder()
+    mesh.add(np.eye(3), [0, 0, 1], [0, 1, 2])
+    spec = detail_surfaces.finish(detail_surfaces.MINERAL, 64)
+    path = tmp_path / "shared.glb"
+    node = gltf.Node("Detail", [(mesh, 0), (mesh, 1)])
+    gltf.write_glb(str(path), [node], [gltf.Material(name, **spec) for name in ("A", "B")])
+    materials = [mat for _, mat in gltf.load_glb(str(path))]
+    materials[1].samplers["normalTexture"] = {"wrapS": 33071}
+    gltf.write_glb(str(path), [node], materials)
+    doc = document(path)
+    assert len(doc["images"]) == 2 and len(doc["textures"]) == 3
+    for _, mat in gltf.load_glb(str(path)):
+        assert mat.normal_image == spec["normal_image"]
+        assert mat.ao_image == mat.mr_image == spec["orm_image"]
+
+
+def test_facade_swatches_keep_linear_albedo_and_window_uvs():
+    from mapgen import detail_surfaces
+
+    mesh, stone = gltf.MeshBuilder(), gltf.MeshBuilder()
+    corners = [[0, 0, 0], [3, 0, 0], [3, 0, 1], [0, 0, 1]]
+    for uv in (np.full((4, 2), .004), [[0, 0], [1, 0], [1, 1], [0, 1]]):
+        mesh.add(corners, [0, -1, 0], [0, 1, 2, 0, 2, 3], uv, [.5, .4, .2])
+    mat = gltf.Material("Facade_Office", image=png((128, 255, 0)))
+    windows = detail_surfaces.extract_masonry(mesh, mat, stone, {})
+    assert windows.triangle_count == stone.triangle_count == 2
+    np.testing.assert_array_equal(windows.arrays()[2], uv)
+    np.testing.assert_allclose(stone.arrays()[3][0], [.10793, .4, 0], atol=.00001)
+    assert np.ptp(detail_surfaces.project(stone).arrays()[2][:, 0]) == pytest.approx(3.)

@@ -18,6 +18,7 @@ import shapely
 from shapely.geometry import LineString, Point, box
 from shapely.ops import nearest_points, unary_union
 
+from . import detail_surfaces
 from . import extras as city_extras, footprints as ml_footprints
 from . import catalog as material_catalog
 from . import public_facades, public_grounds
@@ -547,6 +548,11 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                 kwargs = material_catalog.complete_surface(kwargs, opts.texture_size)
             materials.append(Material(name, **kwargs))
             named[name] = len(materials) - 1
+        return named[name]
+
+    def finish(name: str) -> int:
+        if name not in named:
+            material(name, **detail_surfaces.finish(name, opts.texture_size))
         return named[name]
 
     surface_cache = {}
@@ -1520,7 +1526,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                 z = layers.place_in_span(shop_low + streetlife.SIGN_BASE, shop_low, wall_base, layers.shop_span(shop_low, wall_base, zg))
                 seed = feat.osm_id * 7 + int(round(centre[0] * 10 + centre[1]))
                 tone = streetlife.AWNING_COLOURS[int(_hash(seed, 53) * len(streetlife.AWNING_COLOURS))]
-                cloth = trim(home, material("Awnings", roughness=0.9, double_sided=True))
+                cloth = trim(home, finish(detail_surfaces.CLOTH))
                 streetlife.add_awning(cloth, centre, along, out, wide, z - 0.06, tone, _hash(seed, 59) < 0.5)
                 details["awnings"] += 1
                 details["shop_awnings"] = details.get("shop_awnings", 0) + 1
@@ -2307,13 +2313,13 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                     chance = 0.7 if trade in streetlife.AWNING_TRADES else 0.25
                     if not (own_name and icon == "supermarket") and rules["shop_signs"]["awnings"] and _hash(shop_id, 47) < chance:
                         tone = streetlife.AWNING_COLOURS[int(_hash(shop_id, 53) * len(streetlife.AWNING_COLOURS))]
-                        cloth = trim(home, material("Awnings", roughness=0.9, double_sided=True))
+                        cloth = trim(home, finish(detail_surfaces.CLOTH))
                         streetlife.add_awning(cloth, centre, along, out, wide + 0.3, sign_z - 0.06, tone, _hash(shop_id, 59) < 0.5)
                         details["awnings"] += 1
             if ground_on and rec.get("shopfront") and rules["shop_signs"]["awnings"] and number not in shop_signs and shop_low is not None:
                 add_shop_awnings(number, feat, poly, home, shop_low, wall_base, blind)
             if opts.facade_details and not medical and not lm and min_height <= 0 and poly.area >= 30.0:
-                plain = trim(home, material("BuildingTrim", roughness=0.85))
+                plain = trim(home, finish(detail_surfaces.MINERAL))
                 classic = facade_types.classic(style, variant)
                 if wall_base > ref + 2.0 and eave - wall_base > 2.0 and style != "industrial":
                     layers.add_band(plain, poly, wall_base - 0.12, wall_base + 0.1, 0.07 if classic else 0.04, colour * 0.93, top=False)
@@ -2381,7 +2387,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                 if rise <= 0 and not roof_block and not (pieces is not None and pieces.counts.get("helipads")):
                     occupied = [(np.asarray(c), float(max(hu, hv))) for c, _, hu, hv, _ in units]
                     details["roof_extras"] += layers.add_roof_extras(extras, poly, feat.osm_id, height, top, style, colour, occupied,
-                                                                     floors_here, instanced=roof_gear is not None)  # fmt: skip
+                                                                     floors_here, instanced=roof_gear is not None, masonry=trim(home, finish(detail_surfaces.MINERAL)))  # fmt: skip
                     if roof_gear is not None:
                         masted = mast_tree is not None and len(mast_tree.query(poly, predicate="contains")) > 0
                         placed = rooftops.plan(poly, feat.osm_id, height, floors_here, style, veg.summary().get("climate"), occupied, not masted,
@@ -2479,7 +2485,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                             layers.add_shaped_roof(target, roof_part, profile, eave, uv_fn, tint, roof_cell, faces, wear=tint is not None, steep=steep) > 0)
                         if tint is not None and index == home and opts.roof_details:
                             ridges = layers.ridge_lines(roof_poly, faces)
-                            layers.add_ridges(target, ridges, profile, eave, uv_fn(np.array([[0.0, 0.0]]))[0], np.asarray(tint, dtype=np.float32) * 0.82)
+                            layers.add_ridges(target, ridges, profile, eave, uv_fn, np.asarray(tint, dtype=np.float32) * 0.82)
                             details["ridges"] += len(ridges)
                         continue
                     layers.add_flat_roof(target, roof_part, top, uv_fn, tint, poly, wear=tint is not None)
@@ -2914,7 +2920,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                 "autumn_cards": lambda: material("LeafCardsAutumn", image=trees.autumn_cards(textures.leaf_cards()), image_mime="image/png",
                                                  roughness=0.85, alpha_cutoff=0.45),
                 "bark": lambda: material("Bark", image=textures.bark(), normal_image=textures.bark_relief(), repeat=True, roughness=0.95),
-                "props": lambda: material("Props", roughness=0.55, metallic=0.3),
+                "props": lambda: finish(detail_surfaces.BENCH) if key == "bench" else material("Props", roughness=0.55, metallic=0.3),
                 "paint": lambda: material("CarPaint", roughness=0.35, metallic=0.35),
                 "rubber": lambda: material("Tyres", roughness=0.83),
                 "alloy": lambda: material("Alloy", roughness=0.28, metallic=0.7),
@@ -2959,14 +2965,20 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             hits = base_tree.query(Point(x, y), predicate="within")
             return float(max(bases[int(i)]["top"] for i in hits)) if len(hits) else None
 
-        made = city_extras.build(features, details, hf, own_area, built, carriage=road_carriage, ground=ground_xy, pedestal_top=pedestal_top)
+        stone = MeshBuilder()
+        made = city_extras.build(features, details, hf, own_area, built, carriage=road_carriage, ground=ground_xy, pedestal_top=pedestal_top, stone=stone)
         details_keep = made["keep_out"]
         if opts.facade_details:
             retail_keep = store_site.build(made, records, features, own_area, hf, ground_xy, built, streets)
             if retail_keep is not None:
                 details_keep = retail_keep if details_keep is None else details_keep.union(retail_keep)
+        city_prims = []
         if not made["objects"].empty:
-            nodes.append(Node(f"CityDetails{col}", [(made["objects"], material("CityDetails", roughness=0.7))]))
+            city_prims.append((made["objects"], material("CityDetails", roughness=0.7)))
+        if not stone.empty:
+            city_prims.append((stone, finish(detail_surfaces.MINERAL)))
+        if city_prims:
+            nodes.append(Node(f"CityDetails{col}", city_prims))
         if not made["paint"].empty:
             nodes.append(Node("GroundLines", [(made["paint"], material("Markings", color=(0.92, 0.92, 0.88, 1.0), roughness=0.6))]))
         if not made["courts"].empty:
@@ -3085,7 +3097,11 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                     stats["station_names"] = st_names
         built_up = city_extras.build_structures(details, features, hf, own_area, records if opts.buildings else None, ground_xy, opts.lat > 0, built)
         if not built_up["objects"].empty or not built_up["steps"].empty:
-            prims = [(m, material("CityDetails", roughness=0.7)) for m in (built_up["objects"], built_up["steps"]) if not m.empty]
+            prims = []
+            if not built_up["objects"].empty:
+                prims.append((built_up["objects"], material("CityDetails", roughness=.7)))
+            if not built_up["steps"].empty:
+                prims.append((built_up["steps"], finish(detail_surfaces.MINERAL)))
             nodes.append(Node(f"Structures{col}", prims))
         if not built_up["panels"].empty:
             nodes.append(Node("SolarPanels", [(built_up["panels"], material("SolarPanels", roughness=0.15, metallic=0.4))]))
@@ -4203,6 +4219,23 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
         say(0.94, "Horneando la oclusión ambiental")
         ao_spans = (list(streets.spans) + (list(railway.spans) if opts.rails else [])) if streets else []
         stats["ambient_occlusion"] = occlusion.bake(nodes, records, tree_points, ao_spans, hf, streets, rules, material)
+
+    # La oclusión necesita los cuadriláteros originales antes de separar las caras por UV.
+    swatches = {}
+    for node in nodes:
+        if opts.facade_details and node.name.startswith("Buildings_"):
+            masonry = MeshBuilder()
+            for i, (mesh, index) in enumerate(node.primitives):
+                mat = materials[index]
+                if mat.name.startswith("Facade_") and mat.image:
+                    node.primitives[i] = detail_surfaces.extract_masonry(mesh, mat, masonry, swatches), index
+            if not masonry.empty:
+                node.primitives.append((masonry, finish(detail_surfaces.MINERAL)))
+        for i, (mesh, index) in enumerate(node.primitives):
+            if index == named.get(detail_surfaces.MINERAL):
+                node.primitives[i] = detail_surfaces.project(mesh), index
+            elif index == named.get(detail_surfaces.CLOTH):
+                node.primitives[i] = detail_surfaces.project(mesh, .1), index
 
     # ---- exportación
     say(0.95, "Escribiendo el modelo")
