@@ -38,6 +38,8 @@ def main():
     for key in ("context", "train", "control", "cache", "output"):
         parser.add_argument(key, type=Path)
     parser.add_argument("--baseline", type=Path)
+    parser.add_argument("--coverage", action="store_true")
+    parser.add_argument("--limit", type=int, default=48)
     parser.add_argument("--parts", action="store_true")
     args = parser.parse_args()
     data = json.loads(args.context.read_text())
@@ -60,15 +62,19 @@ def main():
     control = [r for r in control if sequence(r) not in sequences]
     opts = dict(bases=bases, wallless=roofs) if args.baseline else {}
 
-    def measure(rows):
+    def measure(rows, limit=48):
         fetch = Catalog(args.cache, rows)
-        found, used, notes = photos.colours_from_photos(fetch, proj, (0, 0, 0, 0), polys, heights, max_photos=48, **opts)
+        if args.coverage and rows is train:
+            opts_for_run = dict(opts, coverage=True)
+        else:
+            opts_for_run = opts
+        found, used, notes = photos.colours_from_photos(fetch, proj, (0, 0, 0, 0), polys, heights, max_photos=limit, **opts_for_run)
         rgb = {str(i): (v["colour"] ** (1 / 2.2) * 255).tolist()
                for i, v in found.items() if v.get("colour") is not None}
         return dict(rgb=rgb, covered=len(rgb), total=len(polys), photos=len(used), bytes=fetch.payload,
-                    failed=fetch.failures, wallless=len(roofs.intersection(map(int, rgb))), notes=notes)
+                    failed=fetch.failures, requests=fetch.stats, wallless=len(roofs.intersection(map(int, rgb))), notes=notes)
 
-    result = measure(train)
+    result = measure(train, args.limit)
     result["footprints"] = [f.geom.wkb_hex for f in buildings]
     result["osm_ids"] = [f.osm_id for f in buildings]
     if args.baseline:

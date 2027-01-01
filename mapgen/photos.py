@@ -145,7 +145,40 @@ def _face(poly, point, direction):
     return i, incidence, vertices[i] + edges[i] / 2
 
 
-def sample_photo(photo: Photo, image: np.ndarray, polys: list, heights: list[float], tree, profiles: dict | None = None, *, audit=None, by_face=False, bases=None) -> dict[int, np.ndarray]:
+def _ray_plan(photo, polys, tree, audit):
+    """Prepare the exact sampling rays before requesting any image data."""
+    origin = Point(photo.x, photo.y)
+    panorama = photo.fov >= 300
+    half = 180.0 if panorama else photo.fov / 2 * 0.9
+    offsets = np.arange(-half, half, 3.0 if panorama else 2.0)
+    bearings = np.radians(photo.heading + offsets)
+    ends = np.column_stack([photo.x + np.sin(bearings) * MAX_DISTANCE, photo.y + np.cos(bearings) * MAX_DISTANCE])
+    rays = shapely.linestrings(np.stack([np.tile([photo.x, photo.y], (len(ends), 1)), ends], axis=1))
+    ray_idx, poly_idx = tree.query(rays, predicate="intersects")
+    if len(ray_idx) == 0:
+        audit["rejection"] = "no_hit"
+        return None
+    hits = shapely.intersection(rays[ray_idx], np.asarray(polys, dtype=object)[poly_idx])
+    dist = shapely.distance(origin, hits)
+    nearest = {}
+    blocked = set()
+    ambiguous = set()
+    for i in np.argsort(dist):
+        r, p, d = int(ray_idx[i]), int(poly_idx[i]), float(dist[i])
+        if d < .5:
+            audit["rejection"] = "inside_or_near_footprint"
+            return None
+        if r in nearest:
+            blocked.add(p)
+            if d - nearest[r][0] < .25:
+                ambiguous.add(r)
+        else:
+            nearest[r] = d, p
+    audit.update(behind_first_hit=sorted(blocked), ambiguous_rays=len(ambiguous))
+    return offsets, ends, {r: hit for r, hit in nearest.items() if r not in ambiguous}
+
+
+def sample_photo(photo: Photo, image: np.ndarray, polys: list, heights: list[float], tree, profiles: dict | None = None, *, audit=None, by_face=False, bases=None, plan=None, trace=None) -> dict[int, np.ndarray]:
     """Píxeles de fachada por edificio: {índice de edificio: muestras RGB}.
 
     Con ``profiles``, agrega por edificio perfiles verticales de la fachada: (alturas en m sobre el suelo, píxeles RGB)
@@ -159,39 +192,14 @@ def sample_photo(photo: Photo, image: np.ndarray, polys: list, heights: list[flo
     if reason:
         audit["rejection"] = reason
         return {}
-    origin = Point(photo.x, photo.y)
-    panorama = photo.fov >= 300
-    half = 180.0 if panorama else photo.fov / 2 * 0.9
-    offsets = np.arange(-half, half, 3.0 if panorama else 2.0)
-    bearings = np.radians(photo.heading + offsets)
-    ends = np.column_stack([photo.x + np.sin(bearings) * MAX_DISTANCE, photo.y + np.cos(bearings) * MAX_DISTANCE])
-    rays = shapely.linestrings(np.stack([np.tile([photo.x, photo.y], (len(ends), 1)), ends], axis=1))
-    ray_idx, poly_idx = tree.query(rays, predicate="intersects")
-    if len(ray_idx) == 0:
-        audit["rejection"] = "no_hit"
+    if plan is None:
+        plan = _ray_plan(photo, polys, tree, audit)
+    if plan is None:
         return {}
-    hits = shapely.intersection(rays[ray_idx], np.asarray(polys, dtype=object)[poly_idx])
-    dist = shapely.distance(origin, hits)
-    nearest = {}
-    blocked = set()
-    ambiguous = set()
-    for i in np.argsort(dist):
-        r, p, d = int(ray_idx[i]), int(poly_idx[i]), float(dist[i])
-        if d < .5:
-            audit["rejection"] = "inside_or_near_footprint"
-            return {}
-        if r in nearest:
-            blocked.add(p)
-            if d - nearest[r][0] < .25:
-                ambiguous.add(r)
-        else:
-            nearest[r] = d, p
-    audit.update(behind_first_hit=sorted(blocked), ambiguous_rays=len(ambiguous))
+    offsets, ends, nearest = plan
     out = {}
     faces = {}
     for r, (d, p) in nearest.items():
-        if r in ambiguous:
-            continue
         direction = (ends[r] - [photo.x, photo.y]) / MAX_DISTANCE
         point = np.array([photo.x, photo.y]) + d * direction
         face = _face(polys[p], point, direction)
@@ -219,6 +227,8 @@ def sample_photo(photo: Photo, image: np.ndarray, polys: list, heights: list[flo
         if len(rows):
             pixels = image[np.ix_(np.unique(rows), cols)].reshape(-1, 3)
             out.setdefault(key, []).append(pixels)
+            if trace is not None:
+                trace.append((int(col), p, edge))
             view["rays"] += 1
             useful = int(_useful(pixels).sum())
             view["quality"] += float(useful * incidence / (d + (photo.accuracy_m or 0)))
@@ -333,6 +343,50 @@ def facade_rhythm(profiles: dict[int, list]) -> dict[int, dict]:
     return out
 
 
+def _budgeted_views(photos, limit, polys, tree, wallless):
+    """When capped, prioritise projected frontage over catalogue ordering.
+
+    This is a download heuristic only. No geometry or observation is inferred here.
+    """
+    if len(photos) <= limit:
+        return photos
+    candidates = []
+    for photo in photos:
+        plan = _ray_plan(photo, polys, tree, {})
+        if plan is None:
+            continue
+        support = {}
+        _, ends, hits = plan
+        origin = np.array([photo.x, photo.y])
+        for r, (distance, p) in hits.items():
+            if p in wallless:
+                continue
+            direction = (ends[r] - origin) / MAX_DISTANCE
+            face = _face(polys[p], origin + direction * distance, direction)
+            if face is not None and face[1] >= .5:
+                key = p, face[0]
+                support[key] = support.get(key, 0.) + face[1]
+        if support:
+            candidates.append((photo, support))
+    chosen = []
+    counts = {}
+    seen = set()
+
+    def gain(item):
+        photo, support = item
+        return sum(min(value / 4, 1) / (1 + counts.get(key, 0)) *
+                   (.15 if (key, photo.sequence) in seen else 1.) for key, value in support.items())
+
+    while candidates and len(chosen) < limit:
+        best = max(range(len(candidates)), key=lambda i: gain(candidates[i]))
+        photo, support = candidates.pop(best)
+        chosen.append(photo)
+        for key in support:
+            counts[key] = counts.get(key, 0) + 1
+            seen.add((key, photo.sequence))
+    return chosen
+
+
 def colours_from_photos(
     fetcher: Fetcher,
     proj: Projection,
@@ -345,6 +399,7 @@ def colours_from_photos(
     audit=None,
     bases=None,
     wallless=(),
+    coverage=False,
 ) -> tuple[dict[int, dict], list[Photo], list[str]]:
     """Busca fotos, las analiza y devuelve (colores por edificio, fotos usadas, avisos)."""
     if audit is None:
@@ -369,7 +424,11 @@ def colours_from_photos(
         return {}, [], notes
     tree = shapely.STRtree(polys)
     candidates = {}
-    kept = thin(photos, limit=max_photos)
+    if coverage and max_photos > 0:
+        pool = thin(photos, limit=len(photos))
+        kept = _budgeted_views(pool, max_photos, polys, tree, wallless)
+    else:
+        kept = thin(photos, limit=max(0, max_photos))
     kept_ids = {id(p) for p in kept}
     audit.extend(dict(p.record(), rejection="cell_or_budget") for p in photos if id(p) not in kept_ids)
     photos = kept
@@ -381,12 +440,23 @@ def colours_from_photos(
         batch = photos[start : start + 16]
         if say:
             say(start / len(photos), f"Fotos de calle {start + 1}-{start + len(batch)} de {len(photos)}")
-        blobs = fetcher.get_many([p.image_url for p in batch], allow_404=True, skip_errors=True)
-        if not any(blobs):
-            failed += 1
-        for photo, blob in zip(batch, blobs):
+        pending = []
+        for photo in batch:
             record = photo.record()
             audit.append(record)
+            plan = _ray_plan(photo, polys, tree, record)
+            if plan is None:
+                continue
+            if not plan[2]:
+                record["rejection"] = "ambiguous_rays_only"
+                continue
+            pending.append((photo, record, plan))
+        if not pending:
+            continue
+        blobs = fetcher.get_many([p.image_url for p, _, _ in pending], allow_404=True, skip_errors=True)
+        if not any(blobs):
+            failed += 1
+        for (photo, record, plan), blob in zip(pending, blobs):
             if not blob:
                 record["rejection"] = "download_failed"
                 continue
@@ -397,7 +467,7 @@ def colours_from_photos(
                 record["rejection"] = "decode_failed"
                 continue
             columns = {}
-            found = sample_photo(photo, image, polys, heights, tree, columns, audit=record, by_face=True, bases=bases)
+            found = sample_photo(photo, image, polys, heights, tree, columns, audit=record, by_face=True, bases=bases, plan=plan)
             for face in record["faces"]:
                 key = face["building"], face["edge"]
                 if key[0] in wallless:

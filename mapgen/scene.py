@@ -111,6 +111,7 @@ class Options:
     landmarks: bool = True  # edificios emblemáticos: tipo, foto de referencia y datos de Wikidata
     save_references: bool = False  # guardar las fotos de referencia junto al modelo
     mapillary_token: str | None = None  # si falta, se usa la variable MAPILLARY_TOKEN
+    photo_coverage: bool = False
     max_photos: int = 400
     rules_path: str | None = None  # archivo JSON con reglas de calles
     rules: dict | None = None  # reglas sueltas que se aplican encima del archivo
@@ -936,7 +937,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             found, used_photos, photo_notes = photos.colours_from_photos(
                 fetcher, proj, geo_box, footprints, [rec["height"] for rec in records], token, opts.max_photos,
                 lambda f, m: say(0.54 + 0.1 * f, m),
-                audit=photo_audit, bases=[rec["min_height"] for rec in records],
+                audit=photo_audit, coverage=opts.photo_coverage, bases=[rec["min_height"] for rec in records],
                 wallless={i for i, rec in enumerate(records) if rec["feat"].tags.get("wall") == "no"
                           or rec["feat"].tags.get("building") in ("roof", "carport", "canopy")},
             )  # fmt: skip
