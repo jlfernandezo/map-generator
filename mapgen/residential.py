@@ -154,7 +154,7 @@ class Galleries:
         bays = max(1, round((length - 2 * depth) / self.bay))
         cost = 10 * self.rows + (6 * bays + 16 if inset else 0)
         if self.detailed:
-            cost += 4 * self.rows + 2 * bays
+            cost += (4 if inset else 6) * self.rows + 2 * bays
         if cost > self.remaining:
             return False
         self.remaining -= cost
@@ -186,6 +186,12 @@ class Galleries:
             sampled = sampled and 0 <= left < right <= 1 and 0 <= floor < self.rows
         except ValueError:
             sampled = False
+        if sampled:
+            # Un frente puede estar dividido por cuerpos bajos. Referir todas
+            # las muestras al ancho completo para no repetir la foto por tramo.
+            extent = np.asarray(self.poly.exterior.coords) @ along
+            begin, width = extent.min(), np.ptp(extent)
+            positions = ((start @ along - begin) + (end-start)@along * (np.arange(bays)+.5)/bays) / width
         if self.detailed:
             for j in range(1,bays):
                 p = start + (end-start)*j/bays + out*.026
@@ -206,9 +212,9 @@ class Galleries:
                     if self.remaining < 2:
                         break
                     code = ""
-                    if sampled and 0 <= i-floor < len(grid) and left <= (j+.5)/bays < right:
+                    if sampled and 0 <= i-floor < len(grid) and left <= positions[j] < right:
                         row = grid[int(i-floor)]
-                        code = row[int(((j+.5)/bays-left)/(right-left)*len(row))] if row else ""
+                        code = row[int((positions[j]-left)/(right-left)*len(row))] if row else ""
                     if code in tuple("RYBG") and len(self.palette)>=4:
                         tint = self.palette["RYBG".index(code)]
                         height = .82
@@ -229,6 +235,28 @@ class Galleries:
             if not inset:
                 for p, q in ((start - delta, start), (end, end - delta)):
                     layers.add_blind_wall(mesh, p, q, z, z + .94, c * .85)
+        service = tags.get("mapgen:service_band")
+        if service and inset and self.detailed:
+            try:
+                az, row, f0, f1 = service.split(",")
+                row, f0, f1 = int(row), float(f0), float(f1)
+                if _faces(az,out) and 0 <= row < self.rows-1 and 0 <= f0 < f1 <= 1:
+                    base = low + (high-low)*row/self.rows
+                    left = start + (end-start)*f0 + out*.18
+                    right = start + (end-start)*f1 + out*.18
+                    n = min(96,round(np.linalg.norm(right-left)/1.3))
+                    if n and 2*n+8 <= self.remaining:
+                        self.remaining -= 2*n+8
+                        head = base + 2*(high-low)/self.rows
+                        layers.add_blind_wall(mesh,left,right,base,head,(.04,.066,.092))
+                        for j in range(n):
+                            p = left + (right-left)*j/n + out*.04
+                            layers.add_blind_wall(mesh,p,p+along*.12,base,head,c)
+                        for level in (base,head):
+                            layers.add_blind_wall(mesh,left+out*.07,right+out*.07,level,level+.29,c)
+                        _horizontal(mesh,left,right,-out*.5,base,c*.45,False)
+            except ValueError:
+                pass
         evidence = "gallery_oriented" if faces else "gallery_estimated"
         self.stats[evidence] = self.stats.get(evidence, 0) + 1
         key = "loggia_rows" if inset else "gallery_rows"

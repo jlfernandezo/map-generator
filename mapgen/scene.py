@@ -1740,11 +1740,22 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                     and (rec.get("ground_kind") in groundfloor.HOUSE_KINDS or feat.tags.get("building") in groundfloor.GARAGE_BUILDINGS) \
                     and eave - ref >= 2.2:  # fmt: skip
                 add_garages(number, rec, poly, home, ref, (wall_base if shop_low is not None else eave), blind, bay_width)
-            if apartment and min_height <= 0 and floors_here >= 4 and (raised or rec.get("ground_kind")):
+            if apartment and min_height <= 0 and floors_here >= 4 and (raised or rec.get("ground_kind") or feat.tags.get("mapgen:arcade")):
                 if apartment_sites is None:
                     apartment_sites = residential_sites.Sites(features, osm, proj, footprint_tree)
                 apartment_sites.build(number, poly, trim(home, material("BuildingTrim", roughness=0.85)),
                                       hf.sample, wall_base, raised, details)
+            if apartment and min_height <= 0 and (feat.tags.get("mapgen:arcade") or feat.tags.get("mapgen:vertical_core")):
+                count = residential_sites.frontage(
+                    trim(home, material("BuildingTrim", roughness=0.85)), poly, feat.tags, hf.sample, wall_base, top, colour,
+                    lambda strip: all(int(i) == number for i in footprint_tree.query(strip, predicate="intersects")))
+                details["residential_frontage"] = details.get("residential_frontage", 0) + count
+            if apartment and apartment_sites and min_height <= 0 and feat.tags.get("mapgen:terrace"):
+                count = residential_sites.terrace(
+                    trim(home, material("BuildingTrim", roughness=0.85)), poly, feat.tags["mapgen:terrace"], hf.sample,
+                    lambda zone: all(not len(tree.query(zone, predicate="intersects")) for tree in
+                                     (footprint_tree, apartment_sites.paths, apartment_sites.obstacles)))
+                details["residential_shades"] = details.get("residential_shades", 0) + count
             gallery = None
             if (apartment and style == "residential" and floors_here >= 3 and wall_base >= ref
                     and eave - wall_base >= 2 and residential.has_gallery(feat.tags, variant, floors_here, feat.osm_id)):
@@ -1961,7 +1972,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             roof_block = rooftops.blocker(feat.tags) if rise <= 0 and opts.roof_details else None
             if roof_block is None and rise <= 0 and roof_gear is not None and rooftops.solar_covered(poly, roof_panels, panel_tree):
                 roof_block = "solar"
-            if raised and opts.roof_details and not rise and not roof_block and residential_sites.roof(
+            if apartment and opts.roof_details and not rise and not roof_block and residential_sites.roof(
                     trim(home, material("BuildingTrim", roughness=0.85)), poly, feat.tags, top, colour):
                 roof_block = "residential"
             if roof_block:

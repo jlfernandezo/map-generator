@@ -1,4 +1,5 @@
 """Same neighbourhood crop for both revisions, using OSM XML instead of live Overpass."""
+
 import json
 from pathlib import Path
 import sys
@@ -19,8 +20,11 @@ SITES = {
 
 def extract(path, bbox):
     if not path.exists():
-        response = requests.get("https://api.openstreetmap.org/api/0.6/map?bbox=" + bbox, timeout=60,
-                                headers={"User-Agent": "Mapgen-residential/1.0 (github.com/jlfernandezo/map-generator)"})
+        response = requests.get(
+            "https://api.openstreetmap.org/api/0.6/map?bbox=" + bbox,
+            timeout=60,
+            headers={"User-Agent": "Mapgen-residential/1.0 (github.com/jlfernandezo/map-generator)"},
+        )
         response.raise_for_status()
         path.write_bytes(response.content)
     root = ET.parse(path)
@@ -38,8 +42,11 @@ def extract(path, bbox):
             record["nodes"] = [int(n.get("ref")) for n in item.findall("nd")]
             record["geometry"] = ways[key] = [nodes[i] for i in record["nodes"]]
         else:
-            members = [dict(type="way", role=m.get("role"), ref=int(m.get("ref"))) for m in item.findall("member")
-                       if m.get("type") == "way"]
+            members = [
+                dict(type="way", role=m.get("role"), ref=int(m.get("ref")))
+                for m in item.findall("member")
+                if m.get("type") == "way"
+            ]
             if tags.get("type") != "multipolygon" or not all(m["ref"] in ways for m in members):
                 continue
             record["members"] = [dict(m, geometry=ways[m["ref"]]) for m in members]
@@ -52,10 +59,33 @@ def generate(folder, label, city):
     folder.mkdir(parents=True, exist_ok=True)
     lat, lon, bbox = SITES[city]
     data = extract(folder / city, bbox)
-    args = ["generate", str(lat), str(lon), "-r", "125", "--resolution", ".35", "--texture-size", "512",
-            "--no-landmarks", "--no-photos", "--no-ml-buildings", "--parked-cars", "--pedestrians",
-            "--no-download-textures", "--no-clouds", "--no-haze", "--rules", str(Path(__file__).with_name("residential.json")),
-            "-o", str(folder / f"{city}-{label}.glb")]
+    crop = json.loads(data)
+    country = {"chile": "CL", "marseille": "FR", "berlin": "DE"}[city]
+    crop["elements"].append({"type": "area", "tags": {"ISO3166-1": country}})
+    data = json.dumps(crop).encode()
+    args = [
+        "generate",
+        str(lat),
+        str(lon),
+        "-r",
+        "125",
+        "--resolution",
+        ".35",
+        "--texture-size",
+        "512",
+        "--no-landmarks",
+        "--no-photos",
+        "--no-ml-buildings",
+        "--parked-cars",
+        "--pedestrians",
+        "--no-download-textures",
+        "--no-clouds",
+        "--no-haze",
+        "--rules",
+        str(Path(__file__).with_name("residential.json")),
+        "-o",
+        str(folder / f"{city}-{label}.glb"),
+    ]
     get = Fetcher.get
 
     def restricted(self, url, **kw):
