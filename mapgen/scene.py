@@ -21,7 +21,7 @@ from shapely.ops import nearest_points, unary_union
 from . import extras as city_extras, footprints as ml_footprints
 from . import catalog as material_catalog
 from . import architecture, barriers, civic, climate, facade_types, facades, frontyards, ground, iconic, landmarks, layers, lod, photos, props, textures
-from . import typology, volumes, wallcolour
+from . import casas, typology, volumes, wallcolour
 from . import luminaires
 from . import boats, brands, colliders, curbside, pedestrians, places, portals as tunnel_portals, roadgraph, stations, streetlife, traffic, trees, vehicle_boxes
 from . import vehicles, waterscape
@@ -303,6 +303,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
     raised_tracks = [f.geom for f in features if f.kind == "rail" and f.tags.get("tunnel") in (None, "no")
                      and (f.tags.get("bridge") not in (None, "no") or railways._number(f.tags.get("layer")) > 0)]  # fmt: skip
     raised_strip = unary_union([g.buffer(layers.TRACK_STRIP, cap_style="flat") for g in raised_tracks]) if raised_tracks else None
+    housing = casas.estimate(kept_features, features) if opts.buildings else {}
     for feat in kept_features:
         # En un corredor cada edificio va entero en un solo tramo; los de los vecinos solo sirven de contexto.
         for whole in layers.polygons_of(feat.geom):
@@ -311,6 +312,9 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             over_track = track_tree is not None and feat.tags.get("building") in layers.OPEN_ROOFS \
                 and len(track_tree.query(whole, predicate="intersects")) > 0
             height, min_height = layers.building_heights(feat.tags, feat.osm_id, whole.area, over_track=over_track)
+            estimate = housing.get(id(feat))
+            if estimate and estimate.levels:
+                height = estimate.levels * layers.LEVEL_HEIGHT + 0.6
             for shape, context in piece.building_parts(whole, area) if piece else [(whole.intersection(area), False)]:
                 # Una parte chica (``building:part``) es un pilar o una columna que sostiene otra parte: se queda.
                 part = "building:part" in feat.tags
@@ -1591,11 +1595,21 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             seen_roof = roof_seen(poly) if height <= opts.roof_satellite_max_height else None
             tiled = seen_roof is not None and seen_roof[0] > seen_roof[1] * 1.12 and seen_roof[0] > seen_roof[2] * 1.25
             homely = not lm and default_roofs.get("house", "flat") != "flat" and layers.looks_like_house(feat.tags, poly, height, urban, bool(tiled))
-            shape = layers.roof_shape(feat.tags, default_roofs, poly, height, homely)
             # Techos variados: formas y materiales plausibles donde OSM no los dice (no en iconos, hitos ni techos sueltos).
             plain_roof = not lm and not open_roof and not rec.get("pedestal") and not rec.get("iconic")
+            estimate = housing.get(id(feat)) if plain_roof else None
+            roof_tags, roof_seed = feat.tags, feat.osm_id
+            if estimate:
+                default = default_roofs.get(feat.tags["building"])
+                roof_tags = estimate.roof(feat.tags, default, seen_roof)
+                if estimate.row is not None:
+                    roof_seed = estimate.row
+                    details["houses_joined"] = details.get("houses_joined", 0) + 1
+                if estimate.levels:
+                    details["house_levels_estimated"] = details.get("house_levels_estimated", 0) + 1
+            shape = layers.roof_shape(roof_tags, default_roofs, poly, height, homely)
             if plain_roof:
-                shape = roof_styles.vary_shape(feat.tags, shape, poly, height, feat.osm_id, roof_climate,
+                shape = roof_styles.vary_shape(roof_tags, shape, poly, height, feat.osm_id, roof_climate,
                                                homely or feat.tags.get("building") in layers.HOUSE_KINDS)  # fmt: skip
             if rec.get("pedestal"):
                 shape = "flat"  # sostiene una estatua
@@ -1604,10 +1618,10 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                 wanted_roof = iconic.ICON_ROOFS.get(icon)
                 if wanted_roof == "flat" or (wanted_roof and layers._simple_plan(poly) and height <= 60.0):
                     shape = wanted_roof
-            roof_pick = roof_styles.material(feat.tags, seen_roof, shape != "flat", poly.area, style, feat.osm_id, roof_climate) if plain_roof else None
-            roof_pitch = roof_styles.pitch(shape, roof_pick, pitch, feat.osm_id) if plain_roof else pitch
-            rise, profile = layers.roof_profile(poly, shape, feat.tags, top - ref, roof_pitch) if shape != "flat" else (0.0, None)
-            faces = layers.roof_faces(poly, shape, feat.tags) if rise > 0 else None
+            roof_pick = roof_styles.material(roof_tags, seen_roof, shape != "flat", poly.area, style, roof_seed, roof_climate) if plain_roof else None
+            roof_pitch = roof_styles.pitch(shape, roof_pick, pitch, roof_seed) if plain_roof else pitch
+            rise, profile = layers.roof_profile(poly, shape, roof_tags, top - ref, roof_pitch) if shape != "flat" else (0.0, None)
+            faces = layers.roof_faces(poly, shape, roof_tags) if rise > 0 else None
             eave = top - rise
             rec["top"], rec["rise"], rec["ref"] = top, rise, ref  # para lo que va sobre el techo y para los oclusores
             _, bay_width, level_height, _, _ = textures.FACADE_STYLES[style]
