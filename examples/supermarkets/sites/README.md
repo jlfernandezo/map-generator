@@ -1,5 +1,6 @@
 # Supermercados en su entorno
 
+[Nueva prueba multivista sin anotaciones, cobertura y comparación en Caluire](MULTIVIEW.md).
 **Las tres primeras comparativas usan observaciones asistidas.** La prueba independiente de Brixton al final muestra qué se obtiene sin anotaciones. La altura de los cuatro locales es estimada. Las fotos no se pegan al modelo.
 
 ![Fotografías acreditadas y renders peatonales desde el mismo punto antes y después](ground.jpg)
@@ -10,7 +11,7 @@ Antes corresponde a 408210f, la primera versión de este PR. Ambas ejecuciones r
 
 | Inmueble | Qué respalda la referencia | Dónde difiere el modelo |
 |---|---|---|
-| [Express de Lider, Ñuñoa](https://www.openstreetmap.org/way/1078932563) · [imagen aérea](https://www.arcgis.com/apps/mapviewer/index.html?basemap=satellite&center=-70.574873,-33.453725&level=19) | Foto de 2019, marquesina, soportes redondos, montantes, franja azul, hueco desplazado. Frente de 38,86 m según OSM. | La posición publicada cae dentro de la huella, por lo que solo ayuda a identificar la sucursal. Puerta estimada de 2,25 m para escalar la imagen. Cartel actual de Lider en lugar del óvalo Express. Sin parcela confirmada. |
+| [Express de Lider, Ñuñoa](https://www.openstreetmap.org/way/1078932563) · [imagen aérea](https://www.arcgis.com/apps/mapviewer/index.html?basemap=satellite&center=-70.574873,-33.453725&level=19) | Foto de 2019, marquesina, soportes redondos, montantes, franja azul, hueco desplazado. Frente de 38,86 m según OSM. | La posición publicada cae dentro de la huella, por lo que solo ayuda a identificar la sucursal. Puerta estimada de 2,25 m para escalar la imagen. Texto completo Lider Express de OSM, con cartel rectangular en lugar del óvalo histórico. Sin parcela confirmada. |
 | [Lidl, Kreuzbergstraße 40](https://www.openstreetmap.org/way/43945102) · [imagen aérea](https://www.arcgis.com/apps/mapviewer/index.html?basemap=satellite&center=13.3748695,52.4898153&level=19) | Foto de 2024, hastial sobre tramo de 16,22 m, acristalamiento parcial y carros cubiertos. Cubierta transversal y paneles contrastados desde arriba. Estacionamiento [192640128](https://www.openstreetmap.org/way/192640128). | Pendiente, paneles, posición del refugio y puerta aproximados. El refugio queda en el borde del encuadre. La vegetación y los coches cambian. |
 | [Sainsbury’s, Clapham](https://www.openstreetmap.org/way/23081461) · [imagen aérea](https://www.arcgis.com/apps/mapviewer/index.html?basemap=satellite&center=-0.1359266,51.462071&level=19) | Fotos de frente, opuesta y trasera de 2008 a 2012. Vidrio inclinado, linterna, alero, frente de 30,53 m. Dos accesos OSM y [garaje contiguo](https://www.openstreetmap.org/way/23081462). | La altura de linterna y el vuelo no están medidos. Vidrio y rótulo más opacos, medianeras y edificios vecinos simplificados. Las fotos históricas pueden preceder cambios del local. |
 
@@ -28,7 +29,7 @@ Antes corresponde a 408210f, la primera versión de este PR. Ambas ejecuciones r
 |---|---|
 | ![Referencia](brixton.jpg) | ![Resultado automático](fallback.jpg) |
 
-El ensayo de rayos usa las coordenadas publicadas de cámara y objeto, campo visual supuesto de 70° y todos los edificios del extracto. Identifica la sucursal correcta y obtiene once perfiles, pero no acepta una banda cromática consistente. El árbol oculta parte del rótulo. La escena CLI sin observaciones usa el nombre de la calle y orienta la puerta hacia Acre Lane (352,2°). Antes elegía el costado (82,2°). Se corrigió la selección de calle tras observar ese fallo, por lo que este ejemplo es una regresión, no una estimación de precisión global. La modulación, el árbol, la posición del acceso y el rótulo del otro negocio OSM difieren de la foto. La prueba positiva de extracción automática usa una imagen sintética controlada. Falta validar recuperaciones positivas en fotos de calle independientes con calibración fiable.
+El ensayo de rayos usa las coordenadas publicadas de cámara y objeto, campo visual supuesto de 70° y todos los edificios del extracto. Identifica la sucursal correcta y obtiene once perfiles, pero no acepta una banda cromática consistente. El árbol oculta parte del rótulo. La escena CLI sin observaciones usa el nombre de la calle y orienta la puerta hacia Acre Lane (352,2°). Antes elegía el costado (82,2°). Se corrigió la selección de calle tras observar ese fallo, por lo que este ejemplo es una regresión, no una estimación de precisión global. La modulación, el árbol, la posición del acceso y el rótulo del otro negocio OSM difieren de la foto. La prueba positiva del muestreador de perfiles usa una imagen sintética controlada. El preproceso multivista dispone además de una validación real en Caluire.
 
 ## Coste y reproducción
 
@@ -36,7 +37,7 @@ Godot 4.7.2, escenas de 280 × 280 m completas. Las superficies aproximan llamad
 
 | Escena | Triángulos antes → después | Superficies | Materiales |
 |---|---:|---:|---:|
-| Ñuñoa | 105413 → 106011 | 284 → 283 | 76 → 75 |
+| Ñuñoa | 105413 → 106011 | 284 → 282 | 76 → 74 |
 | Berlín | 537980 → 540379 | 584 → 582 | 82 → 82 |
 | Londres | 144557 → 146429 | 427 → 430 | 76 → 79 |
 

@@ -68,6 +68,17 @@ class Context:
             ]
         )
 
+    def entry_level(self, way_id, hf, default):
+        """Avoid a suspended storefront on slopes with a single mapped access."""
+        hits = self.by_way.get(way_id, ())
+        for roles in (("main",), ("shop", "yes")):
+            doors = [p for role, p in hits if role in roles]
+            if len(doors) == 1:
+                return float(hf.sample(*doors[0]))
+            if doors:
+                break
+        return default
+
     def address_road(self, poly, tags):
         candidates = self.streets.get(tags.get("addr:street", "").strip().casefold(), ())
         nearby = (line for line in candidates if line.distance(poly) <= 35)
@@ -179,6 +190,17 @@ def decorate(
             pieces.count(role + "_doors")
             return True
 
+        if tags.get("mapgen:store:method") == "multiview":
+            wall = facing_wall(poly, parse_length(tags.get("mapgen:store:front")) or 0)
+            if (
+                wall
+                and abs((centre - wall[0]) @ wall[2]) < 0.1
+                and 0 <= (centre - wall[0]) @ wall[1] <= wall[3]
+                and wall[2] @ normal > 0.999
+            ):
+                # This mapped door will be built inside the measured frontage.
+                pieces.count("entrances")
+                return True
         h = min(2.65, height - 0.95)
         depth = min(width * 0.28, 2.6 if variant == "parking" else 0.85 if variant in ("local", "urban") else 1.6)
         if climate in ("arid_hot", "tropical_wet", "tropical_dry"):
@@ -294,3 +316,14 @@ def facing_wall(poly, bearing):
         score = length * 0.5 + (mid - np.array(poly.centroid.coords[0])) @ look + 80 * (look @ normal - 1)
         walls.append((score, (a, axis, normal, length)))
     return max(walls, key=lambda row: row[0])[1] if walls else None
+
+
+def qualified_name(tags):
+    """Use the mapped full name instead of a parent-chain mark when it has a qualifier."""
+    brand = tags.get("brand", "").casefold().split()
+    name = tags.get("name", "").casefold().split()
+    return bool(
+        brand
+        and len(name) > len(brand)
+        and any(name[i : i + len(brand)] == brand for i in range(len(name) - len(brand) + 1))
+    )

@@ -1263,6 +1263,8 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                 own = records[j]["feat"].osm_id == osm_id
                 logo = logo_for(tags, records[j].get("landmark") if own else None,
                                 ("brand:wikidata", "operator:wikidata", "wikidata") if own else ("brand:wikidata",))  # fmt: skip
+                if own and records[j].get("iconic") == "supermarket" and supermarkets.qualified_name(tags):
+                    logo = None
                 text = streetlife.sign_text(tags) or streetlife.sign_icon(tags)  # sin nombre: el dibujo de su rubro
                 if osm_id < 0 and logo is None and j in rail_faces:
                     text = streetlife.sign_text({"name": records[j]["feat"].tags.get("operator:short_name")})
@@ -1489,9 +1491,14 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             ring = np.asarray(poly.exterior.coords)
             ring_z = hf.sample(ring[:, 0], ring[:, 1])
             ref = float(ring_z.max()) if open_roof else layers.floor_level(ring_z, rec.get("hill"))
-            if rec.get("iconic") == "supermarket" and (wall := store_front.observation(poly, feat.tags)):
-                a, axis, normal, length = wall
-                ref = float(hf.sample(*(a + axis * length / 2 + normal * .5)))
+            if rec.get("iconic") == "supermarket":
+                if retail_context is None:
+                    retail_context = supermarkets.Context(osm, proj, features)
+                if wall := store_front.observation(poly, feat.tags):
+                    a, axis, normal, length = wall
+                    ref = float(hf.sample(*(a + axis * length / 2 + normal * .5)))
+                elif min_height <= 0:
+                    ref = retail_context.entry_level(feat.osm_id, hf, ref)
             top = ref + height if open_roof else max(ref + height, float(ring_z.max()) + 2.0)
             base = ref + min_height if min_height > 0 else float(ring_z.min()) - 0.5
             style = layers.facade_style(feat.tags, height)
@@ -1753,8 +1760,6 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                     and not (icon == "church" and reference and not rec.get("family") and not feat.tags.get("tower:height"))):
                 # Lo que distingue al edificio: torres, cúpulas, minaretes, aleros, remate, accesos (ver mapgen.iconic).
                 if icon == "supermarket":
-                    if retail_context is None:
-                        retail_context = supermarkets.Context(osm, proj, features)
                     doors = retail_context.by_way.get(feat.osm_id, ())
                     inferred, evidence = store_profiles.infer(number, poly, doors) if store_profiles else ({}, {})
                     store_tags = feat.tags | inferred
@@ -1767,6 +1772,8 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                                                              clear_of_buildings(number), opts.night_lights, opts.roof_details)
                     if rec["store_sign"] is None:
                         evidence = {"method": "procedural_fallback", "confidence": "low"}
+                    elif store_tags.get("mapgen:store:method") == "multiview":
+                        evidence = {"method": "multiview", "confidence": "medium", "views": store_tags.get("mapgen:store:views")}
                     store_info["facade"] = evidence or {"method": "reviewed_photo", "confidence": "medium"}
                     rec["retail_access"] = store_info
                     store_info["osm_id"] = feat.osm_id

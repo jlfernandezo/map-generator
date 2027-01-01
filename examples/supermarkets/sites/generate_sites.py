@@ -3,6 +3,7 @@
 import base64
 import gzip
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -20,13 +21,14 @@ for city, latitude, longitude in [
     ("nunoa", -33.45372515, -70.574873),
     ("clapham", 51.46207115, -0.1359266),
     ("brixton", 51.45924, -0.12389),
+    ("caluire", 45.792202, 4.8615166),
 ]:
     if len(sys.argv) > 2 and city not in sys.argv[2:]:
         continue
     proj = Projection(latitude, longitude)
     data = gzip.decompress((root / (city + ".json.gz")).read_bytes())
     # Test-only branch catalog. Keep the project-wide catalog unchanged.
-    rules = json.loads((root / "observations.json").read_text())
+    rules = json.loads(Path(os.environ.get("STORE_RULES", root / "observations.json")).read_text())
     if "--bare" in sys.argv:
         rules = {"tags": {}}
     elements = json.loads(data)["elements"]

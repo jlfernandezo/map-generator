@@ -68,16 +68,30 @@ def frontage(p, info, tags, poly, ref, eave, hf, free, night, roof_details=True)
     cap = float(np.clip(number(tags, "canopy", 3.5), 2.9, h - 0.42))
     peak = min(5.0, max(0.0, number(tags, "gable", 0)))
     tower = min(19.0, max(0.0, number(tags, "lantern", 0)))
+    measured = tags.get("mapgen:store:method") == "multiview"
+    lower = number(tags, "panel_left", 0) - length / 2
+    upper = number(tags, "panel_right", 0) - length / 2
+    measured = measured and -length / 2 <= lower < upper <= length / 2 and upper - lower > 2
     width = length - 0.42 if lean or peak else min(17.0, length - 0.42)
     shift = 0 if lean or peak else np.clip(centre, -(length - width) / 2, (length - width) / 2)
     left, right = shift - width / 2, shift + width / 2
-    depth = min(4.0, 1.6 + lean * 1.65)
+    if measured:
+        width = min(length - 0.42, upper - lower + 3)
+        shift = np.clip((lower + upper) / 2, -(length - width) / 2, (length - width) / 2)
+        left, right = shift - width / 2, shift + width / 2
+    depth = 0.58 if measured else min(4.0, 1.6 + lean * 1.65)
     if not all(free(*at(x, depth)) and not poly.contains(Point(at(x, depth))) for x in (left, shift, right)):
         depth = 0.65
         lean = min(lean, 0.38)
     back = tone("wall", IVORY)
     accent = tone("accent", DARK)
     tint = tone("glass", np.array([0.1, 0.16, 0.23]))
+
+    if measured:
+        # Shaded source values are lit again in the renderer. Bound exposure
+        # compensation and preserve the sampled relative channel strengths.
+        gain = min(4.0, 0.18 / max(0.01, float(back.mean())))
+        back, accent, tint = (np.minimum(1.0, c * gain) for c in (back, accent, tint))
 
     def block(x, d, w, b, z, height, c, mesh=trim):
         layers.add_oriented_box(mesh, at(x, d), u, w / 2, b / 2, ground + z, ground + z + height, c, bottom=True)
@@ -133,7 +147,21 @@ def frontage(p, info, tags, poly, ref, eave, hf, free, night, roof_details=True)
     sign_d = lean + 0.19 if lean else depth - 0.22
     sign_x = shift
     sign_w = min(width * 0.58, 5.2 if lean else 5)
-    if not lean and not peak:
+    if measured:
+        crest = np.clip(number(tags, "panel_top", h), cap + 0.5, h + 1.25)
+        block((lower + upper) / 2, 0.23, upper - lower, 0.38, cap, crest - cap, accent, p.solid)
+        sign_w = min(number(tags, "sign_width", 5), upper - lower)
+        sign_x = np.clip(number(tags, "sign_x", length / 2) - length / 2, lower + sign_w / 2, upper - sign_w / 2)
+        sign_z = (crest + cap - sign_w * 0.1875) / 2
+        sign_d = 0.43
+        for begin, end in ((-length / 2, lower), (upper, length / 2)):
+            if end - begin > 0.4:
+                face(begin, end, -0.3, h, 0.025, back)
+                for z in np.arange(0.25, h, 0.32):
+                    face(begin, end, z, z + 0.018, 0.035, back * 0.55)
+        info["panel_span_m"] = round(upper - lower, 3)
+        info["sign_span_m"] = round(float(sign_w), 3)
+    elif not lean and not peak:
         block(shift, sign_d - 0.09, sign_w + 0.08, 0.14, sign_z - 0.05, 1.61, accent)
     if lean:
         # Side returns and sill keep the curtain wall closed at oblique angles.
@@ -331,7 +359,7 @@ def frontage(p, info, tags, poly, ref, eave, hf, free, night, roof_details=True)
         for xx in np.linspace(left, left + width * 0.27, 9):
             block(xx, depth * 0.58, 0.09, depth * 1.13, cap + 0.18, 0.13, DARK)
     # Projecting soffit, downlights and the pair of sliding doors.
-    block(shift, depth / 2, width, depth, cap, 0.19, ALLOY if lean else IVORY, p.solid)
+    block(shift, depth / 2, width, depth, cap, 0.19, accent if measured else ALLOY if lean else IVORY, p.solid)
     block(shift, depth, width, 0.1, cap - 0.07, 0.18, DARK if lean else back)
     for x in np.linspace(left + 0.6, right - 0.6, max(2, int(width / 3))):
         block(x, depth * 0.66, 0.53, 0.18, cap - 0.055, 0.052, IVORY, glass)

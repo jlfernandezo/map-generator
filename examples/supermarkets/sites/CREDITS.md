@@ -17,3 +17,7 @@ Los PNG del catálogo local de prueba proceden de Wikimedia Commons a través de
 * Q152096 — [Sainsbury’s](https://commons.wikimedia.org/wiki/File:Sainsbury's_Logo.svg), Sainsbury’s.
 
 En ground.jpg cada fotografía se conserva bajo su licencia original. Las imágenes de la derecha son renders del generador. Los planos de air.jpg proceden de los extractos OSM indicados.
+
+## Prueba multivista
+
+Las doce panorámicas SD de `panoramas/` son de **Grand Lyon, 5 de agosto de 2020**, servidas por [Panoramax](https://panoramax.xyz/) con [Licence Ouverte / Open Licence 2.0](https://www.etalab.gouv.fr/licence-ouverte-open-licence/). Cada archivo se identifica por UUID. [Catálogo original reducido](panoramas/catalog.json) y [segundo grupo](panoramas/repeat.json) conservan productor, fecha, posición, rumbo, licencia y enlace directo al JPEG. Los JPEG se conservan tal como los sirve el proveedor. En caluire.jpg la columna izquierda es una reproyección de la [toma de control](https://panoramax.xyz/#pic=38c0abf2-323b-4eb1-b152-c5aea01098dd). Las otras dos son renders. El extracto de Caluire y la tabla de cribado proceden de © colaboradores de OpenStreetMap bajo ODbL 1.0. Los recuentos de cámaras de la tabla se derivan de metadatos de Panoramax.

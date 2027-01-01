@@ -10,6 +10,7 @@ from mathutils import Vector
 
 # Coordinates relative to the same geodetic origin in both runs, Z up.
 views = {
+    "caluire": (106631409, (-32.34, -24.71), (-16.7, -11.2, 3.6), (-92, -60, 79), 122, 26),
     "kreuz": (43945102, (-6, -27), (-8, -14, 4.1), (-54, -104, 93), 156, 20),
     "nunoa": (1078932563, (-13, 7.7), (-12, 2, 3.05), (-76, 72, 74), 132, 16),
     "clapham": (23081461, (-3, 61), (-1, 38, 6.8), (-67, 112, 110), 198, 19),
@@ -23,7 +24,7 @@ for root in sys.argv[sys.argv.index("--") + 1 :]:
         if not path.with_suffix(".glb").exists():
             continue
         meta = json.loads(path.with_suffix(".json").read_text())
-        z = {"brixton": 0, "kreuz": 1.48, "clapham": -0.55, "nunoa": 0.0}[city]
+        z = {"caluire": 0, "brixton": 0, "kreuz": 1.48, "clapham": -0.55, "nunoa": 0.0}[city]
         bpy.ops.wm.read_factory_settings(use_empty=True)
         bpy.ops.import_scene.gltf(filepath=str(path.with_suffix(".glb")))
         scene = bpy.context.scene
