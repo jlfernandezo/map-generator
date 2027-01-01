@@ -42,7 +42,60 @@ def field(x, y, seed):
             + b * ((1-a)*lattice(x, y+1, seed) + a*lattice(x+1, y+1, seed)))
 
 
-def mineral(x, y, pixel, detail=True):
+# Physical repeats of the generated tiles. The library has its own dimensions.
+SPANS = {"paved": 6., "concrete": 10.4, "rock": 9., "gravel": 4., "sidewalk": 2.}
+
+
+def wear(tags):
+    """Relative variation, using reported condition before dated resurfacing."""
+    condition = {"excellent": .25, "good": .6, "intermediate": 1.1, "bad": 1.4,
+                 "very_bad": 1.6}.get(tags.get("smoothness"))
+    if condition is not None:
+        return condition
+    # Use elapsed time only when both endpoints are documented. The opening
+    # date of a terminal is not the age of the slabs. Never use today's date.
+    try:
+        start = int(tags["surface:date"][:4])
+        checked = int(tags["check_date"][:4])
+    except (KeyError, TypeError, ValueError):
+        return 1.
+    return min(1.5, .35 + .06 * (checked-start)) if 1800 <= start <= checked <= 2200 else 1.
+
+
+def panels(name, x, y, cloud, grit, rng):
+    """Metric rows with offset pours, patchy joints and mineral inclusions."""
+    concrete = name == "concrete"
+    span = SPANS[name]
+    rows = {"concrete": 2, "sidewalk": 4, "paved": 8}[name]
+    pitch = span / rows
+    row = (y * rows).astype(int)
+    # Stagger varied courses by a fraction of a slab. Endpoints wrap at
+    # the same material boundary, even when the column counts differ.
+    count = np.full(rows, rows)
+    if not concrete:
+        count[1::3] -= 1
+    offset = rng.uniform(-.09, .09, rows)
+    offset[1::2] += .19 if concrete else .5
+    u = x * count[row] + offset[row]
+    v = y * rows
+    col = np.floor(u).astype(int) % count[row]
+    joint = np.minimum(abs(u - np.rint(u)) * span / count[row], abs(v - np.rint(v)) * pitch)
+    width = (.025 if concrete else .005) * np.clip(.95 + cloud*.8 + grit*.1, .3, 1.7)
+    aa = span / len(x)
+    seam = np.clip((width + .63*aa - joint) / aa, 0., 1.)
+    shade = rng.normal(0, 5, (rows, rows))[row, col]
+    variation = textures._noise(rng, len(x), 1., 7)
+    pores = np.maximum(0, grit + variation - 1.32)
+    value = 152 + shade + 17*cloud + 10*variation + grit*4 - seam*48 - pores*17
+    # Small worn shoulders. Avoid drawing regular tyre pairs in every tile.
+    edge = np.clip(1 - joint / (.14 if concrete else .025), 0., 1.)
+    chips = edge * np.maximum(0, variation + grit*.24 - .15)
+    value -= chips*39
+    relief = 123 + 4*variation - 33*seam - chips*25 - pores*13
+    return value[..., None] * [1.03, 1., .95], relief
+
+
+def mineral(x, y, pixel, detail=True, weathering=1.):
     """Uneven pours, saw cuts, aggregate, stains and broken wheel paths."""
     weather = field(x / 8, y / 8, 43)
     grit = lattice(x / pixel, y / pixel, 511)
@@ -59,10 +112,13 @@ def mineral(x, y, pixel, detail=True):
         tread = np.clip(1. - abs(abs(offset) - 1.25) / .55, 0, 1)
         shade -= tread * np.maximum(0., field(x/13, y/5, 313) + .3) * 26
         shade -= np.maximum(0., field(x/.7, y/.7, 214) + .32*grit - .58) * 50
+    # Occasional resurfaced panels at yard scale, never a repeated decal.
+    repair = (lattice(u, v, 109) > .87) * (10 + weather*5)
+    shade = 140 + weather*9 + weathering*(shade - 139 - weather*9 + repair)
     return shade[..., None] * [1.035, 1.007, .965]
 
 
-def yard(image, geom, bounds, detail, classes, pad):
+def yard(image, geom, bounds, detail, classes, pad, weathering=1.):
     """Paint at pixel centres in a frame shared across all affected chunks."""
     from .ground import Painter, INDEX
     painter = Painter(*bounds, image.width)
@@ -83,7 +139,7 @@ def yard(image, geom, bounds, detail, classes, pad):
     for k in range(0, len(rows), 131072):
         r, c = rows[k:k+131072], cols[k:k+131072]
         x, y = bounds[0] + (c+.5)*px, bounds[3] - (r+.5)*px
-        tile = mineral(x*dx + y*dy, -x*dy + y*dx, px, detail)
+        tile = mineral(x*dx + y*dy, -x*dy + y*dx, px, detail, weathering)
         data[r, c] = np.clip(.22*data[r, c] + .78*tile, 0, 255)
     image.paste(Image.fromarray(data))
 
@@ -102,22 +158,7 @@ def fallback(name, size=512):
         rgb = shade[..., None] * [.99, .995, 1.02]
         bump += chips * 15
     elif name in ("concrete", "sidewalk", "paved"):
-        n = {"concrete": 3, "sidewalk": 4, "paved": 8}[name]
-        ix, iy = (x*n).astype(int), (y*n).astype(int)
-        gap = np.minimum(abs(x*n-np.rint(x*n)), abs(y*n-np.rint(y*n)))
-        seam = np.maximum(0., 1 - gap / (.022 if name != "concrete" else .009))
-        shade = 151 + rng.normal(0, 9, (n,n))[iy,ix] + 21*cloud + grit*7 - seam*64
-        rgb = shade[..., None] * [1.03, 1., .95]
-        bump -= 56*seam
-        if name == "concrete":
-            # Worn wheel paths on the slab. Use cyclic coordinates and fade
-            # each mark through the same periodic weather field as the base.
-            centre = y + .018*np.sin(2*np.pi*x)
-            line = abs((centre+.25) % .5 - .25)
-            rubber = np.clip(1 - abs(line-.073)/.024, 0, 1)
-            damage = np.maximum(0, cloud-.18) * np.maximum(0, grit+.55)
-            rgb -= (rubber * (22 + cloud*26) + damage*23)[...,None]
-            bump -= damage*5
+        rgb, bump = panels(name, x, y, cloud, grit, rng)
     else:
         rgb = textures.ground_tile(name, size).copy()
         if name in ("gravel", "rock", "dirt"):
@@ -151,6 +192,11 @@ def fallback(name, size=512):
             bump += blades
     rough = np.clip(222 + cloud * 19 + grit * 4, 155, 252)
     orm = np.stack([np.clip(252 + (bump-120)*.55, 180, 255), rough, np.zeros_like(rough)], axis=2)
+    # Roughness and occlusion vary slowly here. Preserve the detail budget
+    # for full resolution albedo and normal. Never resample supplied PBR.
+    if size > 128:
+        small = max(128, size//4)
+        orm = np.asarray(Image.fromarray(orm.astype("uint8")).resize((small, small), Image.Resampling.BOX))
     return dict(image=textures._encode(rgb, 93), normal_image=catalog.normal_from_height(bump, .95),
                 orm_image=textures._encode(orm), repeat=True, roughness=1.0)
 
@@ -231,3 +277,21 @@ def detail_faces(mesh, base, classes, pad, image, get_material, enabled, feather
         part.add(xyz[chosen], normal[chosen], local, uv[chosen], tint[chosen])
         out.insert(0, (part, base))
     return out
+
+
+
+def batch(prims, base, groups, cx, cy, block):
+    """Keep the colour map local. Group repeating opaque surfaces spatially."""
+    from .gltf import MeshBuilder
+    local = []
+    for mesh, mat in prims:
+        # Preserve frustum and shadow culling for large uninterrupted patches.
+        if mat == base or mesh.triangle_count > 4096:
+            local.append((mesh, mat))
+            continue
+        key = (cx // block, cy // block, mat)
+        if key not in groups:
+            groups[key] = MeshBuilder()
+        xyz, normals, uv, tint, faces = mesh.arrays()
+        groups[key].add(xyz, normals, faces, uv, tint)
+    return local

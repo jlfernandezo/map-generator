@@ -566,7 +566,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
     def ground_material(name: str):
         def generated() -> dict:
             spec = ground_finish.fallback(name, finish_px)
-            span = {"paved": 8., "concrete": 16.8, "rock": 9., "gravel": 4.}.get(name, 6.)
+            span = ground_finish.SPANS.get(name, 6.)
             return dict(**spec, size_m=span, mean=np.asarray(textures.GROUND_BASE[name]))
 
         return pbr("Ground_" + name.capitalize(), name, generated)
@@ -657,7 +657,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                 if surface and rules["harbour"]["enabled"]:
                     name = surface
                     if surface == "concrete":
-                        yards_to_paint.extend(layers.polygons_of(f.geom))
+                        yards_to_paint.extend((poly, ground_finish.wear(f.tags)) for poly in layers.polygons_of(f.geom))
             if name and f.geom.geom_type in ("Polygon", "MultiPolygon"):
                 osm_ground.append((f.geom, name))
         if not sea.is_empty:
@@ -767,6 +767,8 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                 # Área ferroviaria lejos de los rieles: maleza, no ripio limpio (junto al balasto ya la pone ``trackside``).
                 rails_near = [f.geom.buffer(4.0) for f in features if f.kind == "rail" and f.geom.intersects(yards)]
                 soil_vacant = unary_union([soil_vacant, yards.difference(unary_union(rails_near)) if rails_near else yards])
+    groups = {}
+    block = min(3, int(1200 / chunk_len))
     for cy in range(n_chunks):
         for cx in range(n_chunks):
             done = len(chunks) / n_chunks**2
@@ -882,9 +884,9 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                                    tiles=catalog_tiles, pixel=px_m, dry=soil_grass_dry if soil_on else 0.)
                 img = img.crop((pad_px, pad_px, pad_px + out_px, pad_px + out_px))
                 rect = (x0, y0, x0 + chunk_len, y0 + chunk_len)
-                for yard in yards_to_paint:
+                for yard, yard_wear in yards_to_paint:
                     if yard.intersects(box(*rect)):
-                        ground_finish.yard(img, yard, rect, enhanced, classes, pad_px)
+                        ground_finish.yard(img, yard, rect, enhanced, classes, pad_px, yard_wear)
                 materials.append(Material(f"Ground_{cx}_{cy}", image=_jpeg(img, 93 if enhanced else 88), roughness=0.95))
             else:
                 say(0.12 + 0.4 * done, f"Imagen satelital {len(chunks) + 1}/{n_chunks**2} (zoom {zoom})")
@@ -911,7 +913,12 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                                                    lambda m, n: fringes.append((m, soft_ground(n))))
                 if fringes:
                     nodes.append(Node(f"GroundFade_{chunk.name}", fringes))
-            nodes.append(Node(f"Terrain_{chunk.name}{col}", prims))
+                if block > 1 and n_chunks > 1 and not opts.tiles and not piece:
+                    prims = ground_finish.batch(prims, chunk.material, groups, cx, cy, block)
+            if prims:
+                nodes.append(Node(f"Terrain_{chunk.name}{col}", prims))
+    for (bx, by, mat), part in groups.items():
+        nodes.append(Node(f"Terrain_detail_{bx}_{by}_{mat}{col}", [(part, mat)]))
     layers.GROUND_SHADE = None
 
     # ---- clima: decide la vegetación sin etiquetar y el techo normal de las casas

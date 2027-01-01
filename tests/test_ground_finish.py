@@ -82,3 +82,47 @@ def test_setts_have_separate_repeatable_colour_and_relief():
     assert stone == paving(True)
     assert stone["image"] != paving(False)["image"]
     assert Image.open(io.BytesIO(stone["normal_image"])).size == (512, 512)
+
+
+def test_wear_requires_evidence():
+    assert finish.wear({"start_date": "1920"}) == finish.wear({}) == 1
+    service = {"surface:date": "2020-02", "check_date": "2021"}
+    assert finish.wear(service) < finish.wear(dict(service, check_date="2040"))
+    assert finish.wear(dict(service, check_date="2012")) == 1
+    assert finish.wear(dict(service, smoothness="bad")) > 1
+
+
+def test_metric_paving_keeps_fine_relief_and_reduces_orm():
+    for name in ("sidewalk", "concrete", "paved"):
+        spec = finish.fallback(name, 512)
+        for slot in ("image", "normal_image"):
+            assert Image.open(io.BytesIO(spec[slot])).size == (512, 512)
+        assert Image.open(io.BytesIO(spec["orm_image"])).size == (128, 128)
+    assert finish.SPANS["sidewalk"] == 2
+    assert finish.SPANS["concrete"] / 512 < .021
+
+
+def test_batch_preserves_faces_attributes_and_bounds():
+    from mapgen.gltf import MeshBuilder
+    groups = {}
+    for x in range(4):
+        part = MeshBuilder()
+        part.add([[x, 0, 0], [x+1, 0, 0], [x, 1, 0]], [0, 0, 1], [0, 1, 2],
+                 [[0, 0], [1, 0], [0, 1]], [.5, 1, 1])
+        prims = [(part, 1), (part, 2)]
+        assert finish.batch(prims, 1, groups, x, 0, 3) == prims[:1]
+    assert sorted(groups) == [(0, 0, 2), (1, 0, 2)]
+    xyz, normals, uv, tint, idx = groups[0, 0, 2].arrays()
+    assert np.array_equal(idx, np.arange(9))
+    assert np.array_equal(xyz[::3, 0], [0, 1, 2])
+    assert np.all(normals[:, 2] == 1) and np.all(tint[:, 0] == .5)
+    assert np.all(uv[1::3, 0] == 1)
+
+
+def test_batch_leaves_dense_areas_independently_cullable():
+    from mapgen.gltf import MeshBuilder
+    mesh = MeshBuilder()
+    mesh.add([[0, 0, 0], [1, 0, 0], [0, 1, 0]], [0, 0, 1], [0, 1, 2] * 4097)
+    groups = {}
+    assert finish.batch([(mesh, 3)], 1, groups, 2, 0, 3) == [(mesh, 3)]
+    assert not groups
