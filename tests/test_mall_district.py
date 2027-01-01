@@ -27,6 +27,8 @@ def test_measure_observed_bays_and_palette():
     assert tags["mapgen:portal_ratio"] == 2
     assert tags["mapgen:mall_glass"] == "#132538"
     assert tags["mapgen:mall_wall"] == "#ca7250"
+    row["placement"] = "estimated"
+    assert mall_evidence.measure(Image.fromarray(source), row)["mapgen:mall_placement"] == "estimated"
     with pytest.raises(ValueError):
         mall_evidence.measure(Image.new("RGB", (1, 1)), row)
 

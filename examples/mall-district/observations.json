@@ -4,7 +4,7 @@
     "url": "https://segreader.emol.cl/2016/12/06/content/pages/img/mid/2I32ALKJ.jpg",
     "image": "marina.jpg", "size": [600,400],
     "wall": [408,85,456,193], "window": [198,95,260,185],
-    "opening": [178,47,340,376], "portal": "arcade"
+    "opening": [178,47,340,376], "portal": "arcade", "placement": "estimated"
   },
   {
     "osm": "relation/2240382", "entrance": 1793634330, "name": "MALL OF AMERICA",

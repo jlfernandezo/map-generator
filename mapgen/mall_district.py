@@ -23,7 +23,7 @@ def frame(ring, point, span):
     a, b = along(-span), along(span)
     axis = b - a
     length = np.linalg.norm(axis)
-    if length < 1:
+    if length < (1 if ring.is_ring else .02):
         return None
     axis /= length
     return np.asarray(ring.interpolate(at).coords[0]), axis, np.array([axis[1], -axis[0]])
@@ -267,7 +267,11 @@ class District:
             matched = tags.get("mapgen:mall_node") == str(key) and tags.get("mapgen:mall_source")
             roof = next((r for r in self.roofs if r.geom.distance(point) < .3 and 20 < r.geom.area < 500), None)
             portal(p, point, ring, ground, top, tags if matched else {}, sign if matched else None, roof if matched else None)
-            p.count("mall_photo_matched" if matched else "mall_portal_fallback")
+            if matched:
+                p.count("mall_photo_placement_estimated" if tags.get("mapgen:mall_placement") == "estimated"
+                        else "mall_photo_matched")
+            else:
+                p.count("mall_portal_fallback")
             axes = frame(ring, point, 3)
             if axes and roads:
                 court(p, *axes, ground, hf, lambda g: not clear(g) or poly.intersects(g)

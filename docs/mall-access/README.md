@@ -1,5 +1,7 @@
 # Accesos de centros comerciales
 
+[Nueva comparación con barrios completos, referencias y vistas a nivel de calle](../mall-district/README.md). Las vistas siguientes corresponden a la primera iteración.
+
 La entrada se coloca sobre el perímetro registrado en OpenStreetMap. Antes se elegía un único paño por cercanía a la calle o por longitud. Ese criterio sigue disponible si faltan nodos utilizables. La altura, las alas, los patios y el estacionamiento de cubierta siguen el flujo de edificios de Map Generator.
 
 ## Comparación sobre huellas reales

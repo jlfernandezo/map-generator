@@ -25,6 +25,8 @@ def measure(image, row):
             "mapgen:mall_source": row["url"], "mapgen:mall_portal": row["portal"],
             "mapgen:portal_ratio": round(w / h, 3), "mapgen:mall_wall": colour("wall"),
             "mapgen:mall_glass": colour("window")}
+    if row.get("placement") == "estimated":
+        tags["mapgen:mall_placement"] = "estimated"
     if "bay_scan" in row:
         # Huecos oscuros contiguos entre machones, con ancho mínimo para excluir montantes.
         line = np.median(sample("bay_scan"), axis=(0, 2))

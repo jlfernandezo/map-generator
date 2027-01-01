@@ -10,7 +10,8 @@
       "mapgen:mall_portal": "arcade",
       "mapgen:portal_ratio": 0.492,
       "mapgen:mall_wall": "#f4be95",
-      "mapgen:mall_glass": "#c3eff9"
+      "mapgen:mall_glass": "#c3eff9",
+      "mapgen:mall_placement": "estimated"
     },
     "relation/2240382": {
       "mapgen:mall_node": "1793634330",
