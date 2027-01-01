@@ -62,6 +62,8 @@ class Site:
     signs: list = field(default_factory=list)
     estimated: dict = field(default_factory=dict)
     access: list = field(default_factory=list)
+    mode: str = "evidence"
+    shop_colour: str | None = None
 
 
 def _equipment(plan, canopy):
@@ -76,6 +78,10 @@ def _equipment(plan, canopy):
             plan.columns.append((vec(point), tags))
         else:
             plan.pumps.append((vec(point), tags))
+    if plan.mode != "illustrative":
+        if not plan.pumps:
+            plan.estimated["fuel_pumps_abstained"] = 1
+        return
     if plan.pumps:
         # Regular banks share their support midway between two aligned pumps.
         if not plan.columns:
@@ -125,7 +131,7 @@ def _equipment(plan, canopy):
     plan.estimated["fuel_pumps_estimated"] = len(plan.pumps)
 
 
-def prepare(records, features, data, proj, area, rules):
+def prepare(records, features, data, proj, area, rules, mode="evidence"):
     """One spatial index per export. Only nearby geometries enter overlays."""
     stations = [r for r in records if r.get("fuel") and not r.get("skip")]
     if not stations:
@@ -219,6 +225,7 @@ def prepare(records, features, data, proj, area, rules):
                 owner["fuel_site"].access.extend(drives)
                 apron = Polygon()
         plan = Site(roof, apron, blocked, lane, road, green, out, rural)
+        plan.mode = mode
         rec["fuel_site"] = plan
         plan.access = drives
         plan.estimated["fuel_apron_estimated" if canopy.parcel is None else "fuel_parcel_mapped"] = 1
@@ -240,7 +247,7 @@ def prepare(records, features, data, proj, area, rules):
                 shop_record = buildings[store.osm_id]
                 if shop_record["min_height"] == 0:
                     shop_record["height"] = 3.95
-        elif not stores:
+        elif not stores and mode == "illustrative":
             matching = [
                 i
                 for i in shop_tree.query(roof, predicate="dwithin", distance=12)
@@ -265,7 +272,7 @@ def prepare(records, features, data, proj, area, rules):
                             break
         _equipment(plan, canopy)
         plan.estimated["fuel_pillars_estimated"] = sum(not t for _, t in plan.columns)
-        if canopy.tags.get("mapgen:totem") == "green_island" and not plan.signs:
+        if mode == "illustrative" and canopy.tags.get("mapgen:totem") == "green_island" and not plan.signs:
             candidates = [g for g in landscaping if g.distance(roof) < 10 and 8 < g.area < 100]
             if len(candidates) == 1:
                 pt = candidates[0].representative_point()
@@ -392,13 +399,19 @@ def _island(p, xy, axis, z, detail):
                 layers.add_cylinder(p.trim, q, 0.077, z + 0.62, z + 0.72, BLACK, 6)
 
 
-def _shop(p, plan, hf, atlas, labels, tone, detail):
-    poly, tags, point_only = plan.shop
+def shop_face(plan):
     # Orient to the actual apron, not the nearest arbitrary street.
-    face = max(
-        faces(poly.simplify(0.12)),
+    return max(
+        faces(plan.shop[0].simplify(0.12)),
         key=lambda v: np.dot(-left(v[1]), unit(vec(plan.roof.centroid) - v[0])) * min(v[2], 8),
     )
+
+
+def _shop(p, plan, hf, atlas, labels, tone, detail):
+    poly, tags, point_only = plan.shop
+    if plan.shop_colour:
+        tone = layers.parse_colour(plan.shop_colour)
+    face = shop_face(plan)
     mid, a, width = face
     if width < 3:
         return
@@ -411,7 +424,8 @@ def _shop(p, plan, hf, atlas, labels, tone, detail):
     box(p.solid, mid, a, width / 2, 0.085, z - 0.08, z + 3.35, BLACK)
     box(p.solid, mid + out * 0.38, a, width / 2 + 0.09, 0.53, z + 2.78, z + 3.46, tone, bottom=True)
     box(p.trim, mid + out * 0.91, a, width / 2, 0.03, z + 2.77, z + 2.85, WHITE)
-    atlas.write(labels, tags.get("name"), mid + out * 0.93, a, z + 3.14, min(4.5, width * 0.85), 0.62, WHITE)
+    if plan.mode == "illustrative":
+        atlas.write(labels, tags.get("name"), mid + out * 0.93, a, z + 3.14, min(4.5, width * 0.85), 0.62, WHITE)
     if not detail:
         return
     bays = max(3, min(10, round(width / 1.52)))
@@ -533,6 +547,8 @@ def _forecourt(p, plan, hf, paving, details, parked, green):
                         (0.09, 0.22, 0.034),
                         sphere=props._COARSE,
                     )
+    if plan.mode != "illustrative":
+        return
     taken = [Point(xy).buffer(0.83) for xy, _ in plan.columns + plan.pumps + plan.signs]
     if plan.shop:
         taken.append(plan.shop[0].buffer(1.1))
@@ -636,7 +652,12 @@ def render(rec, hf, base, eave, paving, labels, atlas, opts):
             normal = -left(along)
             if width > 4.5:
                 box(p.trim, mid, along, width / 2, 0.044, base - 0.072, base + 0.015, ALLOY, bottom=True)
-                if name and width >= 7 and (normal @ plan.out > 0.15 or plan.road.is_empty):
+                if (
+                    plan.mode == "illustrative"
+                    and name
+                    and width >= 7
+                    and (normal @ plan.out > 0.15 or plan.road.is_empty)
+                ):
                     sign_z = (base + eave) / 2
                     sign_centre = mid + along * min(3.6, width * 0.19)
                     box(
@@ -657,7 +678,7 @@ def render(rec, hf, base, eave, paving, labels, atlas, opts):
             for span in shapely.get_parts(line.intersection(plan.roof)):
                 if span.length > 0.5:
                     box(p.trim, vec(span.centroid), axis, span.length / 2, 0.016, base - 0.02, base, ALLOY, bottom=True)
-        for i in np.arange(-half + 2, half - 1, 4.4):
+        for i in np.arange(-half + 2, half - 1, 4.4) if plan.mode == "illustrative" else ():
             for j in np.arange(-depth + 1.6, depth - 1, 3.8):
                 pt = origin + axis * i + side * j
                 if plan.roof.contains(iconic.square(pt, axis, 0.58, 0.21)):

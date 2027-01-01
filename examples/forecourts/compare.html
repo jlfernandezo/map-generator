@@ -14,7 +14,7 @@ small{color:#c7d7e6}select{padding:.4em}a{color:#91e5cf}
 <option value="rio">Petrobras · Río de Janeiro</option><option value="uk">Tesco · Ilford</option><option value="eni">Eni · Estrasburgo</option></select></nav>
 <header><a id="mode"></a><a id="real" target="_blank" rel="noopener">Ver referencia</a></header>
 <section><div><h2>Antes · 9e15c79</h2><canvas></canvas></div>
-<div><h2>Después · conjunto reconstruido</h2><canvas></canvas></div></section>
+<div><h2>Después · modo ilustrativo</h2><canvas></canvas></div></section>
 <p>Arrastra en la vista «Antes» para girar ambas cámaras. Usa la rueda para acercarte.</p>
 <small>Terrarium · 190 × 190 m · equipos y acabados estimados donde faltan datos ·
 <a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors, ODbL</a></small>
@@ -61,8 +61,8 @@ const views=await Promise.all([...document.querySelectorAll('canvas')].map(async
     return ()=>renderer.render(scene,cam);
 }));
 if(menu.value==='eni'){
-    document.querySelector('section h2').textContent='Mismo motor · sin fotos';
-    document.querySelectorAll('section h2')[1].textContent='Mismo motor · multivista';
+    document.querySelector('section h2').textContent='Evidencia · sin fotos';
+    document.querySelectorAll('section h2')[1].textContent='Evidencia · multivista';
     if(!aerial){
         const holder=document.createElement('div'), label=document.createElement('h2');
         label.textContent='Foto reservada · 30/10/2024';

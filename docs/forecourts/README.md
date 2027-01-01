@@ -1,6 +1,8 @@
 # Bencineras · reconstrucción por inmueble
 
-Salvo la comparación de Estrasburgo, cada par peatonal muestra el [estado anterior del PR](https://github.com/jlfernandezo/map-generator/commit/9e15c79a55000669cb64d73993405bcb23808286) y la nueva exportación. Se reutilizan el extracto OSM, el terreno Terrarium, la cámara y la resolución en ambos lados. Cambian el motor y las observaciones que admite cada versión. Los vehículos y las personas ilustran la escala. Cada escena cubre 190 × 190 m.
+**El modo predeterminado es `--fuel-mode evidence`.** Conserva los surtidores con nodo cartografiado. No convierte soportes en surtidores, no completa filas y omite las plazas, vehículos de repostaje, soportes hipotéticos, luminarias y rótulos de marca de respaldo. Cuando falta evidencia, `pump_count` es nulo y `pump_abstained` es verdadero. Una cubierta puede quedar sin pilares. Las medidas de equipos, materiales, puertas y la explanada siguen siendo aproximaciones visuales. El modo opcional `--fuel-mode illustrative` permite completar un entorno para simulación. El JSON registra el modo por cubierta.
+
+**Las primeras cuatro comparativas muestran el modo ilustrativo. Estrasburgo muestra el modo de evidencia.** Salvo la comparación de Estrasburgo, cada par peatonal muestra el [estado anterior del PR](https://github.com/jlfernandezo/map-generator/commit/9e15c79a55000669cb64d73993405bcb23808286) y la nueva exportación. Se reutilizan el extracto OSM, el terreno Terrarium, la cámara y la resolución en ambos lados. Cambian el motor y las observaciones que admite cada versión. Los vehículos y las personas ilustran la escala. Cada escena cubre 190 × 190 m.
 
 En las vistas aéreas, el primer panel proyecta los datos OSM sobre el suelo usando la misma cámara. Verde indica cubiertas, ocre el recinto, gris los vecinos y ejes de calles, azul un punto de tienda y rojo surtidores. La diferencia de altura desplaza el techo en perspectiva. **En las cuatro primeras escenas, dos estaciones tienen una fotografía del inmueble calibrada, una cuenta con mediciones publicadas y una solo con cartografía local.** La quinta escena incorpora observaciones automáticas desde varias cámaras. No se dispone de fotos aéreas.
 
@@ -52,7 +54,7 @@ Imagen izquierda © Eurométropole de Strasbourg, 30 de octubre de 2024, [Panora
 
 El selector prioriza hasta doce vistas próximas por cubierta dentro del presupuesto de fotos. Se prefieren versiones SD de las panorámicas y se rechazan recortes que se apartan más de 0,08 de la proporción 2:1, siguiendo la corrección del [PR 29](https://github.com/jlfernandezo/map-generator/pull/29). Agrupa por celdas de 5 m y favorece cámaras a unos 10 m del borde. El [catálogo de prueba](../../examples/forecourts/photo/eni.geojson) conserva solo los metadatos públicos necesarios para repetir el muestreo. Para cada cara visible el detector proyecta alturas de 3,5 a 8 m cada 5 cm. Busca dos saltos de luminosidad que delimitan el frente sobre el intradós sombreado y bajo cielo claro. Requiere diez rayos por vista, tres imágenes distintas, una separación de al menos 5 m y acuerdo en ambas alturas y color. Se respetan las alturas explícitas y la reserva ferroviaria. Las cotas son aparentes, sensibles a la altura de cámara, pendiente, inclinación, fecha y errores de posición.
 
-Para comprobar la selección también ejecutamos la CLI con un catálogo local de 297 candidatos después de excluir tres controles, con solo los doce archivos SD disponibles en caché. El GLB fue idéntico byte a byte al del catálogo reducido. No se hizo una descarga de los 297 archivos. Sin imágenes y al restringir la entrada a una sola vista, el ajuste se abstuvo y conservó la altura estimada. Las tres ejecuciones usaron la entrada pública sin reglas de calibración. La inspección de fotos mide la cara vertical de la cubierta, no la posición de surtidores.
+Para comprobar la selección también ejecutamos la CLI con un catálogo local de 297 candidatos después de excluir tres controles, con solo los doce archivos SD disponibles en caché. En la revisión ac1cca6 el GLB fue idéntico byte a byte al del catálogo reducido. No se hizo una descarga de los 297 archivos. Sin imágenes y al restringir la entrada a una sola vista, el ajuste se abstuvo y conservó la altura estimada. Las tres ejecuciones usaron la entrada pública sin reglas de calibración. La inspección de fotos mide la cara vertical de la cubierta, no la posición de surtidores.
 
 Cuatro de doce vistas contribuyeron al ajuste. El generador estimó bordes a **5,62 y 6,52 m** frente a los supuestos iniciales de 5,10 y 5,50 m. Los [tres controles reservados](../../examples/forecourts/photo/eni.check.geojson) se procesaron por separado, después de exportar. Son comprobaciones de consistencia del mismo detector, sin medición topográfica.
 
@@ -62,13 +64,17 @@ Cuatro de doce vistas contribuyeron al ajuste. El generador estimó bordes a **5
 | Junio 2023 | 5,05 m | 6,00 m |
 | Noviembre 2020 | Sin detección | Sin detección |
 
-El resultado conserva confianza baja en la distribución. La cantidad y posición de columnas y equipos, los rótulos, los vehículos y el acabado de la tienda son aproximaciones. Faltan los aros del cielo de la cubierta y el revestimiento oscuro del comercio. El árbol central tiene follaje y tapa más superficie que en la foto de otoño.
+**Apariencia de la tienda y abstenciones.** La huella asociada permite proyectar sobre la panorámica la franja superior del escaparate orientado a la explanada. Hay ocho vistas utilizables de doce, con mediana RGB aproximada de (65, 47, 44) en sombra. En tres controles de tres se pudo volver a muestrear la franja. El error absoluto medio fue de 19,33 niveles por canal sobre 255. Es una prueba de color aparente en una región vinculada a la tienda, sin corregir exposición, sombra u oclusión. No demuestra reconocimiento independiente del comercio.
+
+El [ensayo de OCR](../../examples/forecourts/check_shop.py) con Tesseract 5.5.0 no confirmó el nombre cartografiado en ninguna de las ocho franjas ni en los tres controles. Se exigió palabra completa con confianza de al menos 65. No se publica texto reconocido ni se genera un letrero a partir de esa prueba. No había un detector local validado de islas y surtidores. El algoritmo se abstuvo de asignarles cantidad o posición. Para recuperarlos hacen falta nodos cartografiados o vistas autorizadas más nítidas y despejadas con un detector evaluado para esos objetos. No se infiere ausencia física por falta de datos.
+
+En la comparación de evidencia la cubierta aparece suspendida porque las columnas no están cartografiadas. El resultado conserva confianza baja en la distribución. Faltan los aros del cielo de la cubierta y el revestimiento oscuro del comercio. El árbol central tiene follaje y tapa más superficie que en la foto de otoño.
 
 ## Qué procesa el motor
 
 1. [Asociación](../../mapgen/forecourts.py). Identifica la estación por etiqueta directa, punto interior único o recinto que contiene la cubierta. Descarta coincidencias ambiguas y marcas incompatibles. Un techo auxiliar sin uso identificado dentro de un recinto todavía puede clasificarse mal. Conserva huecos, entrantes, altura y gálibo. Sin datos verticales se usan 5,5 m y una losa de 0,4 m salvo restricciones de despeje.
 2. [Calibración opcional](../../examples/forecourts/calibrate.py). Una persona identifica la foto y registra [controles](../../examples/forecourts/photo/controls.json) por ID de estación, cubierta y, si existe, tienda. El script comprueba el vínculo espacial, resuelve la homografía del intradós con al menos cuatro vértices OSM y sus píxeles y rechaza residuos mayores de ocho píxeles o cabezas de pilares fuera del techo. Se extraen las medianas RGB por fila de una franja seleccionada, se agrupan por color y se estima el espesor relativo con la altura aparente de los pilares. La perspectiva y la exposición introducen error. No se conoce la precisión métrica. Las reglas se aplican por ID con `--rules`. Esta calibración usa originales aportados localmente. No se usan como texturas.
-3. [Conjunto](../../mapgen/fuel_site.py). Prioridad a equipos OSM y después a soportes fotográficos. Si hay un grupo parcial de surtidores se conserva tal cual. En ausencia de equipos se usa el espacio libre bajo cubierta solo con anclajes o contexto vial. Se amplía el espaciamiento en entornos de pocos vecinos y cubiertas grandes o con indicación de carga pesada. Esa heurística interurbana solo tiene prueba sintética. El pavimento excluye calles, vegetación cartografiada, vecinos y vías ferroviarias. Se conservan los accesos dibujados, sin añadir rutas ni deducir sentidos. Las plazas pintadas representan posiciones de repostaje estimadas. Los rótulos son texto de OSM o reglas verificadas en tipografía de sistema, con posición estimada y sin logos ni precios.
+3. [Conjunto](../../mapgen/fuel_site.py). Prioridad a equipos OSM y después a soportes fotográficos. Si hay un grupo parcial de surtidores se conserva tal cual. En el modo ilustrativo y en ausencia de equipos se usa el espacio libre bajo cubierta solo con anclajes o contexto vial. Se amplía el espaciamiento en entornos de pocos vecinos y cubiertas grandes o con indicación de carga pesada. Esa heurística interurbana solo tiene prueba sintética. El pavimento excluye calles, vegetación cartografiada, vecinos y vías ferroviarias. Se conservan los accesos dibujados, sin añadir rutas ni deducir sentidos. Las plazas pintadas representan posiciones de repostaje estimadas. Los rótulos son texto de OSM o reglas verificadas en tipografía de sistema, con posición estimada y sin logos ni precios.
 4. El JSON en `stats.building_details` separa origen, alturas etiquetadas, ausencias, surtidores cartografiados, posiciones y franjas estimadas por foto, equipamiento estimado y autos ilustrativos. Las luminarias son geometría sin luces dinámicas. La consulta Overpass cambia la clave de caché y requiere renovar extractos antiguos.
 
 ## Automatización sin fichas por edificio
@@ -83,7 +89,7 @@ En los cuatro recortes principales la consulta Panoramax no devolvió vistas. En
 
 [validate.py](../../examples/forecourts/validate.py) procesa [cinco extractos](../../examples/forecourts/holdout/) sin reglas por objeto. Se buscaron nodos `man_made=fuel_pump|fuel_column`, estaciones hasta 55 m y vías y cubiertas hasta 35 m. En la primera corrida se retiran todos los surtidores antes de asociar y generar. Esta prueba solo usa OSM en los módulos de asociación y disposición. Las fotos y la CLI se evalúan por separado en Estrasburgo. La cobertura cuenta referencias dentro de cubiertas reconocidas. La ubicación se evalúa mediante emparejamiento bipartito uno a uno de cardinalidad máxima en un radio de 2 m. En la segunda corrida se comprueba la conservación exacta de las posiciones proporcionadas. Esta última mide integración, no capacidad predictiva.
 
-| Región | Referencias | Dentro de cubierta reconocida sin puntos | A ≤ 2 m sin puntos | Exactos bajo cubierta con puntos |
+| Región | Referencias | Dentro de cubierta reconocida sin puntos | Ilustrativo a ≤ 2 m sin puntos | Exactos bajo cubierta con puntos |
 |---|---:|---:|---:|---:|
 | Viena y alrededores | 21 | 2 | 0 | 19 |
 | Países Bajos occidentales | 10 | 8 | 1 | 8 |
@@ -93,10 +99,12 @@ En los cuatro recortes principales la consulta Panoramax no devolvió vistas. En
 
 | Entrada OSM | Posiciones generadas | Parejas ≤ 2 m | Falsos positivos | Falsos negativos |
 |---|---:|---:|---:|---:|
-| Puntos ocultos | 22 | 1 | 21 | 41 |
-| Puntos disponibles | 58 | 42 | 16 | 0 |
+| Evidencia, puntos ocultos | 0 | 0 | 0 | 42 |
+| Evidencia, puntos disponibles | 42 | 42 | 0 | 0 |
+| Ilustrativo, puntos ocultos | 22 | 1 | 21 | 41 |
+| Ilustrativo, puntos disponibles | 58 | 42 | 16 | 0 |
 
-Los falsos positivos son predicciones sin pareja respecto de los extractos, que pueden estar incompletos. Con posiciones disponibles todavía se estiman equipos en otras cubiertas sin puntos interiores. Para comprobar la ruta de exportación sin cubierta también se pasó un recorte de prueba de Austria con un solo equipo por la CLI y Godot.
+Los falsos positivos son predicciones sin pareja respecto de los extractos, que pueden estar incompletos. En el modo ilustrativo, incluso con posiciones disponibles se estiman equipos en otras cubiertas sin puntos interiores. Para comprobar la ruta de exportación sin cubierta también se pasó un recorte de prueba de Austria con un solo equipo por la CLI y Godot.
 
 Austria y Países Bajos se usaron para diagnosticar huecos de asociación. Suiza, Chequia y Polonia se reservaron para la comprobación posterior. Las 9 cubiertas identificadas sin puntos recibieron confianza baja. El respaldo geométrico solo acertó en 1 de las 10 posiciones bajo cubiertas reconocidas, sobre 42 referencias totales. No se puede considerar fiable la distribución interior deducida solo de la cubierta y las calles. En la corrida con datos se preservan las 42 coordenadas. De ellas 34 están bajo cubiertas. Las otras 8 quedan fuera de los polígonos conocidos, a más de 15 m de la cubierta más próxima del extracto. Se exportan como equipos independientes en stats.fuel_without_roof sin crear techo ni atribuir marca. Este resultado mide conservación de datos, no mejora la predicción ciega. Los extractos están sesgados hacia lugares con surtidores cartografiados y no contienen todos los vecinos ni todos los accesos.
 
@@ -109,7 +117,7 @@ Godot 4.7.2 headless, 15 GLB completos. En Estrasburgo la primera cifra correspo
 | Santiago | 98707 / 103171 / 91773 | 59 / 61 / 49 | 213 / 216 / 193 |
 | Londres | 94160 / 100899 / 82597 | 70 / 71 / 56 | 210 / 212 / 179 |
 | Ilford | 222197 / 231309 / 221315 | 64 / 65 / 57 | 318 / 321 / 309 |
-| Estrasburgo | 136914 / 136920 / 120923 | 64 / 64 / 47 | 180 / 180 / 156 |
+| Estrasburgo | 129676 / 129682 / 120383 | 62 / 62 / 47 | 178 / 178 / 156 |
 | Río | 82648 / 89522 / 71473 | 64 / 66 / 48 | 150 / 153 / 125 |
 
 ## Reproducción
@@ -127,8 +135,11 @@ git worktree add --detach ../mapgen-fuel-before 9e15c79a55000669cb64d73993405bcb
 (cd ../mapgen-fuel-before && python "$case_dir/district.py" "$case_dir/pre" "$cache")
 python "$case_dir/district.py" "$case_dir/pre" "$cache" eni --without-images
 python "$case_dir/district.py" "$cache/sparse" "$cache" eni --single-image
-python "$case_dir/district.py" "$case_dir/post" "$cache" scl lon rio uk eni
-python "$case_dir/district.py" "$cache/reduced" "$cache" --reduced scl lon rio uk eni
+python "$case_dir/district.py" "$case_dir/post" "$cache" --illustrative scl lon rio uk
+python "$case_dir/district.py" "$case_dir/post" "$cache" eni
+python "$case_dir/check_shop.py" "$case_dir/post/eni.json" "$cache"  # Tesseract
+python "$case_dir/district.py" "$cache/reduced" "$cache" --reduced --illustrative scl lon rio uk
+python "$case_dir/district.py" "$cache/reduced" "$cache" --reduced eni
 godot --headless --script "$case_dir/check.gd" -- "$case_dir"/pre/*.glb "$case_dir"/post/*.glb "$cache"/reduced/*.glb
 python -m http.server 8000 --bind 127.0.0.1
 ```

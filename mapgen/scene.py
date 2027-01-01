@@ -130,6 +130,7 @@ class Options:
     offline: bool = False  # no usar la red: solo lo que ya está en la caché
     seed: int = 1
     visual: str | None = None
+    fuel_mode: str = "evidence"
 
 
 Progress = Callable[[float, str], None]
@@ -325,7 +326,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
         rec["architecture"] = architecture.classify(rec["feat"].tags, rec["poly"])
     if opts.buildings:
         forecourts.associate(records, osm, proj, area)
-        fuel_site.prepare(records, features, osm, proj, area, rules)
+        fuel_site.prepare(records, features, osm, proj, area, rules, mode=opts.fuel_mode)
     marks: list = []
     if opts.buildings and opts.landmarks and records:
         say(0.05, "Identificando edificios emblemáticos")

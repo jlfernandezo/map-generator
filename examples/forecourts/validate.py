@@ -28,7 +28,7 @@ def matches(reference, predicted, tolerance):
     return sum(assign(j, set()) for j in range(len(reference)))
 
 
-def evaluate(path, hide=True):
+def evaluate(path, hide=True, mode="evidence"):
     data = json.loads(path.read_text())
     survey = [e for e in data["elements"] if e["tags"].get("man_made") == "fuel_pump"]
     if hide:
@@ -44,7 +44,7 @@ def evaluate(path, hide=True):
             h, low = layers.building_heights(f.tags, f.osm_id, f.geom.area)
             records.append({"feat": f, "poly": f.geom, "height": h, "min_height": low})
     forecourts.associate(records, data, proj, area)
-    fuel_site.prepare(records, features, data, proj, area, load_rules())
+    fuel_site.prepare(records, features, data, proj, area, load_rules(), mode=mode)
     sites = [r for r in records if "fuel_site" in r]
     positions = [Point(*xy) for rec in sites for xy, _ in rec["fuel_site"].pumps]
     standalone = fuel_site.detached(records, data, proj, area)
@@ -69,4 +69,5 @@ def evaluate(path, hide=True):
 
 if __name__ == "__main__":
     for path in sorted(Path(__file__).with_name("holdout").glob("*.json")):
-        print(path.stem, "masked", evaluate(path), "mapped", evaluate(path, False))
+        for mode in ("evidence", "illustrative"):
+            print(path.stem, mode, "masked", evaluate(path, mode=mode), "mapped", evaluate(path, False, mode))

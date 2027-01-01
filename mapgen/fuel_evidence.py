@@ -48,6 +48,30 @@ def boundary_pair(x):
     return result
 
 
+def shop_band(plan, photo, image):
+    """Sample only an associated, mapped shop's upper display band in a panorama.
+    A colour measurement is not evidence of text, entrances or pump locations."""
+    if (
+        not plan.shop
+        or plan.shop[2]
+        or photo.fov < 300
+        or image.shape[0] < 700
+        or abs(image.shape[1] / image.shape[0] - 2) > 0.08
+    ):
+        return None
+    mid, axis, width = fuel_site.shop_face(plan)
+    eye = np.array([photo.x, photo.y])
+    distance = np.linalg.norm(eye - mid)
+    if width < 4 or not 6 < distance < 36 or (eye - mid) @ -fuel_site.left(axis) < 0.65 * distance:
+        return None
+    rays = mid + np.linspace(-0.46, 0.46, 151)[:, None] * axis * width - eye
+    angles = np.arctan2(rays[:, 0], rays[:, 1]) - np.radians(photo.heading)
+    cols = image.shape[1] * ((0.5 + angles / (2 * np.pi)) % 1)
+    z = np.linspace(3.55, 2.65, 12)[:, None] - photos.CAMERA_HEIGHT
+    rows = image.shape[0] * (0.5 - np.arctan2(z, np.linalg.norm(rays, axis=1)) / np.pi)
+    return image[rows.astype(int), cols.astype(int)]
+
+
 class Strip:
     """The shared street-photo sampler calls this only for the nearest footprint on a ray."""
 
@@ -56,6 +80,7 @@ class Strip:
         self.edges = list(fuel_site.faces(rec["poly"]))
         self.views = defaultdict(list)
         self.scans = defaultdict(list)
+        self.shop_samples = {}
 
     def __call__(self, photo, image, distance, bearing, col):
         if not 4 <= distance <= 35 or not 0 < photo.fov <= 360:
@@ -72,6 +97,10 @@ class Strip:
                 continue
             if abs((hit - mid) @ normal) > 0.02 or abs((hit - mid) @ axis) > length / 2 - 0.35:
                 continue
+            key = (photo.source, photo.id, photo.x, photo.y)
+            if key not in self.shop_samples and "fuel_site" in self.rec:
+                chip = shop_band(self.rec["fuel_site"], photo, image)
+                self.shop_samples[key] = np.median(chip, axis=(0, 1)) if chip is not None else None
             self.observe_edges(i, photo, image, distance, col)
             z = np.linspace(high, low, 24) - photos.CAMERA_HEIGHT
             if photo.fov >= 300:
@@ -150,6 +179,16 @@ class Strip:
         return True
 
     def apply(self):
+        samples = [(key, rgb) for key, rgb in self.shop_samples.items() if rgb is not None]
+        if len(samples) >= 3:
+            centre = np.median([rgb for _, rgb in samples], axis=0)
+            good = [(key, rgb) for key, rgb in samples if np.linalg.norm(centre - rgb) < 40]
+            if len(good) >= max(3, 0.6 * len(samples)) and any(
+                np.linalg.norm(np.subtract(k[2:], good[0][0][2:])) >= 5 for k, _ in good
+            ):
+                tone = np.median([rgb for _, rgb in good], axis=0).astype(int)
+                self.rec["fuel_site"].shop_colour = "#{:02x}{:02x}{:02x}".format(*tone)
+                self.rec["shop_views"] = [list(k[:2]) for k, _ in good]
         if self.dimensions():
             return
         candidates = []
@@ -198,6 +237,11 @@ def report(rec):
     pillars = sum(bool(t) and t.get("source") != "photo_estimate" for _, t in plan.columns)
     return {
         "osm_id": rec["feat"].osm_id,
+        "mode": plan.mode,
+        "shop_band": plan.shop_colour,
+        "shop_views": rec.get("shop_views", []),
+        "pump_count": len(plan.pumps) if plan.pumps else None,
+        "pump_abstained": bool(plan.estimated.get("fuel_pumps_abstained")),
         "association": canopy.source,
         "height": canopy.height_source,
         "pump_positions": "mapped" if mapped else "estimated" if plan.pumps else "missing",

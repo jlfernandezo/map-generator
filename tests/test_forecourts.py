@@ -51,7 +51,9 @@ def test_mapped_stations(code, source, height, pumps, pillars):
     proj = Projection(data["lat"], data["lon"])
     recs = [record(f) for f in osm.parse_osm(data, proj) if f.kind == "building"]
     forecourts.associate(recs, data, proj, AREA)
-    fuel_site.prepare(recs, osm.parse_osm(data, proj), data, proj, box(-95, -95, 95, 95), load_rules())
+    fuel_site.prepare(
+        recs, osm.parse_osm(data, proj), data, proj, box(-95, -95, 95, 95), load_rules(), mode="illustrative"
+    )
     (station,) = [r for r in recs if "fuel" in r]
     plan = station["fuel_site"]
     assert plan.apron.area > 100
@@ -181,6 +183,7 @@ def test_shared_parcel_and_interurban_spacing():
     assert b.apron.is_empty
     assert not a.pumps and not b.pumps  # no access or support anchors
     a.road = box(-30, -35, 30, -32)
+    a.mode = "illustrative"
     fuel_site._equipment(a, recs[0]["fuel"])
     assert len(a.columns) == 3
     assert fuel_site._dimension({"mapgen:screen_low": "1.15"}, "screen_low", 1.12) == pytest.approx(1.01)
@@ -240,6 +243,8 @@ def test_independent_masked_surveys():
         assert full["exact"] == full["covered"]
         assert full["exact"] + full["standalone_exact"] == full["survey"]
         assert not blind["standalone_exact"]
+        assert blind["predicted"] == 0
+        assert full["unmatched_predictions"] == full["unmatched_references"] == 0
         assert full["survey"] >= full["covered"] >= blind["covered"]
 
 
@@ -304,3 +309,32 @@ def test_one_to_one_assignment_and_nonpanoramic_rejection():
     photo = photos.Photo("panoramax", "a", 0, 0, 0, 360, "")
     polys = [box(-12, 8, 12, 14)]
     assert not photos.sample_photo(photo, np.zeros((300, 500, 3)), polys, [5.5], shapely.STRtree(polys))
+
+
+def test_shop_colour_requires_multiple_views_and_mapped_wall():
+    from mapgen import fuel_evidence, photos
+
+    data = json.loads((FIXTURES / "context/eni.json").read_text())
+    proj = Projection(data["lat"], data["lon"])
+    features = osm.parse_osm(data, proj)
+    recs = [record(f) for f in features if f.kind == "building"]
+    forecourts.associate(recs, data, proj, AREA)
+    fuel_site.prepare(recs, features, data, proj, AREA, load_rules())
+    (rec,) = [r for r in recs if "fuel_site" in r]
+    plan = rec["fuel_site"]
+    reader = fuel_evidence.Strip(rec)
+    frame = np.full((720, 1440, 3), [65, 47, 44], dtype=np.uint8)
+    for i, x in enumerate([-7, 0, 7]):
+        photo = photos.Photo("test", str(i), x, -16, 0, 360, "")
+        chip = fuel_evidence.shop_band(plan, photo, frame)
+        assert chip is not None
+        reader.shop_samples[photo.source, photo.id, x, -16] = np.median(chip, axis=(0, 1))
+        reader.apply()
+        if i < 2:
+            assert not plan.shop_colour
+    assert plan.shop_colour == "#412f2c"
+    assert fuel_evidence.report(rec)["pump_count"] is None
+    assert not plan.pumps
+    assert not draw(rec).counts.get("fuel_bays_estimated")
+    plan.shop = (*plan.shop[:2], True)
+    assert fuel_evidence.shop_band(plan, photo, frame) is None

@@ -67,7 +67,7 @@ def held_out(path, out, cache, proj, data, meta):
             )
 
 
-def export(name, out, cache, reduced=False, mode="all"):
+def export(name, out, cache, reduced=False, mode="all", illustrative=False):
     here = Path(__file__).parent
     path = here / "context" / (name + ".json")
     data = json.loads(path.read_text())
@@ -117,6 +117,8 @@ def export(name, out, cache, reduced=False, mode="all"):
             if not fetcher._read_cache(href, is_image):
                 fetcher.get(href)
         cmd.remove("--no-photos")
+    if illustrative:
+        cmd += ["--fuel-mode", "illustrative"]
     if reduced:
         cmd += ["--no-facade-details"]
     if rules.exists():
@@ -145,4 +147,4 @@ if __name__ == "__main__":
     root.mkdir(parents=True, exist_ok=True)
     mode = "none" if "--without-images" in sys.argv else "one" if "--single-image" in sys.argv else "all"
     for code in [arg for arg in sys.argv[3:] if not arg.startswith("--")] or ["scl", "lon", "rio", "uk"]:
-        export(code, root, sys.argv[2], "--reduced" in sys.argv[3:], mode)
+        export(code, root, sys.argv[2], "--reduced" in sys.argv[3:], mode, "--illustrative" in sys.argv[3:])
