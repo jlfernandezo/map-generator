@@ -34,6 +34,13 @@ func run() -> void:
 		quit(1)
 		return
 	if args[1] == "trace":
+		# Optional replay seed varies initial approach speeds only. Keep
+		# every allocated vehicle, lane, starting pose and stopped queue.
+		if args.size() > 3 and int(args[3]) != 0:
+			var rng := RandomNumberGenerator.new()
+			rng.seed = int(args[3])
+			for car in lights.flow.cars:
+				car.v *= rng.randf_range(0.7, 1.0)
 		trace(lights, args[2])
 		scene.free()
 		GLTFDocument.unregister_gltf_document_extension(extension)

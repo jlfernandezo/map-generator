@@ -21,6 +21,7 @@ var _priority := {}
 var _incoming := {}
 var _check_priority := false
 var _corner_speed := {}
+var _merges := {}
 
 
 func _init(source: Data, light_state: Callable) -> void:
@@ -28,6 +29,30 @@ func _init(source: Data, light_state: Callable) -> void:
 	clock = light_state
 	visits = Visits.new(data)
 	ground = Ground.new(data.graph.get("traffic_ground", {}))
+
+	# Both approaches need the same protected zone, even if one has
+	# no traffic yet. Only inspect directed one-way confluences once.
+	var incoming := {}
+	for e in data.edges:
+		if e.get("oneway",false) and e.in_model and e.get("car",false) and data.nodes[e.to].get("junction",false):
+			if not incoming.has(int(e.to)):
+				incoming[int(e.to)] = []
+			incoming[int(e.to)].append(e)
+	for node in incoming:
+		var feeders: Array = incoming[node]
+		var exits := data.edges_from(node)
+		if feeders.size() != 2 or exits.size() != 1:
+			continue
+		var out: Dictionary = data.edges[exits[0].edge]
+		if not out.oneway or out.lanes < feeders[0].lanes + feeders[1].lanes:
+			continue
+		var a := data.edge_points(feeders[0].id)
+		var b := data.edge_points(feeders[1].id)
+		var u := a[-2].direction_to(a[-1])
+		var v := b[-2].direction_to(b[-1])
+		var sine := u.cross(v).length()
+		if u.dot(v) > 0 and sine > 0.25:
+			_merges[node] = (out.width * 0.5 + 0.5) / sine
 
 
 func _lane(edge: int, forward: bool, number: int) -> Dictionary:
@@ -76,6 +101,8 @@ func _lane(edge: int, forward: bool, number: int) -> Dictionary:
 			var cross: Dictionary = data.edges[link.edge]
 			if cross.get("osm_id") != e.get("osm_id") and cross.in_model:
 				setback = maxf(setback, minf(length * 0.75, float(cross.width) * 0.5 + 0.5))
+		if _merges.has(dest):
+			setback = maxf(setback, minf(length * 0.75, _merges[dest]))
 	var lane := {"setback":setback, "service":service, "key":key, "dest":dest, "points":points, "cum":cum, "length":length,
 		"offset":side * offset, "bars":bars, "limit":maxf(1.0, limit / 3.6), "queue":[]}
 	lane["start"] = int(e.from if forward else e.to)
@@ -98,6 +125,7 @@ func spawn(row: Dictionary) -> Dictionary:
 		"bus":bus, "shift":0.0, "source":null, "start_offset":0.0,
 		"offset":float(row.offset), "half":float(row.get("length", 4.6)) * 0.5,
 		"tail":{}, "previous":null, "prior_offset":0.0, "passed":-1, "wait":0.0, "next":null, "origin_lane":lane.key, "exited":false}
+	car.reentry = _reentry(lane, d, car.half)
 	if not car.route.is_empty():
 		car.v = minf(car.v, _planned_speed(car, lane))
 	for i in lane.bars.size():
@@ -126,7 +154,15 @@ func _exit_lane(f: Dictionary, bus := false) -> Variant:
 		var count := int(e.lanes_backward if out.reversed else e.lanes_forward)
 		if count < 1:
 			continue
-		var g := _lane(out.edge, not out.reversed, mini(count - 1, f.key.z))
+		var index := mini(count - 1, f.key.z)
+		var origin: Dictionary = data.edges[f.key.x]
+		if _merges.has(f.dest) and count > origin.lanes:
+			var points := data.edge_points(out.edge)
+			var axis := points[0].direction_to(points[1]) if not out.reversed else points[-1].direction_to(points[-2])
+			var side := -1 if origin.get("driving_side", data.driving_side()) == "left" else 1
+			if incoming.dot(axis) > 0 and incoming.cross(Vector3.UP).dot(axis) * side > 0.25:
+				index += count - int(origin.lanes)
+		var g := _lane(out.edge, not out.reversed, index)
 		var score := incoming.dot((g.points[1] - g.points[0]).normalized())
 		if score > best:
 			best = score
@@ -196,9 +232,35 @@ func _space(g: Dictionary, car: Dictionary) -> bool:
 	return true
 
 
+# A ramp may share its first metres with the carriageway it leaves.
+# Never create a stopped car on the painted nose of an acute fork.
+# Stay upstream of the original spawn and any control line.
+func _reentry(g: Dictionary, initial: float, half: float) -> float:
+	var e: Dictionary = data.edges[g.key.x]
+	if not str(e.get("highway","")).ends_with("_link") or not g.bars.is_empty():
+		return 0.0
+	var direction: Vector3 = g.points[0].direction_to(g.points[1])
+	var distance := 0.0
+	for out in data.edges_from(g.start):
+		var main: Dictionary = data.edges[out.edge]
+		if main.width <= e.width or not main.in_model:
+			continue
+		var points := data.edge_points(out.edge)
+		var axis := points[0].direction_to(points[1]) if not out.reversed else points[-1].direction_to(points[-2])
+		if direction.dot(axis) > 0.7:
+			var sine := maxf(0.1, direction.cross(axis).length())
+			distance = maxf(distance, (main.width + e.width) * 0.5 / sine + half)
+	return minf(initial, distance)
+
+
 func _can_recycle(g: Dictionary, car: Dictionary) -> bool:
 	# A map can recycle at an interior edge. A vehicle already crossing
 	# into this lane has priority over an invisible returning one.
+	if car.reentry > 0:
+		for other in g.queue:
+			var space: float = absf(other.d - car.reentry) - other.half - car.half
+			if space < GAP + (other.v * 1.5 if other.d < car.reentry else 0.0):
+				return false
 	if reserved.has(g.start) or not _space(g, car):
 		return false
 	for key in _incoming.get(g.start, []):
@@ -350,6 +412,19 @@ func _step(dt: float) -> void:
 					_choose(f, car)
 				remaining -= car.trim.x
 				var approach: float = remaining - car.half - f.setback
+				if pending and car.next != null:
+					# A stopped leader can project its rear across the stop line.
+					# Keep a following gap even while the signal owns the stop.
+					var link: Dictionary = lanes[car.next]
+					for leader in link.queue:
+						gap = minf(gap, remaining + leader.d - leader.half - car.half - GAP)
+					# A short crossing split may be empty while the leader
+					# on its far side still occupies the entire link.
+					if link.length < 2.0 * car.half + GAP and link.queue.is_empty():
+						var beyond: Variant = _next(link, car)
+						if beyond != null:
+							for leader in lanes[beyond].queue:
+								gap = minf(gap, remaining + link.length + leader.d - leader.half - car.half - GAP)
 				if pending:
 					var bar: Dictionary = f.bars[car.passed + 1]
 					var distance: float = bar.d - car.d - car.half
@@ -417,6 +492,7 @@ func _step(dt: float) -> void:
 	for car in cars:
 		if car.exited and _can_recycle(lanes[car.lane], car):
 			car.exited = false
+			car.d = car.reentry
 			car.v = 0.0
 			car.offset = lanes[car.lane].offset
 			lanes[car.lane].queue.append(car)
@@ -463,6 +539,11 @@ func _turn(f: Dictionary, g: Dictionary, offset: float, s: float, trim: Vector2)
 	var a := _straight(f, f.length - trim.x - before, offset)
 	var b := _straight(g, trim.y + after, g.offset)
 	var t := clampf((s + before) / maxf(before + after, 0.001), 0.0, 1.0)
+	# On nearly straight splits a strongly asymmetric Bezier advances
+	# the visible bumper past the simulated queue. Keep longitudinal
+	# speed uniform when the tangents and lane offsets already agree.
+	if absf(offset - g.offset) < 0.05 and a.basis.x.dot(b.basis.x) > 0.995:
+		return Transform3D(_basis(a.basis.x.lerp(b.basis.x, t).normalized()), a.origin.lerp(b.origin, t))
 	var u := a.origin + a.basis.x * before * 0.62
 	var v := b.origin - b.basis.x * after * 0.62
 	var p := a.origin.bezier_interpolate(u, v, b.origin, t)
