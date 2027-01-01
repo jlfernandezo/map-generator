@@ -111,7 +111,9 @@ DEFAULT_RULES: dict = {
     # blue). ``bus``: libreas [principal, franja] por país, cuando OSM no anota el color del recorrido.
     "vehicles": {
         "detail": "full", "country_mix": True,
-        "mix": {"sedan": 0.3, "hatch": 0.25, "suv": 0.22, "pickup": 0.05, "van": 0.07, "moto": 0.05, "taxi": 0.06},
+        "model_scale": {},  # unidades a metros por clave de modelo propio, también para su nivel lejano
+        "semi_share": {},  # fracción de los camiones por vía y uso de suelo, solo en corredores habilitados
+        "mix": {"wagon": 0.035, "sedan": 0.265, "hatch": 0.25, "suv": 0.22, "pickup": 0.05, "van": 0.07, "moto": 0.05, "taxi": 0.06},
         "street": {"motorway": {"moto": 0.5, "taxi": 0.5, "van": 1.3}, "trunk": {"taxi": 1.1, "van": 1.2}, "primary": {"taxi": 1.6},
                    "secondary": {"taxi": 1.4}, "tertiary": {"taxi": 1.0}, "residential": {"taxi": 0.35, "van": 0.7, "moto": 1.2},
                    "living_street": {"taxi": 0.2, "van": 0.6}, "service": {"taxi": 0.2, "van": 1.8, "pickup": 1.5}},
@@ -436,7 +438,7 @@ def _merge(base: dict, extra: dict, where: str = "") -> dict:
     for key, value in extra.items():
         if isinstance(value, dict) and isinstance(base.get(key), dict):
             _merge(base[key], value, f"{where}{key}.")
-        elif key in base or where.startswith(("roads.", "country_styles.", "vehicles.street.", "vehicles.zones.", "vehicles.country.", "vehicles.taxi.", "vehicles.bus.")) or where in ("buildings.default_roofs.", "country_styles.", "speeds.", "tags.") \
+        elif key in base or where.startswith(("vehicles.model_scale.", "roads.", "country_styles.", "vehicles.semi_share.", "vehicles.street.", "vehicles.zones.", "vehicles.country.", "vehicles.taxi.", "vehicles.bus.")) or where in ("buildings.default_roofs.", "country_styles.", "speeds.", "tags.") \
                 or where.startswith(("tags.", "buildings.volumes.")):
             base[key] = value
         else:
