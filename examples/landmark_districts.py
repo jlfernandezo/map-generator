@@ -1,0 +1,70 @@
+"""Reproducible neighbourhood inputs for the standard CLI (public OSM + Terrarium)."""
+import json
+import sys
+import subprocess
+from pathlib import Path
+import requests
+from mapgen import extras, osm, terrain
+from mapgen.geo import Projection
+from mapgen.fetch import Fetcher
+
+SITES = {
+    "par": (48.8737782, 2.2950354, 200, "2.2919,48.8717,2.2982,48.8759", "FR"),
+    "ber": (52.5162749, 13.37770245, 190, "13.3744,52.5142,13.3810,52.5183", "DE"),
+    "cl": (-33.4644748, -70.6106323, 250, "-70.6139,-33.4672,-70.6074,-33.4617", "CL"),
+}
+
+
+def neighbourhood(cache, site):
+    lat, lon, radius, bbox, country = SITES[site]
+    path = cache / site
+    if not path.is_file():
+        result = requests.get("https://api.openstreetmap.org/api/0.6/map.json?bbox=" + bbox, timeout=120)
+        result.raise_for_status()
+        path.write_bytes(result.content)
+    items = json.loads(path.read_bytes())["elements"]
+    nodes = {e["id"]: {k: e[k] for k in ("lat","lon")} for e in items if e["type"]=="node"}
+    ways = {e["id"]: [nodes[n] for n in e["nodes"]] for e in items if e["type"]=="way"}
+    elements = [{"type":"area","id":1,"tags":{"ISO3166-1":country}}]
+    for e in items:
+        t = e.get("tags")
+        if not t:
+            continue
+        if e["type"] == "way":
+            e["geometry"] = ways[e["id"]]
+        if e["type"] == "relation":
+            if t.get("type") != "multipolygon" or any(m["ref"] not in ways for m in e["members"] if m["type"]=="way"):
+                continue
+            for m in e["members"]:
+                m["geometry"] = ways.get(m["ref"], [])
+        if e["type"] == "node" and not (osm._classify(t,True) or extras.detail_kind(t) or t.get("entrance") or t.get("name")):
+            continue
+        elements.append(e)
+    return elements
+
+
+def generate(site, out, cache):
+    lat, lon, radius, bbox, country = SITES[site]
+    proj = Projection(lat,lon)
+    s,w=proj.to_geo(-radius,-radius)
+    n,e=proj.to_geo(radius,radius)
+    fmt={k:f"{v:.6f}" for k,v in dict(s=s,w=w,n=n,e=e,lat=lat,lon=lon).items()}
+    store=Fetcher(cache/"tiles")
+    elements=neighbourhood(cache,site)
+    for query in (osm.QUERY, extras.DETAILS_QUERY):
+        store._write_cache("overpass:"+query.format(**fmt),json.dumps({"elements":elements}).encode())
+    cells = round(radius*2/4)
+    step = radius*2/cells
+    field = terrain.fetch_heightfield(store,proj,-radius,-radius,cells+1,cells+1,step,step)
+    if field.missing_tiles:
+        raise RuntimeError("Incomplete elevation coverage")
+    subprocess.run([sys.executable,"-m","mapgen","generate",str(lat),str(lon),"-r",str(radius),"-o",str(out/(site+".glb")),
+                    "--cache-dir",str(cache/"tiles"),"--offline","--no-photos","--no-ml-buildings","--no-download-textures",
+                    "--resolution","1","--traffic","--pedestrians","--visual","high","--rules",str(Path(__file__).with_name("landmark_reference.json"))],check=True)
+
+
+if __name__ == "__main__":
+    out,cache=map(Path,sys.argv[1:3])
+    for path in [out,cache]:path.mkdir(parents=True,exist_ok=True)
+    for site in sys.argv[3:] or SITES:
+        generate(site,out,cache)

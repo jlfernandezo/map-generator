@@ -1,0 +1,39 @@
+[
+  {
+    "object": "way/226413508", "wikidata": "Q64436", "anchor": [48.8737782,2.2950354],
+    "size": [50.42,28.11], "frame": [950,608],
+    "url": "https://upload.wikimedia.org/wikipedia/commons/5/5d/Arc_de_Triomphe_de_l%C3%89toile%2C_Paris_7_June_2012.jpg",
+    "credit": "Guillaume Baviere, CC BY 2.0 https://creativecommons.org/licenses/by/2.0/ (rectified relief details)",
+    "sha256": "c4c9c082b09bba9670f8b52eef78f6cb380de4ba826e603b0741c7a84a9ea113",
+    "samples": {
+      "pier_left": [[421,355],[462,367],[462,465],[420,462]],
+      "pier_right": [[528,385],[553,391],[554,470],[527,469]],
+      "table": [[313,296],[395,277],[395,309],[313,320]],
+      "frieze": [[284,260],[410,231],[410,247],[284,272]],
+      "attic": [[289,206],[412,170],[412,193],[289,225]]
+    }
+  },
+  {
+    "object":"way/518071791","wikidata":"Q82425","anchor":[52.5162749,13.37770245],
+    "size":[33.95,12.86],"frame":[950,444],
+    "url":"https://upload.wikimedia.org/wikipedia/commons/e/ed/Berlin-Brandenburg_Gate_overview.jpg",
+    "credit":"Cezary p, CC BY-SA 3.0 https://creativecommons.org/licenses/by-sa/3.0/ (rectified relief details shared under same licence)",
+    "sha256":"009da75515725766d331f99dcc5bc1dc674a2bcd90912742776fa0ae5438846d",
+    "samples":{
+      "table":[[425,133],[521,133],[521,150],[425,150]],
+      "frieze":[[280,179],[671,179],[671,192],[280,192]]
+    },
+    "wings":["way/206159289","way/518071779","way/375247938","way/518071762"],
+    "pediments":["way/375247938","way/518071762"]
+  },
+  {
+    "object":"relation/8647176","wikidata":"Q594994","anchor":[-33.4644748,-70.6106323],
+    "size":[283.55,192.99],"frame":[920,690],
+    "url":"https://upload.wikimedia.org/wikipedia/commons/a/a6/20231101_Coliseo_Estadio_Nacional_2.jpg",
+    "credit":"Aeveraal, CC BY-SA 4.0 https://creativecommons.org/licenses/by-sa/4.0/ (measurements only)",
+    "sha256":"6e53ffb296102e7e71f36691cf595ea7ca73591dd495b9ea3f1122346ae56f89",
+    "facade":{"tower":"way/1204042654","width":[416,504],"tower_scan":[447,374,471,450],"gallery_scan":[532,436,659,451],"base":477,"rim":391,"top":366},
+    "annotations":{"seats:colour":"#903944"},
+    "covered":["way/708502156"]
+  }
+]
