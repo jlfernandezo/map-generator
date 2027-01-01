@@ -2516,7 +2516,12 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
 
     # ---- agua
     water_geom = shapely.Polygon()
-    shelter = fetch_shelter(fetcher, geo_box, proj) if opts.water and levels and levels.bodies else []
+    shelter = []
+    if opts.water and levels and levels.bodies and (enhanced or not sea.is_empty or any(
+            f.kind in ("pier", "quay") or f.tags.get("industrial") == "port"
+            or f.tags.get("landuse") in ("harbour", "port") or f.tags.get("man_made") == "container_terminal"
+            for f in features)):
+        shelter = fetch_shelter(fetcher, geo_box, proj)
     if opts.water:
         shapes = [f.geom for f in features if f.kind == "water"]
         if not sea.is_empty:
