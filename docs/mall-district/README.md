@@ -1,6 +1,10 @@
 # Centros comerciales en su entorno
 
-Los pares muestran la misma descarga OSM y de relieve, antes en `fdec6e4` y después con [reglas de observación](../../examples/mall-district/rules.json). Se renderizó el GLB de la CLI en Cycles a 960 × 540, con las mismas cámaras, sol y exposición en ambas revisiones. Las fotografías externas son referencias de contraste. La perspectiva de esas fotos es aproximada y no se dispone de calibración ni levantamiento de obra. Los recortes terminan en el borde del terreno.
+**[Prueba automática sin anotaciones en otros dos inmuebles](automatic.md)** · Asociación por rayos, cámaras de control y límites de confianza.
+
+## Ejemplos con fotografías anotadas opcionales
+
+Los pares siguientes muestran la misma descarga OSM y de relieve, antes en `fdec6e4` y después con [reglas de observación](../../examples/mall-district/rules.json). Se renderizó el GLB de la CLI en Cycles a 960 × 540, con las mismas cámaras, sol y exposición en ambas revisiones. Las fotografías externas son referencias de contraste. La perspectiva de esas fotos es aproximada y no se dispone de calibración ni levantamiento de obra. Los recortes terminan en el borde del terreno.
 
 Los planos propios muestran en verde la huella y sus partes, en rojo el nodo seleccionado, en naranja el estacionamiento cartografiado, en gris los vecinos y en marrón los recorridos peatonales. Norte arriba. Datos © [colaboradores de OpenStreetMap](https://www.openstreetmap.org/copyright), ODbL. Las parcelas catastrales no están verificadas.
 
@@ -15,7 +19,7 @@ Los planos propios muestran en verde la huella y sus partes, en rojo el nodo sel
 
 <img src="marina.svg" width="300" alt="Planta de Viña">
 
-El tablero sigue la traza hacia Espacio Urbano. Se ven los cuerpos altos sobre el podio, el frente curvo y el vidrio vertical con marquesina. La relación ancho/alto de la zona anotada es 0,492. **La ubicación de la foto en este nodo es una hipótesis**. Se conoce el inmueble y la llegada de la pasarela. No se confirmó que ese sea el acceso fotografiado en 2016. La rasante elevada, los soportes, los paños, el rótulo y su posición son aproximados. Faltan el emblema y las gráficas comerciales.
+El tablero sigue la traza hacia Espacio Urbano. Se ven los cuerpos altos sobre el podio, el frente curvo y el vidrio vertical con marquesina. La foto sólo aporta una muestra cromática del muro. **Se retiró la asignación del pórtico y del letrero al nodo de la pasarela**. Se conoce el inmueble y la llegada de la pasarela. No se confirmó que ese sea el acceso fotografiado en 2016. La rasante elevada, los soportes, los paños y las dimensiones de los tres accesos se estiman. Faltan el emblema y las gráficas comerciales.
 
 ## Mall of America · Bloomington
 
@@ -43,18 +47,18 @@ Se contrasta el acceso acristalado ancho (1,884), los volúmenes a ambos lados, 
 
 La [cubierta](https://www.openstreetmap.org/way/1213955730) determina el borde del pórtico. La foto da una proporción de 0,91 y cinco huecos superiores oscuros. La doble arcada se interpreta a partir de la anotación. El [acceso de servicio con pendiente](https://www.openstreetmap.org/way/1153617772) tiene acceso restringido. Los bordes añadidos siguen el terreno, sin modelar un sótano. La cámara queda más lejos que en la referencia. Faltan el viaducto ferroviario (ferrocarril desactivado en la prueba), la pasarela lateral, la textura ornamental y las letras rojas exentas. La plaza queda demasiado despejada.
 
-## Qué se automatiza
+## Cómo se aplican las anotaciones opcionales
 
 1. Se identifica manualmente el inmueble, la foto, el nodo, el tipo de pórtico, la leyenda y las regiones de interés en el [manifiesto](../../examples/mall-district/observations.json). No hay buscador automático de fotografías ni reconocimiento de texto. Se pueden agregar inmuebles sin cambiar el generador.
 2. El extractor valida el tamaño y los rectángulos de la imagen local, calcula medianas RGB, proporción proyectada y, cuando hay una banda anotada, cuenta vanos por contraste. La luz y la perspectiva afectan esas medidas. Sólo se guardan datos y enlaces. Las fotos no se redistribuyen ni se usan como texturas.
 3. El motor aplica las reglas por tipo e ID OSM. Para el pórtico específico y la leyenda comprueba también el nodo en el contorno original y simplificado. Coloca las piezas en la tangente de la huella o de la cubierta. Las alas usan el perímetro y alturas disponibles. Se conservan las superficies de calle, estacionamientos, peatones y vehículos del motor compartido. Las jardineras evitan recorridos mapeados. Las conexiones de entrada son tramos visuales de hasta 12 m y no garantizan conectividad navegable.
-4. En `stats.building_details`, `mall_photo_matched` indica coincidencia de claves, `mall_photo_placement_estimated` una localización dudosa y `mall_portal_fallback` el acceso sin foto. En estos tres recortes hay respectivamente 2, 3 y 1 accesos secundarios sin referencia individual. Las medidas métricas, el mobiliario y la modulación no levantados se tratan como estimaciones. Sin reglas fotográficas se conserva la generación procedural sobre OSM. Se excluyen supermercados independientes.
+4. En `stats.building_details`, `mall_photo_matched` indica coincidencia de claves, `mall_photo_placement_estimated` una localización dudosa y `mall_portal_fallback` el acceso sin foto. En estos tres recortes hay respectivamente 3, 3 y 1 accesos sin referencia individual. Las medidas métricas, el mobiliario y la modulación no levantados se tratan como estimaciones. Con fotos de calle activas se usa también la [ruta automática](automatic.md). Sin evidencia suficiente se conserva la aproximación procedural sobre OSM. Se excluyen supermercados independientes.
 
 ## Coste del recorte completo
 
 | Caso | Triángulos antes → después | Materiales / primitivas GLB en ambas versiones | Coches estacionados / peatones |
 |---|---:|---:|---:|
-| Viña | 270800 → 278698 | 80 / 553 | 98 / 173 |
+| Viña | 270800 → 278584 | 80 / 553 | 98 / 173 |
 | Bloomington | 164823 → 168935 | 55 / 318 | 167 / 28 |
 | Berlín | 387377 → 391367 | 89 / 696 | 97 / 310 |
 
