@@ -678,6 +678,7 @@ Todo sale de lo que OpenStreetMap ya sabe del lugar, con reglas que valen en cua
   letrero toma la proporción del logo, sobre un panel blanco, oscuro o del fondo propio del logo según
   convenga. La licencia y el autor de cada logo quedan en `attribution` del `.json`; las marcas siguen
   siendo de sus dueños. Sin logo, o con `"shop_signs": {"logos": false}`, vuelve el nombre escrito.
+  [Reutilizar una marca entre sucursales y extraerla de una foto](examples/recognize.md#reutilizar-un-letrero-en-otras-sucursales).
   Cada letrero con logo queda en `stats.brand_signs` (marca, posición, ancho, alto y hacia dónde mira).
 - **Centros comerciales y tiendas ancla.** El centro comercial lleva su nombre o su logo en grande sobre
   la marquesina, aunque OSM lo dibuje como recinto con los edificios aparte. Sus tiendas ancla (grandes

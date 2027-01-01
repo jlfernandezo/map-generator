@@ -1199,9 +1199,17 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                         wanted.append((j, None, {"name": label}, -(brands.MAX_INSTITUTIONS + j + 1), False))
             # Logos de marca (Wikidata P154): del local, o del centro comercial y su operador.
             logos: dict[str, brands.Logo] = {}
+            logo_catalog, branch_ids = {}, {}
             if rules["shop_signs"].get("logos", True):
+                branch_ids = brands.branch_ids(w[2] for w in wanted)
+                try:
+                    logo_catalog = brands.local_logos(rules["shop_signs"]["catalog"], country)
+                except (OSError, KeyError, TypeError, ValueError, AttributeError) as exc:
+                    notes.append(f"Catálogo de marcas inválido: {exc}")
                 asks = set()
                 for j, _, tags, _, _ in wanted:
+                    if brands.branch_logo(tags, branch_ids, logo_catalog, {}) is not None:
+                        continue
                     asks.update(brands.qids_of(tags, ("brand:wikidata",)))
                 for rec in records:
                     if rec.get("iconic") == "mall":
@@ -1216,6 +1224,11 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                         notes.append(f"No se pudieron leer los logos de marcas: {exc}")
 
             def logo_for(tags, lm=None, keys=("brand:wikidata",)):
+                shared = brands.branch_logo(tags, branch_ids, logo_catalog, logos)
+                if shared is not None:
+                    return shared
+                if len(brands.qids_of(tags, ("brand:wikidata",))) > 1:
+                    return None
                 for q in brands.qids_of(tags, keys) + ([lm.wikidata] if lm is not None and lm.wikidata else []):
                     if q in logos:
                         return logos[q]
@@ -1253,10 +1266,10 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                     if records[j].get("iconic") != "mall" and osm_id != records[j]["feat"].osm_id:
                         brand_found = logo_for(tags)
                         # Un local sin logo también cuenta: el edificio deja de ser de una sola marca.
-                        brand_marks_in.setdefault(j, {})[brand_found.qid if brand_found is not None else f"local {osm_id}"] = brand_found
+                        brand_marks_in.setdefault(j, {})[id(brand_found) if brand_found is not None else f"local {osm_id}"] = brand_found
                 for j, rec in enumerate(records):
                     if rec.get("iconic") != "mall" and (brand_found := logo_for(rec["feat"].tags)) is not None:
-                        brand_marks_in.setdefault(j, {})[brand_found.qid] = brand_found
+                        brand_marks_in.setdefault(j, {})[id(brand_found)] = brand_found
                 for j, brand_marks in brand_marks_in.items():
                     if len(brand_marks) != 1:
                         continue  # varias marcas en un edificio: ninguna se queda con la fachada
@@ -1269,6 +1282,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                         if colour_of is not None:
                             brand_band[j] = colour_of
             used_logos = [l for l in logos.values() if l.users]
+            used_logos.extend(item for group in logo_catalog.values() for item in group if item.users)
             if used_logos:
                 sheet, sheet_glow = brands.atlas(used_logos)
                 glow = dict(emissive=(1.0, 1.0, 1.0), emissive_image=sheet_glow, emissive_strength=0.9) if opts.night_lights else {}
@@ -1301,7 +1315,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             return totem_lines[0]
 
         def brand_row(logo, kind_, centre, out, z0, wide, tall, shop_id, tags):
-            brand_rows.append({"kind": kind_, "name": tags.get("brand") or tags.get("name", ""), "wikidata": logo.qid, "logo": logo.file,
+            brand_rows.append({"kind": kind_, "name": tags.get("brand") or tags.get("name", ""), "wikidata": logo.qid or None, "logo": logo.file, "source": "catalog" if logo.local else "commons",
                                "osm_id": shop_id, "x": round(float(centre[0]), 1), "y": round(float(centre[1]), 1),
                                "z": round(float(z0), 1), "width": round(float(wide), 1), "height": round(float(tall), 1),
                                "facing": round(float(np.degrees(np.arctan2(out[0], out[1])) % 360.0), 1)})  # fmt: skip
@@ -1728,17 +1742,23 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                     elif point is None:  # el nombre es del edificio: el letrero va en el muro que da a la calle
                         if road_lines is None or road_lines.is_empty:
                             continue
-                        point = nearest_points(poly.exterior, road_lines)[0]
+                        street = road_point(poly) if icon == "supermarket" and logo is not None else None
+                        point = nearest_points(poly.exterior, Point(street) if street is not None else road_lines)[0]
                     elif anchor:  # el ancla da la cara en el muro más cercano a ella
                         point = nearest_points(poly.exterior, point)[0]
                     if not sign_area.contains(point):
                         continue
                     institution = shop_id < 0
-                    big = ((mall_front and shop_id == feat.osm_id) or anchor or institution) and eave - ref >= 6.0
+                    grocery = icon == "supermarket" and own_name and logo is not None and eave - ref >= 6
+                    big = grocery or ((mall_front and shop_id == feat.osm_id) or anchor or institution) and eave - ref >= 6.0
                     want = float(min(20.0 if towards_train else 16.0 if shop_id == feat.osm_id else 10.0 if institution else 12.0, 0.3 * poly.exterior.length / 4)) if big \
                         else streetlife.frontage_width(poly, len(shop_signs[number]))  # fmt: skip
                     if logo is not None:  # el letrero toma la proporción del logo, sin pasarse de alto
                         want = min(want, (min(3.5 if institution else 4.5, (0.3 if institution else 0.45) * (eave - ref)) if big else 1.1) * logo.aspect)
+                    if grocery:
+                        want = min(want, (eave - band_h - ref - 4.8) * logo.aspect)
+                        if want < 0.5:
+                            continue
                     free = clear_of_buildings(-1)
                     if towards_train and number in mall_parts:
                         # Una parte alta se solapa en planta con el zócalo que la rodea.
@@ -1768,10 +1788,10 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                             centre = centre + out * depth
                         if logo is not None:
                             streetlife.add_sign(trim(home, logo_material), centre, along, out, wide, z0, logo.uv, tall=tall)
-                            brand_row(logo, "institution" if institution else "anchor" if anchor else "mall", centre, out, z0, wide, tall, shop_id, sign_tags.get(shop_id, {}))
+                            brand_row(logo, "supermarket" if grocery else "institution" if institution else "anchor" if anchor else "mall", centre, out, z0, wide, tall, shop_id, sign_tags.get(shop_id, {}))
                         else:
                             streetlife.add_sign(trim(home, sign_material), centre, along, out, wide, z0, streetlife.sign_uv(cell, len(texts)))
-                        which = "mall_signs" if shop_id == feat.osm_id else "institution_signs" if institution else "anchor_signs"
+                        which = "supermarket_signs" if grocery else "mall_signs" if shop_id == feat.osm_id else "institution_signs" if institution else "anchor_signs"
                         details[which] = details.get(which, 0) + 1
                         # Tótem junto a la calle con el logo: el del mall, o el de una tienda grande con edificio propio.
                         if logo is not None and not institution and number not in totem_done and rules["shop_signs"].get("totems", True) \

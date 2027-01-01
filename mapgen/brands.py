@@ -55,8 +55,12 @@ class Logo:
     uv: tuple[float, float, float, float] = (0.0, 0.0, 1.0, 1.0)
     users: list = field(default_factory=list)
 
+    local: bool = False
+
     @property
     def page(self) -> str:
+        if self.local:
+            return ""
         return "https://commons.wikimedia.org/wiki/File:" + urllib.parse.quote(self.file.replace(" ", "_"))
 
 
@@ -270,10 +274,71 @@ def attribution(logos) -> str:
     """Una línea para la atribución del mapa."""
     parts = []
     for logo in sorted(logos, key=lambda l: l.file):
-        bits = [logo.file]
+        bits = [logo.file + (" (catálogo local)" if logo.local else " (Commons)")]
         if logo.author:
             bits.append(logo.author)
         if logo.licence:
             bits.append(logo.licence)
         parts.append(", ".join(bits))
-    return "Logos de Wikimedia Commons (marcas registradas de sus dueños): " + "; ".join(parts)
+    return "Logos (marcas registradas de sus dueños): " + "; ".join(parts)
+
+
+def chain(tags):
+    """Exact brand within a trade. Branch names and operators are not brands."""
+    name = " ".join(str(tags.get("brand") or "").casefold().split())
+    shop = tags.get("shop")
+    return (shop, name) if name and shop and shop not in ("no", "vacant") else None
+
+
+def branch_ids(stores):
+    known = {}
+    for tags in stores:
+        key = chain(tags)
+        if key:
+            known.setdefault(key, set()).update(qids_of(tags, ("brand:wikidata",)))
+    return known
+
+
+def local_logos(entries, country):
+    import base64
+
+    logos = {}
+    for row in entries:
+        key = chain(row)
+        if not key or not country or row["country"].upper() != country.upper():
+            continue
+        qid = row.get("qid", "")
+        if (qid and not QID.fullmatch(qid)) or not row["credit"].strip():
+            raise ValueError("Invalid logo identity or credit")
+        if len(row["png"]) > 1600000:
+            raise ValueError("Oversize logo")
+        with Image.open(
+            io.BytesIO(base64.b64decode(row["png"], validate=True)), formats=["PNG"]
+        ) as src:
+            if max(src.size) > 512 or min(src.size) < 4:
+                raise ValueError("Invalid logo dimensions")
+            image = src.convert("RGBA")
+        logo = Logo(
+            qid,
+            row["brand"],
+            image,
+            author=row["credit"],
+            panel=panel_colour(image),
+            local=True,
+        )
+        logos.setdefault(key, []).append(logo)
+    return logos
+
+
+def branch_logo(tags, known, catalog, remote):
+    key = chain(tags)
+    if not key:
+        return None
+    ids = set(qids_of(tags, ("brand:wikidata",))) or known.get(key, set())
+    if len(ids) > 1:
+        return None
+    qid = next(iter(ids), "")
+    choices = [item for item in catalog.get(key, []) if item.qid == qid]
+    if len(choices) == 1:
+        return choices[0]
+    return remote.get(qid)

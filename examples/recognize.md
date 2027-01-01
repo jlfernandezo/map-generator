@@ -197,3 +197,35 @@ En una prueba separada de siete fotografías reales con etiquetas de ensayo
 y asociación por nombre, cuatro permitieron extraer color de primer plano
 y tres se rechazaron por recorte o contorno inestable. Ninguna emitió
 volúmenes. Esta prueba evalúa el rechazo, no la precisión de clasificación.
+
+## Reutilizar un letrero en otras sucursales
+
+Los locales con la misma etiqueta `brand` y el mismo `shop` en el mapa
+comparten el identificador de marca cuando hay uno solo inequívoco.
+Se reutiliza la búsqueda de P154 de Wikidata y la textura de Commons.
+No se deduce la marca desde el nombre de una sucursal ni desde el operador.
+
+También se puede preparar un catálogo privado por país. Con las dependencias
+de reconocimiento instaladas y una foto autorizada que muestre el mismo
+cartel rectangular dos veces, ejecutar una vez por variante de marca.
+
+```sh
+python -m mapgen.sign_photo tienda.jpg marcas.json --country CL --shop supermarket \
+  --brand "Mi cadena" --credit "Autor, licencia, fuente y cambios"
+```
+
+El detector compara paneles de color con detalle interior y rectifica el mayor
+del par. Puede confundir carteles publicitarios repetidos. Revisar el PNG
+codificado en `shop_signs.catalog[].png` antes de usar el JSON como reglas.
+Para un logo ya recortado agregar `--panel`. Se puede reutilizar el mismo
+archivo de reglas para agregar otras marcas. Las fotos originales no se
+incluyen. El JSON y el GLB sí contienen la imagen del logo.
+
+Usar `--qid Q123` con el identificador real si se conoce el de la cadena.
+Una entrada sin QID solo se usa si tampoco se conoce el de la tienda o
+sus pares. No se mezclan entradas de países diferentes. Con códigos
+contradictorios no se propaga un QID a locales sin identificar. Si el
+país falta, se omite el catálogo local. El mapa requiere detalles urbanos
+y logos activados. Para la colocación en un edificio independiente se
+necesita una calle cercana. Revisar `stats.brand_signs` y los créditos.
+El color de la franja, el tamaño, la ubicación y los tótems son estimaciones.
