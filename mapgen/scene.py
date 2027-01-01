@@ -1457,6 +1457,10 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                 style = landmarks.material_style(feat.tags)
             elif opts.facade_details:  # sin material en OSM: ladrillo o hormigón a la vista según tipo y año (ver mapgen.facade_types)
                 style = facade_types.pick_style(feat.tags, height, feat.osm_id, style, photo.get("colour") if photo else None)
+            profile = facade_types.PROFILES.get(feat.tags.get("mapgen:facade")) if opts.facade_details and not lm else None
+            if profile:
+                style = profile[0]
+                details["reference_facades"] = details.get("reference_facades", 0) + 1
             rec["style"] = style
             colour = layers.building_colour(feat.tags, feat.osm_id, style)
             if style == "brick":
@@ -1546,12 +1550,14 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                 if not feat.tags.get("building:levels"):  # con pisos en OSM, el alto de piso ya lo dicen ellos
                     level_height = float(seen_level)
                     details["levels_from_photos"] = details.get("levels_from_photos", 0) + 1
+            if opts.facade_details:
+                bay_width, level_height = facade_types.measured_module(feat.tags, bay_width, level_height)
             floors_here = max(1, round((eave - ref) / level_height))
             variant = 0
             if opts.facade_details and not lm and style in facades.VARIANTS:
                 # Variante según tipo, pisos, año y fotos de calle (ver mapgen.facade_types).
                 variant = facade_types.pick_variant(style, feat.tags, height, floors_here, feat.osm_id, photo)
-                if id(feat) in repeated and style == "residential" and not photo:
+                if id(feat) in repeated and style == "residential" and not photo and not profile:
                     variant = facades.SOCIAL_VARIANT
                 if photo and photo.get("window_ratio") is not None and style == "residential":
                     details["windows_from_photos"] = details.get("windows_from_photos", 0) + 1
@@ -3087,7 +3093,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             furniture["traffic"] = [{"position": _godot(v["x"], v["y"], h), "yaw": round(v["yaw"], 3), "kind": v["kind"],
                                      "model": traffic.model_key(v["kind"], v["colour"], v.get("livery"), fleet.curb_side),
                                      "edge": v["edge"], "forward": v["forward"], "lane": v["lane"], "offset": v["offset"], "s": v["s"],
-                                     "stopped": v["stopped"], "speed": v["speed"]} for v, h in zip(moving, seat[:, 0])]  # fmt: skip
+                                     "stopped": v["stopped"], "speed": v["speed"], "length": traffic.SIZES[v["kind"]][0]} for v, h in zip(moving, seat[:, 0])]  # fmt: skip
             stats["traffic"] = len(moving)
             stats["traffic_stopped"] = sum(1 for v in moving if v["stopped"])
 

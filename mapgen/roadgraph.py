@@ -291,6 +291,48 @@ def _clip_area(xy: np.ndarray, area) -> list[tuple[np.ndarray, bool, bool]]:
     return out
 
 
+def _bind_controls(edges, streets, rows):
+    """Map painted stop bars to a directed edge on their own way, including reverse one-ways."""
+    bars = getattr(streets, "stop_lines", ())
+    if not bars:
+        return
+    from .streets import signal_phases
+
+    lights = [(r[3], r[4], r[5], j, phase) for r, (j, phase) in zip(rows, signal_phases(rows))]
+    by_way = {}
+    for edge in edges:
+        if edge["car"] and edge["in_model"] and not edge["bridge"]:
+            by_way.setdefault(edge["osm_id"], []).append(edge)
+    for way, kind, x, y, dx, dy, cx, cy in bars:
+        best = None
+        for edge in by_way.get(way, ()):
+            distance = 0.0
+            for a, b in zip(edge["points"], edge["points"][1:]):
+                u, v = b[0] - a[0], a[2] - b[2]
+                size = math.dist(a, b)
+                square = u*u + v*v
+                if square > 1e-8:
+                    t = max(0., min(1., ((x - a[0])*u + (y + a[2])*v) / square))
+                    error = math.hypot(x - a[0] - t*u, y + a[2] - t*v)
+                    dot = dx*u + dy*v
+                    forward = dot > 0
+                    if (error < 0.4 and abs(dot) > 0.5 * math.sqrt(square)
+                            and (forward or not edge["oneway"]) and (best is None or error < best[0])):
+                        best = error, edge, forward, distance + t*size
+                distance += size
+        if best is None:
+            continue
+        _, edge, forward, at = best
+        bar = {"kind": kind, "forward": forward, "s": round(at, 2)}
+        if kind == "traffic_signals":
+            candidates = [(math.hypot(px-cx, py-cy), -abs(dx*math.cos(axis) + dy*math.sin(axis)), j, phase)
+                          for px, py, axis, j, phase in lights if math.hypot(px-cx, py-cy) < 0.6]
+            if not candidates:
+                continue
+            _, _, bar["signal"], bar["phase"] = min(candidates)
+        edge.setdefault("controls", []).append(bar)
+
+
 def build(osm: dict, proj, bounds: tuple[float, float, float, float], hf, rules: dict, country: str = "", urban: bool = True, streets=None,
           clip=None) -> dict:  # fmt: skip
     """Arma el grafo a partir de la respuesta de Overpass. ``streets`` (opcional) aporta puentes y semáforos del modelo.
@@ -557,6 +599,7 @@ def build(osm: dict, proj, bounds: tuple[float, float, float, float], hf, rules:
         degree[a] += 1
         degree[b] += 1
 
+    _bind_controls(edges, streets, rows)
     crossing = np.zeros(count, dtype=bool)
     for index, key in enumerate(node_key):
         tags = marks.get(key)

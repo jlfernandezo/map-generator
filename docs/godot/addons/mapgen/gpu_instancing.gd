@@ -92,15 +92,22 @@ func _import_post(state: GLTFState, root: Node) -> Error:
 		multimesh.transform_format = MultiMesh.TRANSFORM_3D
 		multimesh.mesh = mesh
 		multimesh.instance_count = count
+		var poses: Array[Transform3D] = []
+		var moving := str(node.name).begins_with("Traffic_") or str(node.name).begins_with("ContactShadows_Objects_Traffic")
 		for i in count:
 			var basis := Basis.IDENTITY
 			if turns.size() >= (i + 1) * 4:
 				basis = Basis(Quaternion(turns[i * 4], turns[i * 4 + 1], turns[i * 4 + 2], turns[i * 4 + 3]).normalized())
 			if sizes.size() >= (i + 1) * 3:
 				basis = basis * Basis.from_scale(Vector3(sizes[i * 3], sizes[i * 3 + 1], sizes[i * 3 + 2]))
-			multimesh.set_instance_transform(i, Transform3D(basis, Vector3(places[i * 3], places[i * 3 + 1], places[i * 3 + 2])))
+			var pose := Transform3D(basis, Vector3(places[i * 3], places[i * 3 + 1], places[i * 3 + 2]))
+			multimesh.set_instance_transform(i, pose)
+			if moving:
+				poses.append(pose)
 		var copies := MultiMeshInstance3D.new()
 		copies.multimesh = multimesh
+		if moving:
+			copies.set_meta("mapgen_poses", poses)
 		copies.transform = node.transform
 		var extras: Dictionary = entry[2] if entry.size() > 2 else {}
 		copies.set_meta("extras", extras)

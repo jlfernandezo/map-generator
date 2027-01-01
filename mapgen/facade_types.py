@@ -106,8 +106,30 @@ def landmark_style(lm, tags: dict, style: str) -> str:
     return "concrete" if year and 1950 <= year <= 1990 else style
 
 
+# Explicit observations from reference footage, supplied through local rules.tags.
+PROFILES = {
+    "classic": ("residential", 0), "balconies": ("residential", 1),
+    "wide": ("residential", 2), "shutters": ("residential", 4), "loggias": ("residential", 5),
+    "glass": ("office", 0), "ribbon": ("office", 1), "grid": ("office", 2), "panels": ("office", 3),
+}
+
+
+def measured_module(tags: dict, bay: float, level: float) -> tuple[float, float]:
+    """Spacing in metres. Discard invalid entries independently."""
+    def read(key, default, lo, hi):
+        try:
+            value = float(tags.get("mapgen:" + key, default))
+        except (ValueError, TypeError):
+            return default
+        return value if lo <= value <= hi else default
+    return read("bay_width", bay, 0.8, 12), read("floor_height", level, 2, 8)
+
+
 def pick_variant(style: str, tags: dict, height: float, floors: int, osm_id: int, photo: dict | None = None) -> int:
     """Índice en ``facades.VARIANTS[style]``. Lo que se ve en fotos de calle manda (vidrio, proporción de hueco)."""
+    profile = PROFILES.get(tags.get("mapgen:facade"))
+    if profile and profile[0] == style:
+        return profile[1]
     count = len(facades.VARIANTS.get(style, [None]))
     pick = _hash(osm_id, 31)
     kind, year = _kind(tags), build_year(tags)
@@ -185,8 +207,13 @@ def balcony_kind(style: str, variant: int, tags: dict, floors: int, osm_id: int)
 
     Corridos en edificios de cuatro pisos o más, más en los modernos; en el bloque de vivienda social, a veces
     (la galería de acceso a los departamentos)."""
+    observed = tags.get("mapgen:balconies")
+    if observed == "none":
+        return None
     year = build_year(tags)
     if style == "residential" and variant == facades.BALCONY_VARIANT:
+        if observed in ("continuous", "individual"):
+            return "corrido" if observed == "continuous" else "saliente"
         chance = 0.0 if floors < 4 else 0.25 if year and year < 1960 else 0.5
         return "corrido" if _hash(osm_id, 67) < chance else "saliente"
     if style == "residential" and variant == facades.SOCIAL_VARIANT and floors >= 3 and _hash(osm_id, 67) < 0.3:

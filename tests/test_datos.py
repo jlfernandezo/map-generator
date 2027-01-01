@@ -648,3 +648,26 @@ def test_godot_helper_finds_the_same_routes(tmp_path, monkeypatch):
                 edge = graph["edges"][int(edge_id)]
                 assert edge["car"] and (edge["from"] == node or not edge["oneway"])
     assert 0 < found < len(got["routes"])  # con sentidos únicos, no toda ruta en auto existe
+
+
+@pytest.mark.parametrize("side", ["left", "right"])
+@pytest.mark.parametrize("kind", ["stop", "give_way", "traffic_signals"])
+def test_painted_controls_follow_approach(side, kind):
+    osm = Osm()
+    osm.way(1, [(-150, 0), (0, 0), (150, 0)], highway="primary")
+    osm.way(2, [(0, -150), (0, 0), (0, 150)], highway="residential")
+    osm.node(0, (0, 0), on_way=True, highway=kind)
+    rules = load_rules()
+    rules["driving_side"] = side
+    built = streets.build_streets(parse_osm(osm.data, PROJ), _flat(), box(-200, -200, 200, 200), rules, [], Polygon(), 8.0)
+    graph = _graph(osm, built=built, rules=rules)
+    bars = [(e, c) for e in graph["edges"] for c in e.get("controls", [])]
+    assert len(bars) == len(built.stop_lines) == (4 if kind == "traffic_signals" else 2)
+    for edge, bar in bars:
+        end = 1 if bar["forward"] else 0
+        assert bar["kind"] == kind
+        assert 0 < (edge["length"] - bar["s"] if end else bar["s"]) < 20
+        if kind == "traffic_signals":
+            assert bar["signal"] == 0 and bar["phase"] == edge["signal_phase"][end]
+        else:
+            assert edge["osm_id"] == 2

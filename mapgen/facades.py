@@ -287,6 +287,18 @@ def residential(variant: int = 0, size: int = 1024) -> FacadeImages:
                 sheet.rect(left, bar - frame / 2, right, bar + frame / 2, color=trim, relief=0.3, rough=0.6, metal=0.0)
         if variant == 1:
             sheet.rect(left - frame * 5, bottom, right + frame * 5, bottom + frame * 2, color=(200.0, 196.0, 188.0), relief=0.8)  # umbral
+            # Alternating faded awnings and hanging cloth, baked into the existing PBR atlas.
+            bay, floor = x // cell, y // cell
+            if (bay + 3 * floor) % 5 == 1:
+                for i in range(9):
+                    tone = (193, 184, 156) if i % 2 else (95, 129, 125)
+                    sheet.rect(left + (i-0.5)*cell/15, top, left + (i+0.5)*cell/15,
+                               top + cell*0.14, color=tone, relief=0.85, rough=0.88, metal=0, light=0)
+            elif (2 * bay + floor) % 5 == 0:
+                for i, tone in enumerate(((196, 202, 208), (108, 129, 147), (173, 145, 132))):
+                    a = left + (i + 0.1) * cell * 0.17
+                    sheet.rect(a, bottom-cell*0.31, a+cell*0.15, bottom-cell*(0.08 + 0.04*i),
+                               color=tone, relief=0.76, rough=0.95, metal=0, light=0)
         else:
             sheet.rect(left - frame * 4, bottom + frame * (0 if variant == 2 else 1), right + frame * 4, bottom + frame * 3, color=(204.0, 200.0, 192.0), relief=0.85)  # alféizar
         if variant == 2 and rng.random() < 0.3:
