@@ -15,7 +15,9 @@ def paving(stone):
     y, x = np.indices((512, 512))
     w, h = (64, 32) if stone else (256, 256)
     if stone:
-        x = x + (y // h % 2) * (w // 2)
+        # Each course has a slight offset. Keep the staggering periodic.
+        shift = rng.integers(-4, 5, 512 // h)
+        x = x + (y // h % 2) * (w // 2) + shift[y // h]
     sx = np.abs(x % w - w / 2)
     sy = np.abs(y % h - h / 2)
     edge = np.minimum(w / 2 - sx, h / 2 - sy)
@@ -28,6 +30,16 @@ def paving(stone):
     value = (92 if stone else 152) + shade + grain * 6 - (1 - face) * 45
     color = value[..., None] * [1.035, 1., .94]
     height = 60 + face * (75 if stone else 34) + grain * 3
+    if stone:
+        # Worn edges lose small fragments. Mineral flecks, dust in joints
+        # and discolouration across several courses have separate scales.
+        mottling = textures._noise(rng, 512, 1., 6)
+        pits = np.maximum(0., grain + 1.3 * mottling - 1.55) * (1.1 - face)
+        flecks = np.clip(grain - .95, 0., 2.)
+        dust = np.clip(.42 + mottling - .65 * face, 0., 1.)
+        color += (mottling * 27 + flecks * 11 - pits * 16)[..., None]
+        color += dust[..., None] * [23., 16., 7.]
+        height += mottling * 10 + flecks * 4 - pits * 31
     return dict(image=textures._encode(color), normal_image=catalog.normal_from_height(height, .85),
                 repeat=True, roughness=.89)
 

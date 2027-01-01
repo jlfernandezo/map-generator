@@ -182,7 +182,7 @@ def local_tones(samples: dict[int, list[np.ndarray]], strength: float = 0.6, lim
 
 
 def paint(classes: np.ndarray, out_px: int, origin_px: tuple[int, int], tones: dict[int, np.ndarray], soft_px: float = 1.2,
-          rough: float = 0.0) -> Image.Image:
+          rough: float = 0.0, *, tiles=None, pixel=.3, dry=0.) -> Image.Image:
     """Textura final: cada material con su baldosa de catálogo, con bordes suaves entre materiales.
 
     ``origin_px`` es la posición de la esquina noroeste en píxeles del mapa completo, para que
@@ -197,6 +197,13 @@ def paint(classes: np.ndarray, out_px: int, origin_px: tuple[int, int], tones: d
         from .soil import fbm
 
         gx, gy = np.meshgrid(np.arange(out_px, dtype=np.float64) + origin_px[0], np.arange(h, dtype=np.float64) + origin_px[1])
+    from .ground_finish import field, lattice
+    # Irregular variation uses global pixel centres, independent of chunk size.
+    x = (np.arange(out_px, dtype="f")[None,:] + origin_px[0] + .5)*pixel
+    y = (np.arange(h, dtype="f")[:,None] + origin_px[1] + .5)*pixel
+    broad = field(x / 29, y / 29, 733)
+    mid = field(x / 4.7, y / 4.7, 768)
+    fine = lattice(x/pixel, y/pixel, 773)
     for index in present:
         natural = CLASSES[int(index)] in NATURAL or CLASSES[int(index)] == "gravel"
         mask = Image.fromarray(((classes == index) * 255).astype(np.uint8))
@@ -205,12 +212,18 @@ def paint(classes: np.ndarray, out_px: int, origin_px: tuple[int, int], tones: d
         weight = np.asarray(mask.resize((out_px, h), Image.BILINEAR), dtype=np.float32)[..., None] / 255.0
         if rough > 0 and len(present) > 1 and natural:
             jitter = fbm(gx, gy, 24.0, 151 + int(index)).astype(np.float32)[..., None]
-            weight = np.clip((weight - 0.5) * 1.3 + 0.5 + rough * jitter, 0.0, 1.0) + 1e-3 * weight
-        tile = textures.ground_tile(CLASSES[int(index)])
+            weight = np.clip(weight + 4 * weight * (1 - weight) * rough * jitter, 0., 1.)
+        name = CLASSES[int(index)]
+        tile = (tiles or {}).get(name)
+        if tile is None:
+            tile = textures.ground_tile(name)
         n = tile.shape[0]
         rows = (np.arange(h) + origin_px[1]) % n
         cols = (np.arange(out_px) + origin_px[0]) % n
-        layer = tile[rows][:, cols]
+        layer = tile[np.ix_(rows, cols)]
+        layer = layer + (broad * 12 + mid * 10 + fine * 6)[..., None]
+        if name in ("grass", "scrub") and dry:
+            layer += (dry * np.clip(.5 + broad*.45 + mid*.28, 0, 1))[...,None] * [53., 15., -9.]
         if int(index) in tones:
             layer = layer + tones[int(index)]
         out += layer * weight

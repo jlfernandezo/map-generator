@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import functools
 import io
 import json
 import math
@@ -20,6 +21,7 @@ from shapely.ops import nearest_points, unary_union
 
 from . import detail_surfaces
 from . import extras as city_extras, footprints as ml_footprints
+from . import ground_finish
 from . import catalog as material_catalog
 from .asset_library import Library
 from . import public_facades, public_grounds
@@ -589,11 +591,14 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
         surface_cache[name] = named[name], size, mean
         return surface_cache[name]
 
+    finish_px = min(opts.texture_size, {"low": 256, "ultra": 1024}.get(opts.visual, 512))
+
+    @functools.lru_cache(maxsize=None)
     def ground_material(name: str):
         def generated() -> dict:
-            tile = textures.ground_tile(name)
-            return dict(image=textures._encode(tile), normal_image=material_catalog.normal_from_height(tile.mean(axis=-1)), repeat=True,
-                        roughness=0.95, size_m=40.0, mean=tile.reshape(-1, 3).mean(axis=0))  # fmt: skip
+            spec = ground_finish.fallback(name, finish_px)
+            span = ground_finish.SPANS.get(name, 6.)
+            return dict(**spec, size_m=span, mean=np.asarray(textures.GROUND_BASE[name]))
 
         return pbr("Ground_" + name.capitalize(), name, generated)
 
@@ -674,8 +679,16 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
         pad = pad_px * px_m
         ref_px = int(min(1024, max(96, round((chunk_len + 2 * pad) / 0.9))))
         osm_ground = []
+        yards_to_paint = []
+        catalog_tiles = {}
         for f in features:
             name = "forest" if f.kind == "wood" else ground_class(f.tags) if f.kind in ("ground", "park", "apron") else None
+            if f.kind in ("landuse", "precinct", "ground") and f.geom.geom_type in ("Polygon", "MultiPolygon"):
+                surface = ground_finish.terminal_material(f.tags)
+                if surface and rules["harbour"]["enabled"]:
+                    name = surface
+                    if surface == "concrete":
+                        yards_to_paint.extend((poly, ground_finish.wear(f.tags)) for poly in layers.polygons_of(f.geom))
             if name and f.geom.geom_type in ("Polygon", "MultiPolygon"):
                 osm_ground.append((f.geom, name))
         if not sea.is_empty:
@@ -793,6 +806,8 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                 # Área ferroviaria lejos de los rieles: maleza, no ripio limpio (junto al balasto ya la pone ``trackside``).
                 rails_near = [f.geom.buffer(4.0) for f in features if f.kind == "rail" and f.geom.intersects(yards)]
                 soil_vacant = unary_union([soil_vacant, yards.difference(unary_union(rails_near)) if rails_near else yards])
+    groups = {}
+    block = min(3, int(1200 / chunk_len))
     for cy in range(n_chunks):
         for cx in range(n_chunks):
             done = len(chunks) / n_chunks**2
@@ -899,8 +914,19 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                 continue
             if catalog:
                 origin = (int(round((x0 + r) / px_m)) - pad_px, int(round((r - y0 - chunk_len) / px_m)) - pad_px)
-                img = ground.paint(classes, out_px + 2 * pad_px, origin, tones, rough=0.6 if soil_on and soil_rule.get("edges", True) else 0.0).crop((pad_px, pad_px, pad_px + out_px, pad_px + out_px))
-                materials.append(Material(f"Ground_{cx}_{cy}", image=_jpeg(img, 88), roughness=0.95))
+                for index in np.unique(classes):
+                    name = ground.CLASSES[index]
+                    if name not in catalog_tiles:
+                        catalog_tiles[name] = ground_finish.catalog_tile(name, library, px_m)
+                img = ground.paint(classes, out_px + 2 * pad_px, origin, tones,
+                                   rough=0.6 if soil_on and soil_rule.get("edges", True) else 0.0,
+                                   tiles=catalog_tiles, pixel=px_m, dry=soil_grass_dry if soil_on else 0.)
+                img = img.crop((pad_px, pad_px, pad_px + out_px, pad_px + out_px))
+                rect = (x0, y0, x0 + chunk_len, y0 + chunk_len)
+                for yard, yard_wear in yards_to_paint:
+                    if yard.intersects(box(*rect)):
+                        ground_finish.yard(img, yard, rect, enhanced, classes, pad_px, yard_wear)
+                materials.append(Material(f"Ground_{cx}_{cy}", image=_jpeg(img, 93 if enhanced else 88), roughness=0.95))
             else:
                 say(0.12 + 0.4 * done, f"Imagen satelital {len(chunks) + 1}/{n_chunks**2} (zoom {zoom})")
                 try:
@@ -917,7 +943,21 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             chunk = layers.Chunk(cx, cy, x0, y0, x0 + chunk_len, y0 + chunk_len, len(materials) - 1)
             chunks.append(chunk)
             mesh = layers.build_terrain(bed, chunk, cx * cells, (cx + 1) * cells, cy * cells, (cy + 1) * cells, quays=quays, portals=portal_plan)
-            nodes.append(Node(f"Terrain_{chunk.name}{col}", [(mesh, chunk.material)]))
+            prims = [(mesh, chunk.material)]
+            if catalog:
+                finishes = ("concrete", "paved", "grass", "gravel", "dirt", "rock")
+                fringes = []
+                prims = ground_finish.detail_faces(mesh, chunk.material, classes, pad_px, img,
+                                                   ground_material, finishes,
+                                                   lambda m, n: fringes.append((m, soft_ground(n))))
+                if fringes:
+                    nodes.append(Node(f"GroundFade_{chunk.name}", fringes))
+                if block > 1 and n_chunks > 1 and not opts.tiles and not piece:
+                    prims = ground_finish.batch(prims, chunk.material, groups, cx, cy, block)
+            if prims:
+                nodes.append(Node(f"Terrain_{chunk.name}{col}", prims))
+    for (bx, by, mat), part in groups.items():
+        nodes.append(Node(f"Terrain_detail_{bx}_{by}_{mat}{col}", [(part, mat)]))
     layers.GROUND_SHADE = None
 
     # ---- clima: decide la vegetación sin etiquetar y el techo normal de las casas
@@ -2797,8 +2837,8 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                                                      unary_union([p for p, _, _ in railway.platform_spots]) if railway.platform_spots else None),
                                      material, lambda: pbr("Concrete", "concrete", lambda: dict(image=textures.concrete(), repeat=True, roughness=0.9))[0],
                                      stats)  # fmt: skip
-        asphalt =("asphalt", lambda: dict(image=textures.asphalt(), repeat=True, roughness=0.9))
-        paving = ("sidewalk", lambda: dict(image=textures.pavement(), repeat=True, roughness=0.9))
+        asphalt = ("asphalt", lambda: ground_finish.fallback("asphalt", finish_px))
+        paving = ("sidewalk", lambda: ground_finish.fallback("sidewalk", finish_px))
         concrete_spec = ("concrete", lambda: dict(image=textures.concrete(), repeat=True, roughness=0.9))
         paint = dict(color=(0.92, 0.92, 0.88, 1.0), roughness=0.6)
         if railway.textured_sleepers:
@@ -2808,7 +2848,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
         # Malla -> (material, cómo se arma, si se puede pisar)
         mat_args = {
             "Roads": ("Roads", asphalt, True),
-            "RoadsUnpaved": ("RoadsUnpaved", ("gravel", lambda: dict(image=textures._encode(textures.ground_tile("gravel")), repeat=True, roughness=1.0)), True),
+            "RoadsUnpaved": ("RoadsUnpaved", ("gravel", lambda: ground_finish.fallback("gravel", finish_px)), True),
             "Sidewalks": ("Sidewalks", paving, True),
             "Paths": ("Sidewalks", paving, False),
             "PlazaBands": ("Sidewalks", paving, False),
