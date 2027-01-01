@@ -32,6 +32,8 @@ var _signals: Array[Dictionary] = []
 var _on := {}
 var _off := {}
 var _time := 0.0
+## Optional shared simulation clock, in seconds, for streamed maps.
+var clock_seconds: Callable
 
 
 func _ready() -> void:
@@ -152,7 +154,7 @@ func _nearest(index: Dictionary, p: Vector3, label: String, shadow: bool) -> Dic
 
 
 func _process(delta: float) -> void:
-	_time += delta
+	_time = clock_seconds.call() if clock_seconds.is_valid() else _time + delta
 	if flow != null:
 		flow.advance(delta)
 		for binding in _bindings:
