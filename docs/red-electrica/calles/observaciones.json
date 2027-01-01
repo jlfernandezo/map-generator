@@ -1,0 +1,61 @@
+{
+  "overhead_lines": {
+    "enabled": false,
+    "observed_only": true
+  },
+  "tags": {
+    "node/8491457571": {
+      "material": "concrete",
+      "transformer": "distribution",
+      "highway": "street_lamp",
+      "height": "10.8",
+      "mapgen:coil": "yes",
+      "mapgen:lamp_height": "5.8"
+    },
+    "node/9121049583": {
+      "material": "concrete",
+      "highway": "street_lamp",
+      "height": "10.2",
+      "mapgen:lamp_height": "6.8"
+    },
+    "node/10718355652": {
+      "material": "wood"
+    },
+    "way/518461657": {
+      "building:levels": "2",
+      "building:material": "wood",
+      "roof:shape": "hipped",
+      "roof:material": "roof_tiles",
+      "roof:colour": "#393834",
+      "building:colour": "#705544",
+      "building": "house",
+      "mapgen:facade": "wide",
+      "roof:height": "1.7",
+      "height": "6.6"
+    },
+    "way/260956773": {
+      "building:levels": "3",
+      "mapgen:facade": "grid",
+      "mapgen:bay_width": "2.2",
+      "mapgen:floor_height": "4",
+      "roof:shape": "flat",
+      "building:colour": "#a5a2a0",
+      "height": "12.0"
+    },
+    "way/32389977": {
+      "width": "4.6",
+      "sidewalk": "no"
+    },
+    "way/170810828": {
+      "width": "3.5",
+      "sidewalk": "no"
+    },
+    "way/135871610": {
+      "building:levels": "2",
+      "building:colour": "#ebdfcc",
+      "roof:colour": "#97462f",
+      "mapgen:facade": "classic",
+      "height": "7.8"
+    }
+  }
+}

@@ -1,6 +1,8 @@
 # Red eléctrica vista desde el corredor
 
-## Comparación sintética en Godot
+**[Comparación actual en cuatro barrios y control sin anotaciones](red-electrica/calles/README.md)**
+
+## Histórico de la comparación sintética en Godot (4c45e11)
 
 Misma escena de 160 × 160 m, terreno plano, vía férrea, avenida de cuatro carriles, tres viviendas, una subestación, distribución y transmisión. La geometría procede del caso de prueba `CrossingFetcher`. Las coordenadas centrales solo fijan la proyección. No representa un barrio real.
 
