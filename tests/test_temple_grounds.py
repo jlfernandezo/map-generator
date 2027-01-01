@@ -54,6 +54,8 @@ def test_bound_reference_and_low_detail(code, doors, steps):
     base = json.loads((ROOT / "annotations.json").read_text())
     report = survey.compile_rules(ROOT / (code + "-survey.json"), osm_data["elements"], base)
     key = report["object"]
+    assert int(base["tags"][key]["mapgen:portals"]) == doors
+    assert int(base["tags"][key].get("mapgen:towers", 0)) == {"CL": 2, "GB": 0, "NZ": 1}[code]
     assert base["tags"][key] == json.loads((ROOT / "rules.json").read_text())["tags"][key]
     cfg = rules.load_rules(overrides=base)
     rules.apply_tags(osm_data, cfg)
@@ -112,3 +114,12 @@ def test_forecourt_stops_at_obstacles_and_slopes():
     flat.heights[:] = np.linspace(-5, 5, 11)[:, None]
     ctx = grounds.Context([], cfg, flat, box(-20, -20, 20, 20))
     assert grounds.approach(grounds.Wall(iconic.Pieces(), row, 0), poly, tags, [], ctx, True)[0] == 0
+
+
+def test_swapped_photo_is_rejected(tmp_path):
+    spec = json.loads((ROOT / "GB-survey.json").read_text())
+    spec["image"] = str(ROOT / "NZ-reference.jpg")
+    path = tmp_path / "swapped.json"
+    path.write_text(json.dumps(spec))
+    with pytest.raises(ValueError, match="Different photograph"):
+        survey.compile_rules(path, [], {})

@@ -1,5 +1,6 @@
 """Compile labelled reference planes into portable --rules tags. No image paths in the GLB."""
 
+import hashlib
 import json
 from pathlib import Path
 
@@ -30,7 +31,11 @@ def measure(spec, image, elements):
     proj = Projection(*spec["anchor"])
     matches = []
     for el in elements:
-        if el["type"] != "way" or el["tags"].get("wikidata") != spec["wikidata"] or "building" not in el["tags"]:
+        if (
+            el["type"] != "way"
+            or el.get("tags", {}).get("wikidata") != spec["wikidata"]
+            or "building" not in el["tags"]
+        ):
             continue
         coords = [proj.to_local(**v) for v in el["geometry"]]
         if len(coords) < 4 or coords[0] != coords[-1]:
@@ -46,9 +51,10 @@ def measure(spec, image, elements):
     direction = bearing(spec["direction"])
     if direction is None:
         raise ValueError("Missing viewing direction")
-    front = faces(poly.simplify(0.15), direction, None)[0]
-    if direction @ front[4] < 0.7:
+    rows = faces(poly.simplify(0.15), direction, None)
+    if not rows or direction @ rows[0][4] < 0.7:
         raise ValueError("View cannot be matched to facade")
+    front = rows[0]
     transform = plane(spec["corners"])
     marks = []
     for role, x1, y1, x2, y2 in spec["features"]:
@@ -65,6 +71,8 @@ def measure(spec, image, elements):
         if patch.shape != (7, 7, 3):
             raise ValueError("Sample outside reference")
         samples.append(np.median(patch, axis=(0, 1)))
+    if not samples:
+        raise ValueError("No wall samples")
     color = np.median(samples, axis=0)
     attrs = {
         "entrance:direction": spec["direction"],
@@ -72,6 +80,10 @@ def measure(spec, image, elements):
         "mapgen:survey_qid": spec["wikidata"],
         "mapgen:sample_srgb": "#%02x%02x%02x" % tuple(color.astype(int)),
     }
+    for label, tag in (("door", "mapgen:portals"), ("tower", "mapgen:towers")):
+        count = sum(role == label for role, *_ in marks)
+        if count:
+            attrs[tag] = str(count)
     return "way/" + str(el["id"]), attrs, round(float(front[2]), 2)
 
 
@@ -100,9 +112,17 @@ def read(tags):
 
 def compile_rules(survey, elements, rules):
     spec = json.loads(Path(survey).read_text())
-    with Image.open(Path(survey).parent / spec["image"]) as image:
+    path = Path(survey).parent / spec["image"]
+    if hashlib.sha256(path.read_bytes()).hexdigest() != spec["sha256"]:
+        raise ValueError("Different photograph than the one used for calibration")
+    with Image.open(path) as image:
         key, attrs, width = measure(spec, image, elements)
-    rules.setdefault("tags", {}).setdefault(key, {}).update(attrs)
+    local = rules.setdefault("tags", {}).setdefault(key, {})
+    if "building:colour" not in local and "building:colour" not in next(
+        el["tags"] for el in elements if el["type"] == "way" and el["id"] == spec["way"]
+    ):
+        local["building:colour"] = attrs["mapgen:sample_srgb"]
+    local.update(attrs)
     return {
         "object": key,
         "qid": spec["wikidata"],

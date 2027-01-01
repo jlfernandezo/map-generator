@@ -2,16 +2,16 @@
   "tags": {
     "way/264791850": {
       "height":"22", "building:colour":"#f7c224", "roof:colour":"#75426e",
-      "roof:shape":"gabled", "roof:height":"6", "entrance:direction":"S",
-      "mapgen:towers":"2", "tower:height":"42", "mapgen:dome_height":"32",
-      "mapgen:portals":"3", "mapgen:windows":"pointed",
+      "roof:shape":"gabled", "roof:height":"6",
+      "tower:height":"42", "mapgen:dome_height":"32",
+      "mapgen:windows":"pointed",
       "mapgen:porch":"arcade", "mapgen:steps":"3", "mapgen:forecourt":"apron",
       "mapgen:lawn_way":"659779503"
     },
     "way/264791847": {"building":"parish_hall", "height":"8", "building:colour":"#e9d4a1"},
     "way/225077614": {
       "height":"12", "building:colour":"#8f5040", "building:material":"brick",
-      "roof:shape":"flat", "entrance:direction":"NW", "mapgen:windows":"round",
+      "roof:shape":"flat", "mapgen:windows":"round",
       "mapgen:tiers":"2", "mapgen:porch":"pediment", "mapgen:steps":"2",
       "mapgen:forecourt":"court", "mapgen:benches":"yes"
     },
@@ -20,7 +20,7 @@
     "way/225077615":{"height":"15","building:colour":"#ada698"},
     "way/102298567": {
       "height":"5.5", "roof:shape":"flat", "building:colour":"#f1eee5",
-      "entrance:direction":"E", "mapgen:towers":"1", "tower:height":"16",
+      "tower:height":"16",
       "mapgen:dome_height":"12", "mapgen:dome_colour":"#dbac42",
       "mapgen:windows":"rect", "mapgen:porch":"loggia", "mapgen:steps":"3",
       "mapgen:forecourt":"garden"

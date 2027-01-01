@@ -1638,6 +1638,10 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             walls = builder(home, facade_material(style, lit, variant, int(twin and _hash(feat.osm_id, 37) < 0.5)))
             temple_tags = (lm.tags if lm is not None and lm.tags else feat.tags)
             temple = temples.applies(icon, temple_tags, rec.get("family"))
+            surveyed_temple = False
+            if temple and temple_tags.get("mapgen:survey"):
+                from .temple_survey import read as read_temple_survey
+                surveyed_temple = bool(read_temple_survey(temple_tags))
             if icon == "church" and (iconic.nave_windows(poly, rec.get("family"), eave - ref)
                                      or (rec.get("family") == "modern" and feat.tags.get("tower") == "no"
                                          and poly.area >= .98 * poly.minimum_rotated_rectangle.area and eave - ref > 4)):
@@ -1662,9 +1666,9 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             reference = photo or (lm and (lm.colour is not None or lm.photo_glass)) or any(
                 feat.tags.get(key) for key in ("mapgen:facade", "mapgen:bay_width", "mapgen:floor_height")
             )
-            if temple and not observed_walls and (not reference or temple_tags.get("mapgen:survey")) and opts.facade_details and eave-ref >= 2.5:
+            if temple and not observed_walls and (not reference or surveyed_temple) and opts.facade_details and eave-ref >= 2.5:
                 walls = builder(home, blind_material(style))
-                if temple_tags.get("mapgen:survey"):
+                if surveyed_temple:
                     # El mapa de ladrillos ciegos repite cada cuatro metros.
                     bay_width, level_height = 4/layers.FACADE_BAYS, 4/layers.FACADE_FLOORS
             fallback = public and opts.facade_details and not (observed_walls or reference or (lm and lm.styles))
@@ -1743,20 +1747,22 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                 add_icon_pieces(extra, home, route.kind)
             pieces = None
             if (icon and not observed_walls and icon != "arch" and (icon != "skyscraper" or rec.get("crown", True))
-                    and not (icon == "church" and reference and not rec.get("family") and not feat.tags.get("tower:height") and not temple_tags.get("mapgen:survey"))):
+                    and not (icon == "church" and reference and not rec.get("family") and not feat.tags.get("tower:height") and not surveyed_temple)):
                 # Lo que distingue al edificio: torres, cúpulas, minaretes, aleros, remate, accesos (ver mapgen.iconic).
                 if temple:
-                    if temple_context is None and temple_tags.get("mapgen:survey"):
+                    if temple_context is None and surveyed_temple:
                         from .temple_grounds import Context
                         temple_context = Context(features, rules, hf, area)
                     pieces = temples.decorate(icon, poly, ref, eave, top, temple_tags, colour, rec.get("family"),
-                                              road_point(poly), rec.get("towers_in_osm"), opts.facade_details and (not reference or bool(temple_tags.get("mapgen:survey"))),
+                                              road_point(poly), rec.get("towers_in_osm"), opts.facade_details and (not reference or surveyed_temple),
                                               country, temple_context)
                 else:
                     pieces = iconic.decorate(icon, poly, ref, eave, top, (lm.tags if lm is not None and lm.tags else feat.tags), colour,
                                              family=rec.get("family"), country=country, seed=feat.osm_id, road_point=road_point(poly),
                                              total_height=rec.get("total_height"), night=opts.night_lights,
                                              towers_in_osm=bool(rec.get("towers_in_osm")))  # fmt: skip
+                if icon in temples.KINDS and "surveyed_temples" not in pieces.counts:
+                    pieces.count("procedural_temple")
                 for tower_poly, z0, z1 in pieces.towers:
                     # Muro liso de la misma piedra: los vanos del campanario van arriba, aparte.
                     layers.add_walls(walls, tower_poly, z0, z1, ref, colour, feat.osm_id, style, bay_width, level_height,
