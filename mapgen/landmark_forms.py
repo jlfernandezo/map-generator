@@ -7,7 +7,7 @@ from . import iconic, layers, props
 from .osm import parse_length
 
 
-def masonry(features, kept, wings=()):
+def masonry(features, kept, wings=(), registered=()):
     """Asociar solo partes con cotas a monumentos cuyo contorno ya sustituyeron."""
     retained = {id(f) for f in kept}
     shells = [
@@ -17,6 +17,7 @@ def masonry(features, kept, wings=()):
         and id(f) not in retained
         and (
             id(f) in wings
+            or id(f) in registered
             or iconic.is_arch(f.tags)
             or (f.tags.get("historic") == "monument" and f.tags.get("building") in ("gate", "monument", "yes"))
         )
@@ -39,6 +40,13 @@ def masonry(features, kept, wings=()):
             shells[i]
             for i in tree.query(part.geom.representative_point(), predicate="within")
             if shells[i].geom.buffer(0.5).covers(part.geom)
+            or (
+                id(shells[i]) in registered
+                and low > 2
+                and high - low <= 1.5
+                and shells[i].geom.hausdorff_distance(part.geom) <= 1.5
+                and shells[i].geom.intersection(part.geom).area > 0.85 * shells[i].geom.area
+            )
         ]
         if len(candidates) == 1:
             result[id(part)] = (candidates[0], low, high)

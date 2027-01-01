@@ -57,7 +57,7 @@ def neighbourhood(cache, site):
     return elements
 
 
-def generate(site, out, cache, baseline=False):
+def generate(site, out, cache, baseline=False, overrides=None):
     lat, lon, radius, bbox, country = (SITES | CHECKS)[site]
     proj = Projection(lat, lon)
     s, w = proj.to_geo(-radius, -radius)
@@ -75,7 +75,9 @@ def generate(site, out, cache, baseline=False):
     from measure_landmarks import compile_rules
 
     rules = out / (site + ".rules.json")
-    if site in CHECKS:
+    if overrides is not None:
+        rules.write_text(json.dumps(overrides))
+    elif site in CHECKS:
         rules.write_text("{}")
     elif baseline:
         rules = Path(__file__).with_name("landmark_reference.json")

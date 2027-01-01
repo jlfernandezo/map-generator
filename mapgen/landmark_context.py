@@ -115,7 +115,11 @@ def survey(feature, proj):
         if not isinstance(data["credit"], str) or not data["credit"] or not feature.geom.is_valid:
             return None
         if "atlas" in data:
+            from . import landmark_views
+
             panels = data["panels"]
+            if isinstance(panels, dict) and "registered" in panels and not landmark_views.validate(data, feature):
+                return None
             if (
                 not isinstance(panels, dict)
                 or not 0 < len(panels) <= 8

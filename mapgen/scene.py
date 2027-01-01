@@ -21,7 +21,7 @@ from shapely.ops import nearest_points, unary_union
 from . import extras as city_extras, footprints as ml_footprints
 from . import catalog as material_catalog
 from . import architecture, barriers, civic, climate, facade_types, facades, frontyards, ground, iconic, landmarks, layers, lod, photos, props, textures
-from . import landmark_context, landmark_forms, typology, volumes, wallcolour
+from . import landmark_context, landmark_forms, landmark_views, typology, volumes, wallcolour
 from . import luminaires
 from . import boats, brands, colliders, curbside, pedestrians, places, portals as tunnel_portals, roadgraph, stations, streetlife, traffic, trees, vehicle_boxes
 from . import vehicles, waterscape
@@ -281,9 +281,14 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
         if surveys:
             building_features = landmark_context.visible_context(building_features, surveys)
             features = landmark_context.visible_context(features, surveys)
+    registered = {}
+    if any("registered" in s.get("panels", {}) for s in surveys.values()):
+        registered = {id(f): gaps for f, _, gaps in landmark_views.gates(building_features)
+                      if "registered" in surveys.get(id(f), {}).get("panels", {})}
+        surveys = {k: s for k, s in surveys.items() if k in registered or "registered" not in s.get("panels", {})}
     kept_features = layers.filter_building_parts(building_features)
     if opts.buildings and opts.landmarks and icon_rules.get("enabled", True) and icon_rules.get("arches", True):
-        stone_parts = landmark_forms.masonry(building_features, kept_features, wings)
+        stone_parts = landmark_forms.masonry(building_features, kept_features, wings, registered)
     openings = landmark_forms.spans(kept_features, stone_parts) if stone_parts else {}
     repeated = set()
     if opts.buildings and opts.landmarks:
@@ -1556,12 +1561,15 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                     if first_part:
                         stats.setdefault("landmark_evidence", []).append({
                             "osm_id": owner.osm_id, "source": "osm_parts", "geometry_confidence": "mapped_intervals",
-                            "appearance": "reviewed_samples" if survey and "mesh" in survey else "estimated"})
+                            "appearance": "registered" if id(owner) in registered else "reviewed_samples" if survey and "mesh" in survey else "estimated"})
                     if id(feat) in openings:
                         masonry.count("support_constrained_spans")
                     coarse = opts.visual == "low"
                     if survey and "mesh" in survey:
-                        landmark_context.classical(masonry, owner, feat.geom, datum, low, high, survey, coarse)
+                        if id(owner) in registered:
+                            landmark_views.decorate(masonry, owner, datum, survey, registered[id(owner)], first_part)
+                        else:
+                            landmark_context.classical(masonry, owner, feat.geom, datum, low, high, survey, coarse)
                         mesh = survey["mesh"]
                         if not mesh.empty:
                             pos, nrm, uv, panel_colour, idx = mesh.arrays()

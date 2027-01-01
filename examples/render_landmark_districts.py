@@ -1,6 +1,8 @@
 """Blender 4.3 background script. All positions are in local metres (east, north, up)."""
 
 import sys
+import json
+import math
 from pathlib import Path
 import bpy
 from mathutils import Vector
@@ -11,6 +13,21 @@ VIEWS = {
     "cl": [((-13, -242, 1.68), (-17, -118, 17), 18), ((344, -40, 155), (0, 0, 9), 31)],
 }
 file = Path(sys.argv[sys.argv.index("--") + 1])
+# For automatic surveys derive a common camera from the selected face and export origin.
+report = file.parent.parent / (file.stem + "-report.json")
+if report.exists():
+    info = next(v for v in json.loads(report.read_text()).values() if "normal" in v)
+    meta = json.loads(file.with_suffix(".json").read_text())
+    lat, lon = info["anchor"]
+    nx, ny = info["normal"]
+    cx = (lon - meta["origin"]["lon"]) * 111320 * math.cos(math.radians(lat))
+    cy = (lat - meta["origin"]["lat"]) * 111320
+    h = info["height"]
+    dist = max(h, info["size"][0]) * 1.53
+    VIEWS[file.stem] = [
+        ((cx + nx * dist, cy + ny * dist, 1.68), (cx, cy, h * 0.47), 27),
+        ((cx + nx * dist - ny * dist, cy + ny * dist + nx * dist, h * 2), (cx, cy, h * 0.32), 30),
+    ]
 bpy.ops.wm.read_factory_settings(use_empty=True)
 bpy.ops.import_scene.gltf(filepath=str(file))
 scene = bpy.context.scene
