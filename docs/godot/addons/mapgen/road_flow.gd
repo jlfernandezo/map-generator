@@ -5,6 +5,7 @@ extends RefCounted
 const Data := preload("mapgen_data.gd")
 const GAP := 2.0
 const BRAKE := 3.0
+var walkers: RefCounted
 var data: Data
 var cars: Array[Dictionary] = []
 var lanes := {}
@@ -17,6 +18,7 @@ var _corner_speed := {}
 func _init(source: Data, light_state: Callable) -> void:
 	data = source
 	clock = light_state
+	walkers = preload("crosswalk_flow.gd").new(data.graph, clock)
 
 
 func _lane(edge: int, forward: bool, number: int) -> Dictionary:
@@ -50,7 +52,7 @@ func _lane(edge: int, forward: bool, number: int) -> Dictionary:
 		offset = (number - (total - 1) * 0.5) * width
 	elif total == 1:
 		offset = minf(float(e.width) / 4.0, 1.4)
-	var lane := {"key":key, "dest":dest, "points":points, "cum":cum, "length":length,
+	var lane := {"source":int(e.from if forward else e.to), "key":key, "dest":dest, "points":points, "cum":cum, "length":length,
 		"offset":side * offset, "bars":bars, "limit":maxf(1.0, float(e.maxspeed) / 3.6), "queue":[]}
 	lanes[key] = lane
 	return lane
@@ -152,9 +154,11 @@ func advance(delta: float) -> void:
 		var dt := minf(left, 0.05)
 		_step(dt)
 		left -= dt
+	walkers.render()
 
 
 func _step(dt: float) -> void:
+	walkers.advance(dt, lanes)
 	# Process free approaches before yield/stop approaches, then commit transfers together.
 	var moving := []
 	var active := []
@@ -170,7 +174,7 @@ func _step(dt: float) -> void:
 			if car.exited:
 				continue
 			var remaining: float = f.length - car.d
-			var gap: float = rear - car.d - car.half - GAP
+			var gap := minf(rear - car.d - car.half - GAP, walkers.gap(f, car))
 			var lookahead: float = 15.0 + car.v * car.v / (2.0 * BRAKE) + car.half
 			var pending: bool = car.passed + 1 < f.bars.size()
 			if remaining < lookahead or (pending and f.bars[car.passed + 1].d - car.d < lookahead):

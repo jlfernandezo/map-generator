@@ -93,7 +93,7 @@ func _import_post(state: GLTFState, root: Node) -> Error:
 		multimesh.mesh = mesh
 		multimesh.instance_count = count
 		var poses: Array[Transform3D] = []
-		var moving := str(node.name).begins_with("Traffic_") or str(node.name).begins_with("ContactShadows_Objects_Traffic")
+		var moving := str(node.name).contains("Pedestrians") or str(node.name).begins_with("Traffic_") or str(node.name).begins_with("ContactShadows_Objects_Traffic")
 		for i in count:
 			var basis := Basis.IDENTITY
 			if turns.size() >= (i + 1) * 4:
