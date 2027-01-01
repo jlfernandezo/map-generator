@@ -20,6 +20,8 @@ dependencies = [
 [project.optional-dependencies]
 dev = ["pytest>=7"]
 recognition = ["opencv-python-headless>=4.10", "beautifulsoup4>=4.12", "pycountry>=24", "geonamescache>=2"]
+citymodel = ["pyproj>=3.6", "defusedxml>=0.7"]
+cityterrain = ["pyproj>=3.6", "defusedxml>=0.7", "manifold3d>=4,<5"]
 fusion = ["opencv-python-headless>=4.10", "scipy>=1.11"]
 
 [project.scripts]

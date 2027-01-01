@@ -1,0 +1,106 @@
+{
+  "features": [
+    {
+      "id": "883d26ec-38ce-4368-b054-5f8a6aa6bdc8",
+      "collection": "16c99412-b8c7-4e91-a684-6dafee0c5fd5",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          4.8347672,
+          45.7565086
+        ]
+      },
+      "assets": {
+        "sd": {
+          "href": "https://panoramax-storage-public-fast.s3.gra.perf.cloud.ovh.net/derivates/88/3d/26/ec/38ce-4368-b054-5f8a6aa6bdc8/sd.jpg",
+          "type": "image/jpeg",
+          "roles": [
+            "visual"
+          ],
+          "title": "SD picture",
+          "description": "Picture in standard definition (fixed width of 2048px)"
+        }
+      },
+      "properties": {
+        "license": "etalab-2.0",
+        "view:azimuth": 105,
+        "datetime": "2026-03-05T10:39:06+00:00",
+        "geovisio:producer": "ecartip",
+        "quality:horizontal_accuracy": 4.0,
+        "pers:interior_orientation": {
+          "camera_model": "Max",
+          "focal_length": 3.0,
+          "field_of_view": 360,
+          "camera_manufacturer": "GoPro",
+          "sensor_array_dimensions": [
+            5760,
+            2880
+          ]
+        }
+      },
+      "links": [
+        {
+          "rel": "license",
+          "href": "https://alliance.numerique.gouv.fr/licence-ouverte-open-licence/",
+          "title": "License for this object (etalab-2.0)"
+        },
+        {
+          "rel": "self",
+          "href": "https://api.panoramax.xyz/api/collections/16c99412-b8c7-4e91-a684-6dafee0c5fd5/items/883d26ec-38ce-4368-b054-5f8a6aa6bdc8",
+          "type": "application/geo+json"
+        }
+      ]
+    },
+    {
+      "id": "ee13d66b-73a3-4fe1-ad4f-b71ca4d88ca3",
+      "collection": "49e2204e-8a6c-4ff9-b1a3-92f46158fbb8",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          4.8347691,
+          45.75649
+        ]
+      },
+      "assets": {
+        "sd": {
+          "href": "https://panoramax-storage-public-fast.s3.gra.perf.cloud.ovh.net/derivates/ee/13/d6/6b/73a3-4fe1-ad4f-b71ca4d88ca3/sd.jpg",
+          "type": "image/jpeg",
+          "roles": [
+            "visual"
+          ],
+          "title": "SD picture",
+          "description": "Picture in standard definition (fixed width of 2048px)"
+        }
+      },
+      "properties": {
+        "license": "etalab-2.0",
+        "view:azimuth": 103,
+        "datetime": "2026-03-05T10:46:18+00:00",
+        "geovisio:producer": "ecartip",
+        "quality:horizontal_accuracy": 4.0,
+        "pers:interior_orientation": {
+          "camera_model": "Max",
+          "focal_length": 3.0,
+          "field_of_view": 360,
+          "camera_manufacturer": "GoPro",
+          "sensor_array_dimensions": [
+            5760,
+            2880
+          ]
+        }
+      },
+      "links": [
+        {
+          "rel": "license",
+          "href": "https://alliance.numerique.gouv.fr/licence-ouverte-open-licence/",
+          "title": "License for this object (etalab-2.0)"
+        },
+        {
+          "rel": "self",
+          "href": "https://api.panoramax.xyz/api/collections/49e2204e-8a6c-4ff9-b1a3-92f46158fbb8/items/ee13d66b-73a3-4fe1-ad4f-b71ca4d88ca3",
+          "type": "application/geo+json"
+        }
+      ]
+    }
+  ]
+}

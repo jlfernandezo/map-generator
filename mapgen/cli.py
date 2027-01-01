@@ -133,6 +133,8 @@ def _add_options(p) -> None:
     p.add_argument("--no-landmarks", action="store_true", help="No tratar distinto a los edificios emblemáticos ni consultar Wikidata")
     p.add_argument("--save-references", action="store_true", help="Guardar las fotos de referencia de los edificios emblemáticos junto al modelo")
     p.add_argument("--mapillary-token", help="Token de Mapillary (o variable MAPILLARY_TOKEN) para sumar sus fotos")
+    p.add_argument("--city-model", help="Manifiesto local con sólidos LoD2 CityJSON o CityGML y licencia")
+    p.add_argument("--photo-coverage", action="store_true", help="Priorizar caras y secuencias al limitar fotos (experimental)")
     p.add_argument("--max-photos", type=int, default=400, help="Máximo de fotos de calle a analizar (400)")
     p.add_argument("--rules", help="Archivo JSON con reglas de calles (ver «mapgen rules»)")
     p.add_argument("--models", help="Carpeta con modelos .glb propios (tree_broadleaf.glb, lamp.glb, ...)")
@@ -286,6 +288,8 @@ def options_from_args(args) -> Options:
         save_references=args.save_references,
         mapillary_token=args.mapillary_token,
         max_photos=args.max_photos,
+        city_model=getattr(args, "city_model", None),
+        photo_coverage=getattr(args, "photo_coverage", False),
         rules_path=args.rules,
         models_dir=args.models,
         instancing=args.instancing and not args.no_instancing,

@@ -120,6 +120,8 @@ class Options:
     landmarks: bool = True  # edificios emblemáticos: tipo, foto de referencia y datos de Wikidata
     save_references: bool = False  # guardar las fotos de referencia junto al modelo
     mapillary_token: str | None = None  # si falta, se usa la variable MAPILLARY_TOKEN
+    city_model: str | None = None
+    photo_coverage: bool = False
     max_photos: int = 400
     rules_path: str | None = None  # archivo JSON con reglas de calles
     rules: dict | None = None  # reglas sueltas que se aplican encima del archivo
@@ -984,7 +986,25 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
     if not opts.buildings:
         records = []
     footprints = [rec["poly"] for rec in records]
+    solids, city_report = {}, None
+    if opts.city_model and records:
+        from . import citymodel
+
+        # Protect independently emitted parts. A consolidated parent can use a validated solid.
+        parts_tree = shapely.STRtree([f.geom for f in building_features if f.kind == "building_part"])
+        for rec in records:
+            feat = rec["feat"]
+            rec["protected_site"] = feat.osm_id in sites or (
+                feat.kind == "building" and len(parts_tree.query(feat.geom, predicate="covers")) >= 2)
+        solids, city_report = citymodel.load(opts.city_model, records, proj, area, hf)
+        if not solids:
+            notes.append("Modelo 3D externo sin coincidencias válidas. Se conserva la generación habitual.")
+        solid_rows = {row["source_id"]: row for row in city_report["objects"] if row["status"] == "matched"}
+        for index, solid in solids.items():
+            records[index]["height"] = solid.height
+
     used_photos: list = []
+    photo_audit = []
     used_logos: list = []
     if records and opts.landmarks and opts.facade_details and icon_rules.get("enabled", True) and icon_rules.get("malls", True):
         district = mall_district.District(features, records, rules, osm, proj)
@@ -1003,7 +1023,11 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
 
             found, used_photos, photo_notes = photos.colours_from_photos(
                 fetcher, proj, geo_box, footprints, [rec["height"] for rec in records], token, opts.max_photos,
-                lambda f, m: say(0.54 + 0.1 * f, m), visible=strips or None,
+                lambda f, m: say(0.54 + 0.1 * f, m),
+                audit=photo_audit, coverage=opts.photo_coverage, bases=[rec["min_height"] for rec in records],
+                wallless={i for i, rec in enumerate(records) if rec["feat"].tags.get("wall") == "no"
+                          or rec["feat"].tags.get("building") in ("roof", "carport", "canopy")},
+                visible=strips or None,
                 observer=observe_profile if store_profiles.walls or (district and district.sites) else None,
                 **({"office_indices": {j for j, rec in enumerate(records) if rec["feat"].osm_id in sites}} if sites else {}),
                 supplement=lambda candidates, selected, slots: hospital_rhythm.supplement(records, candidates, selected, slots),
@@ -1029,11 +1053,11 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
     if records:
         say(0.66, "Construyendo edificios")
 
-        def facade_material(style: str, floodlit: bool = False, variant: int = 0, night: int = 0) -> int:
+        def facade_material(style: str, floodlit: bool = False, variant: int = 0, night: int = 0, *, lod2=False) -> int:
             make, _, _, roughness, metallic = textures.FACADE_STYLES[style]
             floodlit = floodlit and opts.night_lights
             night = night if opts.night_lights and not floodlit else 0
-            name = "Facade_" + style.capitalize() + (f"_{variant + 1}" if variant else "") + ("_Lit" if floodlit else "") + ("_N2" if night else "")
+            name = ("CityModel_" if lod2 else "") + "Facade_" + style.capitalize() + (f"_{variant + 1}" if variant else "") + ("_Lit" if floodlit else "") + ("_N2" if night else "")
             if name in named:
                 return named[name]
             if opts.facade_details:
@@ -1666,6 +1690,32 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             home = chunk_at(poly.centroid.x, poly.centroid.y)
             route = rec.get("architecture") or architecture.classify(feat.tags, poly)
             routes = stats.setdefault("architecture", {})
+            # Emit verified geometry before procedural envelope planners.
+            if number in solids:
+                solid = solids[number]
+                solid_ring = np.asarray(solid.footprint.exterior.coords)
+                floor = float(hf.sample(solid_ring[:, 0], solid_ring[:, 1]).min())
+                facade = None
+                module = None
+                if opts.facade_details and feat.tags.get("window") != "no":
+                    _, bay, level, _, _ = textures.FACADE_STYLES[style]
+                    module = facade_types.measured_module(feat.tags, bay, level)
+                    variant = 0
+                    if not lm and style in facades.VARIANTS:
+                        floors = max(1, round(solid.height / module[1]))
+                        variant = facade_profile[1] if facade_profile else facade_types.pick_variant(
+                            style, feat.tags, height, floors, feat.osm_id, photo)
+                    facade = builder(home, facade_material(style, variant=variant, lod2=True))
+                textured = citymodel.emit(solid, floor, builder(home, material("CityModelWalls")),
+                                          builder(home, material("CityModelRoofs")), colour,
+                                          facade=facade, module=module, blind=party_walls(number, solid.footprint))
+                solid_rows[solid.identifier].update(facade="procedural" if textured else "plain",
+                                                    facade_triangles=textured, windows_measured=False)
+                # A footprint box up to the ridge could occlude visible space above the eaves.
+                rec.update(top=floor + solid.height, rise=0., ref=floor, roof="lod2", volume="lod2")
+                stats["buildings"] += 1
+                routes[route.kind] = routes.get(route.kind, 0) + 1
+                continue
             routes[route.kind] = routes.get(route.kind, 0) + 1
             airport_kind = airside.classify(feat.tags)
             if airport_kind and not min_height and feat.tags.get("roof:shape", "flat") in ("flat", "gabled", "hipped", "skillion"):
@@ -4356,6 +4406,12 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
     stats["buildings_from_ml"] = added_buildings
     if used_logos:
         sources.append(brands.attribution(used_logos))
+    if solids:
+        sources.append(f"LoD2 © {city_report['source']} ({city_report['license']}) {city_report['url']} · "
+                       "Geometría reproyectada, triangulada y situada sobre el terreno local")
+        terrain_source = city_report.get("terrain", {})
+        if terrain_source.get("applied"):
+            sources.append(f"Corte de base estimado con © {terrain_source['source']} ({terrain_source['license']}) {terrain_source['url']}")
     if used_photos:
         sources.append("Colores de fachada a partir de fotos de " + " y ".join(sorted({p.source.capitalize() for p in used_photos})) + " (" + ", ".join(sorted({p.license or "sin licencia indicada" for p in used_photos})) + ")")
     out = Path(opts.output)
@@ -4488,7 +4544,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                      "landmarks[].missing dice qué falta y edit_url abre el editor ahí")  # fmt: skip
     if any(row["reference_photo"] for row in landmark_rows):
         sources.append("Fotos de referencia de Wikimedia Commons (licencia de cada foto en su página)")
-    hidden = ("cache_dir", "output", "mapillary_token")
+    hidden = ("city_model", "cache_dir", "output", "mapillary_token")
     summary = {
         "glb": str(out) if tile_manifest is None else None,
         "origin": {"lat": opts.lat, "lon": opts.lon, "elevation_m": round(elevation, 2)},
@@ -4541,7 +4597,13 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             "styles": [l["style"] for l in lamp_lights],  # estilo de cada luz (ver ``mapgen.luminaires``), en el mismo orden
         },
         "landmarks": landmark_rows,
-        "photos": [{"source": p.source, "id": p.id, "url": p.page_url, "license": p.license, "producer": p.producer, "position": _godot(p.x, p.y, 0.0), "heading": p.heading} for p in used_photos],
+        **({"city_model": city_report} if city_report is not None else {}),
+        "photo_evidence": {"version": 1, "frames": photo_audit,
+                           "footprints": [{"osm_id": rec["feat"].osm_id,
+                                           "colour_support": "photo_estimate" if (rec.get("photo") or {}).get("colour") is not None else "no_photo",
+                                           "outline_m": np.asarray(rec["poly"].exterior.coords).round(3).tolist()}
+                                          for rec in records] if photo_audit else []},
+        "photos": [{**p.record(), "position": _godot(p.x, p.y, 0.0), "heading": p.heading} for p in used_photos],
     }
     if opts.roads and opts.rails and rules["rails"].get("cab_views"):
         meta["cab_views"] = railways.cab_views(tracks, piece.clip if piece else area, float(rules["rails"]["cab_eye_m"]))

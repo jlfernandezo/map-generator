@@ -69,6 +69,7 @@ The program's interface and messages are in Spanish; this README explains every 
 | Ground | OpenStreetMap + satellite imagery as a reference | Catalog textures (grass, dirt, sand, rock, paving…) chosen by the surface at each point; no trees, cars or shadows baked in |
 | Satellite imagery | Esri World Imagery | Not part of the model: only read to find out what the ground is and what color the roofs are |
 | Buildings | OpenStreetMap + street-level photos | Footprints extruded to their height; catalog roof (tiles, corrugated metal, slate, shingles, concrete slab, thatch, glass or flat) in the color seen from above; facades with windows and, where photos exist, their real color |
+| Optional LoD2 | [Local CityJSON or CityGML](docs/citymodel/README.md) | Import closed roof and wall geometry where a building matches unambiguously. Other buildings keep the usual generator. |
 | Landmark buildings | OpenStreetMap + Wikidata + Wikimedia Commons | Churches, hospitals, universities, shopping malls, terminals and others get a facade of their own type, height and color taken from their record and reference photo, and shaped roofs |
 | Airports and ports | OpenStreetMap and satellite imagery | Runways and taxiways with markings; piers raised above the water; ships, containers and gantry cranes |
 | Streets | OpenStreetMap + [rules](docs/reglas.md) | Roadway, sidewalks with curbs and curb ramps, marked lanes, turn arrows, stop lines, pedestrian crossings in the country's style, cycle lanes, bus lanes, parking and medians |

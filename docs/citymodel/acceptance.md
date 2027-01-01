@@ -1,0 +1,7 @@
+# Protocolo de aceptación del corte
+
+Punto de partida 454b2f0. Los 16+6 edificios suizos anteriores se conservan como diagnóstico. No se utilizarán los errores LiDAR individuales para calcular niveles, elegir umbrales o excluir controles. Nuevas zonas de radio 85 m, Zúrich sur (47.3705, 8.5415) y Berna (46.9479341680948, 7.447827221670185). Se incluyen todas las asociaciones espaciales del adaptador anterior. Se verifica el solapamiento de EGID entre cohortes. No sustituir ubicaciones según el resultado.
+
+Se mantiene P10 del anillo exterior de 5 m. Exigir declaración explícita de base artificial y referencia documental, CRS, datum y unidades compatibles, datos completos y sólido válido. Rechazar cuando la amplitud P90−P10 del terreno es igual o mayor que el espesor que se pretende retirar. En ese caso la variación de terreno por sí sola alcanza la corrección. Rechazar también si P90 llega al alero más bajo o el corte invade la cubierta. No modificar el sólido en una abstención. No deducir la calidad de la cubierta de un dato que solo mide suelo.
+
+Comparar por edificio la envolvente íntegra, el corte anterior y el filtrado, sin cambiar el P99 de cubierta y P10 de suelo del LiDAR independiente. Medir MAE de altura, integral en columnas comunes, casos mejores, peores e iguales y cobertura, incluidos rechazos. No usar GVOL para seleccionar. Publicar tanto las pérdidas como las mejoras. Las medidas del techo y los datos de registro son solo controles posteriores.

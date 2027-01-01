@@ -1,0 +1,105 @@
+{
+  "features": [
+    {
+      "id": "fecf21ac-48f1-417b-988e-acfec10a0422",
+      "collection": "a9f2513e-b396-42db-a1e1-997c442c9936",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          4.3525145,
+          50.8466512
+        ]
+      },
+      "assets": {
+        "sd": {
+          "href": "https://images.panoramax.osm.be/derivatives/fe/cf/21/ac/48f1-417b-988e-acfec10a0422/sd.jpg",
+          "type": "image/jpeg",
+          "roles": [
+            "visual"
+          ],
+          "title": "SD picture",
+          "description": "Picture in standard definition (fixed width of 2048px)"
+        }
+      },
+      "properties": {
+        "license": "CC-BY-SA-4.0",
+        "view:azimuth": 105,
+        "datetime": "2024-03-23T07:23:18+00:00",
+        "geovisio:producer": "RaphaelPasloin",
+        "quality:horizontal_accuracy": 4.0,
+        "pers:interior_orientation": {
+          "camera_model": "Max",
+          "focal_length": 3.0,
+          "field_of_view": 360,
+          "camera_manufacturer": "GoPro",
+          "sensor_array_dimensions": [
+            5760,
+            2880
+          ]
+        }
+      },
+      "links": [
+        {
+          "rel": "license",
+          "href": "https://spdx.org/licenses/CC-BY-SA-4.0.html",
+          "title": "License for this object (CC-BY-SA-4.0)"
+        },
+        {
+          "rel": "self",
+          "href": "https://api.panoramax.xyz/api/collections/a9f2513e-b396-42db-a1e1-997c442c9936/items/fecf21ac-48f1-417b-988e-acfec10a0422",
+          "type": "application/geo+json"
+        }
+      ]
+    },
+    {
+      "id": "dae68e71-a585-472c-a59b-c7a76e2dc7a7",
+      "collection": "c67d83e9-1fab-420f-a78d-33a71aa14128",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          4.352369729,
+          50.846515215
+        ]
+      },
+      "assets": {
+        "sd": {
+          "href": "https://images.panoramax.osm.be/derivatives/da/e6/8e/71/a585-472c-a59b-c7a76e2dc7a7/sd.jpg",
+          "type": "image/jpeg",
+          "roles": [
+            "visual"
+          ],
+          "title": "SD picture",
+          "description": "Picture in standard definition (fixed width of 2048px)"
+        }
+      },
+      "properties": {
+        "license": "CC-BY-SA-4.0",
+        "view:azimuth": 313,
+        "datetime": "2026-12-21T08:44:05.480000+00:00",
+        "geovisio:producer": "RaphaelPasloin",
+        "quality:horizontal_accuracy": 4.6,
+        "pers:interior_orientation": {
+          "camera_model": "Max",
+          "field_of_view": 360,
+          "camera_manufacturer": "GoPro",
+          "sensor_array_dimensions": [
+            5376,
+            2688
+          ]
+        }
+      },
+      "links": [
+        {
+          "rel": "license",
+          "href": "https://spdx.org/licenses/CC-BY-SA-4.0.html",
+          "title": "License for this object (CC-BY-SA-4.0)"
+        },
+        {
+          "rel": "self",
+          "href": "https://api.panoramax.xyz/api/collections/c67d83e9-1fab-420f-a78d-33a71aa14128/items/dae68e71-a585-472c-a59b-c7a76e2dc7a7",
+          "type": "application/geo+json"
+        }
+      ]
+    }
+  ]
+}
