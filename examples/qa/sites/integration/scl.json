@@ -1,0 +1,355 @@
+{
+  "site": "scl",
+  "device": "llvmpipe (LLVM 19.1.7, 256 bits)",
+  "godot": "4.5.1.stable.official.f62fdbde1",
+  "baseline": {
+    "sha": "c0a1646435fb3512a4e8a44e204f35c8d63f5713",
+    "triangles": 175254,
+    "pbr": 12,
+    "cars": 14,
+    "draws": [
+      122,
+      126,
+      121,
+      65,
+      110
+    ],
+    "cpu_ms": [
+      0.017,
+      0.015,
+      0.019,
+      0.016,
+      0.016
+    ]
+  },
+  "prior_findings": [
+    {
+      "type": "edificio_sobre_via",
+      "severity": "error",
+      "position": [
+        -119.85,
+        -0.35,
+        -144.1
+      ],
+      "osm_id": 701978262,
+      "osm_type": "way",
+      "osm_url": "https://www.openstreetmap.org/way/701978262",
+      "edit_url": "https://www.openstreetmap.org/edit?way=701978262",
+      "message": "El tren pasaría por dentro de un edificio (de -1.0 a +12.1 m sobre el riel)",
+      "clash_m": 4.0
+    },
+    {
+      "type": "calle_tapada",
+      "severity": "aviso",
+      "position": [
+        114.29,
+        1.42,
+        120.98
+      ],
+      "osm_id": 599062645,
+      "osm_type": "way",
+      "osm_url": "https://www.openstreetmap.org/way/599062645",
+      "edit_url": "https://www.openstreetmap.org/edit?way=599062645",
+      "message": "Un edificio tapa 13 m² de la calzada (¿pasaje o calle más angosta que su ancho estimado?)",
+      "road_osm_id": 1356403290,
+      "covered_m2": 13.3
+    }
+  ],
+  "isolated": [
+    {
+      "sha": "8b62802285bc1a4457cd28a30e82587586cc3946",
+      "triangles": 175254,
+      "pbr": 12,
+      "cars": 14,
+      "draws": [
+        122,
+        126,
+        121,
+        65,
+        110
+      ],
+      "cpu_ms": [
+        0.019,
+        0.016,
+        0.018,
+        0.016,
+        0.016
+      ],
+      "problems": [],
+      "differences": {
+        "cab0": {
+          "mae": 0.0,
+          "changed": 0.0
+        },
+        "control0": {
+          "mae": 0.0,
+          "changed": 0.0
+        },
+        "cab6": {
+          "mae": 0.0,
+          "changed": 0.0
+        },
+        "cab12": {
+          "mae": 0.0,
+          "changed": 0.0
+        },
+        "control12": {
+          "mae": 0.0,
+          "changed": 0.0
+        }
+      },
+      "meshes": [],
+      "new_findings": [],
+      "removed_findings": [],
+      "same_track": true
+    },
+    {
+      "sha": "1accaee75a8b25496c2ad3f5d1891d6046b741e6",
+      "triangles": 175254,
+      "pbr": 12,
+      "cars": 14,
+      "draws": [
+        122,
+        126,
+        121,
+        65,
+        110
+      ],
+      "cpu_ms": [
+        0.017,
+        0.016,
+        0.018,
+        0.015,
+        0.016
+      ],
+      "problems": [],
+      "differences": {
+        "cab0": {
+          "mae": 0.0,
+          "changed": 0.0
+        },
+        "control0": {
+          "mae": 0.0,
+          "changed": 0.0
+        },
+        "cab6": {
+          "mae": 0.0,
+          "changed": 0.0
+        },
+        "cab12": {
+          "mae": 0.0,
+          "changed": 0.0
+        },
+        "control12": {
+          "mae": 0.0,
+          "changed": 0.0
+        }
+      },
+      "meshes": [],
+      "new_findings": [],
+      "removed_findings": [],
+      "same_track": true
+    },
+    {
+      "sha": "a2ab36981f526c9b5a3d1c8acb54863e5f9cc941",
+      "triangles": 175254,
+      "pbr": 27,
+      "cars": 14,
+      "draws": [
+        124,
+        128,
+        123,
+        67,
+        112
+      ],
+      "cpu_ms": [
+        0.017,
+        0.016,
+        0.018,
+        0.018,
+        0.015
+      ],
+      "problems": [],
+      "differences": {
+        "cab0": {
+          "mae": 0.798369341563786,
+          "changed": 5.401234567901235e-05
+        },
+        "control0": {
+          "mae": 0.0803369341563786,
+          "changed": 6.17283950617284e-05
+        },
+        "cab6": {
+          "mae": 0.7548173868312757,
+          "changed": 6.17283950617284e-05
+        },
+        "cab12": {
+          "mae": 0.6825488683127572,
+          "changed": 2.3148148148148147e-05
+        },
+        "control12": {
+          "mae": 0.07987397119341563,
+          "changed": 6.17283950617284e-05
+        }
+      },
+      "meshes": [
+        "Buildings_0_0-col",
+        "Details_0_0"
+      ],
+      "new_findings": [],
+      "removed_findings": [],
+      "same_track": true
+    },
+    {
+      "sha": "5720747669cb6449687951bbd2f6b9893ab9bace",
+      "triangles": 175254,
+      "pbr": 12,
+      "cars": 14,
+      "draws": [
+        122,
+        126,
+        121,
+        65,
+        110
+      ],
+      "cpu_ms": [
+        0.017,
+        0.018,
+        0.015,
+        0.016,
+        0.015
+      ],
+      "problems": [],
+      "differences": {
+        "cab0": {
+          "mae": 0.0,
+          "changed": 0.0
+        },
+        "control0": {
+          "mae": 0.0,
+          "changed": 0.0
+        },
+        "cab6": {
+          "mae": 0.0,
+          "changed": 0.0
+        },
+        "cab12": {
+          "mae": 0.0,
+          "changed": 0.0
+        },
+        "control12": {
+          "mae": 0.0,
+          "changed": 0.0
+        }
+      },
+      "meshes": [],
+      "new_findings": [],
+      "removed_findings": [],
+      "same_track": true
+    },
+    {
+      "sha": "ccb62459502d2cee0ec54e1aae6779d42031a2d8",
+      "triangles": 175254,
+      "pbr": 12,
+      "cars": 14,
+      "draws": [
+        122,
+        126,
+        121,
+        65,
+        110
+      ],
+      "cpu_ms": [
+        0.017,
+        0.016,
+        0.016,
+        0.014,
+        0.018
+      ],
+      "problems": [],
+      "differences": {
+        "cab0": {
+          "mae": 0.0,
+          "changed": 0.0
+        },
+        "control0": {
+          "mae": 0.0,
+          "changed": 0.0
+        },
+        "cab6": {
+          "mae": 0.0,
+          "changed": 0.0
+        },
+        "cab12": {
+          "mae": 0.0,
+          "changed": 0.0
+        },
+        "control12": {
+          "mae": 0.0,
+          "changed": 0.0
+        }
+      },
+      "meshes": [],
+      "new_findings": [],
+      "removed_findings": [],
+      "same_track": true
+    }
+  ],
+  "candidate": {
+    "sha": "b9ab61cc3a0ff41d049a0d4ab26a0ac5aa84eed4",
+    "triangles": 175254,
+    "pbr": 27,
+    "cars": 14,
+    "draws": [
+      124,
+      128,
+      123,
+      67,
+      112
+    ],
+    "cpu_ms": [
+      0.018,
+      0.014,
+      0.018,
+      0.014,
+      0.016
+    ],
+    "problems": [],
+    "differences": {
+      "cab0": {
+        "mae": 0.798369341563786,
+        "changed": 5.401234567901235e-05,
+        "outside_isolated_px": 0
+      },
+      "control0": {
+        "mae": 0.0803369341563786,
+        "changed": 6.17283950617284e-05,
+        "outside_isolated_px": 0
+      },
+      "cab6": {
+        "mae": 0.7548173868312757,
+        "changed": 6.17283950617284e-05,
+        "outside_isolated_px": 0
+      },
+      "cab12": {
+        "mae": 0.6825488683127572,
+        "changed": 2.3148148148148147e-05,
+        "outside_isolated_px": 0
+      },
+      "control12": {
+        "mae": 0.07987397119341563,
+        "changed": 6.17283950617284e-05,
+        "outside_isolated_px": 0
+      }
+    },
+    "meshes": [
+      "Buildings_0_0-col",
+      "Details_0_0"
+    ],
+    "new_findings": [],
+    "removed_findings": [],
+    "same_track": true,
+    "novel_meshes": [],
+    "missing_changes": []
+  }
+}
