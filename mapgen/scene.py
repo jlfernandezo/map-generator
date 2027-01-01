@@ -2103,6 +2103,16 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
     drape_cell = max(step * 2, 6.0)
     own_area = piece.clip if piece else area  # donde se planta y se cierra: en un corredor, solo la parte del tramo
 
+    if opts.buildings:
+        detached = fuel_site.detached(records, osm, proj, own_area)
+        if detached:
+            pumps = fuel_site.standalone_mesh(detached, hf, opts.facade_details)
+            prims = [(pumps.solid, material("Iconic", roughness=0.75))]
+            if not pumps.trim.empty:
+                prims.append((pumps.trim, material("BuildingTrim", roughness=0.85)))
+            nodes.append(Node("MappedFuelPumps", prims))
+            stats["fuel_without_roof"] = [osm_id for osm_id, _, _ in detached]
+
     # ---- agua
     water_geom = shapely.Polygon()
     if opts.water:
@@ -3687,7 +3697,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
     if used_logos:
         sources.append(brands.attribution(used_logos))
     if used_photos:
-        sources.append("Colores de fachada a partir de fotos de " + " y ".join(sorted({p.source.capitalize() for p in used_photos})) + " (CC BY-SA)")
+        sources.append("Colores de fachada a partir de fotos de " + " y ".join(sorted({p.source.capitalize() for p in used_photos})) + " (" + ", ".join(sorted({p.license or "sin licencia indicada" for p in used_photos})) + ")")
     out = Path(opts.output)
     out.parent.mkdir(parents=True, exist_ok=True)
     extras = {"origin_lat": opts.lat, "origin_lon": opts.lon, "origin_elevation": round(elevation, 2), "attribution": sources}
@@ -3862,7 +3872,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             "styles": [l["style"] for l in lamp_lights],  # estilo de cada luz (ver ``mapgen.luminaires``), en el mismo orden
         },
         "landmarks": landmark_rows,
-        "photos": [{"source": p.source, "id": p.id, "url": p.page_url, "position": _godot(p.x, p.y, 0.0), "heading": p.heading} for p in used_photos],
+        "photos": [{"source": p.source, "id": p.id, "url": p.page_url, "license": p.license, "producer": p.producer, "position": _godot(p.x, p.y, 0.0), "heading": p.heading} for p in used_photos],
     }
     if opts.roads and opts.rails and rules["rails"].get("cab_views"):
         meta["cab_views"] = railways.cab_views(tracks, piece.clip if piece else area, float(rules["rails"]["cab_eye_m"]))

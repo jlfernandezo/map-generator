@@ -25,6 +25,29 @@ def colours(rows):
     return [[len(g), "#{:02x}{:02x}{:02x}".format(*tuple(np.median(g, axis=0).astype(int)))] for g in groups]
 
 
+LEVELS = np.arange(3.5, 8.05, 0.05)
+
+
+def boundary_pair(x):
+    """Find two upward intensity transitions 35–115 cm apart across multiple rays.
+    One needs a brighter, neutral/blue background at the upper boundary."""
+    score = (x[:, 4:] - x[:, :-4]).mean(axis=2)
+    sky = (x[:, 4:].mean(axis=2) > 146) & (x[:, 4:, 2] > x[:, 4:, 0] * 0.95)
+    lo = np.arange(16, 64)
+    best = 0
+    result = None
+    for span in range(7, 24):
+        hi = lo + span
+        joint = np.minimum(score[:, lo], score[:, hi]) * sky[:, hi]
+        ranks = np.mean(np.clip(joint, 0, 40), axis=0)
+        j = ranks.argmax()
+        if ranks[j] > max(best, 8) and np.mean(joint[:, j] > 8) >= 0.30:
+            best = ranks[j]
+            rgb = x[:, lo[j] + 2 + span // 2, :].mean(axis=0)
+            result = LEVELS[lo[j] + 2], LEVELS[hi[j] + 2], rgb
+    return result
+
+
 class Strip:
     """The shared street-photo sampler calls this only for the nearest footprint on a ray."""
 
@@ -32,6 +55,7 @@ class Strip:
         self.rec = rec
         self.edges = list(fuel_site.faces(rec["poly"]))
         self.views = defaultdict(list)
+        self.scans = defaultdict(list)
 
     def __call__(self, photo, image, distance, bearing, col):
         if not 4 <= distance <= 35 or not 0 < photo.fov <= 360:
@@ -48,6 +72,7 @@ class Strip:
                 continue
             if abs((hit - mid) @ normal) > 0.02 or abs((hit - mid) @ axis) > length / 2 - 0.35:
                 continue
+            self.observe_edges(i, photo, image, distance, col)
             z = np.linspace(high, low, 24) - photos.CAMERA_HEIGHT
             if photo.fov >= 300:
                 rows = h * (0.5 - np.arctan2(z, distance) / np.pi)
@@ -61,7 +86,72 @@ class Strip:
             self.views[i, photo.source, photo.id, photo.x, photo.y].append(image[rows.astype(int), int(col) % w].copy())
             break
 
+    def observe_edges(self, i, photo, image, distance, col):
+        """Scan for sky, fascia and shaded underside on the same visible plane."""
+        if photo.fov < 300 or image.shape[0] < 700:
+            return
+        if not 6 <= distance <= 28:
+            return
+        rows = image.shape[0] * (0.5 - np.arctan2(LEVELS - photos.CAMERA_HEIGHT, distance) / np.pi)
+        samples = image[rows.astype(int), int(col) % image.shape[1]]
+        self.scans[i, photo.source, photo.id, photo.x, photo.y].append(samples.copy())
+
+    def dimensions(self):
+        rec = self.rec
+        if rec["fuel"].height_source != "estimated" or rec["min_height"] >= fuel_site.layers.TRACK_CLEARANCE:
+            return False
+        if any(
+            key in rec["feat"].tags
+            for key in ("height", "building:height", "building:levels", "min_height", "building:min_level")
+        ):
+            return False
+        observations = []
+        for key, scans in self.scans.items():
+            if len(scans) < 10:
+                continue
+            fit = boundary_pair(np.asarray(scans, dtype=float))
+            if fit:
+                observations.append((key, *fit))
+        # Reject isolated edges (trees, shop walls) and repeat shots from a single location.
+        groups = []
+        for key, lower, upper, colour in observations:
+            agreeing = [
+                row
+                for row in observations
+                if row[0][0] == key[0]
+                and abs(row[1] - lower) <= 0.32
+                and abs(row[2] - upper) <= 0.32
+                and np.linalg.norm(row[3] - colour) < 60
+            ]
+            if len({a[0][2] for a in agreeing}) >= 3 and any(
+                np.linalg.norm(np.subtract(a[0][3:], key[3:])) >= 5 for a in agreeing
+            ):
+                groups.append(agreeing)
+        if not groups:
+            return False
+        group = max(groups, key=len)
+        low, high = np.median([(row[1], row[2]) for row in group], axis=0)
+        rgb = np.median([row[3] for row in group], axis=0).astype(int)
+        rec["height"], rec["min_height"] = float(high), float(low)
+        rec["fuel"].height_source = "multiview_estimated"
+        angle = np.degrees(np.arctan2(*self.edges[group[0][0][0]][1])) % 180
+        rec["fuel"].tags = {
+            **rec["fuel"].tags,
+            "mapgen:strip_axis": str(angle),
+            "mapgen:strip_ratio": str(1 - low / high),
+            "mapgen:strip": "1,#{:02x}{:02x}{:02x}".format(*rgb),
+        }
+        rec["fuel_views"] = [list(row[0][1:3]) for row in group]
+        rec["fuel_fit"] = {
+            "low_m": round(float(low), 2),
+            "high_m": round(float(high), 2),
+            "observations_m": [[round(float(z), 2) for z in row[1:3]] for row in group],
+        }
+        return True
+
     def apply(self):
+        if self.dimensions():
+            return
         candidates = []
         for key, samples in self.views.items():
             if len(samples) < 5:
@@ -127,6 +217,7 @@ def report(rec):
         else "palette"
         if forecourts._brand(canopy.tags) in forecourts.PALETTES
         else "missing",
+        "edge_fit": rec.get("fuel_fit"),
         "photo_ids": rec.get("fuel_views", []),
         "layout_confidence": "high"
         if mapped and pillars

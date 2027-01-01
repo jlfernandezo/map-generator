@@ -3,12 +3,29 @@
 import json
 from pathlib import Path
 
-import numpy as np
 from shapely.geometry import Point, box
 
 from mapgen import forecourts, fuel_evidence, fuel_site, layers, osm
 from mapgen.geo import Projection
 from mapgen.rules import load_rules
+
+
+def matches(reference, predicted, tolerance):
+    """Maximum-cardinality bipartite matching within a fixed distance gate."""
+    edges = [[i for i, p in enumerate(predicted) if point.distance(p) <= tolerance] for point in reference]
+    owner = {}
+
+    def assign(j, seen):
+        for i in edges[j]:
+            if i in seen:
+                continue
+            seen.add(i)
+            if i not in owner or assign(owner[i], seen):
+                owner[i] = j
+                return True
+        return False
+
+    return sum(assign(j, set()) for j in range(len(reference)))
 
 
 def evaluate(path, hide=True):
@@ -30,15 +47,22 @@ def evaluate(path, hide=True):
     fuel_site.prepare(records, features, data, proj, area, load_rules())
     sites = [r for r in records if "fuel_site" in r]
     positions = [Point(*xy) for rec in sites for xy, _ in rec["fuel_site"].pumps]
+    standalone = fuel_site.detached(records, data, proj, area)
     covered = [pt for pt in reference if any(rec["poly"].contains(pt) for rec in sites)]
-    distances = [min((pt.distance(q) for q in positions), default=np.inf) for pt in covered]
+    isolated = [Point(xy) for _, xy, _ in standalone]
+    all_positions = positions + isolated
+    true = matches(reference, all_positions, 2)
+    exact = matches(reference, all_positions, 1e-6)
     return {
+        "standalone_exact": exact - matches(reference, positions, 1e-6),
         "survey": len(reference),
         "covered": len(covered),
         "stations": len(sites),
-        "predicted": len(positions),
-        "within_2m": sum(d <= 2 for d in distances),
-        "exact": sum(d < 1e-6 for d in distances),
+        "predicted": len(all_positions),
+        "within_2m": true,
+        "unmatched_predictions": len(all_positions) - true,
+        "unmatched_references": len(reference) - true,
+        "exact": matches(reference, positions, 1e-6),
         "confidence": [fuel_evidence.report(r)["layout_confidence"] for r in sites],
     }
 

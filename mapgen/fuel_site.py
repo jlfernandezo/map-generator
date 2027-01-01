@@ -137,6 +137,7 @@ def prepare(records, features, data, proj, area, rules):
             shops.append((Point(*proj.to_local(el["lat"], el["lon"])), tags))
     tree = shapely.STRtree([f.geom for f in features])
     shop_tree = shapely.STRtree([g for g, _ in shops])
+    buildings = {r["feat"].osm_id: r for r in records if not r.get("skip")}
     used_shops = set()
     used_points = set()
     paved = {}
@@ -147,6 +148,8 @@ def prepare(records, features, data, proj, area, rules):
         roads, lanes, excluded, landscaping, stores = [], [], [], [], []
         drives = []
         neighbours = 0
+        linked = []
+        refs = {k: v for k, v in rec["feat"].tags.items() if k.startswith("ref:") and len(v) >= 8 and ";" not in v}
         for f in nearby:
             g, tags = f.geom, f.tags
             if f.kind == "road":
@@ -157,12 +160,23 @@ def prepare(records, features, data, proj, area, rules):
                     if g.distance(roof) < 6 and tags.get("access") != "private":
                         cropped = g.intersection(roof.buffer(15))
                         lanes.append(cropped)
-                        drives.append((cropped, way.width, tags.get("oneway")))
+                        drives.append((cropped, way.width, tags.get("oneway"), tags.get("surface")))
                 elif way.highway not in ("motorway", "motorway_link") and not tags.get("bridge"):
                     roads.append(g.buffer(way.width / 2 + 0.3))
             elif f.kind == "building" and tags.get("building") not in layers.OPEN_ROOFS:
                 neighbours += 1
                 excluded.append(g)
+                if (
+                    refs
+                    and "convenience" in canopy.tags.get("shop", "").split(";")
+                    and f.osm_id in buildings
+                    and f.osm_id not in used_shops
+                    and g.distance(roof) < 10
+                    and tags.get("building") in ("yes", "retail", "commercial")
+                    and not any(tags.get(k) for k in ("shop", "amenity", "office", "name", "brand"))
+                    and any(tags.get(k) == v for k, v in refs.items())
+                ):
+                    linked.append(f)
                 if (
                     tags.get("shop") == "convenience"
                     and g.distance(roof) < 10
@@ -196,7 +210,7 @@ def prepare(records, features, data, proj, area, rules):
                 lip = road.intersection(roof.buffer(10))
                 if not lip.is_empty:
                     site = site.union(lip).convex_hull
-        apron = site.intersection(area).difference(unary_union([road, green, blocked])).simplify(0.09)
+        apron = site.simplify(0.09).intersection(area).difference(unary_union([road, green, blocked]))
         # Multiple canopies can share one mapped forecourt. Draw its concrete
         # once, combining the access lines and preserving each set of dispensers.
         if canopy.parcel is not None:
@@ -212,6 +226,20 @@ def prepare(records, features, data, proj, area, rules):
             store = stores[0]
             plan.shop = (store.geom, store.tags, False)
             used_shops.add(store.osm_id)
+        elif not stores and len(linked) == 1:
+            # A shared building registry identifier anchors the structure.
+            # Shop occupancy remains an inference from the station POI.
+            store = linked[0]
+            plan.shop = (store.geom, store.tags, False)
+            plan.estimated["fuel_shop_registry_estimated"] = 1
+            used_shops.add(store.osm_id)
+            if not any(
+                store.tags.get(k)
+                for k in ("building:levels", "height", "building:height", "min_height", "building:min_level")
+            ):
+                shop_record = buildings[store.osm_id]
+                if shop_record["min_height"] == 0:
+                    shop_record["height"] = 3.95
         elif not stores:
             matching = [
                 i
@@ -367,7 +395,10 @@ def _island(p, xy, axis, z, detail):
 def _shop(p, plan, hf, atlas, labels, tone, detail):
     poly, tags, point_only = plan.shop
     # Orient to the actual apron, not the nearest arbitrary street.
-    face = max(faces(poly), key=lambda v: np.dot(-left(v[1]), unit(vec(plan.roof.centroid) - v[0])) * min(v[2], 8))
+    face = max(
+        faces(poly.simplify(0.12)),
+        key=lambda v: np.dot(-left(v[1]), unit(vec(plan.roof.centroid) - v[0])) * min(v[2], 8),
+    )
     mid, a, width = face
     if width < 3:
         return
@@ -458,9 +489,11 @@ def _forecourt(p, plan, hf, paving, details, parked, green):
     # Keep the asphalt and street markings at each mapped entrance. Inside the
     # canopy the pavement becomes concrete. No direction inferred for two-way drives.
     aprons = []
-    for line, width, oneway in plan.access:
+    for line, width, oneway, finish in plan.access:
         outside = line.difference(plan.roof.buffer(1.35))
-        aprons.append(outside.buffer(width / 2 - 0.08, cap_style="flat"))
+        # A concrete service drive and the pad are one continuous surface.
+        if finish not in ("concrete", "concrete:plates", "concrete:lanes"):
+            aprons.append(outside.buffer(width / 2 - 0.08, cap_style="flat"))
         if details and oneway in ("yes", "1", "-1"):
             for run in shapely.get_parts(outside):
                 if run.length > 5 and run.geom_type == "LineString":
@@ -633,4 +666,36 @@ def render(rec, hf, base, eave, paving, labels, atlas, opts):
     for key in ("fuel_pumps", "fuel_pillars", "fuel_signs", "fuel_shops"):
         if key not in p.counts:
             p.count(key + "_missing")
+    return p
+
+
+def detached(records, data, proj, area):
+    """Uncovered pump observations are point assets. Do not move them to a roof."""
+    if not data:
+        return []
+    points = {}
+    for el in data.get("elements", []):
+        tags = el.get("tags", {})
+        if el.get("type") != "node" or tags.get("man_made") not in ("fuel_pump", "fuel_column") or "lat" not in el:
+            continue
+        point = Point(*proj.to_local(el["lat"], el["lon"]))
+        if area.contains(point):
+            points[point.coords[0]] = (el.get("id"), tags)
+    if not points:
+        return []
+    covered = shapely.STRtree([r["poly"] for r in records if not r.get("skip")])
+    return [
+        (osm_id, np.array(xy), tags)
+        for xy, (osm_id, tags) in points.items()
+        if not len(covered.query(Point(xy), predicate="intersects"))
+    ]
+
+
+def standalone_mesh(items, hf, detail):
+    p = iconic.Pieces()
+    for _, xy, tags in items:
+        direction = forecourts._axis(tags, np.array([1.0, 0.0]))
+        z = float(hf.sample(*xy)) + 0.068
+        _island(p, xy, direction, z, detail)
+        _dispenser(p, xy, direction, z + 0.14, ALLOY, tags, detail)
     return p

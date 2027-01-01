@@ -11,7 +11,7 @@ small{color:#c7d7e6}select{padding:.4em}a{color:#91e5cf}
 <script type="importmap">{"imports":{"three":"../../mapgen/web/vendor/three/build/three.module.min.js"}}</script>
 <nav><h1>Estaciones de servicio</h1><select id="city">
 <option value="scl">Copec · Santiago</option><option value="lon">Shell · Londres</option>
-<option value="rio">Petrobras · Río de Janeiro</option><option value="uk">Tesco · Ilford</option></select></nav>
+<option value="rio">Petrobras · Río de Janeiro</option><option value="uk">Tesco · Ilford</option><option value="eni">Eni · Estrasburgo</option></select></nav>
 <header><a id="mode"></a><a id="real" target="_blank" rel="noopener">Ver referencia</a></header>
 <section><div><h2>Antes · 9e15c79</h2><canvas></canvas></div>
 <div><h2>Después · conjunto reconstruido</h2><canvas></canvas></div></section>
@@ -30,14 +30,15 @@ const mode=document.querySelector('#mode');
 mode.href='?city='+menu.value+(aerial?'':'&air');
 mode.textContent=aerial?'Vista peatonal':'Vista aérea';
 document.querySelector('#real').href=({
+    eni:'https://api.panoramax.xyz/api/collections/49a27e59-04c5-4cfc-a0e3-5f676b4c6973/items/a3bbc8e4-154d-44d8-ad21-4d8357a29b54',
     scl:'https://commons.wikimedia.org/wiki/File:Copec_San_Pablo_con_Manuel_Rodr%C3%ADguez,_Santiago_20230416.jpg',
     lon:'https://commons.wikimedia.org/wiki/File:Shell_petrol_station,_Old_Street_-_geograph.org.uk_-_1248724.jpg',
     rio:'https://www.openstreetmap.org/way/920190062',
     uk:'https://www.accessable.co.uk/tesco/access-guides/tesco-ilford-superstore-petrol-station'
 })[menu.value];
-const [x,z,dx,dy,dz]=({scl:[4,-2,-15,1.72,23],lon:[-6,0,-14,1.65,-23],
+const [x,z,dx,dy,dz]=({eni:[0,0,-7.124,2.2,15.116],scl:[4,-2,-15,1.72,23],lon:[-6,0,-14,1.65,-23],
     rio:[-10,2,19,1.7,-30],uk:[0,0,24,1.75,13]})[menu.value];
-const cam=new T.PerspectiveCamera(aerial?43:45,1.7,.15,380);
+const cam=new T.PerspectiveCamera(aerial?43:menu.value==="eni"?80:45,1.7,.15,380);
 cam.position.set(x+dx*(aerial?1.4:1),aerial?48:dy,z+dz*(aerial?1.4:1));
 const controls=new OrbitControls(cam,document.querySelector('canvas'));
 controls.target.set(x,aerial?0:2.7,z);controls.update();
@@ -59,6 +60,37 @@ const views=await Promise.all([...document.querySelectorAll('canvas')].map(async
     scene.add(sun,new T.HemisphereLight(0xe3f2ff,0xffe0c7,1.12));
     return ()=>renderer.render(scene,cam);
 }));
+if(menu.value==='eni'){
+    document.querySelector('section h2').textContent='Mismo motor · sin fotos';
+    document.querySelectorAll('section h2')[1].textContent='Mismo motor · multivista';
+    if(!aerial){
+        const holder=document.createElement('div'), label=document.createElement('h2');
+        label.textContent='Foto reservada · 30/10/2024';
+        const renderer=new T.WebGLRenderer();
+        renderer.setSize(1360,800,false);
+        holder.append(label,renderer.domElement);
+        document.querySelector('section').prepend(holder);
+        const sphere=new T.Scene();
+        const tex=await new T.TextureLoader().loadAsync('post/eni.jpg');
+        tex.colorSpace=T.SRGBColorSpace;
+        const mat=new T.ShaderMaterial({
+            uniforms:{pano:{value:tex}},
+            vertexShader:'varying vec3 ray; void main(){ray=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
+            fragmentShader:`uniform sampler2D pano;
+            varying vec3 ray;
+            void main(){
+                vec3 d=normalize(ray);
+                float x=fract(.5+(atan(d.x,-d.z)-radians(290.))/6.2831853);
+                gl_FragColor=texture2D(pano,vec2(x,.5+asin(d.y)/3.14159265));
+                #include <colorspace_fragment>
+            }`,side:T.BackSide});
+        const ball=new T.Mesh(new T.SphereGeometry(50,64,32),mat);
+        sphere.add(ball);
+        views.push(()=>{ball.position.copy(cam.position);renderer.render(sphere,cam);});
+        document.querySelector('section').insertAdjacentHTML('afterend',
+        '<small>Panoramax · Eurométropole de Strasbourg · <a href="https://alliance.numerique.gouv.fr/licence-ouverte-open-licence/">Licence Ouverte 2.0</a> · proyección rectilínea. Al desplazar la cámara cambia solo la posición del modelo.</small>');
+    }
+}
 // Independent reference from the OSM extract, projected by the same aerial camera.
 // No inferred equipment, widths, parcel boundary, canopy elevation or shop volume.
 if(aerial){

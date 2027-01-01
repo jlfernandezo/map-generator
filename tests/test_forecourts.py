@@ -238,4 +238,69 @@ def test_independent_masked_surveys():
         assert set(blind["confidence"]) <= {"low"}
         full = evaluate(path, False)
         assert full["exact"] == full["covered"]
+        assert full["exact"] + full["standalone_exact"] == full["survey"]
+        assert not blind["standalone_exact"]
         assert full["survey"] >= full["covered"] >= blind["covered"]
+
+
+def test_multiview_geometry_needs_distinct_views_and_respects_tags():
+    from mapgen import fuel_evidence
+
+    roof = box(-15, -5, 15, 5)
+    rec = record(osm.Feature("building", roof, {"building": "roof", "amenity": "fuel"}))
+    forecourts.associate([rec], {}, Projection(0, 0), AREA)
+    reader = fuel_evidence.Strip(rec)
+    z = fuel_evidence.LEVELS
+    scan = np.repeat(np.where(z < 5.2, 48, np.where(z < 6.1, 120, 210))[:, None], 3, axis=1)
+    for index in range(2):
+        reader.scans[(0, "source", str(index), index * 4, 0)] = [scan] * 15
+    assert not reader.dimensions()
+    reader.scans[(0, "source", "third", 8, 0)] = [scan] * 15
+    rec["feat"].tags["height"] = "5.5"
+    assert not reader.dimensions()
+    del rec["feat"].tags["height"]
+    assert reader.dimensions()
+    assert rec["height"] == pytest.approx(6.1, abs=0.12)
+    assert rec["min_height"] == pytest.approx(5.2, abs=0.12)
+    assert rec["fuel"].height_source == "multiview_estimated"
+    assert fuel_evidence.boundary_pair(np.ones((25, len(z), 3))) is None
+
+
+def test_detached_equipment_preserves_position_and_skips_buildings():
+    proj = Projection(0, 0)
+    points = [
+        {"type": "node", "id": i, "lat": 0, "lon": x, "tags": {"man_made": "fuel_pump"}}
+        for i, x in enumerate([0, 0.0002, 0.001])
+    ]
+    rec = record(osm.Feature("building", box(-5, -5, 5, 5), {"building": "retail"}))
+    items = fuel_site.detached([rec], {"elements": points}, proj, AREA)
+    assert len(items) == 1 and items[0][0] == 1
+    np.testing.assert_allclose(items[0][1], proj.to_local(0, 0.0002))
+    assert not fuel_site.standalone_mesh(items, layers.FlatField(0), True).solid.empty
+
+
+def test_registry_store_is_inferred_without_identity_or_local_rules():
+    data = json.loads((FIXTURES / "context/eni.json").read_text())
+    proj = Projection(data["lat"], data["lon"])
+    features = osm.parse_osm(data, proj)
+    recs = [record(f) for f in features if f.kind == "building"]
+    forecourts.associate(recs, data, proj, AREA)
+    fuel_site.prepare(recs, features, data, proj, AREA, load_rules())
+    (plan,) = [r["fuel_site"] for r in recs if "fuel_site" in r]
+    assert plan.estimated["fuel_shop_registry_estimated"] == 1
+    assert plan.shop[0].area > 200 and not plan.shop[1].get("name")
+    assert not plan.shop[2]
+
+
+def test_one_to_one_assignment_and_nonpanoramic_rejection():
+    import shapely
+    from shapely.geometry import Point
+
+    from examples.forecourts.validate import matches
+    from mapgen import photos
+
+    assert matches([Point(0, 0), Point(1, 0)], [Point(0.3, 0)], 2) == 1
+    assert matches([Point(0, 0), Point(1, 0)], [Point(0.3, 0), Point(-1.5, 0)], 2) == 2
+    photo = photos.Photo("panoramax", "a", 0, 0, 0, 360, "")
+    polys = [box(-12, 8, 12, 14)]
+    assert not photos.sample_photo(photo, np.zeros((300, 500, 3)), polys, [5.5], shapely.STRtree(polys))
