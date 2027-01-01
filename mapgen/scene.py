@@ -1686,7 +1686,17 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             lift = layers.parse_length(feat.tags.get("mapgen:pilotis")) if apartment else None
             raised = bool(lift and 2.8 <= lift <= 8 and min_height <= 0 and eave - ref >= lift + 6
                           and not poly.interiors and poly.area > 120 and poly.area > .8 * poly.minimum_rotated_rectangle.area)
-            if raised:
+            annex = feat.tags.get("mapgen:residential_annex")
+            if opts.facade_details and ((annex == "lobby" and apartment and floors_here <= 2 and min_height <= 0)
+                                        or (annex == "portico" and open_roof)):
+                if apartment_sites is None:
+                    apartment_sites = residential_sites.Sites(features, osm, proj, footprint_tree)
+                residential_sites.annex(builder(home, material("BuildingTrim", roughness=0.85)), poly, feat.tags,
+                                        hf.sample, base, eave, apartment_sites.doors, colour)
+                details["residential_annexes"] = details.get("residential_annexes", 0) + 1
+                if annex == "lobby":
+                    wall_base = eave
+            elif raised:
                 wall_base = ref + lift
                 rec["min_height"] = lift  # impedir oclusor macizo
                 level_height = (eave - wall_base) / max(1, floors_here - 1)
@@ -1745,6 +1755,9 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                     apartment_sites = residential_sites.Sites(features, osm, proj, footprint_tree)
                 apartment_sites.build(number, poly, trim(home, material("BuildingTrim", roughness=0.85)),
                                       hf.sample, wall_base, raised, details)
+                if raised and feat.tags.get("mapgen:glazed_hall") and residential_sites.glazed_hall(
+                        supports, poly, feat.tags["mapgen:glazed_hall"], wall_base, hf.sample, apartment_sites.obstacles):
+                    details["residential_halls"] = details.get("residential_halls", 0) + 1
             if apartment and min_height <= 0 and (feat.tags.get("mapgen:arcade") or feat.tags.get("mapgen:vertical_core")):
                 count = residential_sites.frontage(
                     trim(home, material("BuildingTrim", roughness=0.85)), poly, feat.tags, hf.sample, wall_base, top, colour,

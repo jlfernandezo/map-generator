@@ -77,6 +77,38 @@ def undercroft(mesh, poly, tags, bottom, top, ground, colour):
     return made
 
 
+def glazed_hall(mesh, poly, spec, top, ground, obstacles):
+    """Vestíbulo secundario observado, con anchura y posición sobre el eje largo."""
+    try:
+        az, fraction, width = spec.split(",")
+        fraction, width = float(fraction), float(width)
+    except ValueError:
+        return False
+    c, u, _, half, depth = layers._rectangle_axes(poly)
+    out = np.array([u[1], -u[0]])
+    if residential._faces(az, -out):
+        u, out = -u, -out
+    if not (residential._faces(az, out) and 0.1 <= fraction <= 0.9 and 4 <= width <= 25):
+        return False
+    front = c + (2 * fraction - 1) * half * u + out * (depth - 0.6)
+    zone = Polygon(_ring(front - out * 2.3, u, -out, width / 2, 2.3, 0)[:, :2])
+    if not poly.covers(zone) or len(obstacles.query(zone, predicate="intersects")):
+        return False
+    z = float(ground(*front))
+    if top - z < 3.7:
+        return False
+    frame, glazing = (0.79, 0.76, 0.66), (0.065, 0.17, 0.15)
+    layers.add_oriented_box(mesh, front - out * 2.3, u, width / 2, 2.3, z - 0.45, top, glazing)
+    for x in np.linspace(-width / 2, width / 2, round(width / 1.2) + 1):
+        layers.add_oriented_box(mesh, front + u * x, u, 0.05, 0.09, z - 0.25, top, frame)
+    for h in (z + 2.55, top - 0.64):
+        layers.add_oriented_box(mesh, front, u, width / 2, 0.12, h, h + 0.13, frame)
+    layers.add_oriented_box(mesh, front + out * 0.72, u, width * 0.39, 0.89, z + 2.67, z + 3.06, frame, True)
+    for x in (-0.8, 0, 0.8):
+        layers.add_oriented_box(mesh, front + u * x + out * 0.15, u, 0.04, 0.06, z, z + 2.55, frame)
+    return True
+
+
 def roof(mesh, poly, tags, top, colour):
     """Chimeneas troncocónicas y sala abovedada, solo bajo indicación explícita."""
     hut = layers.parse_length(tags.get("mapgen:penthouse"))
@@ -377,3 +409,43 @@ def terrace(mesh, poly, spec, ground, clear):
             made += 1
         return made
     return 0
+
+
+def annex(mesh, poly, tags, ground, base, top, doors, colour):
+    """Volumen de acceso identificado de forma independiente en la cartografía."""
+    if tags.get("mapgen:residential_annex") == "portico":
+        centre, axis, _, half, _ = layers._rectangle_axes(poly)
+        for factor in (-0.46, 0.46):
+            p = centre + axis * half * factor
+            if poly.covers(Point(p).buffer(0.8)):
+                layers.add_oriented_box(mesh, p, axis, 0.27, 0.27, float(ground(*p)) - 0.25, base, colour)
+                layers.add_oriented_box(mesh, p, axis, 0.8, 0.7, base - 0.34, base, colour, True)
+        return
+    ring = np.asarray(orient(poly).simplify(0.2).exterior.coords)
+    for a, b in zip(ring, ring[1:]):
+        length = np.linalg.norm(b - a)
+        if length < 0.01:
+            continue
+        u = (b - a) / length
+        out = np.array([u[1], -u[0]])
+        layers.add_blind_wall(mesh, a, b, base, top, colour)
+        if length < 3:
+            continue
+        edge = LineString([a, b])
+        entries = doors.query(edge, predicate="dwithin", distance=0.45)
+        if len(entries):
+            p = a + u * np.clip(edge.project(doors.geometries[entries[0]]), 1.5, length - 1.5)
+            z = float(ground(*p))
+            layers.add_oriented_box(
+                mesh, p + out * 0.06, u, 1.45, 0.1, z - 0.1, min(z + 2.8, top), (0.045, 0.102, 0.09)
+            )
+            for x in (-1.46, 0, 1.46):
+                layers.add_oriented_box(
+                    mesh, p + out * 0.17 + u * x, u, 0.055, 0.08, z - 0.15, min(z + 2.84, top), (0.3, 0.23, 0.15)
+                )
+        elif length > 6:
+            for i in range(1, int(length / 1.4)):
+                centre = a + u * i * 1.4 + out * 0.035
+                layers.add_blind_wall(
+                    mesh, centre - u * 0.41, centre + u * 0.41, top - 1.38, top - 0.5, (0.055, 0.082, 0.09)
+                )

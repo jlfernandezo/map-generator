@@ -50,7 +50,8 @@
       "mapgen:panel_span": "0.23,0.78,0",
       "mapgen:reference": "https://divisare.com/projects/336972-le-corbusier-federico-covre-corbusierhaus",
       "mapgen:blind_faces": "0,180",
-      "mapgen:vertical_core": "90,0.64,10,5"
+      "mapgen:vertical_core": "90,0.64,10,5",
+      "mapgen:glazed_hall": "270,.49,16"
     },
     "way/25107300": {
       "mapgen:facade": "wide",
@@ -92,6 +93,21 @@
       "mapgen:balustrade": "open",
       "mapgen:arcade": "2.3",
       "mapgen:penthouse": "4.2"
+    },
+    "way/154572440": {
+      "building": "yes",
+      "building:use": "apartments",
+      "building:levels": "1",
+      "roof:shape": "flat",
+      "height": "3.9",
+      "mapgen:residential_annex": "lobby",
+      "building:colour": "#b7b2ae"
+    },
+    "way/359360781": {
+      "height": "4.25",
+      "mapgen:residential_annex": "portico",
+      "roof:shape": "flat",
+      "building:colour": "#b7b2ae"
     }
   }
 }

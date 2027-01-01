@@ -131,3 +131,34 @@ def test_reject_invalid_or_too_small_service_components():
         mesh, body, {"mapgen:vertical_core": "0,0,18,4"}, lambda x, y: 0, 3, 22, np.ones(3), lambda strip: True
     )
     assert mesh.empty
+
+
+def test_secondary_hall_on_documented_side_clear_of_traffic():
+    poly = box(-10, -60, 10, 60)
+    mesh = MeshBuilder()
+    assert not sites.glazed_hall(mesh, poly, "270,.5,16", 5, lambda x, y: 0, STRtree([box(-10, -1, 10, 1)]))
+    assert sites.glazed_hall(mesh, poly, "270,.5,16", 5, lambda x, y: 0, STRtree([]))
+    assert mesh.arrays()[0][:, 0].max() < 0
+
+
+def test_annex_entries_and_covered_walk():
+    from shapely.geometry import Point
+
+    poly = box(-8, -5, 8, 5)
+    doors = STRtree([Point(0, -5)])
+    for kind in ("lobby", "portico"):
+        mesh = MeshBuilder()
+        sites.annex(
+            mesh,
+            poly,
+            {"mapgen:residential_annex": kind},
+            lambda x, y: 0,
+            3.9 if kind == "portico" else -0.4,
+            4,
+            doors,
+            np.ones(3),
+        )
+        pts, normals, _, _, idx = mesh.arrays()
+        a, b, c = pts[idx.ravel()].reshape(-1, 3, 3).transpose(1, 0, 2)
+        assert np.all((np.cross(b - a, c - a) * normals[idx.ravel()[::3]]).sum(axis=1) > 0)
+        assert pts[:, 2].max() <= 4

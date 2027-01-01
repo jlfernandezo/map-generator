@@ -45,6 +45,11 @@ for city in wanted or views:
     camera = scene.camera = bpy.context.object
     for mode, (position, aim, lens) in zip(("air", "walk"), views[city]):
         camera.location = position
+        if city == "marseille" and mode == "air":
+            light.location.x = 70
+        elif city == "marseille":
+            light.location.x = -70
+        light.rotation_euler = (-light.location).to_track_quat("-Z", "Y").to_euler()
         if mode == "walk":
             heights = []
             for obj, tree in ground:

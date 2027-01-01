@@ -3,6 +3,7 @@
 import json
 from pathlib import Path
 import sys
+import tempfile
 from unittest.mock import patch
 import xml.etree.ElementTree as ET
 
@@ -96,9 +97,17 @@ def generate(folder, label, city):
     def query(self, urls, form, **kwargs):
         return data if "is_in(" in form["data"] else b'{"elements":[]}'
 
-    with patch.object(Fetcher, "post_form", query), patch.object(Fetcher, "get", restricted):
-        if cli.main(args):
-            raise RuntimeError(city)
+    with tempfile.TemporaryDirectory() as temp:
+        if label == "before":
+            # Compare the new annex identification with #32's original OSM interpretation.
+            rules = json.loads(Path(args[-3]).read_bytes())
+            rules["tags"] = {k: v for k, v in rules["tags"].items() if not v.get("mapgen:residential_annex")}
+            path = Path(temp) / "prior.json"
+            path.write_text(json.dumps(rules))
+            args[-3] = str(path)
+        with patch.object(Fetcher, "post_form", query), patch.object(Fetcher, "get", restricted):
+            if cli.main(args):
+                raise RuntimeError(city)
 
 
 if __name__ == "__main__":
