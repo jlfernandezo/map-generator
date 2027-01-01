@@ -77,7 +77,59 @@ def gwr(tree, cache, local):
         parts = tuple(e.get("{http://www.opengis.net/gml}id") for e in obj.findall(".//{*}BuildingPart"))
         yield key, Register("GWR", code, kind, (address,), pts, parts or (key,), a.get("gbauj"),
                             doors, storeys=a.get("gastw"), units=a.get("ganzwhg"),
+                            residential_primary=a["gkat"] == 1030 and a["gklas"] in (1110, 1121),
                             active=a["gstat"] == 1004 and a["doffadr"] == 1)
+
+
+def adv(tree, data, proj, features, objects):
+    """AdV CityGML 1.0 with cadastral reference, function and xAL address."""
+    from collections import defaultdict
+    import hashlib
+
+    def address(value):
+        return " ".join(value.casefold().split())
+
+    nodes = defaultdict(list)
+    owners = defaultdict(set)
+    for way in data["elements"]:
+        if way["type"] == "way" and way.get("tags", {}).get("building"):
+            for node in way["nodes"]:
+                owners[node].add(way["id"])
+    for e in data["elements"]:
+        t = e.get("tags", {})
+        if e["type"] == "node" and t.get("addr:street") and t.get("addr:housenumber"):
+            nodes[address(t["addr:street"] + " " + t["addr:housenumber"])].append(
+                (e["id"], Point(*proj.to_local(e["lat"], e["lon"]))))
+    matched = {o["source_id"]: o["osm_id"] for o in objects if o["status"] == "matched"}
+    for b in tree.findall(".//{*}Building"):
+        key = b.get("{http://www.opengis.net/gml}id")
+        if key not in matched:
+            continue
+        ref = b.findtext("./{*}externalReference/{*}externalObject/{*}name")
+        function = b.findtext("./{*}function")
+        use = {"31001_1000": "residential", "31001_1100": "mixed"}.get(function, "unknown")
+        names = [address(e.text) for e in b.findall(".//{*}ThoroughfareName") if e.text]
+        f = features[matched[key]]
+        tags = f.tags
+        way = address(tags.get("addr:street", "") + " " + tags.get("addr:housenumber", ""))
+        anchors = []
+        if len(names) == 1 and (not way or way == names[0]):
+            # A node that belongs to a single building way identifies the perimeter
+            # even when it is not strictly inside. Never interpret it as a door.
+            candidates = nodes[names[0]]
+            if len(candidates) == 1:
+                node, point = candidates[0]
+                if owners[node] == {f.osm_id} and f.geom.covers(point):
+                    anchors = [f.geom.representative_point()]
+                elif not owners[node] and f.geom.contains(point):
+                    anchors = [point]
+            elif not candidates and way == names[0]:
+                anchors = [f.geom.representative_point()]
+        # A label hash serves only to detect duplicates, never as an official door ID.
+        keys = tuple(hashlib.sha256(n.encode()).hexdigest() for n in names)
+        yield key, Register("AdV", ref, use, keys, tuple(anchors), (key,),
+                            roof=b.findtext("./{*}roofType"), address_link=len(anchors) == 1,
+                            active=len(names) == 1 and len(anchors) == 1)
 
 
 def select(folder, name, provider):
@@ -105,7 +157,11 @@ def select(folder, name, provider):
         records = dict(bag(doc, pages("pand"), pages("verblijfsobject"), proj))
     else:
         doc = ElementTree.parse(model)
-        records = dict(gwr(doc, folder, citymodel._projection("EPSG:2056", proj)))
+        if provider == "adv":
+            raw = json.loads((folder / f"{name}.full.json").read_text())
+            records = dict(adv(doc, raw, proj, features, objects))
+        else:
+            records = dict(gwr(doc, folder, citymodel._projection("EPSG:2056", proj)))
     rows = decisions(objects, solids, records, features)
     allowed = {key for key, row in rows.items() if row["accepted"]}
     target = folder / (name + "-residential" + model.suffix)
@@ -122,7 +178,9 @@ def select(folder, name, provider):
             if len(buildings) != 1 or buildings[0].get("{http://www.opengis.net/gml}id") not in allowed:
                 root.remove(member)
         doc.write(target, encoding="utf-8", xml_declaration=True)
-    spec.update(file=target.name, residential_register=provider)
+    spec.update(file=target.name, residential_register=provider, house_details={
+        key: {k: row[k] for k in ("osm_id", "storeys", "entrance_xy_m", "classification")}
+        for key, row in rows.items() if row["accepted"]})
     (folder / f"{name}-residential-source.json").write_text(json.dumps(spec))
     (folder / f"{name}-register.json").write_text(json.dumps(rows, indent=2))
     return rows
@@ -132,5 +190,5 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("folder", type=Path)
     parser.add_argument("name")
-    parser.add_argument("provider", choices=["bag", "gwr"])
+    parser.add_argument("provider", choices=["bag", "gwr", "adv"])
     print(Counter(row["reason"] for row in select(**vars(parser.parse_args())).values()))

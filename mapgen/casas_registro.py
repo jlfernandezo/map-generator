@@ -21,6 +21,8 @@ class Register:
     storeys: int | None = None
     active: bool = True
     units: int | None = None
+    residential_primary: bool = False
+    address_link: bool = False
 
 
 def decisions(objects, solids, records, features):
@@ -45,6 +47,12 @@ def decisions(objects, solids, records, features):
         row.update(authority=r.authority, building=r.building, use=r.use, units=r.units, parts=r.parts,
                    year=r.year, storeys=r.storeys, roof=r.roof, addresses=r.addresses)
         solid, feature = solids.get(key), features.get(osm_id)
+        house_tag = feature and feature.tags.get("building") in {"house", "detached", "semidetached_house"}
+        mixed_house = r.use == "mixed" and r.residential_primary and house_tag
+        inferred_house = r.units is None and r.address_link and house_tag and len(r.addresses) == 1
+        row["classification"] = ("collective" if (r.units or 0) > 2 else "mixed_house" if mixed_house
+                                 else "house_tag" if inferred_house else "house" if r.use == "residential"
+                                 and r.units in (1, 2) else "unresolved")
         if (not r.active or not r.building or not r.authority or not r.addresses
                 or not all(r.addresses) or not r.parts or not all(r.parts)):
             row["reason"] = "incomplete"
@@ -52,9 +60,11 @@ def decisions(objects, solids, records, features):
               or any(addresses[r.authority, a] != 1 for a in r.addresses)
               or any(parts[r.authority, p] != 1 for p in r.parts)):
             row["reason"] = "ambiguous"
-        elif r.use != "residential":
+        elif len(r.parts) > 1:
+            row["reason"] = "unresolved_parts"
+        elif r.use != "residential" and not mixed_house:
             row["reason"] = "use"
-        elif r.units not in (1, 2):
+        elif r.units not in (1, 2) and not inferred_house:
             row["reason"] = "unit_count"
         elif not solid or not feature or solid.identifier != key or not isfinite(solid.height) or solid.height <= 0:
             row["reason"] = "missing_geometry"
@@ -65,7 +75,8 @@ def decisions(objects, solids, records, features):
         elif not r.points or not all(solid.footprint.contains(p) and feature.geom.contains(p) for p in r.points):
             row["reason"] = "location_conflict"
         else:
-            row.update(accepted=True, reason="registered_residential", height_model_m=solid.height,
+            row.update(accepted=True, reason="registered_mixed" if mixed_house else "registered_residential",
+                       height_model_m=obj.get("height_m", solid.height),
                        entrance_xy_m={a: [p.x, p.y] for a, p in r.entrances
                                       if a in r.addresses and solid.footprint.boundary.distance(p) <= 1})
     return out
