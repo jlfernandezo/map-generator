@@ -1,6 +1,7 @@
 """Mediciones numéricas de fotos locales. No publica archivos, recortes ni texturas."""
 
 import argparse
+import gzip
 import hashlib
 import json
 from pathlib import Path
@@ -57,15 +58,52 @@ def inspect(osm, record, path):
         return measure(image, record["box"])
 
 
+def summarize(records):
+    """Un inmueble por perfil. La exposición de una vista no determina el albedo."""
+    if not records or len({r["way"] for r in records}) != 1:
+        raise ValueError("No mezclar inmuebles")
+    return {"way": records[0]["way"], "name": records[0]["name"], "subject": records[0]["subject"],
+            "tones": [r["median_rgb"] for r in records],
+            "runs": [[r["bearing"], r["span"], round(r["cycles"])] for r in records
+                     if r["cycles"] and "bearing" in r and "span" in r]}
+
+
+def matches(f, proj, record):
+    if not isinstance(record, dict) or record.get("way") != f.osm_id or record.get("name") != f.tags.get("name"):
+        return False
+    try:
+        lat, lon = map(float, record["subject"])
+        tones = np.asarray(record.get("tones"), float)
+        if (tones.ndim != 2 or tones.shape[1] != 3 or not 1 <= len(tones) <= 32 or
+                not ((tones >= 0) & (tones <= 255)).all()):
+            return False
+        for angle, length, bays in record.get("runs", []):
+            if not (0 <= angle < 360 and isinstance(bays, int) and 1 <= bays <= 128 and .8 <= length / bays <= 12):
+                return False
+    except (KeyError, ValueError, TypeError):
+        return False
+    return -90 <= lat <= 90 and -180 <= lon <= 180 and f.geom.contains(Point(*proj.to_local(lat, lon)))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("manifest", type=Path)
     parser.add_argument("folder", type=Path)
+    parser.add_argument("--rules", type=Path, help="Reglas de entrada. Se escribe el JSON nuevo en stdout.")
     args = parser.parse_args()
-    import gzip
+    grouped = {}
     for r in json.loads(args.manifest.read_text()):
         data = json.loads(gzip.decompress((args.manifest.parent / r["extract"]).read_bytes()))
-        print(r["way"], inspect(data, r, args.folder / r["file"]))
+        result = inspect(data, r, args.folder / r["file"])
+        grouped.setdefault(r["way"], []).append({**r, **result})
+    output = {way: summarize(rows) for way, rows in grouped.items()}
+    if args.rules:
+        rules = json.loads(args.rules.read_text())
+        for way, values in output.items():
+            profile = rules["tags"][f"way/{way}"]["mapgen:office_site"]
+            rules["buildings"]["volumes"][profile]["photo"] = values
+        output = rules
+    print(json.dumps(output, indent=2, ensure_ascii=False))
 
 
 if __name__ == "__main__":

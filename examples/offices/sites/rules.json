@@ -1,13 +1,147 @@
 {
   "context": "urban",
   "tags": {
-    "way/5986754": {"building:use": "office", "mapgen:office_site": "arcade"},
-    "way/64388609": {"mapgen:office_site": "garden", "mapgen:office_pier": "triangle", "mapgen:office_views": "0:42:15,90:43:15,180:42:15,270:42:15"},
-    "way/40519640": {"mapgen:office_site": "curved"}
+    "way/5986754": {
+      "building:use": "office",
+      "mapgen:office_site": "arcade"
+    },
+    "way/64388609": {
+      "mapgen:office_site": "garden",
+      "mapgen:office_pier": "triangle",
+      "mapgen:office_views": "0:42:15,90:43:15,270:42:15"
+    },
+    "way/40519640": {
+      "mapgen:office_site": "curved"
+    },
+    "way/172156201": {
+      "natural": null,
+      "water": null
+    },
+    "way/172156202": {
+      "natural": null,
+      "water": null
+    },
+    "way/172156203": {
+      "natural": null,
+      "water": null
+    },
+    "way/235768782": {
+      "natural": null,
+      "water": null
+    },
+    "way/235768783": {
+      "natural": null,
+      "water": null
+    },
+    "way/235768784": {
+      "natural": null,
+      "water": null
+    },
+    "way/235758103": {
+      "leisure": null
+    },
+    "way/235758104": {
+      "leisure": null
+    },
+    "way/235758106": {
+      "leisure": null
+    },
+    "way/211450613": {
+      "building": null
+    }
   },
-  "buildings": {"volumes": {
-    "arcade": {"lobby": 9, "recess": 1.4, "canopy": 3, "bay": 3.7, "finish": "steel"},
-    "garden": {"lobby": 11, "recess": 2.8, "garden": 41, "finish": "stone", "entrance": 180, "bay": 2.84},
-    "curved": {"lobby": 8, "recess": 1.6, "entrance": 90, "bay": 3.1, "finish": "teal", "bollards": true}
-  }}
+  "buildings": {
+    "volumes": {
+      "arcade": {
+        "lobby": 9,
+        "recess": 1.4,
+        "canopy": 3,
+        "bay": 3.7,
+        "finish": "steel",
+        "revolving": 2,
+        "photo": {
+          "way": 5986754,
+          "name": "One Canada Square",
+          "subject": [
+            51.50493494,
+            -0.01952394
+          ],
+          "tones": [
+            [
+              133,
+              143,
+              150
+            ]
+          ],
+          "runs": [
+            [
+              100,
+              42,
+              15
+            ]
+          ]
+        }
+      },
+      "garden": {
+        "lobby": 11,
+        "recess": 2.8,
+        "garden": 41,
+        "finish": "stone",
+        "entrance": 180,
+        "bay": 2.84,
+        "flags": true,
+        "photo": {
+          "way": 64388609,
+          "name": "Aon Center",
+          "subject": [
+            41.88528139,
+            -87.62154848
+          ],
+          "tones": [
+            [
+              94,
+              120,
+              149
+            ]
+          ],
+          "runs": [
+            [
+              180,
+              42,
+              15
+            ]
+          ]
+        }
+      },
+      "curved": {
+        "lobby": 8,
+        "recess": 1.6,
+        "entrance": 104,
+        "bay": 3.1,
+        "finish": "teal",
+        "bollards": true,
+        "photo": {
+          "way": 40519640,
+          "name": "Edificio Titanium La Portada",
+          "subject": [
+            -33.41311094,
+            -70.60373267
+          ],
+          "tones": [
+            [
+              118,
+              171,
+              186
+            ],
+            [
+              66,
+              112,
+              133
+            ]
+          ],
+          "runs": []
+        }
+      }
+    }
+  }
 }

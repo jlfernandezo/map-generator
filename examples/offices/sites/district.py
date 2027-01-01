@@ -31,7 +31,7 @@ def export(country, folder, extra):
     with patch.object(scene, "Fetcher", District):
         return cli.main(["generate", *map(str, CENTRES[country]), "-r", "154", "--resolution", "1.2",
                          "--no-download-textures", "--no-ml-buildings", "--no-photos", "--no-landmarks",
-                         "--traffic", "--parked-cars", "--pedestrians", "--no-compact",
+                         "--traffic", "--parked-cars", "--pedestrians", *([] if "--tiles" in extra else ["--no-compact"]),
                          "--rules", str(HERE / "rules.json"), "-o", str(folder / (country + ".glb")), *extra])
 
 
