@@ -435,6 +435,10 @@ def building_heights(tags: dict, osm_id: int, area: float, over_track: bool = Fa
         min_height = (parse_length(tags["building:min_level"]) or 0.0) * LEVEL_HEIGHT
     height = parse_length(tags.get("height")) or parse_length(tags.get("building:height"))
     if height is None:
+        from . import supermarkets
+        if supermarkets.applies(tags, area):
+            height = supermarkets.estimated_height(tags, area)
+    if height is None:
         levels = parse_length(tags.get("building:levels"))
         if levels is not None:
             height = max(1.0, levels) * LEVEL_HEIGHT + 0.6

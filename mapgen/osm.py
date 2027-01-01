@@ -78,6 +78,7 @@ out tags;
   node["railway"~"^(station|halt|tram_stop|subway_entrance)$"];
   node["amenity"~"^(bus_station|ferry_terminal|taxi)$"];
   node["addr:housenumber"];
+  node["entrance"~"^(main|shop|yes|loading|service)$"];
   node["highway"~"^(stop|give_way)$"];
 );
 out geom;

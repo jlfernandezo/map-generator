@@ -23,6 +23,7 @@ from . import catalog as material_catalog
 from . import architecture, barriers, civic, climate, facade_types, facades, frontyards, ground, iconic, landmarks, layers, lod, photos, props, textures
 from . import typology, volumes, wallcolour
 from . import luminaires
+from . import supermarkets
 from . import boats, brands, colliders, curbside, pedestrians, places, portals as tunnel_portals, roadgraph, stations, streetlife, traffic, trees, vehicle_boxes
 from . import vehicles, waterscape
 from . import roofs as roof_styles
@@ -1339,6 +1340,8 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                                "z": round(float(z0), 1), "width": round(float(wide), 1), "height": round(float(tall), 1),
                                "facing": round(float(np.degrees(np.arctan2(out[0], out[1])) % 360.0), 1)})  # fmt: skip
 
+        retail_context = None
+
         def road_point(poly):
             """Punto de la calle más cercana al edificio (para saber dónde está su frente), o ``None``."""
             if not roads_for_icons:
@@ -1672,7 +1675,10 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                 details["mixed_use_shops"] = details.get("mixed_use_shops", 0) + 1
             rear = street_front(number, poly, blind) if min_height <= 0 and opts.facade_details and number in with_shop else None
             closed = (lambda a, b: rear(a, b) or blind(a, b)) if rear is not None and blind is not None else (rear or blind)
-            if opts.roof_details and number in with_shop and min_height <= 0 and style != "industrial" and eave - ref >= layers.SHOPFRONT_HEIGHT + 1.5:
+            store = icon == "supermarket" and not reference
+            if store:
+                walls = builder(home, blind_material(style))
+            elif opts.roof_details and number in with_shop and min_height <= 0 and style != "industrial" and eave - ref >= layers.SHOPFRONT_HEIGHT + 1.5:
                 # Zócalo comercial: vitrinas y letreros en el primer piso; el resto de la fachada parte encima.
                 wall_base = ref + layers.SHOPFRONT_HEIGHT
                 shop_low = ref
@@ -1737,10 +1743,20 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             if (icon and not observed_walls and icon != "arch" and (icon != "skyscraper" or rec.get("crown", True))
                     and not (icon == "church" and reference and not rec.get("family") and not feat.tags.get("tower:height"))):
                 # Lo que distingue al edificio: torres, cúpulas, minaretes, aleros, remate, accesos (ver mapgen.iconic).
-                pieces = iconic.decorate(icon, poly, ref, eave, top, (lm.tags if lm is not None and lm.tags else feat.tags), colour,
-                                         family=rec.get("family"), country=country, seed=feat.osm_id, road_point=road_point(poly),
-                                         total_height=rec.get("total_height"), night=opts.night_lights,
-                                         towers_in_osm=bool(rec.get("towers_in_osm")))  # fmt: skip
+                if icon == "supermarket":
+                    if retail_context is None:
+                        retail_context = supermarkets.Context(osm, proj, features)
+                    pieces, store_info = supermarkets.decorate(
+                        poly, ref, eave, feat.tags, road_point(poly), retail_context.by_way.get(feat.osm_id, ()),
+                        retail_context.parking(poly), clear_of_buildings(number), opts.facade_details)
+                    stats.setdefault("supermarkets", []).append({"osm_id": feat.osm_id, **store_info})
+                    rec["store_front"] = next((Point(a["xy"]) for a in store_info["accesses"]
+                                               if a["source"] not in ("service", "loading")), None)
+                else:
+                    pieces = iconic.decorate(icon, poly, ref, eave, top, (lm.tags if lm is not None and lm.tags else feat.tags), colour,
+                                             family=rec.get("family"), country=country, seed=feat.osm_id, road_point=road_point(poly),
+                                             total_height=rec.get("total_height"), night=opts.night_lights,
+                                             towers_in_osm=bool(rec.get("towers_in_osm")))  # fmt: skip
                 for tower_poly, z0, z1 in pieces.towers:
                     # Muro liso de la misma piedra: los vanos del campanario van arriba, aparte.
                     layers.add_walls(walls, tower_poly, z0, z1, ref, colour, feat.osm_id, style, bay_width, level_height,
@@ -1791,6 +1807,8 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                     towards_train = bool(fronts) and own_name and (shop_id < 0 or (mall_front and shop_id == feat.osm_id))
                     if towards_train:
                         point = Point(fronts[0].centre)
+                    elif own_name and rec.get("store_front") is not None:
+                        point = rec["store_front"]
                     elif point is None:  # el nombre es del edificio: el letrero va en el muro que da a la calle
                         if road_lines is None or road_lines.is_empty:
                             continue
@@ -1821,7 +1839,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                             return all(j != number and records[j].get("top", hf.sample(x, y) + records[j]["height"]) < sill
                                        for j in footprint_tree.query(Point(x, y), predicate="intersects"))
 
-                    found = streetlife.wall_spot(poly, point, want, free, taken, blind if towards_train else closed, 15.0 if big else 0.7,
+                    found = streetlife.wall_spot(poly, point, want, free, taken, blind if towards_train or (own_name and icon == "supermarket") else closed, 15.0 if big else 0.7,
                                                  anywhere=big and own_name)
                     if found is None:
                         continue
