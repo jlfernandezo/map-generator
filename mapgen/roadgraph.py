@@ -333,6 +333,45 @@ def _bind_controls(edges, streets, rows):
         edge.setdefault("controls", []).append(bar)
 
 
+def _street_objects(streets, rules, hf, nodes, edges, clip):
+    """Positions in Godot space. Resolve only on the crossed way, never on a nearby overpass."""
+    from .rules import country_style
+    from .signs import plate_faces
+
+    def positions(points, lift):
+        xy = np.asarray(points)
+        heights = hf.sample(xy[:, 0], xy[:, 1]) + lift
+        return [[round(float(x), 2), round(float(h), 2), round(float(-y), 2)] for (x, y), h in zip(points, heights)]
+
+    rows = getattr(streets, "signs", [])
+    signs = []
+    if rows:
+        bases = positions([(r[0], r[1]) for r in rows], 0.0)
+        for row, pos, (shape, text) in zip(rows, bases, plate_faces(rows, rules)):
+            signs.append({"position": pos, "yaw": round(float(row[2]), 5), "kind": row[3], "shape": shape, "text": text})
+    crossings = []
+    painted = getattr(streets, "crosswalks", [])
+    if painted:
+        colour = country_style(rules).get("crosswalk_colour", "white")
+        by_way = {}
+        for edge in edges:
+            if edge["kind"] == "road" and edge["in_model"] and not edge["bridge"]:
+                by_way.setdefault(edge["osm_id"], set()).update((edge["from"], edge["to"]))
+        for way, x, y, cx, cy, ends, yaw, kind, depth, controlled in painted:
+            if clip is not None and not clip.covers(shapely.Point(x, y)):
+                continue
+            matches = [(math.hypot(nodes[n]["position"][0]-x, nodes[n]["position"][2]+y), n)
+                       for n in by_way.get(way, ()) if nodes[n]["crossing"]]
+            distance, node = min(matches, default=(math.inf, -1))
+            if distance > 1.05:
+                node = -1
+            pos, left, right = positions([(cx, cy), *ends], ROAD_LIFT)
+            crossings.append({"way": way, "node": node, "position": pos, "ends": [left, right], "yaw": round(yaw, 5),
+                              "style": kind, "colour": colour, "depth": depth, "width": round(math.dist(*ends), 2),
+                              "signalised": controlled, "signal": nodes[node]["signal"] if node >= 0 else -1, "phase": -1})
+    return crossings, signs
+
+
 def build(osm: dict, proj, bounds: tuple[float, float, float, float], hf, rules: dict, country: str = "", urban: bool = True, streets=None,
           clip=None) -> dict:  # fmt: skip
     """Arma el grafo a partir de la respuesta de Overpass. ``streets`` (opcional) aporta puentes y semáforos del modelo.
@@ -615,7 +654,13 @@ def build(osm: dict, proj, bounds: tuple[float, float, float, float], hf, rules:
         }
         for index in range(count)
     ]
+    crosswalks, signs = _street_objects(streets, rules, hf, nodes, edges, clip)
+    for walk in crosswalks:
+        if walk["signal"] >= 0:
+            walk["phase"] = phase(walk["node"], math.cos(walk["yaw"]), math.sin(walk["yaw"]))
     return {
+        "crosswalks": crosswalks,
+        "signs": signs,
         "version": VERSION,
         "axes": "X = este, Y = arriba, -Z = norte; 1 unidad = 1 metro; origen en el punto elegido",
         "country": country,

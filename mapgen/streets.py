@@ -55,6 +55,7 @@ class Streets:
     lines: list = field(default_factory=list)
     count: int = 0
     spans: list = field(default_factory=list)  # puentes y pasos sobre nivel
+    crosswalks: list = field(default_factory=list)  # painted centres and kerbs in map coordinates
     stop_lines: list = field(default_factory=list)  # OSM way, rule, painted centre, travel direction, control point
     signs: list = field(default_factory=list)  # señales: (x, y, giro, tipo, texto)
     medians: object = None  # bandejones centrales
@@ -829,6 +830,11 @@ def build_streets(
         cx, cy = centre.x - dy * shift, centre.y + dx * shift
         shapes = [roadmarks.place(s, cx, cy, dx, dy) for s in crosswalk(kind, way.edge(1.0) + way.edge(-1.0), depth, stripe, stripe_gap)]
         (yellow if style.get("crosswalk_colour") == "yellow" else white).extend(shapes)
+        if area.contains(centre) and any(area.contains(shape) for shape in shapes):
+            half_width = (way.edge(1.0) + way.edge(-1.0)) / 2
+            ends = [(cx - dy * sign * half_width, cy + dx * sign * half_width) for sign in (1, -1)]
+            result.crosswalks.append((int(way.feature.osm_id), centre.x, centre.y, cx, cy, ends,
+                                      math.atan2(dy, dx), kind, depth, with_signals))
         cross_at.setdefault(id(way), []).append(at)
         if not with_signals:
             warned.append((way, at))
@@ -1158,7 +1164,15 @@ def build_streets(
     result.props["street_trees"] = street_trees[: int(tree_rule["max"])]
 
     signals = []
-    for node in (f for f in features if f.kind == "traffic_signals" and area.contains(f.geom)):
+    light_nodes = [f for f in features if f.kind == "traffic_signals" and area.contains(f.geom)]
+    # OSM also maps pedestrian lights as highway=crossing + crossing=traffic_signals.
+    explicit = {(round(f.geom.x, 2), round(f.geom.y, 2)) for f in light_nodes}
+    for node, way in signalised:
+        key = (round(node.geom.x, 2), round(node.geom.y, 2))
+        if key not in explicit and area.contains(node.geom):
+            light_nodes.append(node)
+            explicit.add(key)
+    for node in light_nodes:
         if tree is None:
             break
         # Todas las calles que pasan por el nodo: si el semáforo está dibujado en la esquina, cada una recibe los suyos.
