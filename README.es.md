@@ -2229,6 +2229,8 @@ elegir un nodo de `entry_nodes("car")` como origen y uno de `exit_nodes("car")` 
 
 ## Revisión automática de la escena (`quality` y `mapgen check`)
 
+Para inspeccionar el GLB y comparar capturas en Godot 4.5.1 Forward+, consulta las [pruebas reproducibles sin red](examples/qa/README.md).
+
 Al terminar cada escena (o cada tramo de un corredor), el generador revisa lo que armó con reglas generales
 y escribe la sección `quality` en su `.json`, más un resumen en `notes`. No cambia nada de la geometría:
 solo informa. Busca edificios cuya caja cruza una vía donde pasaría el tren (`edificio_sobre_via`), agua que

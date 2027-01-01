@@ -2222,6 +2222,8 @@ pick a node from `entry_nodes("car")` as the origin and one from `exit_nodes("ca
 
 ## Automatic scene check (`quality` and `mapgen check`)
 
+For repeatable GLB inspections and screenshot comparisons in Godot 4.5.1 Forward+, see the [offline QA harness](examples/qa/README.md).
+
 When each scene (or each segment of a corridor) is finished, the generator checks what it built against general rules
 and writes the `quality` section into its `.json`, plus a summary in `notes`. It doesn't change any geometry:
 it only reports. It looks for buildings whose box crosses a track where the train would pass (`edificio_sobre_via`), water
