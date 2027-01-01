@@ -21,7 +21,7 @@ from shapely.ops import nearest_points, unary_union
 from . import extras as city_extras, footprints as ml_footprints
 from . import catalog as material_catalog
 from . import architecture, barriers, civic, climate, facade_types, facades, frontyards, ground, iconic, landmarks, layers, lod, photos, props, textures
-from . import typology, volumes, wallcolour
+from . import offices, typology, volumes, wallcolour
 from . import luminaires
 from . import boats, brands, colliders, curbside, pedestrians, places, portals as tunnel_portals, roadgraph, stations, streetlife, traffic, trees, vehicle_boxes
 from . import vehicles, waterscape
@@ -1621,6 +1621,12 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                     details["levels_from_photos"] = details.get("levels_from_photos", 0) + 1
             if opts.facade_details:
                 bay_width, level_height = facade_types.measured_module(feat.tags, bay_width, level_height)
+            office = None
+            if (opts.facade_details and style == "office" and not lm and not rec.get("tier")
+                    and not rec.get("setbacks") and min_height <= 0 and not rise):
+                office = offices.plan(feat.tags, eave - ref, opts.roof_details)
+                if office and office.levels:
+                    level_height = (eave - ref) / office.levels
             floors_here = max(1, round((eave - ref) / level_height))
             variant = 0
             if opts.facade_details and not lm and style in facades.VARIANTS:
@@ -1699,6 +1705,8 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             elif opts.facade_details and not lm and style in ("residential", "office") and min_height <= 0 and eave - ref >= 0.8 * level_height:
                 # Planta baja propia: puerta, ventanas con reja y portón en vivienda; acceso vidriado en oficinas.
                 wall_base = min(eave, ref + level_height * (2.0 if rec.get("iconic") == "skyscraper" else 1.1 if style == "office" else 1.0))
+                if office and office.lobby:
+                    wall_base = ref + office.lobby
                 shop_low = ref
                 ground_kind = facade_types.ground_kind(style, floors_here, feat.osm_id)
                 bars = True
@@ -1720,8 +1728,20 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                     and eave - ref >= 2.2:  # fmt: skip
                 add_garages(number, rec, poly, home, ref, (wall_base if shop_low is not None else eave), blind, bay_width)
             if wall_base < eave - 0.05:
-                details["party_walls"] += layers.add_walls(walls, poly, wall_base, eave, ref, colour, feat.osm_id, style, bay_width, level_height,
-                                                           blind, builder(home, blind_material(style)) if blind else None)  # fmt: skip
+                run = None
+                wall_ref = ref
+                if office:
+                    if office.levels and wall_base > ref:
+                        wall_ref = wall_base
+                        level_height = (eave - wall_base) / (office.levels - 1)
+                    if office.observations or office.screen or office.pier:
+                        run = office.bind(trim(home, material("BuildingTrim", roughness=0.85)), wall_base, eave)
+                details["party_walls"] += layers.add_walls(walls, poly, wall_base, eave, wall_ref, colour, feat.osm_id, style,
+                                                           bay_width, level_height, blind, builder(home, blind_material(style)) if blind else None,
+                                                           exterior_run=run)
+                if office:
+                    for key in ("levels", "hits", "piers", "rails"):
+                        details["office_" + key] = details.get("office_" + key, 0) + getattr(office, key)
             details["setbacks"] = details.get("setbacks", 0) + rec.get("setbacks", 0)
             if grime_site is not None and not rec.get("tier") and min_height <= 0:
                 near = [(records[int(j)]["poly"], records[int(j)]["height"]) for j in footprint_tree.query(poly.buffer(1.0)) if int(j) != number]
