@@ -1616,6 +1616,8 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             roof_pick = roof_styles.material(feat.tags, seen_roof, shape != "flat", poly.area, style, feat.osm_id, roof_climate) if plain_roof else None
             roof_pitch = roof_styles.pitch(shape, roof_pick, pitch, feat.osm_id) if plain_roof else pitch
             rise, profile = layers.roof_profile(poly, shape, feat.tags, top - ref, roof_pitch) if shape != "flat" else (0.0, None)
+            if route.kind == "hospital" and shape == "hipped" and rise > 0 and not layers._simple_plan(poly):
+                profile = hospital_campus.wing_profile(poly, rise)
             faces = layers.roof_faces(poly, shape, feat.tags) if rise > 0 else None
             eave = top - rise
             rec["top"], rec["rise"], rec["ref"] = top, rise, ref  # para lo que va sobre el techo y para los oclusores

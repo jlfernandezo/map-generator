@@ -6,6 +6,7 @@ import json
 import math
 
 import numpy as np
+import shapely
 from PIL import Image
 from shapely import STRtree
 from shapely.geometry import Point, Polygon
@@ -597,6 +598,30 @@ def reconstruct(p, match, poly, ref, top, blind):
     return texture, atlas
 
 
+def roof_allowance(tags):
+    """OSM building:levels excludes roof levels. Explicit overall metres always win."""
+    if tags.get("height") or tags.get("building:height") or not tags.get("building:levels"):
+        return 0.0
+    if tags.get("roof:shape") != "hipped":
+        return 0.0
+    extra = layers.parse_length(tags.get("roof:height"))
+    if extra is None:
+        extra = (layers.parse_length(tags.get("roof:levels")) or 0) * layers.LEVEL_HEIGHT
+    return extra if 0 < extra <= 20 else 0.0
+
+
+def wing_profile(poly, rise):
+    """For long strips A/P approaches the half width, independent of the campus span."""
+    half_width = max(0.5, poly.area / poly.length)
+    boundary = poly.boundary
+
+    def profile(xy):
+        distance = shapely.distance(shapely.points(np.asarray(xy)), boundary)
+        return rise * np.clip(distance / half_width, 0.0, 1.0)
+
+    return profile
+
+
 def prepare(fetcher, bbox, projection, records, features, library):
     for rec in records:
         if rec["architecture"].kind == "hospital" and not rec.get("min_height"):
@@ -606,6 +631,7 @@ def prepare(fetcher, bbox, projection, records, features, library):
             levels = layers.parse_length(tags.get("building:levels"))
             if levels and above and 0 < above < levels:
                 rec["min_height"] = rec["height"] * above / levels
+            rec["height"] += roof_allowance(tags)
     surroundings(fetcher, bbox, projection, records, features)
     for rec in records:
         if rec["architecture"].kind != "hospital" or rec["skip"]:

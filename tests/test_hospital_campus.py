@@ -210,3 +210,13 @@ def test_occluded_front_and_wrong_panorama_are_rejected():
             return out.getvalue()
 
     assert not hr.collect([rec], [cam], Cache())
+
+
+def test_mapped_roof_storey_is_above_wings_and_not_counted_twice():
+    tags = {"building:levels": "3", "roof:levels": "1", "roof:shape": "hipped"}
+    assert campus.roof_allowance(tags) == layers.LEVEL_HEIGHT
+    assert campus.roof_allowance(dict(tags, height="15")) == 0
+    assert campus.roof_allowance({**tags, "roof:height": "4"}) == 4
+    wings = box(0, 0, 100, 80).difference(box(12, 12, 88, 81))
+    profile = campus.wing_profile(wings, 3)
+    assert profile([[0, 40], [6, 40], [50, 6], [94, 40]]).tolist() == [0, 3, 3, 3]
