@@ -130,7 +130,23 @@ def designation_length(ref: str | None, line: LineString) -> float:
 
 
 def width_of(f) -> float:
-    return parse_length(f.tags.get("width")) or (RUNWAY_WIDTH if f.kind == "runway" else TAXIWAY_WIDTH)
+    width = parse_length(f.tags.get("width"))
+    if width and 1 <= width <= 200:
+        return width
+    if f.kind == "runway":
+        return RUNWAY_WIDTH if f.geom.length >= 1800 else 30. if f.geom.length >= 1200 else 18.
+    return 8. if f.tags.get("aeroway") == "taxilane" else TAXIWAY_WIDTH
+
+
+def surface(f):
+    value = f.tags.get("surface")
+    if value in ("grass", "grass_paver", "turf"):
+        return "grass"
+    if value in ("unpaved", "dirt", "earth", "gravel", "fine_gravel", "compacted", "sand", "ground"):
+        return "dirt"
+    if value == "asphalt" or (not value and f.kind == "runway"):
+        return "asphalt"
+    return "concrete"
 
 
 def _across(line: LineString, at: float, half: float) -> LineString:
@@ -174,7 +190,7 @@ def runway_marks(line: LineString, width: float, ref: str | None = None) -> list
     keys = max(2, min(8, int((half - 3.0) / (PIANO_BAR + PIANO_GAP))))
     offsets = [(3.0 + PIANO_BAR / 2 + k * (PIANO_BAR + PIANO_GAP)) for k in range(keys)]
     ends = [(PIANO_SETBACK, PIANO_SETBACK + PIANO_LENGTH), (line.length - PIANO_SETBACK - PIANO_LENGTH, line.length - PIANO_SETBACK)]
-    if line.length > 2 * (AIM_AT + AIM_LENGTH):
+    if width >= 30 and line.length > 2 * (AIM_AT + AIM_LENGTH):
         ends_aim = [(AIM_AT, AIM_AT + AIM_LENGTH), (line.length - AIM_AT - AIM_LENGTH, line.length - AIM_AT)]
     else:
         ends_aim = []
@@ -254,7 +270,11 @@ def marks(features: list, area) -> dict[str, object]:
     taxiways = []
     counts = {"runways": 0, "taxiways": 0, "holding_positions": 0, "stands": 0, "aprons": 0}
     for f in features:
+        if surface(f) in ("grass", "dirt") or f.tags.get("markings") == "no":
+            continue
         if f.kind == "runway":
+            if f.tags.get("runway") == "displaced_threshold" or width_of(f) < 10:
+                continue
             for line in _lines(f.geom):
                 white += runway_marks(line, width_of(f), f.tags.get("ref"))
                 counts["runways"] += 1
