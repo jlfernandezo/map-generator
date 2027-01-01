@@ -1670,8 +1670,8 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             )
             fallback = public and opts.facade_details and not (observed_walls or reference or (lm and lm.styles))
             if fallback and route.kind in ("school", "hospital") and style in ("institutional", "brick", "concrete") and number not in with_shop:
-                levels = layers.parse_length(feat.tags.get("building:levels"))
-                floors = int(levels) if levels and 1 <= levels <= 100 else floors_here
+                building_levels = layers.parse_length(feat.tags.get("building:levels"))
+                floors = int(building_levels) if building_levels and 1 <= building_levels <= 100 else floors_here
                 bays = civic.bays(route.kind, poly, ref, eave, floors, blind, feat.osm_id)
                 if bays.counts:
                     walls = builder(home, blind_material(style))
