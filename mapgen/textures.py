@@ -523,16 +523,11 @@ def ground_tile(name: str, size: int = 512) -> np.ndarray:
         arr += coarse * (26 if name == "rock" else 8) + fine * (9 if name == "rock" else 16)
         if name == "rock":
             arr += (np.abs(_noise(rng, size, 1.0, 6)[..., None]) < 0.05) * -34.0  # grietas
-    elif name == "paved":
-        arr += coarse * 6 + fine * 4
-        slab = rng.normal(0, 5, (size // 4, size // 4))
-        arr += np.kron(slab, np.ones((4, 4)))[..., None]
-        arr[::4, :] -= 14
-        arr[:, ::4] -= 14
-    elif name == "concrete":
-        arr += coarse * 7 + fine * 4
-        arr[::32, :] -= 22
-        arr[:, ::32] -= 22
+    elif name in ("paved", "concrete"):
+        # Coarse catalogue image. Do not bake a fixed pixel grid into every
+        # zoom level. Metric joints are applied only to mapped slab surfaces.
+        arr += coarse * 15 + fine * 8 - (17 if name == "paved" else 14)
+        arr -= np.maximum(0, _noise(rng, size, 1., 6) - .24)[...,None] * 30
     else:  # snow
         arr += coarse * 5 + fine * 1.5
     return np.clip(arr, 0, 255)
