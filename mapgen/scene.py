@@ -4680,7 +4680,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
     # ---- grafitis y manchas: un solo material para todas las calcomanías, en piezas para que Godot deje de dibujarlas de lejos
     if grime_site is not None and not grime_site.mesh.empty:
         grime_index = material("Grime", **grime.material_spec(grime_site.region))
-        nodes.extend(split_node(Node("Grime", [(grime_site.mesh, grime_index)]), 128.0))
+        nodes.extend(grime.nodes(grime_site.mesh, grime_index))
         stats["grime"] = dict(grime_site.counts)
         stats["graffiti_detail"] = grime_site.audit
     if ages is not None and sum(ages.counts.values()):

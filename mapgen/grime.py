@@ -29,7 +29,7 @@ from shapely.geometry import LineString, Point, Polygon
 from shapely.geometry.polygon import orient
 from shapely.ops import unary_union
 
-from .gltf import MeshBuilder
+from .gltf import MeshBuilder, Node, split_node
 
 LIFT = 0.03  # metros entre el muro y la calcomanía: lo justo para que no parpadee
 PAINT_LIFT = .006  # la pintura transmite el acabado del soporte, por debajo de la suciedad
@@ -361,6 +361,39 @@ def atlas(region: str = "") -> bytes:
     out = io.BytesIO()
     Image.fromarray(arr, "RGBA").save(out, format="PNG", optimize=True)
     return out.getvalue()
+
+
+def nodes(mesh: MeshBuilder, material: int) -> list[Node]:
+    """Reúne grupos próximos partidos por la cuadrícula sin agrandar el límite de descarte."""
+    tile = 128.0
+    parts = split_node(Node("Grime", [(mesh, material)]), tile)
+    if len(parts) <= 1:
+        return parts
+    # Solo comparar celdas contiguas. La clave inicial sigue siendo válida al añadir
+    # fragmentos porque el grupo conserva sus vértices y nunca supera una celda.
+    groups = {}
+    for node in parts:
+        piece = node.primitives[0][0]
+        pos, normal, uv, colour, indices = piece.arrays()
+        low, high = pos[:, :2].min(axis=0), pos[:, :2].max(axis=0)
+        x, y = np.floor((low + high) / (2 * tile)).astype(int)
+        best = None
+        for i in range(x - 1, x + 2):
+            for j in range(y - 1, y + 2):
+                for group in groups.get((i, j), ()):
+                    lo, hi = np.minimum(group[1], low), np.maximum(group[2], high)
+                    size = hi - lo
+                    if size.max() <= tile:
+                        score = float(size @ size)
+                        if best is None or score < best[0]:
+                            best = score, group, lo, hi
+        if best is None:
+            groups.setdefault((x, y), []).append([node, low, high])
+        else:
+            _, group, group[1], group[2] = best
+            target = group[0].primitives[0][0]
+            target.add(pos, normal, indices, uv, colour, piece.attributes())
+    return [group[0] for cell in groups.values() for group in cell]
 
 
 def material_spec(region: str = "") -> dict:

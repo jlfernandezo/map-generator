@@ -316,3 +316,25 @@ def test_sloping_ground_clearance():
     assert site.surfaces(meshes["Walls"], "track") > 0
     for q in _quads(site)[0]:
         assert np.min(q[:, 2] - site.hf.sample(q[:, 0], q[:, 1])) >= .059
+
+
+def test_compact_groups_keep_every_triangle_and_limit_culling_extent():
+    mesh = grime.MeshBuilder()
+    for x in (-12, 12, 131, 258, 290):
+        mesh.add([[x, 5, 0], [x + 2, 5, 0], [x, 5, 2]], [0, -1, 0], [0, 1, 2],
+                 [[0, 0], [1, 0], [0, 1]], [0.2, 0.3, 0.4])
+    groups = grime.nodes(mesh, 7)
+    assert len(groups) == 3
+
+    def triangles(piece):
+        pos, normals, uv, colours, indices = piece.arrays()
+        vertices = np.column_stack((pos, normals, uv, colours))
+        return [tuple(vertices[t].ravel()) for t in indices.reshape(-1, 3)]
+
+    out = []
+    for node in groups:
+        [(part, material)] = node.primitives
+        assert material == 7 and node.name.startswith("Grime")
+        assert np.ptp(part.arrays()[0][:, :2], axis=0).max() <= 128
+        out.extend(triangles(part))
+    assert sorted(out) == sorted(triangles(mesh))
