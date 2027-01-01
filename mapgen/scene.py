@@ -3626,6 +3626,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                 groups.setdefault((species, form, tone, variant, stout), []).append((px, py, pz, rng.uniform(0, 2 * np.pi), width, height, np.nan if crown is None else crown))
                 tree_points.append(_godot(px, py, pz) + [round(height, 1), species])
                 species_count[species] = species_count.get(species, 0) + 1
+            walk_index = regional_trees.walk_index(nodes) if not opts.models_dir else None
             for (species, form, tone, variant, stout), rows in sorted(groups.items()):
                 build, _, _ = props.TREE_SPECIES[species]
                 name = "shrub" if species == "shrub" else f"tree_{species}"
@@ -3652,7 +3653,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                 batches, adjusted = regional_trees.street_batches(road_index, label, prims, inst, model_height, lift)
                 if adjusted:
                     stats["road_crowns_trimmed"] = stats.get("road_crowns_trimmed", 0) + adjusted
-                for name, geometry, batch in batches:
+                for name, geometry, batch in regional_trees.walk_batches(walk_index, batches, materials, stats):
                     adjusted = regional_trees.protect_roads(passage_index, geometry, batch, clearance=2.4, margin=0.6)
                     if adjusted:
                         stats["passage_crowns_trimmed"] = stats.get("passage_crowns_trimmed", 0) + adjusted
@@ -3660,7 +3661,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                     if adjusted:
                         stats["rail_crowns_trimmed"] = stats.get("rail_crowns_trimmed", 0) + adjusted
                     nodes.append(Node(name, geometry, batch[:, :6]))
-            trimmed = regional_trees.protect_structures(nodes)
+            trimmed = regional_trees.protect_structures(nodes, directional=not opts.models_dir)
             if trimmed:
                 stats["structure_crowns_trimmed"] = trimmed
             stats["trees"] = len(planted)

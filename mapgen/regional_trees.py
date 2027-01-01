@@ -218,9 +218,17 @@ def distant_grove(nodes, materials):
         inst = node.instances
         scale = inst[:, [4, 4, 5]]
         xyz = inst[:, None, :3] + scale[:, None, :] * vertices
-        if "_raised" in node.name:
+        if "_pruned" in node.name:
+            # Apply the same wall-facing half-space as the detailed model.
+            xy = xyz[:, :, :2] - inst[:, None, :2]
+            x = np.minimum(xy[:, :, 0], .08 * radius * inst[:, 4, None])
+            y = xy[:, :, 1].copy()
+            c, s = np.cos(inst[:, 3, None]), np.sin(inst[:, 3, None])
+            xyz[:, :, 0] = inst[:, 0, None] + x * c - y * s
+            xyz[:, :, 1] = inst[:, 1, None] + x * s + y * c
+        if "_raised" in node.name or "_walk" in node.name:
             # Keep the simplified crown above the same local clearance plane.
-            base = np.maximum(xyz[:, 5, 2], inst[:, 2] + 4.2)
+            base = np.maximum(xyz[:, 5, 2], inst[:, 2] + (2.6 if "_walk" in node.name else 4.2))
             middle = (base + xyz[:, 4, 2]) / 2
             xyz[:, 5, 2] = base
             xyz[:, :4, 2] = middle[:, None]
@@ -405,12 +413,12 @@ def protect_roads(index, primitives, instances, *, clearance=4.2, margin=0.05):
     return changed
 
 
-def raised_crown(primitives, height, minimum):
+def raised_crown(primitives, height, minimum, base=None, clearance=4.35):
     """Shared street-tree variant with a longer clear stem and unchanged total height."""
     import numpy as np
     from .gltf import MeshBuilder
-    base = height * 0.18
-    target = max(base, height * (4.35 / minimum))
+    base = height * 0.18 if base is None else base
+    target = max(base, height * (clearance / minimum))
     lower = target / base
     upper = (height - target) / (height - base)
     result = []
@@ -452,13 +460,13 @@ def street_batches(index, label, primitives, instances, model_height, lift):
     return groups, count
 
 
-def protect_structures(nodes):
+def protect_structures(nodes, directional=False):
     """Bound near and distant crowns against static built surfaces in height bands."""
     import numpy as np
     groups = [n for n in nodes if n.name.startswith("Trees_") and n.instances is not None and len(n.instances)]
     if not groups:
         return 0
-    structures = [n for n in nodes if n.name.startswith(("Buildings_", "Details_", "HouseFront_", "Barriers", "FrontFences_"))]
+    structures = [n for n in nodes if n.name.startswith(("Buildings_", "Details_", "HouseFront_", "Barriers", "FrontFences_", "PlatformRoofs", "QuayWalls"))]
     if not structures:
         return 0
     # Per-model radial bounds cover every yaw. Keep a high overhang above a low wall.
@@ -501,6 +509,7 @@ def protect_structures(nodes):
     profiles = np.asarray(profiles)
     limits = inst[:, 4].copy()
     reach = np.max(profiles.max(axis=1)[model] * limits) + 0.05
+    cuts = []
     # Stream the static geometry. Never retain a second city-wide mesh.
     for node in structures:
         for mesh, _ in node.primitives:
@@ -517,13 +526,124 @@ def protect_structures(nodes):
                 low = tri[:, :, 2].min(axis=1)[face] - inst[tree, 2]
                 high = tri[:, :, 2].max(axis=1)[face] - inst[tree, 2]
                 active = (low <= heights[tree]) & (high > 0.05) & (dist > 0.05)
+                cap = np.full(len(tree), np.inf)
                 for i in range(bands):
                     use = active & (low * bands <= (i+1) * heights[tree]) & (high * bands >= i * heights[tree])
                     if use.any():
                         t = tree[use]
-                        np.minimum.at(limits, t, (dist[use] - 0.04) / np.maximum(profiles[model[t], i], 1e-8))
+                        cap[use] = np.minimum(cap[use], (dist[use] - 0.04) / np.maximum(profiles[model[t], i], 1e-8))
+                np.minimum.at(limits, tree, cap)
+                if directional:
+                    # Retain only actual constraints, not every broad-phase hit.
+                    need = cap < inst[tree, 4]
+                    if need.any():
+                        cuts.append((tree[need], cap[need], tri[face[need], :, :2]))
+    oriented = np.zeros(len(inst), dtype=bool)
+    extent = profiles.max(axis=1)[model]
+    if cuts:
+        ids, choice, triangles = (np.concatenate(parts) for parts in zip(*cuts))
+        first = np.full(len(inst), len(ids), dtype=int)
+        tight = (choice <= limits[ids]+1e-7) & (choice < .8*inst[ids, 4])
+        np.minimum.at(first, ids[tight], np.flatnonzero(tight))
+        active = first < len(ids)
+        if active.any():
+            # The separating plane at the most restrictive surface defines local +X.
+            target = shapely.convex_hull(shapely.multipoints(triangles[first[active]]))
+            nearest = shapely.shortest_line(points[active], target)
+            axis = np.zeros((len(inst), 2))
+            axis[active] = shapely.get_coordinates(nearest)[1::2] - inst[active, :2]
+            axis[active] /= np.linalg.norm(axis[active], axis=1, keepdims=True)
+            offset = triangles - inst[ids, None, :2]
+            plane = np.einsum("ijk,ik->ij", offset, axis[ids]).min(1)
+            # Every face must be clear by radial separation or by a separating plane.
+            allowed = inst[:, 4].copy()
+            np.minimum.at(allowed, ids, np.maximum(choice, (plane-.04)/np.maximum(.08*extent[ids], 1e-8)))
+            oriented = active & (allowed > 1.25*limits)
     start = 0
     for node in groups:
-        node.instances[:, 4] = limits[start:start+len(node.instances)]
-        start += len(node.instances)
+        end = start + len(node.instances)
+        node.instances[:, 4] = limits[start:end]
+        use = oriented[start:end]
+        if use.any() and not node.name.startswith("Trees_shrub"):
+            from .gltf import Node
+            batch = node.instances[use]
+            batch[:, 4] = allowed[start:end][use]
+            direction = axis[start:end][use]
+            batch[:, 3] = np.arctan2(direction[:, 1], direction[:, 0])
+            prims = _prune_side(node.primitives, .08*extent[start])
+            if use.all():
+                node.name += "_pruned"
+                node.primitives, node.instances = prims, batch
+            else:
+                node.instances = node.instances[~use]
+                nodes.append(Node(node.name+"_pruned", prims, batch))
+        start = end
     return int(np.count_nonzero(limits < inst[:, 4]))
+
+
+def _prune_side(prims, limit):
+    """One shared variant. Compress the branches facing the wall, retaining the free side."""
+    import numpy as np
+    from .gltf import MeshBuilder
+    variant = []
+    for part, mat in prims:
+        if part.empty:
+            continue
+        pos, normal, uv, colour, idx = part.arrays()
+        # Compress toward the wall gradually, leaving bark near the axis intact.
+        x = pos[:, 0]
+        mask = x > .5 * limit
+        x[mask] = .5 * limit + .04 * (x[mask] - .5 * limit)
+        normal[mask, 0] /= .04
+        normal[mask] /= np.maximum(1.e-8, np.linalg.norm(normal[mask], axis=1, keepdims=True))
+        new = MeshBuilder()
+        new.add(pos, normal, idx, uv, colour, part.attributes())
+        variant.append((new, mat))
+    return variant
+
+
+def walk_index(nodes):
+    import numpy as np
+    parts = []
+    for node in nodes:
+        if node.name.startswith(("Paths", "Sidewalks", "Platforms")) and node.instances is None:
+            for mesh, _ in node.primitives:
+                if not mesh.empty:
+                    pos, _, _, _, idx = mesh.arrays()
+                    parts.append(pos[idx.reshape(-1, 3)])
+    if not parts:
+        return None
+    tri = np.concatenate(parts)
+    hull = shapely.convex_hull(shapely.multipoints(tri[:, :, :2]))
+    return shapely.STRtree(hull), tri[:, :, 2].min(1), tri[:, :, 2].max(1)
+
+
+def walk_batches(index, batches, materials, stats):
+    """Raise low foliage over nearby pedestrian surfaces without relocating surveyed stems."""
+    import numpy as np
+    for name, prims, inst in batches:
+        if index is None or "_raised" in name or not name.startswith(("Trees_broadleaf_", "Trees_conifer_")):
+            yield name, prims, inst
+            continue
+        leaf = [m.arrays()[0] for m, k in prims if not m.empty and materials[k].name.startswith(("Leaf", "Leaves", "Needle"))]
+        if not leaf:
+            yield name, prims, inst
+            continue
+        pts = np.vstack(leaf)
+        height = max(m.arrays()[0][:, 2].max() for m, _ in prims if not m.empty)
+        low = pts[:, 2].min()
+        radius = np.linalg.norm(pts[:, :2], axis=1).max()
+        spatial, bottom, top = index
+        ids, faces = spatial.query(shapely.points(inst[:, :2]), predicate="dwithin", distance=radius * inst[:, 4])
+        mask = np.zeros(len(inst), dtype=bool)
+        base = inst[ids, 2]
+        keep = (bottom[faces] < base + 0.35) & (top[faces] > base - 0.35)
+        mask[ids[keep]] = True
+        mask &= (inst[:, 5] * low < 2.6) & (inst[:, 5] * height > 3.7) & (low > 0)
+        if mask.any():
+            batch = inst[mask]
+            variant = raised_crown(prims, height, height * batch[:, 5].min(), low, 2.6)
+            yield name + "_walk", variant, batch
+            stats["walk_crowns_raised"] = stats.get("walk_crowns_raised", 0) + len(batch)
+        if not mask.all():
+            yield name, prims, inst[~mask]
