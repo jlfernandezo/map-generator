@@ -11,6 +11,9 @@ var lanes := {}
 var reserved := {}
 var clock: Callable
 var _routes := {}
+## Occupied graph node IDs supplied by the pedestrian controller.
+var occupied_crossings := {}
+var _priority := {}
 var _corner_speed := {}
 
 
@@ -58,11 +61,13 @@ func _lane(edge: int, forward: bool, number: int) -> Dictionary:
 
 func spawn(row: Dictionary) -> Dictionary:
 	var edge := int(row.edge)
-	if edge < 0 or edge >= data.edges.size() or not data.edge_allows(edge, "car", not row.forward):
+	var bus: bool = row.get("kind") == "bus" or str(row.get("model", "")).begins_with("bus_")
+	if edge < 0 or edge >= data.edges.size() or not data.edge_allows(edge, "bus" if bus else "car", not row.forward):
 		return {}
 	var lane := _lane(edge, row.forward, int(row.lane))
 	var d := float(row.s) if row.forward else float(lane.length) - float(row.s)
-	var car := {"id":cars.size(), "lane":lane.key, "d":d, "v":float(row.speed),
+	var car := {"id":cars.size(), "lane":lane.key, "d":d, "v":clampf(row.speed, 0, lane.limit),
+		"bus":bus, "shift":0.0, "source":null, "start_offset":0.0,
 		"offset":float(row.offset), "half":float(row.get("length", 4.6)) * 0.5,
 		"tail":{}, "previous":null, "prior_offset":0.0, "passed":-1, "wait":0.0, "next":null, "origin_lane":lane.key, "exited":false}
 	for i in lane.bars.size():
@@ -73,13 +78,18 @@ func spawn(row: Dictionary) -> Dictionary:
 	return car
 
 
-func _exit_lane(f: Dictionary) -> Variant:
-	if _routes.has(f.key):
-		return _routes[f.key]
+func _route_key(key: Vector3i, bus: bool) -> Vector4i:
+	return Vector4i(key.x, key.y, key.z, int(bus))
+
+
+func _exit_lane(f: Dictionary, bus := false) -> Variant:
+	var route := _route_key(f.key, bus)
+	if _routes.has(route):
+		return _routes[route]
 	var best := -2.0
 	var choice: Variant = null
 	var incoming: Vector3 = (f.points[-1] - f.points[-2]).normalized()
-	for out in data.edges_from(f.dest):
+	for out in data.edges_from(f.dest, "bus" if bus else "car"):
 		var e: Dictionary = data.edges[out.edge]
 		if out.edge == f.key.x or not e.in_model:
 			continue
@@ -96,8 +106,8 @@ func _exit_lane(f: Dictionary) -> Variant:
 		var turn := acos(clampf(best, -0.9999, 1.0))
 		if turn > 0.1:
 			var span := minf(_reach(f), _reach(lanes[choice]))
-			_corner_speed[f.key] = sqrt(2.5 * maxf(2.0, span / tan(turn * 0.5)))
-	_routes[f.key] = choice
+			_corner_speed[route] = sqrt(2.5 * maxf(2.0, span / tan(turn * 0.5)))
+	_routes[route] = choice
 	return choice
 
 
@@ -109,6 +119,8 @@ func _space(g: Dictionary, car: Dictionary) -> bool:
 
 
 func _clear(f: Dictionary, car: Dictionary) -> bool:
+	if occupied_crossings.has(f.dest) and reserved.get(f.dest, -1) != car.id:
+		return false
 	if reserved.has(f.dest) and reserved[f.dest] != car.id:
 		return false
 	if car.next == null:
@@ -121,7 +133,7 @@ func _clear(f: Dictionary, car: Dictionary) -> bool:
 	if g.length < 2.0 * car.half + GAP:
 		if reserved.get(g.dest, car.id) != car.id:
 			return false
-		var beyond: Variant = _exit_lane(g)
+		var beyond: Variant = _exit_lane(g, car.bus)
 		if beyond != null and not _space(lanes[beyond], car):
 			return false
 	return true
@@ -129,6 +141,8 @@ func _clear(f: Dictionary, car: Dictionary) -> bool:
 
 func _hold(car: Dictionary, f: Dictionary, bar: Dictionary, gap: float, dt: float) -> bool:
 	var rule: Dictionary = bar.rule
+	if rule.kind in ["give_way", "stop"] and _priority.has(f.dest):
+		return true
 	if rule.kind == "traffic_signals":
 		var state: String = clock.call(int(rule.signal), int(rule.phase))
 		if state == "Red" or (state == "Amber" and car.v * car.v <= 2.0 * BRAKE * gap):
@@ -146,6 +160,35 @@ func _hold(car: Dictionary, f: Dictionary, bar: Dictionary, gap: float, dt: floa
 	return false
 
 
+## Reserve both lanes until the lateral motion finishes. Call between advances.
+func request_lane(car: Dictionary, number: int) -> bool:
+	if car.exited or car.source != null or abs(number - car.lane.z) != 1:
+		return false
+	var f: Dictionary = lanes[car.lane]
+	var edge: Dictionary = data.edges[f.key.x]
+	var count := int(edge.lanes_forward if f.key.y else edge.lanes_backward)
+	if number < 0 or number >= count or car.d < _reach(f) + car.half:
+		return false
+	var room: float = car.half + _reach(f) + 3.0 * f.limit
+	if f.length - car.d < room or not car.tail.is_empty() or reserved.get(f.dest) == car.id:
+		return false
+	if car.passed + 1 < f.bars.size() and f.bars[car.passed + 1].d - car.d < room:
+		return false
+	var g := _lane(f.key.x, bool(f.key.y), number)
+	for other in g.queue:
+		var follower: Dictionary = car if other.d > car.d else other
+		var leader: Dictionary = other if other.d > car.d else car
+		var closing := maxf(0, follower.v * follower.v - leader.v * leader.v)
+		if leader.d - follower.d < car.half + other.half + GAP + follower.v * 1.5 + closing / (2 * BRAKE):
+			return false
+	car.source = f.key
+	car.start_offset = car.offset
+	car.lane = g.key
+	car.next = null
+	g.queue.append(car)
+	return true
+
+
 func advance(delta: float) -> void:
 	var left := delta
 	while left > 0.000001:
@@ -158,23 +201,37 @@ func _step(dt: float) -> void:
 	# Process free approaches before yield/stop approaches, then commit transfers together.
 	var moving := []
 	var active := []
+	var completed := []
+	_priority.clear()
 	for f in lanes.values():
 		if f.queue.is_empty():
 			continue
 		f.queue.sort_custom(func(a, b): return a.d > b.d)
 		active.append(f)
+		if f.bars.is_empty():
+			var front: Dictionary = f.queue[0]
+			if front.v > 0.5 and f.length - front.d - front.half <= front.v * 3.0:
+				_priority[f.dest] = true
 	active.sort_custom(func(a, b): return a.bars.is_empty() and not b.bars.is_empty())
 	for f in active:
 		var rear := INF
 		for car in f.queue:
 			if car.exited:
 				continue
+			if car.lane != f.key:
+				rear = car.d - car.half
+				continue
+			if car.source != null:
+				car.shift = minf(3.0, car.shift + dt)
+				car.offset = lerpf(car.start_offset, f.offset, smoothstep(0, 3, car.shift))
+				if car.shift >= 3:
+					completed.append(car)
 			var remaining: float = f.length - car.d
 			var gap: float = rear - car.d - car.half - GAP
 			var lookahead: float = 15.0 + car.v * car.v / (2.0 * BRAKE) + car.half
 			var pending: bool = car.passed + 1 < f.bars.size()
 			if remaining < lookahead or (pending and f.bars[car.passed + 1].d - car.d < lookahead):
-				car.next = _exit_lane(f)
+				car.next = _exit_lane(f, car.bus)
 				var approach: float = remaining - car.half - minf(4.0, f.length * 0.3)
 				if pending:
 					var bar: Dictionary = f.bars[car.passed + 1]
@@ -186,12 +243,13 @@ func _step(dt: float) -> void:
 				elif approach <= car.v * dt + 0.5 and car.next != null:
 					reserved[f.dest] = car.id
 			var target := minf(f.limit, sqrt(2.0 * BRAKE * maxf(gap, 0.0)))
-			if car.next != null and _corner_speed.has(car.lane):
-				var speed: float = _corner_speed[car.lane]
+			if car.next != null:
+				var limit: float = lanes[car.next].limit
+				var speed := minf(limit, _corner_speed.get(_route_key(car.lane, car.bus), INF))
 				target = minf(target, sqrt(speed * speed + 2.0 * BRAKE * maxf(0, remaining - _reach(f))))
-			if car.previous != null and car.d < _reach(f) and _corner_speed.has(car.previous):
-				target = minf(target, _corner_speed[car.previous])
-			car.v = move_toward(car.v, target, dt * (2.0 if target > car.v else BRAKE))
+			if car.previous != null and car.d < _reach(f):
+				target = minf(target, _corner_speed.get(_route_key(car.previous, car.bus), INF))
+			car.v = move_toward(car.v, target, dt * ((1.1 if car.bus else 2.0) if target > car.v else BRAKE))
 			var step := minf(maxf(0.0, gap), car.v * dt)
 			car.d += step
 			# Keep the junction until the rear clears, even across short edges.
@@ -207,6 +265,10 @@ func _step(dt: float) -> void:
 			rear = car.d - car.half
 			if car.d >= f.length:
 				moving.append(car)
+	for car in completed:
+		lanes[car.source].queue.erase(car)
+		car.source = null
+		car.shift = 0.0
 	for car in moving:
 		var f: Dictionary = lanes[car.lane]
 		f.queue.erase(car)
@@ -227,6 +289,7 @@ func _step(dt: float) -> void:
 		car.wait = 0.0
 		if not car.exited:
 			car.offset = lanes[car.lane].offset
+			car.v = minf(car.v, lanes[car.lane].limit)
 			lanes[car.lane].queue.append(car)
 	for car in cars:
 		if car.exited and _space(lanes[car.lane], car):
