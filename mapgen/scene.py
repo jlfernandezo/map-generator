@@ -20,7 +20,7 @@ from shapely.ops import nearest_points, unary_union
 
 from . import extras as city_extras, footprints as ml_footprints
 from . import catalog as material_catalog
-from . import barriers, climate, facade_types, facades, frontyards, ground, iconic, landmarks, layers, lod, photos, props, textures
+from . import architecture, barriers, climate, facade_types, facades, frontyards, ground, iconic, landmarks, layers, lod, photos, props, textures
 from . import typology, volumes, wallcolour
 from . import luminaires
 from . import boats, brands, colliders, curbside, pedestrians, places, portals as tunnel_portals, roadgraph, stations, streetlife, traffic, trees, vehicle_boxes
@@ -321,6 +321,8 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                         if poly.is_empty or poly.area < (0.04 if part else 4.0) or poly.geom_type != "Polygon":
                             continue
                         records.append({"feat": feat, "poly": poly, "height": h, "min_height": low, "skip": context})
+    for rec in records:
+        rec["architecture"] = architecture.classify(rec["feat"].tags, rec["poly"])
     marks: list = []
     if opts.buildings and opts.landmarks and records:
         say(0.05, "Identificando edificios emblemáticos")
@@ -371,7 +373,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
     # ---- edificios icónicos: qué son y, en las torres altas, sus retranqueos
     if opts.buildings and opts.landmarks and icon_rules.get("enabled", True) and records:
         wanted = {"church": "temples", "orthodox": "temples", "mosque": "temples", "synagogue": "temples", "east_asian": "temples",
-                  "pagoda": "temples", "hindu": "temples", "skyscraper": "skyscrapers", "mall": "malls", "market": "malls", "stadium": "stadiums", "arch": "arches"}  # fmt: skip
+                  "pagoda": "temples", "hindu": "temples", "skyscraper": "skyscrapers", "mall": "malls", "supermarket": "malls", "market": "malls", "stadium": "stadiums", "arch": "arches"}  # fmt: skip
         seen_marks: set = set()
         pitches = [f for f in features if f.tags.get("leisure") == "pitch" and f.geom.geom_type == "Polygon"]
         part_index = [i for i, r in enumerate(records) if "building:part" in r["feat"].tags]
@@ -384,6 +386,8 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                 continue
             merged = lm.tags if lm is not None and lm.tags else tags
             k = iconic.kind(merged, lm.category if lm is not None else None, rec["height"], rec["poly"].area, country)
+            if k == "skyscraper" and rec["architecture"].preserve:
+                continue
             if k is None or not icon_rules.get(wanted[k], True):
                 continue
             if lm is not None and k != "stadium":
@@ -1493,11 +1497,16 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                 if rec["colour_source"] not in ("fotos de calle", "foto de referencia"):
                     colour = weathering.fade(colour, wear)
             home = chunk_at(poly.centroid.x, poly.centroid.y)
+            route = rec.get("architecture") or architecture.classify(feat.tags, poly)
+            routes = stats.setdefault("architecture", {})
+            routes[route.kind] = routes.get(route.kind, 0) + 1
             volume = feat.tags.get("mapgen:volume")
             if volume:
                 spec = rules["buildings"]["volumes"].get(volume)
                 if spec is not None and "envelope" in spec:
                     try:
+                        if route.preserve or rec.get("iconic") in ("mall", "supermarket", "stadium"):
+                            raise ValueError("Conservar la huella y el uso cartografiado")
                         if not any(layers.parse_length(feat.tags.get(key)) for key in ("height", "building:height")):
                             raise ValueError("Falta altura medida")
                         solid = volumes.envelope(poly, base, top, spec)
@@ -1584,7 +1593,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             if opts.facade_details and not lm and style in facades.VARIANTS:
                 # Variante según tipo, pisos, año y fotos de calle (ver mapgen.facade_types).
                 variant = facade_types.pick_variant(style, feat.tags, height, floors_here, feat.osm_id, photo)
-                if id(feat) in repeated and style == "residential" and not photo and not profile:
+                if id(feat) in repeated and style == "residential" and not photo and not profile and not architecture.balconies(feat.tags):
                     variant = facades.SOCIAL_VARIANT
                 if photo and photo.get("window_ratio") is not None and style == "residential":
                     details["windows_from_photos"] = details.get("windows_from_photos", 0) + 1

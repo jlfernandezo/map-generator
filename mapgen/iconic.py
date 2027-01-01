@@ -145,10 +145,19 @@ def kind(tags: dict, category: str | None, height: float, area: float, country: 
         if rel in ("hindu", "jain"):
             return "hindu"
         return None
-    if (category == "stadium" or building in ("stadium", "grandstand")) and building not in ("", "no", "roof") and area >= 300.0:
+    if (category == "stadium" or building in ("stadium", "grandstand") or tags.get("leisure") == "stadium") and building not in ("", "no", "roof") and area >= 300.0:
         return "stadium"
     if building == "pagoda" or tags.get("tower:type") == "pagoda":
         return "pagoda"
+    from .architecture import classify
+
+    route = classify(tags)
+    if route.kind == "supermarket":
+        return "supermarket" if area >= 300 and 4 <= height <= 16 else None
+    if route.kind == "mall":
+        return "mall" if area >= 1500 and height >= 6 else None
+    if route.kind.startswith("residential") or route.kind == "part":
+        return None
     if building == "skyscraper" or (height >= 90.0 and area >= 250.0):
         return "skyscraper"
     if (tags.get("amenity") == "marketplace" or tags.get("shop") == "marketplace" or building in ("market", "marketplace", "market_hall")) \
@@ -850,11 +859,11 @@ def _mall_fronts(p, ring, ref, top, tint):
         p.count("mall_fronts")
 
 
-def mall(poly: Polygon, ref: float, top: float, road_point, seed: int, skylights: bool = True, tint=None) -> Pieces:
+def mall(poly: Polygon, ref: float, top: float, road_point, seed: int, skylights: bool = True, tint=None, grocery=False) -> Pieces:
     """Marquesina con acceso vidriado en el muro que da a la calle, claraboyas en el techo y bolardos."""
     p = Pieces()
     ring = np.asarray(shapely.geometry.polygon.orient(poly, 1.0).exterior.coords)
-    if poly.area >= 6000 and 7 <= top - ref <= 32:
+    if not grocery and poly.area >= 6000 and 7 <= top - ref <= 32:
         _mall_fronts(p, ring, ref, top, tint)
     best = None
     target = np.asarray(road_point, dtype=float) if road_point is not None else None
@@ -867,12 +876,12 @@ def mall(poly: Polygon, ref: float, top: float, road_point, seed: int, skylights
         score = -np.linalg.norm(mid - target) if target is not None else length
         if best is None or score > best[0]:
             best = (score, mid, d / length, length)
-    if best is not None and top - ref >= 6.0:
+    if best is not None and top - ref >= (4.0 if grocery else 6.0):
         _, mid, along, length = best
         normal = np.array([along[1], -along[0]])
         width = float(min(14.0, length * 0.5))
-        depth = 4.0
-        z = ref + 4.6
+        depth = 2.5 if grocery else 4.0
+        z = ref + (min(3.7, top - ref - 0.7) if grocery else 4.6)
         c = mid + normal * depth / 2
         from .layers import add_oriented_box
 
@@ -883,6 +892,11 @@ def mall(poly: Polygon, ref: float, top: float, road_point, seed: int, skylights
         g0, g1 = mid - along * width * 0.4, mid + along * width * 0.4
         quad(p.glass, [[*(g0 + normal * 0.08), ref], [*(g1 + normal * 0.08), ref], [*(g1 + normal * 0.08), z - 0.1], [*(g0 + normal * 0.08), z - 0.1]],
              np.array([0.85, 0.82, 0.70], dtype=np.float32))  # fmt: skip
+        if grocery:
+            for offset in np.linspace(-width * .4, width * .4, 7):
+                add_oriented_box(p.solid, mid + normal * .12 + along * offset, along, .05, .05, ref, z, DARK)
+            p.count("entrances")
+            return p
         for k in range(7):  # bolardos frente al acceso
             spot = mid + normal * (depth + 1.5) + along * (k - 3) * (width / 7)
             props.tube(p.trim, [[*spot, ref - 0.2], [*spot, ref + 0.9]], 0.11, 8, STEEL * 0.5, cap=True)
@@ -1281,6 +1295,8 @@ def decorate(kind_: str, poly: Polygon, ref: float, eave: float, top: float, tag
         return hindu(poly, ref, top, colour)
     if kind_ == "skyscraper":
         return skyscraper_crown(poly, ref, top, seed, family, total_height, night)
+    if kind_ == "supermarket":
+        return mall(poly, ref, eave, road_point, seed, skylights=False, grocery=True)
     if kind_ == "mall":
         parked = rooftop_parking(tags)
         p = mall(poly, ref, top, road_point, seed, skylights=not parked, tint=parse_colour(tags.get("building:colour")))
