@@ -14,7 +14,7 @@ from PIL import Image
 from shapely import STRtree
 from shapely.geometry import Point, LineString
 
-from . import layers, photos, public_facades
+from . import layers, photos, public_facades, public_mosaic
 from .fetch import Fetcher, FetchError
 from .geo import Projection
 from .osm import parse_osm
@@ -103,10 +103,10 @@ def select(rows, limit=5):
         yield f, wall, xy, row
 
 
-def rectify(rgb, wall, xy, heading, top=TOP):
+def rectify(rgb, wall, xy, heading, top=TOP, margin=MARGIN):
     a, u, v, length, _ = wall
     # La convención de rumbo y centro es la misma que en photos.sample_photo.
-    xy_wall = a + np.linspace(MARGIN, 1 - MARGIN, 384)[:, None] * length * u - xy
+    xy_wall = a + np.linspace(margin, 1 - margin, 384)[:, None] * length * u - xy
     bearing = np.degrees(np.arctan2(xy_wall[:, 0], xy_wall[:, 1]))
     elevations = np.degrees(
         np.arctan2(
@@ -186,14 +186,26 @@ def survey(data, proj, catalog, fetcher, images=None):
         if photos._useful(im.reshape(-1, 3)).mean() > 0.68:
             groups[
                 f.osm_id, tuple(wall[0]), top, tuple(f.geom.centroid.coords[0])
-            ].append((wall, xy, row, im))
+            ].append(
+                (
+                    wall,
+                    xy,
+                    row,
+                    im,
+                    rectify(rgb, wall, xy, row["properties"]["view:azimuth"], top, 0),
+                )
+            )
     choices = {}
     for (key, _, top, centroid), views in groups.items():
         # Apartar la segunda toma antes de medir correlaciones.
         withheld = views.pop(1) if len(views) >= 3 else None
-        for (wall, xy, row, im), (_, other, second, check) in itertools.combinations(
-            views, 2
-        ):
+        for (wall, xy, row, im, wide), (
+            _,
+            other,
+            second,
+            check,
+            wide_check,
+        ) in itertools.combinations(views, 2):
             if row["id"] == second["id"] or np.array_equal(im, check):
                 continue
             score = agreement(im, check)
@@ -210,6 +222,10 @@ def survey(data, proj, catalog, fetcher, images=None):
             rank = score - 0.08 * abs(length / ((xy - a) @ v) - 2)
             if key in choices and choices[key][0] >= rank:
                 continue
+            mosaic = public_mosaic.combine(wide, wide_check, length, top)
+            if mosaic is None:
+                continue
+            texture, mask, metrics = mosaic
             sources = [
                 dict(
                     id=r["id"],
@@ -227,13 +243,13 @@ def survey(data, proj, catalog, fetcher, images=None):
                 sources=sources,
                 width_m=length,
                 ridges=ribs,
-                median_rgb=np.median(im, axis=(0, 1)).tolist(),
+                **metrics,
                 eye=[*(xy - np.array(centroid)), photos.CAMERA_HEIGHT],
                 target=[
                     *(a + u * length / 2 - np.array(centroid)),
                     (LOW + TOP) / 2,
                 ],
-                observed_fraction=[MARGIN, 1 - MARGIN],
+                pair_scoring_interval=[MARGIN, 1 - MARGIN],
                 estimated_height_band_m=[LOW, top],
                 remainder="approximation",
             )
@@ -242,13 +258,16 @@ def survey(data, proj, catalog, fetcher, images=None):
                     "id": withheld[2]["id"],
                     "agreement": round(agreement(im, withheld[3]), 3),
                     "ridges": len(ridges(withheld[3], width)),
+                    "extension": public_mosaic.check_extension(
+                        texture, mask, withheld[4], MARGIN, np.median(im, axis=(0, 1))
+                    ),
                 }
             info["confidence"] = (
                 "moderate"
                 if score >= 0.75 and info.get("holdout", {}).get("agreement", 0) >= 0.65
                 else "low"
             )
-            choices[key] = (rank, info, im)
+            choices[key] = (rank, info, texture)
     rules = {"tags": {}}
     report = {}
     for el in data["elements"]:
@@ -332,7 +351,7 @@ def panel(poly, proj, blind, raw, ref, eave):
         with Image.open(io.BytesIO(image), formats=["PNG"]) as im:
             if im.size != (384, 128) or im.mode != "RGB":
                 return None
-            im.verify()
+            pixels = np.array(im)
         rgb = np.asarray(info["median_rgb"], dtype=float)
         if (
             rgb.shape != (3,)
@@ -341,22 +360,43 @@ def panel(poly, proj, blind, raw, ref, eave):
         ):
             return None
         ribs = [MARGIN + x * (1 - 2 * MARGIN) for x in info["ridges"] if 0 < x < 1]
+        openings = info.get("openings", [])
+        if len(openings) > 48 or any(
+            not (0 <= x0 < x1 <= 1 and 0 <= z0 < z1 <= 1) for x0, x1, z0, z1 in openings
+        ):
+            return None
+        # Extraer el tinte interior de cada vano del mosaico verificado.
+        panes = []
+        for x0, x1, z0, z1 in openings:
+            crop = pixels[
+                round(128 * (1 - z1)) : round(128 * (1 - z0)),
+                round(384 * x0) : round(384 * x1),
+            ]
+            if not crop.size:
+                return None
+            tint = (np.median(crop, axis=(0, 1)) / 255) ** 2.2
+            panes.append((x0, x1, z0, z1, tint))
+        extent = (0, 1) if "coverage" in info else (MARGIN, 1 - MARGIN)
         for a, u, v, length, inner in public_facades._walls(poly, blind):
             if (
                 not inner
                 and np.linalg.norm(start - a) < 0.05
                 and np.linalg.norm(end - a - u * length) < 0.05
             ):
-                left, right = [
-                    a + length * u * t + v * 0.045 for t in (MARGIN, 1 - MARGIN)
-                ]
+                left, right = [a + length * u * t + v * 0.045 for t in extent]
                 vertices = [
                     [*left, ref],
                     [*right, ref],
                     [*right, ref + top],
                     [*left, ref + top],
                 ]
-                return (a, (rgb / 255) ** 2.2, ribs, top), v, vertices, image, info
+                return (
+                    (a, (rgb / 255) ** 2.2, ribs, top, panes),
+                    v,
+                    vertices,
+                    image,
+                    info,
+                )
     except (
         IndexError,
         SyntaxError,

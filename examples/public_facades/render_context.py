@@ -9,6 +9,7 @@ from mathutils import Vector
 
 # Azimut desde el norte, elevación, ancho visible en m y altura de enfoque.
 VIEWS = {
+    "germain": (235, 47, 62, 6),
     "lyon": (119, 47, 55, 4),
     "lille": (6, 47, 81, 5),
     "helsinki": (205, 17, 58, 5),
@@ -18,6 +19,7 @@ VIEWS = {
 }
 
 STREET = {
+    "germain": ((-24.612, -26.591, 2.2), (-13.072, -18.220, 3.45), 23),
     "lyon": ((9.936, -8.797, 2.2), (4.949, -6.465, 3.45), 10),
     "lille": ((34.042, 22.097, 2.2), (32.905, 14.701, 3.45), 19),
     "helsinki": ((-31, -25, 1.72), (-8, -10, 8.3), 17),
@@ -69,7 +71,8 @@ for name, (bearing, elevation, size, z) in VIEWS.items():
         cam.location = Vector((0, 0, z)) + 200 * offset
         cam.rotation_euler = (-offset).to_track_quat("-Z", "Y").to_euler()
         scene.render.filepath = str(folder / (name + "-air.png"))
-        bpy.ops.render.render(write_still=True)
+        if not os.getenv("SIDEWALK_ONLY"):
+            bpy.ops.render.render(write_still=True)
 
         eye, target, lens = STREET[name]
         cam.data.type = "PERSP"
@@ -77,4 +80,19 @@ for name, (bearing, elevation, size, z) in VIEWS.items():
         cam.location = Vector(eye)
         cam.rotation_euler = (Vector(target) - cam.location).to_track_quat("-Z", "Y").to_euler()
         scene.render.filepath = str(folder / (name + "-walk.png"))
-        bpy.ops.render.render(write_still=True)
+        if not os.getenv("SIDEWALK_ONLY"):
+            bpy.ops.render.render(write_still=True)
+        if name == "germain":
+            # Vista adicional entre dos árboles de la vereda. Se conserva el encuadre original.
+            cam.location = Vector((-15.1, -22.3, 1.8))
+            cam.rotation_euler = (Vector((-12.0, -18.9, 4.2)) - cam.location).to_track_quat("-Z", "Y").to_euler()
+            cam.data.lens = 10
+            # Luz de inspección pareja bajo la copa, sin suprimir árboles ni postes.
+            bpy.ops.object.light_add(type="AREA", location=cam.location)
+            fill = bpy.context.object
+            fill.data.energy = 1100
+            fill.data.size = 4
+            fill.rotation_euler = cam.rotation_euler
+            scene.cycles.samples = 12
+            scene.render.filepath = str(folder / (name + "-sidewalk.png"))
+            bpy.ops.render.render(write_still=True)

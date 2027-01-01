@@ -1,5 +1,7 @@
 # Fachadas públicas desde panorámicas georreferenciadas
 
+> Versión histórica del commit d0f7e25. La [comparación del mosaico multivista](../mosaic/README.md) documenta el funcionamiento actual.
+
 La entrada es un extracto OSM con geometría y edificios vecinos. El algoritmo asocia las tomas a los muros sin anotaciones por edificio. Solo reconstruye el **52 % central de un frente** con imagen rectificada, color y posibles nervios en relieve. El resto de esa pared usa el color mediano estimado. Los otros frentes, alturas sin medir, cubiertas, vehículos, postes, árboles sin cartografía y patios inferidos son **aproximaciones**. Ninguna escena es un levantamiento completo. Las fotos no prueban el estado actual.
 
 ## Comparación desde la calle y el aire

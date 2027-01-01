@@ -152,11 +152,30 @@ def build(kind, poly, ref, top, levels, blind, tree, street, style, climate, lat
     warm = climate in ("tropical_wet", "tropical_dry", "arid_hot", "mediterranean", "subtropical")
     for i, (a, axis, normal, length, inner) in enumerate(walls):
         if survey and np.linalg.norm(a-survey[0]) < .05:
-            _, colour, ridges, observed_top = survey
+            _, colour, ridges, observed_top, openings = survey
             _panel(p.trim,a+axis*length/2,axis,normal,length,ref,top,colour,.025)
             for t in ridges:
                 layers.add_oriented_box(p.trim,a+axis*length*t+normal*.085,axis,.09,.055,
                                         ref, ref+observed_top,iconic.STONE,bottom=True)
+            for left, right, bottom, upper, tint in openings:
+                mid = a + axis * length * (left + right) / 2
+                half = length * (right - left) / 2
+                low, high = ref + bottom * observed_top, ref + upper * observed_top
+                if half < .2 or high - low < .45:
+                    continue
+                # El vidrio queda detrás del marco. En accesos se conserva el vano de la toma.
+                frame = np.clip(colour * .55 + .22, 0, 1)
+                for side in (-1, 1):
+                    layers.add_oriented_box(p.trim, mid + axis * side * half + normal * .09,
+                                            axis, .035, .045, low, high, frame)
+                layers.add_oriented_box(p.trim, mid + normal * .09, axis,
+                                        half + .035, .055, high - .055, high, frame)
+                if bottom:
+                    layers.add_oriented_box(p.trim, mid + normal * .11, axis,
+                                            half + .055, .07, low - .06, low, frame)
+                    _panel(p.glass, mid, axis, normal, half * 2 - .07, low, high - .055,
+                           tint, .058)
+                p.count("survey_window" if bottom else "survey_entry_candidate")
             p.count("public_survey_panel")
             continue
         n = counts[i]
