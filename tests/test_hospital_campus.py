@@ -20,9 +20,14 @@ def survey():
     return hospital_survey.compile_rules(rows, photos)
 
 
-@pytest.mark.parametrize("city,feature", [("santiago", "surveyed_stair_bays"),
-                                          ("berlin", "surveyed_loggias"),
-                                          ("london", "surveyed_curved_screen")])
+@pytest.mark.parametrize(
+    "city,feature",
+    [
+        ("santiago", "surveyed_stair_bays"),
+        ("berlin", "surveyed_loggias"),
+        ("london", "surveyed_curved_screen"),
+    ],
+)
 def test_geo_registration_and_rejection(city, feature, survey):
     data = json.loads((EXAMPLES / (city + ".osm.json")).read_text())
     assert apply_tags(data, survey) == 1
@@ -32,7 +37,7 @@ def test_geo_registration_and_rejection(city, feature, survey):
     spec = library[key]
     projection = Projection(*spec["wall_latlon"])
     f = osm.parse_osm(data, projection)[0]
-    poly = f.geom.simplify(.15)
+    poly = f.geom.simplify(0.15)
     match = campus.observation(f, poly, projection, library)
     assert match
     p = iconic.Pieces()
@@ -41,8 +46,14 @@ def test_geo_registration_and_rejection(city, feature, survey):
     assert p.counts[feature]
     assert p.trim.triangle_count + mesh.triangle_count + p.glass.triangle_count < 2000
     assert not campus.reconstruct(iconic.Pieces(), match, poly, 0, 25, lambda a, b: True)
-    for change in ({"bearing": spec["bearing"] + 90}, {"wall_latlon": [0, 0]}, {"osm_id": -1},
-                   {"span": 200}, {"atlas": "not a jpeg"}, {"sources": []}):
+    for change in (
+        {"bearing": spec["bearing"] + 90},
+        {"wall_latlon": [0, 0]},
+        {"osm_id": -1},
+        {"span": 200},
+        {"atlas": "not a jpeg"},
+        {"sources": []},
+    ):
         assert campus.observation(f, poly, projection, {key: dict(spec, **change)}) is None
 
 
@@ -63,10 +74,16 @@ def test_inset_taller_part_preserves_host():
 def test_main_only_public_ground_level_and_on_wall():
     class Replay:
         def post_form(self, *args, **kwargs):
-            nodes = [{"type": "node", "lat": 0, "lon": lon, "tags": tags} for lon, tags in (
-                (0., {"entrance": "main"}), (.00001, {"entrance": "main", "access": "private"}),
-                (0., {"entrance": "main", "level": "1"}), (0., {"entrance": "emergency"}),
-                (.002, {"entrance": "main"}))]
+            nodes = [
+                {"type": "node", "lat": 0, "lon": lon, "tags": tags}
+                for lon, tags in (
+                    (0.0, {"entrance": "main"}),
+                    (0.00001, {"entrance": "main", "access": "private"}),
+                    (0.0, {"entrance": "main", "level": "1"}),
+                    (0.0, {"entrance": "emergency"}),
+                    (0.002, {"entrance": "main"}),
+                )
+            ]
             return json.dumps({"elements": nodes})
 
     poly = box(-15, 0, 15, 30)
@@ -75,5 +92,121 @@ def test_main_only_public_ground_level_and_on_wall():
     campus.surroundings(Replay(), (-1, -1, 1, 1), Projection(0, 0), [rec], [])
     assert len(rec["public_exterior"]) == 1
     p = iconic.Pieces()
-    campus.public_details(p, rec, 0, 10, None, lambda x,y: 0)
+    campus.public_details(p, rec, 0, 10, None, lambda x, y: 0)
     assert p.counts == {"mapped_main_doors": 1}
+
+
+def test_arbitrary_clinic_panel_without_typology_recipe():
+    from mapgen.rules import load_rules
+
+    image = Image.new("RGB", (280, 120), "#766a64")
+    sample = {
+        "object": "way/77",
+        "wall_latlon": [0, 0],
+        "bearing": 180,
+        "span": 20,
+        "source": "synthetic",
+        "credit": "test only",
+        "license": "test",
+        "pixel_frame": [280, 120],
+        "patches": {"mosaic": [[1, 1], [279, 1], [279, 119], [1, 119]]},
+        "panels": [["mosaic", 0.25, 0.5, 0.75, 0.9]],
+    }
+    rules = load_rules(overrides=hospital_survey.compile_rules([sample], {"synthetic": image}))
+    poly = box(-10, 0, 10, 10)
+    feat = osm.Feature("building", poly, {"building": "clinic", **rules["tags"]["way/77"]}, 77)
+    match = campus.observation(feat, poly, Projection(0, 0), rules["buildings"]["volumes"])
+    mesh, _ = campus.reconstruct(iconic.Pieces(), match, poly, 0, 10, None)
+    positions = mesh.arrays()[0]
+    assert mesh.triangle_count == 2 and tuple(positions[:, 0]) == (-5, 5, 5, -5)
+    assert tuple(positions[:, 2]) == (5, 5, 9, 9)
+    sample["license"] = ""
+    with pytest.raises(ValueError):
+        hospital_survey.compile_rules([sample], {"synthetic": image})
+
+
+def test_measured_repeat_requires_independent_views():
+    import numpy as np
+    from mapgen import hospital_rhythm as hr, photos
+
+    stripe = np.tile(np.r_[np.full(6, 60), np.full(10, 200)], (30, 8))
+    pitch, score, share = hr.rhythm(stripe)
+    assert pitch == pytest.approx(3.2) and score > 0.8 and 0.25 < share < 0.55
+    assert not hr.rhythm(np.full((20, 100), 128))
+    a = photos.Photo("test", "a", 0, 0, 0, 360, "")
+    b = photos.Photo("test", "b", 6, 0, 0, 360, "")
+    assert not hr.agree([(a, pitch, score, share)] * 3)
+    assert not hr.agree([(a, pitch, score, share), (b, 5.0, score, share)])
+    assert hr.agree([(a, pitch, score, share), (b, 3.0, score, share)])["pitch_m"] == 3.1
+
+
+def test_grounded_main_and_mapped_roof():
+    class Replay:
+        def post_form(self, *args, **kwargs):
+            return json.dumps(
+                {"elements": [{"type": "node", "tags": {"entrance": "main"}, "lat": 0, "lon": 0}]}
+            )
+
+    def record(poly, tags, low):
+        return dict(
+            architecture=architecture.classify(tags),
+            skip=False,
+            feat=osm.Feature("building", poly, tags, 1),
+            poly=poly,
+            height=10,
+            min_height=low,
+        )
+
+    host = record(box(-10, 0, 10, 10), {"building": "hospital"}, 0)
+    elevated = record(
+        box(-5, -2, 5, 0), {"building": "hospital", "min_level": "2", "building:levels": "3"}, 0
+    )
+    roof = record(box(-5, -6, 5, 0), {"building": "roof", "height": "4", "min_height": "3.7"}, 3.7)
+    campus.prepare(Replay(), (-1, -1, 1, 1), Projection(0, 0), [host, roof, elevated], [], {})
+    assert elevated["min_height"] > 6
+    assert host["covers"] == [roof] and roof["height"] == 4
+    pieces = iconic.Pieces()
+    campus.public_details(pieces, host, 0, 10, None, lambda *_: 0)
+    assert pieces.counts == {"estimated_canopy_supports": 1, "mapped_main_doors": 1}
+
+
+def test_unreliable_sample_cannot_override_mapped_module():
+    from mapgen import hospital_rhythm as hr
+
+    f = osm.Feature("building", box(0, 0, 20, 20), {"building": "clinic"}, 22)
+    record = {"feat": f, "photo": {"window_ratio": 0.23, "samples": 8}}
+    assert not hr.sampled_pattern(record)
+    record["photo"]["samples"] = 360
+    assert hr.sampled_pattern(record) == "sampled_25"
+    f.tags["mapgen:bay_width"] = "3.6"
+    assert not hr.sampled_pattern(record)
+    assert not hr.report([{"tier": True}])
+
+
+def test_occluded_front_and_wrong_panorama_are_rejected():
+    import numpy as np
+    from shapely import STRtree
+    from mapgen import hospital_rhythm as hr, photos, civic
+
+    poly = box(-10, 0, 10, 12)
+    face = next(f for f in civic.faces(poly) if f[3][1] < -0.9)
+    cam = photos.Photo("test", "1", 0, -12, 0, 360, "test")
+    blocker = box(-4, -8, 4, -3)
+    assert not hr.measure(face, cam, np.ones((100, 200)), 20, STRtree([poly, blocker]))
+    rec = dict(
+        poly=poly,
+        height=20,
+        skip=False,
+        min_height=0,
+        architecture=architecture.classify({"building": "hospital"}),
+    )
+
+    class Cache:
+        def _read_cache(self, url):
+            import io
+
+            out = io.BytesIO()
+            Image.new("RGB", (500, 300)).save(out, "JPEG")
+            return out.getvalue()
+
+    assert not hr.collect([rec], [cam], Cache())

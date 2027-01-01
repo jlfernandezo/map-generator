@@ -1,4 +1,5 @@
 """Compile approved, annotated photographs to per-object rules. No network or file access."""
+
 import base64
 import io
 
@@ -9,12 +10,11 @@ from PIL import Image, ImageOps
 def rectify(image, frame, quad):
     """Inverse homography from a normalized rectangular patch into the photo."""
     src = np.array(quad, dtype=float) * np.array(image.size) / frame
-    if (src.shape != (4, 2) or not np.isfinite(src).all()
-            or (src < 0).any() or (src > image.size).any()):
+    if src.shape != (4, 2) or not np.isfinite(src).all() or (src < 0).any() or (src > image.size).any():
         raise ValueError("Invalid facade crop")
     a = []
     for (x, y), (u, v) in zip(((0, 0), (512, 0), (512, 256), (0, 256)), src):
-        a.extend(([x, y, 1, 0, 0, 0, -u*x, -u*y], [0, 0, 0, x, y, 1, -v*x, -v*y]))
+        a.extend(([x, y, 1, 0, 0, 0, -u * x, -u * y], [0, 0, 0, x, y, 1, -v * x, -v * y]))
     coeffs = np.linalg.solve(a, src.ravel())
     return image.transform((512, 256), Image.Transform.PERSPECTIVE, coeffs, Image.Resampling.BICUBIC)
 
@@ -26,6 +26,10 @@ def compile_rules(rows, photos):
         ref = row["object"]
         key = "survey-" + ref.replace("/", "-")
         spec = {k: row[k] for k in ("wall_latlon", "bearing", "span")}
+        for detail in ("barrel", "hedges"):
+            if row.get(detail):
+                spec[detail] = True
+        spec["panels"] = row.get("panels", [])
         spec["osm_id"] = int(ref.split("/")[1])
         spec["patches"], spec["sources"] = {}, []
         atlas = Image.new("RGB", (1024, 1024))
@@ -45,12 +49,12 @@ def compile_rules(rows, photos):
                 if name in ("bay", "pier"):
                     # Infer the number of repeated dark window runs from the straightened sample.
                     light = np.asarray(rect.convert("L"), dtype=float).mean(axis=0)
-                    smooth = np.convolve(np.pad(light, 5, mode="edge"), np.ones(11)/11, mode="valid")
+                    smooth = np.convolve(np.pad(light, 5, mode="edge"), np.ones(11) / 11, mode="valid")
                     cut = np.mean(np.percentile(smooth, [15, 85]))
                     starts = np.flatnonzero(np.diff(np.r_[False, smooth < cut, False].astype(int)))
-                    spec["openings"] = sum(int(b-a > 14) for a, b in starts.reshape(-1, 2))
-        lengths = {k: abs(a-b) for k, (a, b) in row["dimensions"].items()}
-        spec["ratios"] = {k: v/lengths["front"] for k, v in lengths.items()}
+                    spec["openings"] = sum(int(b - a > 14) for a, b in starts.reshape(-1, 2))
+        lengths = {k: abs(a - b) for k, (a, b) in row.get("dimensions", {}).items()}
+        spec["ratios"] = {k: v / lengths["front"] for k, v in lengths.items()}
         buf = io.BytesIO()
         atlas.save(buf, "JPEG", quality=94)
         spec["atlas"] = base64.b64encode(buf.getvalue()).decode()

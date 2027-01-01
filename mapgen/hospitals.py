@@ -24,13 +24,15 @@ def module(tags, height, estimated):
     return pattern, height / floors, "mapped" if known else "estimated"
 
 
-@lru_cache(maxsize=2)
+@lru_cache(maxsize=6)
 def sheet(pattern):
     """Shared 4×4 facade atlas for layers.add_walls (also handles courtyard rings)."""
     image = Image.new("RGB", (128 * textures.FACADE_BAYS, 128 * textures.FACADE_FLOORS), "#f6f5f1")
     draw = ImageDraw.Draw(image)
-    paired = pattern == "paired"
-    inset = 23 if paired else 10
+    paired = pattern not in ("ribbon", "sampled_45")
+    inset = {"sampled_15": 45, "sampled_25": 33, "sampled_35": 21, "sampled_45": 10}.get(
+        pattern, 23 if paired else 10
+    )
     for row in range(textures.FACADE_FLOORS):
         for column in range(textures.FACADE_BAYS):
             x, y = column * 128, row * 128
@@ -141,7 +143,7 @@ def atrium(pieces, tags, poly, ref, top, blind):
     pieces.count("hospital_atrium")
 
 
-@lru_cache(maxsize=4)
+@lru_cache(maxsize=12)
 def finish(pattern, night):
     image = sheet(pattern)
     kwargs = dict(image=image, image_mime="image/png", repeat=True)

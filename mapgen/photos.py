@@ -40,6 +40,7 @@ class Photo:
     image_url: str
     page_url: str = ""
     license: str = ""
+    panorama_url: str = ""  # una miniatura puede ser un recorte en perspectiva de la esfera
 
 
 def search_panoramax(fetcher: Fetcher, proj: Projection, south, west, north, east, limit: int = 1000) -> list[Photo]:
@@ -55,7 +56,8 @@ def search_panoramax(fetcher: Fetcher, proj: Projection, south, west, north, eas
         fov = (props.get("pers:interior_orientation") or {}).get("field_of_view") or 70
         x, y = proj.to_local(coords[1], coords[0])
         page = next((link["href"] for link in feat.get("links", []) if link.get("rel") == "self"), "")
-        photos.append(Photo("panoramax", str(feat.get("id")), float(x), float(y), float(heading), float(fov), asset["href"], page, "CC-BY-SA-4.0"))
+        photos.append(Photo("panoramax", str(feat.get("id")), float(x), float(y), float(heading), float(fov), asset["href"], page, props.get("license") or "CC-BY-SA-4.0",
+                            (assets.get("sd") or {}).get("href", "") if float(fov) >= 300 else ""))
     return photos
 
 
@@ -251,6 +253,7 @@ def colours_from_photos(
     mapillary_token: str | None = None,
     max_photos: int = 400,
     say=None,
+    panorama_targets=None,
 ) -> tuple[dict[int, dict], list[Photo], list[str]]:
     """Busca fotos, las analiza y devuelve (colores por edificio, fotos usadas, avisos)."""
     south, west, north, east = bbox
@@ -273,6 +276,13 @@ def colours_from_photos(
         return {}, [], notes
     tree = shapely.STRtree(polys)
     photos = thin(photos, limit=max_photos)
+    if panorama_targets:
+        target_tree = shapely.STRtree(panorama_targets)
+        budget = 72
+        for frame in photos:
+            if budget and frame.panorama_url and len(target_tree.query(Point(frame.x, frame.y), predicate="dwithin", distance=36)):
+                frame.image_url = frame.panorama_url
+                budget -= 1
     samples: dict[int, list[np.ndarray]] = {}
     profiles: dict[int, list] = {}
     used = []
@@ -290,6 +300,8 @@ def colours_from_photos(
             try:
                 image = np.asarray(Image.open(io.BytesIO(blob)).convert("RGB"))
             except OSError:
+                continue
+            if photo.panorama_url and panorama_targets and abs(image.shape[1] / image.shape[0] - 2) > .03:
                 continue
             found = sample_photo(photo, image, polys, heights, tree, profiles)
             if found:

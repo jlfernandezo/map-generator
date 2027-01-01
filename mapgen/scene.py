@@ -22,7 +22,7 @@ from . import extras as city_extras, footprints as ml_footprints
 from . import catalog as material_catalog
 from . import architecture, barriers, civic, climate, facade_types, facades, frontyards, ground, iconic, landmarks, layers, lod, photos, props, textures
 from . import typology, volumes, wallcolour
-from . import hospitals, hospital_campus
+from . import hospitals, hospital_campus, hospital_rhythm
 from . import luminaires
 from . import boats, brands, colliders, curbside, pedestrians, places, portals as tunnel_portals, roadgraph, stations, streetlife, traffic, trees, vehicle_boxes
 from . import vehicles, waterscape
@@ -938,10 +938,13 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             found, used_photos, photo_notes = photos.colours_from_photos(
                 fetcher, proj, geo_box, footprints, [rec["height"] for rec in records], token, opts.max_photos,
                 lambda f, m: say(0.54 + 0.1 * f, m),
+                panorama_targets=[r["poly"] for r in records if opts.facade_details and r.get("architecture") and r["architecture"].kind == "hospital"],
             )  # fmt: skip
             notes += photo_notes
             for index, info in found.items():
                 records[index]["photo"] = info
+            if opts.facade_details:
+                hospital_rhythm.assign(records, used_photos, fetcher)
         except Exception as exc:  # las fotos son un extra: sin ellas el modelo sale igual
             notes.append(f"No se pudo usar fotos de calle: {exc}")
         stats["photos"] = len(used_photos)
@@ -1480,6 +1483,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             # Un techo suelto sin altura mínima en OSM es una losa delgada sobre lo más alto del suelo que cubre.
             open_roof = feat.tags.get("building") in layers.OPEN_ROOFS and min_height > 0 \
                 and not feat.tags.get("min_height") and not feat.tags.get("building:min_level")
+            open_roof = open_roof or rec.get("hospital_cover", False)
             height = max(height, min_height + (layers.ROOF_SLAB if open_roof else 2.0))
             lm = rec.get("landmark")
             ring = np.asarray(poly.exterior.coords)
@@ -1666,12 +1670,18 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                 feat.tags.get(key) for key in ("mapgen:facade", "mapgen:bay_width", "mapgen:floor_height")
             )
             fallback = public and opts.facade_details and not (observed_walls or reference or (lm and lm.styles))
+            if medical and observed_walls:
+                rec["observed_hospital"] = True
             if public and medical and opts.facade_details and not observed_walls and number not in with_shop:
-                if fallback and style in ("institutional", "concrete", "office", "residential") and hospitals.can_estimate(feat.tags):
+                sample = hospital_rhythm.sampled_pattern(rec) if not lm and not rec.get("hospital_survey") else None
+                if (fallback or sample) and style in ("institutional", "concrete", "office", "residential") and hospitals.can_estimate(feat.tags):
                     module = hospitals.module(feat.tags, eave - ref, floors_here)
                     if module:
                         pattern, level_height, source = module
-                        bay_width = 3.6 if pattern == "ribbon" else 4.2
+                        if sample:
+                            pattern = sample
+                            rec["sampled_ratio"] = photo["window_ratio"]
+                        bay_width = 3.6 if pattern in ("ribbon", "sampled_45") else 4.2
                         walls = builder(home, material("Hospital_" + pattern, **hospitals.finish(pattern, opts.night_lights)))
                         facade_label = "hospital_" + pattern
                         key = "hospital_levels_" + source
@@ -1680,7 +1690,9 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                                             lambda shape: not len(footprint_tree.query(shape, predicate="intersects")))
                 hospital_campus.public_details(canopy, rec, ref, eave, blind, hf.sample)
                 match = rec.get("hospital_survey")
-                if match and not reference:
+                if not match:
+                    hospital_rhythm.decorate(canopy, rec, ref, eave, blind, colour)
+                if match and not any(feat.tags.get(k) for k in ("mapgen:facade", "mapgen:bay_width", "mapgen:floor_height")):
                     sampled = hospital_campus.reconstruct(canopy, match, poly, ref, eave, blind)
                     if sampled:
                         mesh, atlas = sampled
@@ -3694,6 +3706,9 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
         "Elevación: Mapzen Terrain Tiles (AWS Open Data)",
     ]
     sources.extend(dict.fromkeys(credit for rec in records for credit in rec.get("survey_credits", [])))
+    hospital_rows = hospital_rhythm.report(records)
+    if hospital_rows:
+        stats["hospital_evidence"] = hospital_rows
     if library.used_online:
         sources.append(material_catalog.ATTRIBUTION)
     if added_buildings:
@@ -3702,7 +3717,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
     if used_logos:
         sources.append(brands.attribution(used_logos))
     if used_photos:
-        sources.append("Colores de fachada a partir de fotos de " + " y ".join(sorted({p.source.capitalize() for p in used_photos})) + " (CC BY-SA)")
+        sources.append("Colores de fachada a partir de fotos de " + " y ".join(sorted({p.source.capitalize() for p in used_photos})) + " (" + ", ".join(sorted({p.license or "licencia sin informar" for p in used_photos})) + ")")
     out = Path(opts.output)
     out.parent.mkdir(parents=True, exist_ok=True)
     extras = {"origin_lat": opts.lat, "origin_lon": opts.lon, "origin_elevation": round(elevation, 2), "attribution": sources}

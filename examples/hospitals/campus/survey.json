@@ -132,7 +132,17 @@
       "mapgen:ward_windows": "paired",
       "building:colour": "#e0e0d8"
     },
-    "credit": "[santiago.jpg](https://commons.wikimedia.org/wiki/File:Hospital_Cl%C3%ADnico_de_la_Universidad_de_Chile,_Independencia,_Santiago_20230817_06.jpg) · Carlos Figueroa Rojas · [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0)"
+    "credit": "[santiago.jpg](https://commons.wikimedia.org/wiki/File:Hospital_Cl%C3%ADnico_de_la_Universidad_de_Chile,_Independencia,_Santiago_20230817_06.jpg) · Carlos Figueroa Rojas · [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0)",
+    "hedges": true,
+    "panels": [
+      [
+        "inscription",
+        0.005,
+        0.731,
+        0.995,
+        0.824
+      ]
+    ]
   },
   {
     "object": "way/26211974",
@@ -356,6 +366,7 @@
       "building:colour": "#bd765b",
       "mapgen:ward_windows": "ribbon"
     },
-    "credit": "[london.jpg](https://commons.wikimedia.org/wiki/File:Evelina_Children%27s_Hospital,_Lambeth_-_geograph.org.uk_-_2706274.jpg) · David Anstiss · [CC BY-SA 2.0](https://creativecommons.org/licenses/by-sa/2.0)"
+    "credit": "[london.jpg](https://commons.wikimedia.org/wiki/File:Evelina_Children%27s_Hospital,_Lambeth_-_geograph.org.uk_-_2706274.jpg) · David Anstiss · [CC BY-SA 2.0](https://creativecommons.org/licenses/by-sa/2.0)",
+    "barrel": true
   }
 ]

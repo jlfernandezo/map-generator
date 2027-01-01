@@ -1,9 +1,10 @@
 """Replay public OSM map API extracts with terrain through the actual generate command."""
+
 import json
 import sys
 from pathlib import Path
 
-from mapgen import cli, osm, terrain
+from mapgen import cli, extras, osm, terrain
 from mapgen.fetch import Fetcher
 from mapgen.geo import Projection
 
@@ -30,12 +31,16 @@ def extract(data, country):
         entry = {key: obj[key] for key in ("type", "id", "tags")}
         if obj["type"] == "node":
             entry.update(lat=obj["lat"], lon=obj["lon"])
-            if (tags.get("entrance") == "main" or tags.get("man_made") == "flagpole") and tags.get("access") in (None, "yes", "public"):
+            if tags.get("entrance") == "main" and tags.get("access") in (None, "yes", "public"):
                 public.append(entry)
-            if not osm._classify(tags, True) and tags.get("amenity") not in osm.STREET_ITEMS:
+            if (
+                not extras.detail_kind(tags)
+                and not osm._classify(tags, True)
+                and tags.get("amenity") not in osm.STREET_ITEMS
+            ):
                 continue
         elif obj["type"] == "way":
-            if not osm._classify(tags, False):
+            if not extras.detail_kind(tags) and not osm._classify(tags, False):
                 continue
             entry["geometry"] = geometry(obj)
         elif tags.get("type") == "multipolygon" and osm._classify(tags, False):
@@ -67,30 +72,66 @@ def run(root, city):
     elements, public = extract(json.loads(raw.read_bytes()), country)
     s, w = proj.to_geo(-radius, -radius)
     n, e = proj.to_geo(radius, radius)
-    fmt = dict(s=f"{s:.6f}", w=f"{w:.6f}", n=f"{n:.6f}", e=f"{e:.6f}",
-               lat=f"{(s+n)/2:.6f}", lon=f"{(w+e)/2:.6f}")
-    for template, rows in [(osm.QUERY, elements), (osm.STREET_ITEMS_QUERY, elements)]:
+    fmt = dict(
+        s=f"{s:.6f}",
+        w=f"{w:.6f}",
+        n=f"{n:.6f}",
+        e=f"{e:.6f}",
+        lat=f"{(s+n)/2:.6f}",
+        lon=f"{(w+e)/2:.6f}",
+    )
+    for template, rows in [
+        (osm.QUERY, elements),
+        (osm.STREET_ITEMS_QUERY, elements),
+        (extras.DETAILS_QUERY, elements),
+    ]:
         fetch._write_cache("overpass:" + template.format(**fmt), json.dumps({"elements": rows}).encode())
-    from importlib.util import find_spec
-    if find_spec("mapgen.hospital_campus"):
+    engine = Path(osm.__file__).parent
+    if (engine / "hospital_campus.py").exists():
         from mapgen import hospital_campus as hospitals
-        fetch._write_cache("overpass:" + hospitals.MAIN_QUERY.format(**fmt), json.dumps({"elements": public}).encode())
+
+        fetch._write_cache(
+            "overpass:" + hospitals.MAIN_QUERY.format(**fmt), json.dumps({"elements": public}).encode()
+        )
     cells = round(2 * radius / 4)
-    terrain.fetch_heightfield(fetch, proj, -radius, -radius, cells + 1, cells + 1, 2 * radius / cells, 2 * radius / cells)
-    args = ["generate", str(lat), str(lon), "-r", str(radius), "-o", str(dest / "model.glb"),
-            "--cache-dir", str(cache), "--offline", "--no-photos", "--no-landmarks", "--no-ml-buildings",
-            "--no-download-textures", "--parked-cars", "--pedestrians", "--ground", "tiled", "--quiet"]
+    terrain.fetch_heightfield(
+        fetch, proj, -radius, -radius, cells + 1, cells + 1, 2 * radius / cells, 2 * radius / cells
+    )
+    args = [
+        "generate",
+        str(lat),
+        str(lon),
+        "-r",
+        str(radius),
+        "-o",
+        str(dest / "model.glb"),
+        "--cache-dir",
+        str(cache),
+        "--offline",
+        "--no-photos",
+        "--no-landmarks",
+        "--no-ml-buildings",
+        "--no-download-textures",
+        "--parked-cars",
+        "--pedestrians",
+        "--ground",
+        "tiled",
+        "--quiet",
+    ]
     rules = file.with_name(city + ".rules.json")
-    if find_spec("mapgen.hospital_survey"):
+    if (engine / "hospital_survey.py").exists():
         from PIL import Image
         from mapgen.hospital_survey import compile_rules
+
         folder = file.parent / "campus"
         rows = json.loads((folder / "survey.json").read_text())
+        rows = [row for row in rows if row["object"] == f"{obj['type']}/{obj['id']}"]
         images = {p.name: Image.open(p) for p in folder.glob("*.jpg")}
         rules = dest / "survey.rules.json"
         rules.write_text(json.dumps(compile_rules(rows, images)))
     if rules.exists():
         args.extend(["--rules", str(rules)])
+    print("Engine", engine, "rules", rules, flush=True)
     if cli.main(args):
         raise SystemExit(1)
 
