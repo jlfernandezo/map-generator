@@ -12,10 +12,23 @@ from . import photos
 def eligible(front, camera):
     delta = np.array([camera.x, camera.y]) - front.centre
     distance = np.linalg.norm(delta)
-    return 3 <= distance <= 30 and delta @ front.out >= .56 * distance
+    return 3 <= distance <= 30 and delta @ front.out >= np.cos(np.radians(45)) * distance
 
 
-def rectify(front, height, camera, image, obstacles):
+def exposure(image):
+    """Gris medio del anillo inferior de calle, sin cielo, nadir ni extremos radiométricos."""
+    h = len(image)
+    ring = image[int(h*.55):int(h*.72):8, ::8].reshape(-1, 3).astype(float)
+    neutral = ring[(np.ptp(ring, axis=1) <= 24) & (ring.min(axis=1) > 24) & (ring.max(axis=1) < 230)]
+    if len(neutral) < len(ring) * .1:
+        return 1.
+    # Gris lineal 18 %. Corrección parcial y límite de un paso de exposición.
+    level = np.median(neutral @ [.30, .59, .11]) / 255
+    gain = np.clip(np.sqrt(.18 / level**2.2), .5, 2.)
+    return float(gain ** (1 / 2.2))
+
+
+def rectify(front, height, camera, image, obstacles, gain=1.):
     """Muestrear la misma rejilla métrica desde cada posición, sin cruzar otra huella."""
     h, w = image.shape[:2]
     if not eligible(front, camera) or camera.fov < 359 or abs(w - 2*h) > 2 or height < 2.45:
@@ -36,16 +49,20 @@ def rectify(front, height, camera, image, obstacles):
     rows = ((.5 - np.arctan2(z[:, None] - photos.CAMERA_HEIGHT, distance) / np.pi) * h).astype(int)
     rgb = image[rows, cols].astype(float)
     keep = photos._useful(rgb.reshape(-1, 3)).reshape(rows.shape) & valid
-    if keep.mean() < .44:
+    # Reflejos recortados o chapa blanca. Exigir soporte a ambos lados del paño.
+    keep &= rgb.max(axis=2) < 248
+    if keep.mean() < .44 or min(keep[:, :15].mean(), keep[:, 16:].mean()) < .3:
         return None
     luma = rgb @ [.30, .59, .11]
     wall = np.percentile(luma[keep], 70)
     colour = np.median(rgb[keep & (luma >= wall)], axis=0)
+    if np.max(colour * gain) >= 255:
+        return None
     shadow = (luma < wall * .64) & (keep | (rgb.max(axis=2) < 45)) & valid
-    return dict(id=camera.id, xy=eye, rgb=colour, dark=shadow, coverage=float(keep.mean()))
+    return dict(id=camera.id, xy=eye, raw=colour, gain=gain, rgb=colour * gain, dark=shadow, coverage=float(keep.mean()))
 
 
-def consensus(views, width, prior_luma=None):
+def consensus(views, width):
     report = dict(status="estimated_fallback", usable_views=len(views), support=[], score=0.)
     if len(views) < 2:
         return report
@@ -59,12 +76,12 @@ def consensus(views, width, prior_luma=None):
                 group.append(other)
         groups.append(group)
     group = max(groups, key=lambda g: (len(g), sum(v["coverage"] for v in g)))
-    if len(group) <= len(views) / 2:
+    if len(group) * 3 < len(views) * 2:
         report["status"] = "inconsistent_fallback"
         return report
     rgb = np.stack([v["rgb"] for v in group])
     quality = np.mean([v["coverage"] for v in group])
-    score = min(1, len(group)/3) * quality * (1 - np.mean(rgb.std(axis=0))/64)
+    score = len(group)/len(views) * min(1, len(group)/3) * quality * (1 - np.mean(rgb.std(axis=0))/64)
     common = np.mean([v["dark"] for v in group], axis=0) >= .66
     # Clústeres de sombra persistente en planta baja, en metros sobre el eje del frente.
     mask = common[:6].mean(axis=0) >= .66
@@ -72,15 +89,10 @@ def consensus(views, width, prior_luma=None):
     pitch = .82 * width / 30
     spans = [[round(((a+b-1)/2-15)*pitch, 2), round((b-a)*pitch, 2)]
              for a, b in edges if a and b < len(mask) and .55 <= (b-a)*pitch <= 2.55]
-    # El acuerdo de un subconjunto no acredita la exposición de toda la serie.
-    # Si cambia la luz, separar la cromaticidad del paño del brillo de la muestra amplia.
     colour = np.median(rgb, axis=0)
-    light = np.stack([v["rgb"] for v in views]) @ [.30, .59, .11]
-    report["raw_srgb"] = colour.round().astype(int).tolist()
-    report["luma_source"] = "multi_view"
-    if np.ptp(light) > 38 and prior_luma is not None:
-        colour *= 255 * prior_luma / max(1., colour @ [.30, .59, .11])
-        report["luma_source"] = "building_samples_fallback"
+    report["raw_srgb"] = np.median([v["raw"] for v in group], axis=0).round().astype(int).tolist()
+    report["exposure_gains"] = [round(v["gain"], 3) for v in group]
+    report["luma_source"] = "street_normalized" if any(v["gain"] != 1. for v in group) else "wall_only"
     report.update(status="multi_view_estimate", support=[v["id"] for v in group], score=round(float(score), 3),
                   srgb=np.clip(colour, 0, 255).round().astype(int).tolist(), dark_spans_m=spans)
     return report
@@ -110,9 +122,10 @@ def collect(fronts, obstacles, cameras, fetcher):
                 image = np.asarray(Image.open(BytesIO(blob)).convert("RGB"))
             except OSError:
                 continue
+            gain = exposure(image)
             for i in targets:
                 front, height = fronts[i]
-                sample = rectify(front, height, cam, image, obstacles)
+                sample = rectify(front, height, cam, image, obstacles, gain)
                 if sample:
                     views[i].append(sample)
     return views

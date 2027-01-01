@@ -265,7 +265,7 @@ def build(records, features, lots, tile_of, carriage, area, reference=lambda x, 
     for i, (r, front, height, lot) in enumerate(selected):
         poly, feat = r["poly"], r["feat"]
         uid = feat.osm_id
-        match = casas_views.consensus(views[i], float(front.width), r.get("house_luma"))
+        match = casas_views.consensus(views[i], float(front.width))
         levels = round(layers.parse_length(feat.tags.get("building:levels")) or height / 2.85)
         levels = max(1, min(3, levels, int(height / 2.45)))
         mesh = meshes.setdefault(tile_of(*front.centre), StreetMesh())
