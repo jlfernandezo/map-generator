@@ -22,7 +22,7 @@ from . import extras as city_extras, footprints as ml_footprints
 from . import catalog as material_catalog
 from . import architecture, barriers, civic, climate, facade_types, facades, frontyards, ground, iconic, landmarks, layers, lod, photos, props, textures
 from . import typology, volumes, wallcolour
-from . import mall_access
+from . import mall_access, mall_district
 from . import luminaires
 from . import boats, brands, colliders, curbside, pedestrians, places, portals as tunnel_portals, roadgraph, stations, streetlife, traffic, trees, vehicle_boxes
 from . import vehicles, waterscape
@@ -272,6 +272,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
 
     # ---- lista de edificios: se necesita antes del relieve, para reconocer lomos falsos
     records = []
+    district = None
     icon_rules = rules["buildings"].get("iconic", {})
     building_features, bowls = features, {}
     if opts.buildings and opts.landmarks and icon_rules.get("enabled", True) and icon_rules.get("stadiums", True):
@@ -1055,6 +1056,8 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
         footprint_tree = shapely.STRtree(footprints)
         mall_entries = {}
         if opts.landmarks and icon_rules.get("enabled", True) and icon_rules.get("malls", True):
+            if opts.facade_details:
+                district = mall_district.District(features, records, rules)
             mall_entries = mall_access.plan(records, features, fetcher, osm, geo_box, proj)
 
         # Primer piso (ver mapgen.groundfloor): calles importantes, suelo comercial, accesos vehiculares y rejas del país.
@@ -1278,6 +1281,8 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                 seeds.append(tuple(float(c) for c in seen_sign) if seen_sign is not None else int(_hash(osm_id, 43) * 1000))
                 if logo is not None:
                     logo.users.append(osm_id)
+            if district:
+                district.labels(mall_entries, texts, seeds, int(rules["shop_signs"]["max"]))
             if texts:
                 sheet, sheet_glow = streetlife.sign_atlas(texts, seeds)
                 glow = dict(emissive=(1.0, 1.0, 1.0), emissive_image=sheet_glow, emissive_strength=0.9) if opts.night_lights else {}
@@ -1740,7 +1745,8 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             pieces = None
             entries = mall_entries.get(number, [])
             # En un cuerpo bajo solo se agrega el acceso. La parte ya tiene su propia altura y techo.
-            decoration = "mall_part" if entries and not icon else icon
+            district_body = district is not None and number in district.sites
+            decoration = "mall_part" if (district_body or entries) and not icon else icon
             if (decoration and not observed_walls and icon != "arch" and (icon != "skyscraper" or rec.get("crown", True))
                     and not (icon == "church" and reference and not rec.get("family") and not feat.tags.get("tower:height"))):
                 # Lo que distingue al edificio: torres, cúpulas, minaretes, aleros, remate, accesos (ver mapgen.iconic).
@@ -1748,7 +1754,11 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                                          family=rec.get("family"), country=country, seed=feat.osm_id, road_point=road_point(poly),
                                          total_height=rec.get("total_height"), night=opts.night_lights,
                                          towers_in_osm=bool(rec.get("towers_in_osm")), mapped_mall=bool(entries))  # fmt: skip
-                if entries:
+                if district_body:
+                    district.decorate(number, rec, pieces, entries, hf, top,
+                                      lambda g: all(j == number for j in footprint_tree.query(g, predicate="intersects")),
+                                      district.label(number, lambda: trim(home, sign_material)), opts.roads)
+                elif entries:
                     mall_access.draw(pieces, poly, ref, top, entries, opts.facade_details,
                                      lambda apron: all(j == number for j in footprint_tree.query(apron, predicate="intersects")))
                 for tower_poly, z0, z1 in pieces.towers:
@@ -2201,7 +2211,8 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
         say(0.74, "Trazando calles y veredas")
         tracks = railways.plan(features, rules)
         sign_nodes = road_signage.fetch_signs(fetcher, *geo_box, proj) if opts.furniture and rules["signs"]["enabled"] and rules["signs"].get("osm", True) else []
-        streets = build_streets(features, hf, area, rules, footprints, water_geom, drape_cell, urban, looks_unpaved if sat_refs else None,
+        street_features = [f for f in features if f.kind != "road" or f.osm_id not in district.links] if district and district.links else features
+        streets = build_streets(street_features, hf, area, rules, footprints, water_geom, drape_cell, urban, looks_unpaved if sat_refs else None,
                                 reserved=railways.corridor(tracks), holes=portal_plan.hole if portal_plan is not None else None,
                                 sign_nodes=sign_nodes, road_mask=road_mask)  # fmt: skip
         if sign_nodes:
