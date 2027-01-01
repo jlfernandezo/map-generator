@@ -76,24 +76,29 @@ def triangulate(poly: Polygon) -> tuple[np.ndarray, np.ndarray]:
     return verts, idx.reshape(-1)
 
 
-def split_by_grid(geom, bounds: tuple[float, float, float, float], cell: float) -> list[Polygon]:
+def split_by_grid(geom, bounds: tuple[float, float, float, float], cell: float, *, street: bool = False) -> list[Polygon]:
     """Corta una geometría en piezas de a lo más ``cell`` metros de lado."""
     pieces: list[Polygon] = []
 
     def recurse(g, x0, y0, x1, y1):
         try:
-            g = shapely.clip_by_rect(g, x0, y0, x1, y1)
+            parent = g
+            g = shapely.clip_by_rect(parent, x0, y0, x1, y1)
+            if street and not g.is_valid:
+                # A dirty ring may invert a later child tile. Reclip the
+                # original parent before descending, never repair the inverse.
+                g = parent.intersection(shapely.box(x0, y0, x1, y1))
         except shapely.errors.GEOSException:
             # Una astilla degenerada hace fallar el recorte rápido: se repara y se corta con el método general.
             try:
-                g = shapely.make_valid(g).intersection(shapely.box(x0, y0, x1, y1))
+                g = shapely.make_valid(parent).intersection(shapely.box(x0, y0, x1, y1))
             except shapely.errors.GEOSException:
                 return
         if g.is_empty:
             return
         w, h = x1 - x0, y1 - y0
         if w <= cell * 1.001 and h <= cell * 1.001:
-            pieces.extend(polygons_of(g))
+            pieces.extend(polygons_of(g, 1e-8 if street else .05))
         elif w >= h:
             mid = x0 + max(1, round(w / cell / 2)) * cell if w > 2.5 * cell else (x0 + x1) / 2
             recurse(g, x0, y0, mid, y1)
@@ -322,9 +327,9 @@ def _surface_parts(piece, hf, conform):
 
 
 def drape(mesh: MeshBuilder, geom, hf: HeightField, bounds, cell: float, offset: float, uv_scale: float, color=None,
-          kind: str | None = None, conform=None):
+          kind: str | None = None, conform=None, street=False):
     """Apoya polígonos sobre el terreno, cortados para seguir su relieve. Con ``kind``, el color varía como ese suelo."""
-    for tile in split_by_grid(geom, bounds, cell):
+    for tile in split_by_grid(geom, bounds, cell, street=street):
         for piece in _surface_parts(tile, hf, conform):
             verts, idx = triangulate(piece)
             if not len(idx):

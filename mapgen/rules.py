@@ -54,6 +54,7 @@ DEFAULT_RULES: dict = {
     },
     # Vías peatonales y ciclovías: ancho en metros.
     "paths": {"pedestrian": 5.0, "footway": 2.0, "path": 1.6, "cycleway": 2.2, "steps": 2.2, "bridleway": 2.0},
+    "curve_limit": 0.8,  # desplazamiento máximo en curvas entre tramos, en metros
     "sidewalk": {
         "curb_height": 0.15,       # altura de la solera sobre la calzada
         "building_gap": 0.0,       # espacio que se deja entre vereda y fachada
