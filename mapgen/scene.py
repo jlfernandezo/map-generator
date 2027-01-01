@@ -1497,7 +1497,9 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                 style = landmarks.material_style(feat.tags)
             elif opts.facade_details:  # sin material en OSM: ladrillo o hormigón a la vista según tipo y año (ver mapgen.facade_types)
                 style = facade_types.pick_style(feat.tags, height, feat.osm_id, style, photo.get("colour") if photo else None)
-            profile = facade_types.PROFILES.get(feat.tags.get("mapgen:facade")) if opts.facade_details and not lm else None
+            apartment = opts.facade_details and residential.eligible(feat.tags) and not rec.get("iconic") and (
+                not lm or bool(feat.tags.get("mapgen:gallery_faces")))
+            profile = facade_types.PROFILES.get(feat.tags.get("mapgen:facade")) if opts.facade_details and (not lm or apartment) else None
             if profile:
                 style = profile[0]
                 details["reference_facades"] = details.get("reference_facades", 0) + 1
@@ -1626,12 +1628,11 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                     details["levels_from_photos"] = details.get("levels_from_photos", 0) + 1
             if opts.facade_details:
                 bay_width, level_height = facade_types.measured_module(feat.tags, bay_width, level_height)
-            apartment = opts.facade_details and not lm and not icon and residential.eligible(feat.tags)
             if apartment:
                 level_height = rec.get("apartment_pitch") or residential.storeys(feat.tags, eave - ref, level_height)
             floors_here = max(1, round((eave - ref) / level_height))
             variant = 0
-            if opts.facade_details and not lm and style in facades.VARIANTS:
+            if opts.facade_details and (not lm or apartment) and style in facades.VARIANTS:
                 # Variante según tipo, pisos, año y fotos de calle (ver mapgen.facade_types).
                 variant = facade_types.pick_variant(style, feat.tags, height, floors_here, feat.osm_id, photo)
                 if id(feat) in repeated and style == "residential" and not photo and not profile and not architecture.balconies(feat.tags):
@@ -1704,7 +1705,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                                            blind, builder(home, blind_material(style)) if blind else None)  # fmt: skip
                     details["slope_bases_" + kind] = details.get("slope_bases_" + kind, 0) + 1
                 details["shopfronts"] += 1
-            elif opts.facade_details and not lm and style in ("residential", "office") and min_height <= 0 and eave - ref >= 0.8 * level_height:
+            elif opts.facade_details and (not lm or apartment) and style in ("residential", "office") and min_height <= 0 and eave - ref >= 0.8 * level_height:
                 # Planta baja propia: puerta, ventanas con reja y portón en vivienda; acceso vidriado en oficinas.
                 wall_base = min(eave, ref + level_height * (2.0 if rec.get("iconic") == "skyscraper" else 1.1 if style == "office" else 1.0))
                 shop_low = ref
@@ -1735,7 +1736,8 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
 
                 gallery = residential.Galleries(
                     feat.tags, poly, walls, lambda: trim(home, material("BuildingTrim", roughness=0.85)),
-                    wall_base, eave, level_height, bay_width, colour, clear_strip, details)
+                    wall_base, eave, level_height, bay_width, colour, clear_strip, details, variant,
+                    None if feat.tags.get("mapgen:gallery_faces") else road_point(poly))
             if wall_base < eave - 0.05:
                 details["party_walls"] += layers.add_walls(walls, poly, wall_base, eave, ref, colour, feat.osm_id, style, bay_width, level_height,
                                                            blind, builder(home, blind_material(style)) if blind else None, wall_run=gallery)  # fmt: skip

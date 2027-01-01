@@ -6,7 +6,7 @@ import math
 import numpy as np
 from shapely.geometry import Polygon
 
-from . import architecture, facade_types, layers
+from . import architecture, facade_types, facades, layers
 
 
 def eligible(tags):
@@ -21,7 +21,7 @@ def eligible(tags):
 def has_gallery(tags, variant, floors, osm_id):
     if architecture.balconies(tags) in ("none", "individual"):
         return False
-    return (architecture.balconies(tags) == "continuous" or tags.get("mapgen:facade") == "loggias" or
+    return (architecture.balconies(tags) == "continuous" or variant == facades.LOGGIA_VARIANT or
             facade_types.balcony_kind("residential", variant, tags, floors, osm_id) == "corrido")
 
 
@@ -89,12 +89,14 @@ def _horizontal(mesh, a, b, offset, z, colour, up):
 class Galleries:
     """Sustituye tramos rectos completos tras separar medianeros. Presupuesto por cuerpo."""
 
-    def __init__(self, tags, poly, walls, trim, base, top, pitch, bay, colour, free, stats):
+    def __init__(self, tags, poly, walls, trim, base, top, pitch, bay, colour, free, stats, variant=None, street=None):
         self.tags, self.poly, self.walls, self.trim = tags, poly, walls, trim
         self.base, self.top, self.bay = base, top, bay
         self.rows = max(1, round((top - base) / pitch))
         self.colour, self.free, self.stats = np.asarray(colour), free, stats
         self.remaining = 1200
+        self.inset = variant == facades.LOGGIA_VARIANT or tags.get("mapgen:facade") == "loggias"
+        self.street = None if street is None else np.asarray(street)
         self.palette = [c for s in tags.get("mapgen:partition_colours", "").split(",")
                         if (c := layers.parse_colour(s.strip())) is not None]
 
@@ -102,12 +104,13 @@ class Galleries:
         tags = self.tags
         a, b = points[0], points[-1]
         length = float(np.linalg.norm(b - a))
-        if length < 5:
+        if length < 5 or self.remaining < 2:
             return False
         along = (b - a) / length
         out = np.array([along[1], -along[0]])
         if not courtyard and _faces(tags.get("mapgen:blind_faces"), out):
             layers.add_blind_wall(self.trim(), a, b, self.base, self.top, self.colour)
+            self.remaining -= 2
             self.stats["apartment_blind"] = self.stats.get("apartment_blind", 0) + 1
             return True
         if courtyard != (tags.get("mapgen:gallery_faces") == "court"):
@@ -115,11 +118,16 @@ class Galleries:
         faces = tags.get("mapgen:gallery_faces")
         if faces and not courtyard and not _faces(faces, out):
             return False
-        if not faces and length < max(7, .16 * self.poly.length):
-            return False
+        if not faces and length < max(7, .16 * self.poly.exterior.length):
+            # Una fachada corta también puede dar directamente a la calle.
+            if self.street is None:
+                return False
+            direction = self.street - (a + b) / 2
+            if direction @ out <= .9 * np.linalg.norm(direction):
+                return False
         if np.max(np.abs((points - a) @ out)) > .12 or architecture.balconies(tags) == "none":
             return False
-        inset = tags.get("mapgen:facade") == "loggias"
+        inset = self.inset
         depth = layers.parse_length(tags.get("mapgen:gallery_depth"))
         depth = depth if depth and .3 <= depth <= 2.5 else (1.25 if inset else .85)
         delta = out * depth
@@ -169,4 +177,6 @@ class Galleries:
                     layers.add_blind_wall(mesh, p, q, z, z + .94, c * .85)
         key = "loggia_rows" if inset else "gallery_rows"
         self.stats[key] = self.stats.get(key, 0) + self.rows
+        if not inset:
+            self.stats["balconies"] = self.stats.get("balconies", 0) + self.rows
         return inset
