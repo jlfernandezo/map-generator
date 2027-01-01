@@ -1,0 +1,34 @@
+{
+  "tags": {
+    "way/25107317": {
+      "mapgen:facade": "wide",
+      "mapgen:balconies": "continuous",
+      "mapgen:gallery_faces": "95,275",
+      "mapgen:gallery_depth": "0.55",
+      "mapgen:bay_width": "3.0",
+      "building:colour": "#d9d5c9",
+      "roof:shape": "flat"
+    },
+    "way/5051212": {
+      "building:use": "apartments",
+      "building:levels": "18",
+      "roof:shape": "flat",
+      "mapgen:facade": "loggias",
+      "mapgen:gallery_faces": "90,180,270",
+      "mapgen:blind_faces": "0",
+      "mapgen:bay_width": "3.66",
+      "mapgen:gallery_depth": "1.6",
+      "mapgen:partition_colours": "#b64531,#dfaf45,#225070,#477a58",
+      "building:colour": "#d2cabb"
+    },
+    "way/8080757": {
+      "building:levels": "17",
+      "mapgen:facade": "loggias",
+      "mapgen:gallery_faces": "90,270",
+      "mapgen:bay_width": "4.1",
+      "mapgen:gallery_depth": "1.25",
+      "mapgen:partition_colours": "#ca4030,#e1b840,#368267,#285da0",
+      "building:colour": "#e1d9c8"
+    }
+  }
+}

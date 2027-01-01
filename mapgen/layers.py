@@ -674,6 +674,7 @@ def add_walls(
     level_height: float = LEVEL_HEIGHT,
     blind=None,
     blind_mesh: MeshBuilder | None = None,
+    wall_run=None,
 ) -> int:
     """Muros con ventanas repartidas por módulo. Con ``blind`` y ``blind_mesh``, los medianeros van ciegos aparte.
 
@@ -686,7 +687,8 @@ def add_walls(
     v_per_m = floors / max(0.1, top - ref) / FACADE_FLOORS
     v_base = v_top + (top - base) * v_per_m
     poly = orient(poly, 1.0)
-    for line in [poly.exterior, *poly.interiors]:
+    exterior = poly.exterior
+    for line in [exterior, *poly.interiors]:
         ring = np.asarray(line.coords)[:-1]
         if len(ring) < 3:
             continue
@@ -701,6 +703,8 @@ def add_walls(
                     blinded += 1
             runs = _split_runs(runs, flags)
         for run in runs:
+            if wall_run and wall_run(ring[run + [(run[-1] + 1) % len(ring)]], line is not exterior):
+                continue
             total = float(lengths[run].sum())
             if total < 0.05:
                 continue

@@ -6,7 +6,7 @@ import math
 import numpy as np
 from shapely.geometry import Polygon
 
-from . import architecture, layers
+from . import architecture, facade_types, layers
 
 
 def eligible(tags):
@@ -16,6 +16,13 @@ def eligible(tags):
     return use in ("apartments", "residential", "flats", "condominium") and not (
         tags.get("office") or tags.get("building:use") in ("office", "commercial", "house")
     )
+
+
+def has_gallery(tags, variant, floors, osm_id):
+    if architecture.balconies(tags) in ("none", "individual"):
+        return False
+    return (architecture.balconies(tags) == "continuous" or tags.get("mapgen:facade") == "loggias" or
+            facade_types.balcony_kind("residential", variant, tags, floors, osm_id) == "corrido")
 
 
 def storeys(tags, height, default):
@@ -56,6 +63,7 @@ def setbacks(records):
         for i, (start, _, section) in enumerate(cuts):
             tier = rec if not i else dict(feat=rec["feat"], skip=False, tier=True)
             end = cuts[i + 1][0] if i + 1 < len(cuts) else levels
+            tier["apartment_terrace"] = end < levels
             tier.update(poly=section, min_height=start * pitch, height=end * pitch, apartment_pitch=pitch)
             if i:
                 records.append(tier)

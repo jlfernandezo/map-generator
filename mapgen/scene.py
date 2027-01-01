@@ -21,6 +21,7 @@ from shapely.ops import nearest_points, unary_union
 from . import extras as city_extras, footprints as ml_footprints
 from . import catalog as material_catalog
 from . import architecture, barriers, civic, climate, facade_types, facades, frontyards, ground, iconic, landmarks, layers, lod, photos, props, textures
+from . import residential
 from . import typology, volumes, wallcolour
 from . import luminaires
 from . import boats, brands, colliders, curbside, pedestrians, places, portals as tunnel_portals, roadgraph, stations, streetlife, traffic, trees, vehicle_boxes
@@ -432,6 +433,8 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                         records.append({"feat": rec["feat"], "poly": tier_poly, "height": z1, "min_height": z0, "skip": False, "tier": True,
                                         "iconic": "skyscraper", "family": family, "total_height": rec["total_height"],
                                         "crown": k_t == len(tiers) - 1})  # fmt: skip
+    if opts.facade_details:
+        residential.setbacks(records)
     built_heights = np.zeros((n_cells + 1, n_cells + 1))
     for rec in records:
         x0, y0, x1, y1 = rec["poly"].bounds
@@ -1597,6 +1600,8 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             if plain_roof:
                 shape = roof_styles.vary_shape(feat.tags, shape, poly, height, feat.osm_id, roof_climate,
                                                homely or feat.tags.get("building") in layers.HOUSE_KINDS)  # fmt: skip
+            if rec.get("apartment_pitch"):
+                shape = "flat"
             if rec.get("pedestal"):
                 shape = "flat"  # sostiene una estatua
             icon = rec.get("iconic")
@@ -1621,6 +1626,9 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                     details["levels_from_photos"] = details.get("levels_from_photos", 0) + 1
             if opts.facade_details:
                 bay_width, level_height = facade_types.measured_module(feat.tags, bay_width, level_height)
+            apartment = opts.facade_details and not lm and not icon and residential.eligible(feat.tags)
+            if apartment:
+                level_height = rec.get("apartment_pitch") or residential.storeys(feat.tags, eave - ref, level_height)
             floors_here = max(1, round((eave - ref) / level_height))
             variant = 0
             if opts.facade_details and not lm and style in facades.VARIANTS:
@@ -1719,9 +1727,18 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                     and (rec.get("ground_kind") in groundfloor.HOUSE_KINDS or feat.tags.get("building") in groundfloor.GARAGE_BUILDINGS) \
                     and eave - ref >= 2.2:  # fmt: skip
                 add_garages(number, rec, poly, home, ref, (wall_base if shop_low is not None else eave), blind, bay_width)
+            gallery = None
+            if (apartment and style == "residential" and floors_here >= 3 and wall_base >= ref
+                    and eave - wall_base >= 2 and residential.has_gallery(feat.tags, variant, floors_here, feat.osm_id)):
+                def clear_strip(strip):
+                    return all(records[int(i)]["feat"] is feat for i in footprint_tree.query(strip, predicate="intersects"))
+
+                gallery = residential.Galleries(
+                    feat.tags, poly, walls, lambda: trim(home, material("BuildingTrim", roughness=0.85)),
+                    wall_base, eave, level_height, bay_width, colour, clear_strip, details)
             if wall_base < eave - 0.05:
                 details["party_walls"] += layers.add_walls(walls, poly, wall_base, eave, ref, colour, feat.osm_id, style, bay_width, level_height,
-                                                           blind, builder(home, blind_material(style)) if blind else None)  # fmt: skip
+                                                           blind, builder(home, blind_material(style)) if blind else None, wall_run=gallery)  # fmt: skip
             details["setbacks"] = details.get("setbacks", 0) + rec.get("setbacks", 0)
             if grime_site is not None and not rec.get("tier") and min_height <= 0:
                 near = [(records[int(j)]["poly"], records[int(j)]["height"]) for j in footprint_tree.query(poly.buffer(1.0)) if int(j) != number]
@@ -1729,7 +1746,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                     poly, ref, eave, feat.osm_id, style, feat.tags, special=bool(lm or icon), glass=bool(photo and photo["glass"]) or style == "office",
                     blind=blind, shop=number in with_shop and shop_low is not None and style != "residential", variant=variant,
                     level_height=level_height, bay_width=bay_width, wall_base=wall_base, neighbours=near,
-                    windows=opts.facade_details and not lm and style == "residential", wear=wear)  # fmt: skip
+                    windows=opts.facade_details and not lm and style == "residential" and not gallery, wear=wear)  # fmt: skip
             if opts.facade_details and ((route.kind == "fuel" and open_roof) or (fallback and route.kind in ("school", "hospital"))):
                 extra = iconic.civic(route.kind, poly, ref, eave, road_point(poly), clear_of_buildings(-1))
                 add_icon_pieces(extra, home, route.kind)
@@ -1904,7 +1921,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                     layers.add_band(plain, poly, top - 0.5, top - 0.08, 0.22, colour * 1.04)
                     details["cornices"] += 1
                 balconies = facade_types.balcony_kind(style, variant, feat.tags, floors_here, feat.osm_id)
-                if balconies:
+                if balconies and not gallery:
                     if balconies == "corrido":  # losa a lo largo de todo el muro, piso a piso
                         spots = facade_types.continuous_spots(poly, ref, eave, level_height, layers.BALCONY_DEPTH, 1, clear_of_buildings(number), layers.MAX_BALCONIES)
                         details["continuous_balconies"] = details.get("continuous_balconies", 0) + int(bool(spots))
@@ -1936,7 +1953,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                     layers.add_roof_gables(walls, poly, profile, eave, colour, roof_cell, faces)
                 rec["roof"] = shape
                 details["pitched_roofs"] += 1
-            elif opts.roof_details and (not lm or icon == "mall") and not (pieces is not None and pieces.counts.get("helipads")):
+            elif opts.roof_details and not rec.get("apartment_terrace") and (not lm or icon == "mall") and not (pieces is not None and pieces.counts.get("helipads")):
                 parapet = rooftops.parapet_height(style, height, poly.area, feat.osm_id)  # según uso y altura
                 if parapet > 0:
                     layers.add_parapet(walls, poly, top, parapet, colour * 0.92, thickness=0.2 if opts.facade_details else 0.0)
