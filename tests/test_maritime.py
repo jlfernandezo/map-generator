@@ -4,7 +4,7 @@ import numpy as np
 import shapely
 from shapely.geometry import Point, LineString, box
 
-from mapgen import maritime, tiles
+from mapgen import dockside, maritime, tiles
 from mapgen.gltf import MeshBuilder, Node
 from mapgen.layers import FlatField
 from mapgen.osm import Feature
@@ -95,3 +95,28 @@ def test_sloping_river_does_not_become_a_flat_sea():
     assert rows[0]["elevation_m"] == 5
     assert levels.bodies == [dict(kind="flowing", geom=area, min=1, max=5)]
     assert np.isclose(mesh.arrays()[0][:, 2].max(), 5)
+
+
+def test_rail_mounted_quay_gantry_keeps_mapped_center():
+    water = box(-100, 0, 100, 100)
+    terminal = [box(-80, -150, 80, 0)]
+    tags = {"man_made": "crane", "crane:type": "gantry_crane", "crane:mobile": "rail"}
+    features = [Feature("shelter", Point(0, y), tags) for y in (-28, -114)]
+    cranes = maritime.mapped_cranes(features, terminal, water)
+    assert cranes == [((0, -10), (0, 1))]
+    at, axis = cranes[0]
+    feet = shapely.union_all(dockside.crane_supports(at, axis))
+    assert feet.centroid.equals_exact(Point(0, -28), 1e-6)
+    assert feet.disjoint(water) and feet.distance(water) == 12
+
+
+def test_crane_lod_preserves_height_and_excludes_detail():
+    mesh = MeshBuilder()
+    dockside.distant_crane(mesh, (0, 0), (0, 1), 3, (.8, .3, .1))
+    pos = mesh.arrays()[0]
+    assert mesh.triangle_count <= 110
+    assert 66 < pos[:, 2].max() < 68
+    assert np.isclose(pos[:, 1].max(), 47)
+    high = Node("PortEquipment-col", [(mesh, 0)])
+    low = Node("PortDistant", [(mesh, 0)])
+    assert [n.name for n in tiles.far_version([high, low])] == ["PortDistant"]

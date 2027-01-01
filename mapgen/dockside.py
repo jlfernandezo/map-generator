@@ -62,6 +62,15 @@ def crane(mesh, p, sea, along, gauge, span, z, boom, trolley, dark, white, yello
             art.beam(mesh, [*(q + sea * t * 2.5), boom - 1], [*(q + sea * t * 5.45), boom - 13], 0.079, dark)
     art.box(mesh, trolley, sea, 6.03, 1.19, boom - 13.65, boom - 13, yellow)
     art.box(mesh, trolley, sea, 2.1, 0.72, boom - 13, boom - 12.68, dark)
+    # Celosía entre las vigas de la pluma y balizas de contraste en ambos extremos.
+    for side in (-1, 1):
+        line = p + along * side * 4.08
+        for j in range(12):
+            a, b = line + sea * (j*7.8 - 44), line + sea * ((j+1)*7.8 - 44)
+            rise = 1.05 if j % 2 else -1.05
+            art.beam(mesh, [*a, boom + 1.2 - rise], [*b, boom + 1.2 + rise], .16, white)
+        for d in (-42., 48.):
+            art.box(mesh, line + sea * d, sea, .8, .12, boom + .25, boom + 2.1, yellow)
     walkway = p + along * 4.55
     art.box(mesh, walkway, sea, 48.0, 0.56, boom + 0.58, boom + 0.74, white)
     art.box(mesh, walkway + along * 0.49, sea, 48.0, 0.055, boom + 1.76, boom + 1.86, yellow)
@@ -353,3 +362,19 @@ def yard_gantry(mesh, stacks, yards, blocked, ground, paint):
         if len(placed) >= 8:
             break
     return len(placed)
+
+
+def distant_crane(mesh, at, seaward, z, colour):
+    """Silueta STS con la misma trocha, alcance y altura que el modelo detallado."""
+    sea = np.asarray(seaward)
+    along = np.array([-sea[1], sea[0]])
+    p = np.asarray(at) - 3 * sea
+    apex = [*(p - sea * 13.5), z + 64]
+    for a in (0., 30.):
+        center = p - a * sea
+        for b in (-9., 9.):
+            art.box(mesh, center + along*b, sea, 1, 1, z, z + 40, colour)
+        art.box(mesh, center, along, 10, 1, z + 38, z + 40, colour)
+        art.beam(mesh, [*center, z + 40], apex, 1.4, colour)
+    art.box(mesh, p + 3 * sea, sea, 47, 4, z + 40, z + 43, colour)
+    art.beam(mesh, apex, [*(p + 49 * sea), z + 43], .5, colour)

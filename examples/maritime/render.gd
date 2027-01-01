@@ -58,6 +58,10 @@ func run():
         if OS.get_cmdline_user_args()[1] == "valencia":
             camera.position = Vector3(-54.3,2.6,28.9)
             target = Vector3(-67,2.6,43)
+        if OS.get_cmdline_user_args()[1] == "rotterdam":
+            camera.position = Vector3(-398.97,1.37,-197.35)
+            target = Vector3(-245,4,0)
+            camera.fov = 72
     camera.look_at(target)
     for i in range(3):
         await RenderingServer.frame_post_draw

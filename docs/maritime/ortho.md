@@ -64,3 +64,43 @@ godot --path examples/maritime --rendering-method forward_plus --script render.g
 ```
 
 La prueba se ejecutó con `--offline` y cachés preparadas con la API de OSM y Terrarium, sin imagen satelital general. Para la columna izquierda se omitió `--yard-ortho` en el generador anterior y se usó el mismo script de cámara actualizado. Los datos actuales en línea pueden diferir.
+
+## Validación externa · Maasvlakte, Róterdam
+
+![ECT Delta, estimación a la izquierda y ortofoto a la derecha, desde arriba y a nivel de vía](rotterdam.jpg)
+
+Se repitió la prueba fuera de España sobre [Hutchison ECT Delta Terminal](https://www.openstreetmap.org/way/145664537), sin cambiar los parámetros de detección. El [registro neerlandés de metadatos de la capa 2025_ortho25](https://www.nationaalgeoregister.nl/geonetwork/srv/api/records/7b424340-25c5-4c95-8dbf-bf1d87888566/formatters/xml) exige atribución a **Beeldmateriaal.nl**, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Imagen de 2025 vía PDOK, resolución nominal 25 cm, solicitada a 40 cm. Se usa como referencia sin redistribuirla. Cartografía © colaboradores de OpenStreetMap (ODbL). Relieve Mapzen Terrarium.
+
+El eje del polígono OSM era 177,89° desde el este. Los bloques de cajas cruzan el frente de atraque. El detector eligió **103,34°**. Como control independiente, la perpendicular a la recta ajustada por mínimos cuadrados a diez centros de grúas OSM resultó 101,89° (diferencia de 1,45°). Es una comprobación de orientación en este puerto. La regla global no exige que las pilas sean perpendiculares al muelle.
+
+| Mismo generador y cámara | Estimación OSM | OSM + foto |
+|---|---:|---:|
+| Recinto / superficie útil, m² | 616 078 / 412 195 | 616 078 / 412 195 |
+| Bahías representadas | 1 389 | 2 347 |
+| Cajas estimadas | 4 800 | 7 808 |
+| Huella GLB, m² | 41 202 | 69 619 |
+| Ocupación útil | 10,00 % | 16,89 % |
+| Pearson en 948 celdas de 25 m | 0,002 | 0,554 |
+| Triángulos de cajas | 48 000 | 31 190 |
+| Triángulos de escena | 197 140 | 176 018 |
+| Draw calls de vista general con sombras | 411 | 411 |
+
+Las longitudes y alturas siguen estimadas. De 2 589 candidatos se conservaron 2 347 tras las exclusiones. La foto y OSM pueden representar momentos diferentes. El color también capta equipos y sombras. No se deduce el inventario de la terminal.
+
+* Se reconocieron diez grúas de muelle `crane:type=gantry_crane` sobre carriles. Las grúas interiores situadas a más de 100 m del agua no se convirtieron en grúas STS. Se reserva el espacio entre apoyos con dos metros adicionales antes de repartir las pilas. Las defensas siguen el borde del agua independientemente del centro del pórtico.
+* Los techos del GLB y los apoyos STS dieron 0 m² fuera del recinto y 0 m² sobre las exclusiones auditadas. Distancias de las pilas a los apoyos, calzada, edificio, vía y agua respectivamente de 2,48 / 2,43 / 2,42 / 69,67 / 40,41 m. La auditoría incluye dársenas OSM interiores.
+* Cuatro teselas de 425 m en Godot 4.5.1 Forward+ por software. Aislando el equipamiento sin sombras, se midieron 8 llamadas y 46 650 triángulos cerca, 4 y 24 410 lejos y cero en ambas versiones al girar la cámara en sentido contrario. La versión distante usa una caja por bahía y una silueta de 94 triángulos por STS, sin herrajes ni colisiones. La prueba carga los dos niveles por separado.
+* Control sin ortofoto en Valparaíso, con la [vía de servicio del puerto](https://www.openstreetmap.org/way/1166205014). Se mantuvieron las 870 cajas estimadas en 251 bahías y 7 447 m² sobre 69 696 m² útiles. Las siete grúas son inferidas. Los mismos controles de intersección dieron 0 m². Distancias mínimas de las cajas a vía, muelle construido y mar de 8,49 / 20,15 / 43,33 m. El informe de la escena urbana completa conserva cuatro calles obstruidas y una señal flotante presentes antes de este cambio.
+
+### Reproducción
+
+Descargar [rot.jpg](https://service.pdok.nl/hwh/luchtfotorgb/wms/v1_0?SERVICE=WMS&REQUEST=GetMap&VERSION=1.1.1&LAYERS=2025_ortho25&STYLES=&SRS=EPSG:4326&BBOX=4.050805578,51.94718216,4.063194422,51.95481784&WIDTH=2125&HEIGHT=2125&FORMAT=image/jpeg) y usar las opciones de generación anteriores. Para replicar el modo sin foto se necesita una caché sin imagen general y ejecutar con `--offline`.
+
+```sh
+echo '{"bbox": [4.050805578, 51.94718216, 4.063194422, 51.95481784], "image": "rot.jpg", "date": "2025", "attribution": "Beeldmateriaal.nl via PDOK, CC BY 4.0"}' > rotref.json
+mapgen generate 51.951 4.057 -r 425 $flags --cache-dir cache-rot --yard-ortho rotref.json -o rot.glb
+python examples/maritime/audit.py rot.glb cache-rot --yard --ortho rotref.json
+godot --path examples/maritime --rendering-method forward_plus --script render.gd -- "$PWD/rot.glb" rotterdam yard
+mapgen generate 51.951 4.057 -r 425 $flags --cache-dir cache-rot --yard-ortho rotref.json --tiles 425 --instancing -o rot-tiles.glb
+godot --path examples/maritime --rendering-method forward_plus --script cull.gd -- "$PWD/rot-tiles"
+```

@@ -3882,8 +3882,25 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
         ship_meshes = metal_mesh, box_mesh
         ship_atlas = box_atlas
         metal_mesh, box_mesh = MeshBuilder(), MeshBuilder()
+        far_port = MeshBuilder() if (piece.lod if piece else opts.tiles and opts.tiles_lod) else None
+        cranes = []
+        if port_rule["cranes"] and terminals and not levels.geom.is_empty:
+            limit = int(port_rule["max_cranes"])
+            mapped, inferred = [], []
+            for terminal in terminals:
+                points = maritime.mapped_cranes(shelter, [terminal], levels.geom)
+                if points:
+                    mapped.extend(points)
+                else:
+                    inferred.extend(harbour.berth_cranes([terminal], levels.geom, float(port_rule["crane_spacing"]), limit))
+            if enhanced:
+                inferred = dockside.refine_cranes(inferred, sat_img, own_area.bounds, levels.geom, terminals)
+            cranes = maritime.safe_cranes(mapped + inferred, terminals, own_area, levels.geom, port_obstacles, limit)
         if port_rule["containers"] and yard_polys:
-            port_blocked = unary_union([port_obstacles.buffer(2, quad_segs=2), fixed_port,
+            # El centro cartografiado puede dejar el carro trasero tierra adentro de la franja de maniobra.
+            crane_reservations = [unary_union(dockside.crane_supports(at, axis)).convex_hull.buffer(2)
+                                  for at, axis in cranes]
+            port_blocked = unary_union([port_obstacles.buffer(2, quad_segs=2), fixed_port, *crane_reservations,
                                         levels.geom.buffer(harbour.APRON, quad_segs=2)])
             yard_image, yard_rect, evidence = sat_img, own_area.bounds, None
             if opts.yard_ortho:
@@ -3901,6 +3918,11 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                 if report["compact_stacks"]:
                     box_atlas = yard_photo.stack_atlas(box_atlas)
                 container_yard.draw(box_mesh, layout, box_atlas["mean"])
+                if far_port is not None:
+                    for stack in layout:
+                        top = stack.base + stack.tiers * (2.896 if stack.high else 2.591)
+                        harbour_art.box(far_port, stack.center, stack.axis, container_yard.LENGTH / 2,
+                                        container_yard.WIDTH / 2, stack.base, top, stack.colour)
                 report["triangles"] = box_mesh.triangle_count
                 stats["container_stacks"] = len(stacks)
                 if yard_image is None:
@@ -3924,31 +3946,26 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                             gear["rtg"] = gantries
                     if gear:
                         stats["yard_gear"] = gear
-        if port_rule["cranes"] and terminals and not levels.geom.is_empty:
-            limit = int(port_rule["max_cranes"])
-            mapped, inferred = [], []
-            for terminal in terminals:
-                points = maritime.mapped_cranes(shelter, [terminal], levels.geom)
-                if points:
-                    mapped.extend(points)
-                else:
-                    inferred.extend(harbour.berth_cranes([terminal], levels.geom, float(port_rule["crane_spacing"]), limit))
-            if enhanced:
-                inferred = dockside.refine_cranes(inferred, sat_img, own_area.bounds, levels.geom, terminals)
-            cranes = maritime.safe_cranes(mapped + inferred, terminals, own_area, levels.geom, port_obstacles, limit)
-            if cranes:
-                stats["port_crane_positions"] = [
-                    dict(edge_xy=list(at), seaward=list(axis), source="osm" if (at, axis) in mapped else "estimated")
-                    for at, axis in cranes]
+        if cranes:
+            stats["port_crane_positions"] = [
+                dict(edge_xy=list(at), seaward=list(axis), source="osm" if (at, axis) in mapped else "estimated")
+                for at, axis in cranes]
             crane_colour = harbour.crane_colour(cranes)
             for at, seaward in cranes:
                 edge, sea_dir = np.asarray(at), np.asarray(seaward)
                 crane_z = float(ground_z((edge-sea_dir*5)[None,:])[0])
                 harbour.crane_mesh(metal_mesh, at, seaward, crane_z, crane_colour, paint_mean, detail=opts.visual)
+                if far_port is not None:
+                    dockside.distant_crane(far_port, at, seaward, crane_z, crane_colour)
                 if enhanced:
+                    if (at, seaward) in mapped:
+                        center = shapely.Point(edge - 18 * sea_dir)
+                        edge = np.asarray(shapely.shortest_line(center, levels.geom).coords[-1])
                     dockside.berth(metal_mesh, edge, sea_dir, crane_z, levels.geom, paint_mean, ground_z, own_area, port_obstacles)
-            if cranes:
-                stats["port_cranes"] = len(cranes)
+            stats["port_cranes"] = len(cranes)
+        if far_port is not None and not far_port.empty:
+            nodes.append(Node("PortDistant", [(far_port, material("PortDistant", roughness=.76))]))
+            stats["port_lod_triangles"] = far_port.triangle_count
         for name, (metal_mesh, box_mesh), atlas in [("Harbour", ship_meshes, ship_atlas),
                                                     ("PortEquipment", (metal_mesh, box_mesh), box_atlas)]:
             prims = []
@@ -4341,6 +4358,8 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
         file_bytes = out.stat().st_size
     triangles = 0
     for node in [n for top in nodes for n in (top, *top.children)]:
+        if node.name == "PortDistant":  # La geometría alternativa se cuenta en port_lod_triangles.
+            continue
         copies = len(node.instances) if node.instances is not None else 1
         triangles += copies * sum(mesh.triangle_count for mesh, _ in node.primitives)
     landmark_rows = []

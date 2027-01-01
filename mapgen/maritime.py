@@ -108,7 +108,7 @@ def mapped_cranes(features, terminals, water):
     """El punto cartografiado marca el centro del pórtico, a 18 m del borde en el modelo STS."""
     out = []
     for f in features:
-        if f.tags.get("man_made") != "crane" or f.tags.get("crane:type", "gantry") not in ("gantry", "portal_crane", "container"):
+        if f.tags.get("man_made") != "crane" or f.tags.get("crane:type", "gantry") not in ("gantry", "gantry_crane", "portal_crane", "container"):
             continue
         p = f.geom.centroid
         if not any(t.covers(p) for t in terminals):

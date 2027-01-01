@@ -12,7 +12,7 @@ from shapely.ops import unary_union
 
 from mapgen.fetch import Fetcher
 from mapgen.geo import Projection
-from mapgen import maritime, yard_photo
+from mapgen import dockside, maritime, yard_photo
 from mapgen.osm import fetch_shelter, fetch_osm, parse_osm, sea_polygons
 
 
@@ -92,13 +92,21 @@ def main():
         if args.ortho:
             contrast(args.ortho, proj, r, site, layer)
         rail = unary_union([f.geom for f in fs if f.kind == "rail"])
-        sea = unary_union(sea_polygons(fs, box(-r, -r, r, r)))
+        sea = unary_union([*sea_polygons(fs, box(-r, -r, r, r)),
+                           *(f.geom for f in fs if f.kind == "water")])
+        feet = unary_union([g for crane in data["stats"].get("port_crane_positions", [])
+                            for g in dockside.crane_supports(crane["edge_xy"], crane["seaward"])])
         roads = unary_union([
             LineString([(x, -z) for x, _, z in road["points"]]).buffer(road["width"]/2)
             for road in data["roads"] if len(road["points"]) >= 2
         ])
         buildings = unary_union([f.geom for f in fs if f.kind == "building"])
-        for label, obstacle in [("roads", roads), ("buildings", buildings), ("piers", footprint(args.glb))]:
+        if not feet.is_empty:
+            obstacles = unary_union([roads, rail.buffer(2.5), buildings, sea])
+            print("STS feet outside m²", feet.difference(site).area,
+                  "intersection m²", feet.intersection(obstacles).area)
+            assert feet.difference(site).area < .01 and feet.disjoint(obstacles)
+        for label, obstacle in [("crane feet", feet), ("roads", roads), ("buildings", buildings), ("piers", footprint(args.glb))]:
             if not obstacle.is_empty:
                 print(label, "clearance m", layer.distance(obstacle), "intersection m²", layer.intersection(obstacle).area)
                 assert layer.disjoint(obstacle)
