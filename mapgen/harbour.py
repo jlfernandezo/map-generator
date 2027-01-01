@@ -10,12 +10,12 @@ Nadie mapea los barcos ni los contenedores (se mueven), pero se ven en la imagen
   un barco atraca de costado. Se dibuja del largo, ancho y rumbo de la mancha, con la proa en la punta más
   angosta, y de un tipo que sale de la forma y del color (``ship_kind``): portacontenedores, granelero,
   buque gris, carga general o bote. Las piezas y las texturas están en ``harbour_art``.
-* **Contenedores.** Dentro de un terminal de contenedores (``man_made=container_terminal``) o un puerto
-  (``industrial=port``, ``landuse=harbour|port``), el patio se divide en celdas de un contenedor de 40 pies,
+* **Contenedores.** En los terminales identificados como tales por OSM, el patio se divide en celdas de 40 pies,
   alineadas con el terminal. Va una pila donde la celda tiene color de contenedor (saturado) o es blanca y
   bastante más clara que el pavimento de ese patio, y no hay edificio, calle, vía férrea ni agua, ni está en
   los 35 m junto al agua, bajo el pórtico de las grúas. Las pilas vienen en bloques: una celda suelta o una franja
-  de una sola caja de ancho (una raya pintada, el riel de una grúa) no cuenta.
+  de una sola caja de ancho (una raya pintada, el riel de una grúa) no cuenta. Sin imagen,
+  ``container_yard`` estima bloques de carga y reserva carriles sólo en los terminales confirmados.
 * **Grúas pórtico.** A lo largo del frente de atraque de un terminal de contenedores (su borde junto al agua),
   una grúa cada ``crane_spacing`` metros: pórtico de cuatro patas, viga y pluma sobre el agua.
 """

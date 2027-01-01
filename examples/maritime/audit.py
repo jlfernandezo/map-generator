@@ -11,10 +11,11 @@ from shapely.ops import unary_union
 
 from mapgen.fetch import Fetcher
 from mapgen.geo import Projection
-from mapgen.osm import fetch_shelter
+from mapgen import maritime
+from mapgen.osm import fetch_shelter, fetch_osm, parse_osm, sea_polygons
 
 
-def footprint(path):
+def footprint(path, yard=False):
     with path.open("rb") as file:
         file.seek(12)
         size, kind = struct.unpack("<I4s", file.read(8))
@@ -33,12 +34,17 @@ def footprint(path):
 
     faces = []
     for node in gltf["nodes"]:
-        if not node.get("name", "").startswith("Piers"):
+        if not node.get("name", "").startswith("PortEquipment" if yard else "Piers"):
             continue
         for prim in gltf["meshes"][node["mesh"]]["primitives"]:
+            if yard:
+                mat = gltf["materials"][prim["material"]]
+                if mat["name"] != "Container":
+                    continue
+                assert "normalTexture" in mat and "metallicRoughnessTexture" in mat["pbrMetallicRoughness"]
             pts = read(prim["attributes"]["POSITION"])
             triangles = read(prim["indices"])
-            print(node["name"], "triangles", len(triangles), "local Y", np.unique(pts[:, 1]))
+            print(node["name"], "triangles", len(triangles), "local Y", [pts[:, 1].min(), pts[:, 1].max()])
             faces.extend(Polygon(t[:, [0, 2]] * [1, -1]) for t in pts[triangles] if np.ptp(t[:, 1]) < 1e-6)
     return unary_union(faces)
 
@@ -47,13 +53,27 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("glb", type=Path)
     parser.add_argument("cache", type=Path, help="Caché de la generación nueva")
+    parser.add_argument("--yard", action="store_true")
     args = parser.parse_args()
     data = json.loads(args.glb.with_suffix(".json").read_text(encoding="utf8"))
     origin = data["origin"]
     proj = Projection(origin["lat"], origin["lon"])
     r = data["size_m"] / 2
     bbox = (*proj.to_geo(-r, -r), *proj.to_geo(r, r))
-    source = fetch_shelter(Fetcher(args.cache, offline=True), bbox, proj)
+    cache = Fetcher(args.cache, offline=True)
+    source = fetch_shelter(cache, bbox, proj)
+    if args.yard:
+        layer = footprint(args.glb, yard=True)
+        report = data["stats"].get("container_yard", {})
+        assert abs(layer.area - report.get("occupied_m2", 0)) < .1
+        fs = parse_osm(fetch_osm(cache, *bbox), proj)
+        site = unary_union(maritime.terminals(fs + source)[0])
+        rail = unary_union([f.geom for f in fs if f.kind == "rail"])
+        sea = unary_union(sea_polygons(fs, box(-r, -r, r, r)))
+        print("occupied m²", layer.area, "outside m²", layer.difference(site).area,
+              "rail m", layer.distance(rail), "sea m", layer.distance(sea))
+        assert layer.difference(site).area < .01 and layer.disjoint(rail) and layer.disjoint(sea)
+        return
     if not source:
         parser.error("Faltan datos náuticos para este recorte")
     mesh = footprint(args.glb)

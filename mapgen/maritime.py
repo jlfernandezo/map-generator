@@ -43,6 +43,13 @@ def terminals(features):
         if not f.geom.area or f.kind in ("building", "building_part"):
             continue
         kinds = uses(f.tags)
+        # No extender los usos de mercancía de una nave, vía o grúa a todo un patio.
+        if kinds == {"container"} and not (
+            f.tags.get("man_made") == "container_terminal" or f.tags.get("industrial") == "port"
+            or f.tags.get("landuse") in ("port", "harbour") or f.tags.get("harbour") == "yes"
+            or f.tags.get("seamark:type") == "harbour"
+        ):
+            continue
         if kinds:
             groups["container" if kinds == {"container"} else "other"].append(f.geom)
         elif f.tags.get("industrial") == "port" or f.tags.get("landuse") in ("harbour", "port"):

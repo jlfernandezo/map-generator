@@ -36,7 +36,7 @@ from . import roofs as roof_styles
 from . import tiles as tile_export
 from . import airfield as airfield_marks
 from . import atmosphere
-from . import harbour_art, dockside, maritime
+from . import harbour_art, dockside, maritime, container_yard
 from . import coast
 from . import harbour
 from . import quays as quay_walls
@@ -663,6 +663,14 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                 except Exception:
                     sat = None
                 refs.append((cx, cy, rect, sat))
+        if all(sat is None for *_, sat in refs) and rules["harbour"]["enabled"]:
+            # Explanadas de carga sobre suelo duro cuando no se pudo clasificar la imagen.
+            # Las superficies OSM explícitas y el mar conservan prioridad.
+            aprons = maritime.terminals(features)[0]
+            if aprons:
+                mapped_ground = unary_union([g for g, _ in osm_ground])
+                for terminal in aprons:
+                    osm_ground.insert(0, (terminal.difference(mapped_ground), "concrete"))
         if any(sat is None for *_, sat in refs):
             notes.append("No se pudo leer la imagen satelital en parte del área: ahí el suelo sale solo de OpenStreetMap")
         # Suelo por omisión: pavimento en ciudad; fuera de ella, el que más se ve.
@@ -3842,8 +3850,8 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
 
     # ---- puerto: barcos y contenedores de la imagen satelital, grúas pórtico en los terminales
     port_rule = rules["harbour"]
-    if opts.water and levels is not None and port_rule["enabled"] and not levels.geom.is_empty:
-        yard_polys = terminals + fallback
+    if opts.water and levels is not None and port_rule["enabled"] and (not levels.geom.is_empty or terminals):
+        yard_polys = terminals
         ship_water = levels.geom.intersection(own_area).difference(fixed_port)
         sat_img = None
         if (port_rule["ships"] and not ship_water.is_empty) or (port_rule["containers"] and yard_polys):
@@ -3872,25 +3880,41 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                 stats["ship_kinds"] = {k: sum(s.kind == k for s in ships) for k in sorted({s.kind for s in ships})}
         ship_meshes = metal_mesh, box_mesh
         metal_mesh, box_mesh = MeshBuilder(), MeshBuilder()
-        if sat_img is not None and port_rule["containers"] and yard_polys:
-            port_blocked = unary_union([port_obstacles, fixed_port, levels.geom.buffer(harbour.APRON, quad_segs=2)])
-            stacks = harbour.find_containers(sat_img, sat_rect, yard_polys, port_blocked, port_rule, area=own_area)
-            stacks = [s for s in stacks if levels.geom.disjoint(dockside.footprint(s[0], s[1], harbour.BOX_L, harbour.BOX_W))]
+        if port_rule["containers"] and yard_polys:
+            port_blocked = unary_union([port_obstacles.buffer(2, quad_segs=2), fixed_port,
+                                        levels.geom.buffer(harbour.APRON, quad_segs=2)])
+            layout, report = container_yard.plan(yard_polys, own_area, port_blocked, ground_z, port_rule,
+                                                 sat_img, own_area.bounds)
+            stats["container_yard"] = report
+            stacks = [s.equipment() for s in layout]
             if stacks:
                 box_atlas = box_atlas or harbour_art.container_atlas(library.get("container_steel"))
-                harbour.container_mesh(box_mesh, stacks, ground_z, box_atlas["mean"], detail=opts.visual)
+                container_yard.draw(box_mesh, layout, box_atlas["mean"])
+                report["triangles"] = box_mesh.triangle_count
                 stats["container_stacks"] = len(stacks)
+                if sat_img is None:
+                    notes.append("Patio de contenedores OSM sin ortofoto. Pilas, colores y densidad estimados, sin inventario real.")
                 if enhanced:
+                    rails = [f.geom for f in features if f.kind == "rail"]
+                    locks = container_yard.door_details(layout, rails, material("YardLocks", metallic=.62, roughness=.54))
+                    if locks:
+                        nodes.append(locks)
+                        report["lock_instances"] = len(locks.instances)
                     yards = [p.intersection(own_area) for p in yard_polys]
                     reservations = []
-                    gear = dockside.yard_gear(metal_mesh, stacks, yards, port_blocked, ground_z, paint_mean, reservations)
+                    gear = {}
+                    if sat_img is None:
+                        report["lane_marks_m"] = container_yard.lane_marks(
+                            metal_mesh, layout, own_area, port_blocked, terminals, ground_z, paint_mean)
+                    else:
+                        gear = dockside.yard_gear(metal_mesh, stacks, yards, port_blocked, ground_z, paint_mean, reservations)
                     if port_rule["cranes"]:
                         gantries = dockside.yard_gantry(metal_mesh, stacks, yards, unary_union([port_blocked, *reservations]), ground_z, paint_mean)
                         if gantries:
                             gear["rtg"] = gantries
                     if gear:
                         stats["yard_gear"] = gear
-        if port_rule["cranes"] and terminals:
+        if port_rule["cranes"] and terminals and not levels.geom.is_empty:
             limit = int(port_rule["max_cranes"])
             mapped, inferred = [], []
             for terminal in terminals:

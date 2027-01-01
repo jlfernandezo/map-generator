@@ -31,6 +31,10 @@ func run():
     camera.size = 620 if chile else 355
     camera.far = 4000
     var target = Vector3(90,0,15) if chile else Vector3.ZERO
+    var yard = OS.get_cmdline_user_args().size() > 2 and OS.get_cmdline_user_args()[2] == "yard"
+    if yard:
+        camera.size = 370 if chile else 660
+        target = Vector3(0,0,145) if chile else Vector3.ZERO
     camera.position = target + Vector3(380,700,660)
     camera.look_at(target)
     camera.current = true
@@ -43,6 +47,11 @@ func run():
     camera.size = 125 if chile else 110
     target = Vector3(206,0,-185) if chile else Vector3(32,0,-65)
     camera.position = target + Vector3(80,50,140)
+    if yard:
+        camera.projection = Camera3D.PROJECTION_PERSPECTIVE
+        camera.fov = 62
+        camera.position = Vector3(-35.3,3.2,7.6) if chile else Vector3(-368.1,3.2,-101)
+        target = Vector3(-18,3,12) if chile else Vector3(-381,3,-82)
     camera.look_at(target)
     for i in range(3):
         await RenderingServer.frame_post_draw
