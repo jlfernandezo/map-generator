@@ -143,3 +143,17 @@ def test_new_roof_textures_and_tints():
     assert metal["normal_image"] and metal["metallic"] > 0  # calamina ondulada con relieve
     assert roofs.generated_material("glass")["roughness"] < 0.3
     assert roofs.palette_colour("flat", 1) is None
+
+
+def test_roof_colour_excludes_shadows_and_grass():
+    grass = [[60, 120, 70]] * 6
+    zinc = [[127, 137, 150]] * 6
+    assert roofs.observed_colour(grass) is None
+    assert roofs.observed_colour(zinc[:3]) is None
+    assert roofs.observed_colour(grass + zinc, direct=True) is None
+    np.testing.assert_array_equal(roofs.observed_colour(grass + zinc + [[20, 20, 20]]), zinc[0])
+    np.testing.assert_array_equal(roofs.observed_colour(zinc, direct=True), zinc[0])
+    assert roofs.tagged_material({"roof:garden": "yes"}, False) == "green"
+    assert roofs.tagged_material({"roof:material": "turf"}, True) == "green"
+    np.testing.assert_array_equal(roofs.fallback_colour("flat", 8), roofs.fallback_colour("flat", 8))
+    assert not np.allclose(roofs.fallback_colour("flat", 8), roofs.fallback_colour("flat", 9))
