@@ -60,10 +60,10 @@ def compare(root, scene_path, lat, lon, radius):
     for i, h in enumerate(scene["houses"]):
         match = h["facade_match"]
         print(h["osm_id"], match["status"], len(held[i]))
-        if not held[i] or "srgb" not in match:
+        if not held[i]:
             continue
-        rgb = np.stack([v["rgb"] for v in held[i]])
-        print("Median sRGB", np.median(rgb, axis=0), "MAE", np.mean(abs(rgb-match["srgb"])))
+        rgb = np.stack([v.get("raw", v["rgb"]) for v in held[i]])
+        print("Median sRGB", np.median(rgb, axis=0))
         front = fronts[i][0]
         for version in ("before", scene_path.parent.name):
             path = root / version / scene_path.with_suffix(".glb").name
