@@ -73,7 +73,7 @@ operador, no un detector automático de perspectiva.
 
 Para las vistas previas aisladas se fija altura 1 y, sin segunda vista,
 profundidad igual al ancho como convención de visualización. before.glb es
-un prisma de referencia de 12 triángulos. after.glb usa 772 triángulos.
+un prisma de referencia de 12 triángulos. after.glb usa entre 12 y 772 triángulos.
 Se releen los GLB para rasterizar el frente ortográfico con la misma escala y
 origen. La IoU con la máscara de ajuste no valida la profundidad. Una superficie
 por objeto sugiere una llamada por pasada, sin medir el render del juego.
@@ -84,7 +84,7 @@ godot --headless --path /ruta/proyecto -s "$PWD/examples/check_elevations.gd" --
 python -m pytest tests/test_recognize.py tests/test_volumes.py
 ```
 
-## Piloto privado de cinco vistas
+## Piloto inicial de cinco vistas antes de simplificar
 
 Fotos de Wikimedia Commons, sin coordenadas de contorno como entrada. La IoU
 visual compara ambas proyecciones con trazados aproximados separados sobre
@@ -104,3 +104,39 @@ Una sexta vista aérea del Empire State se descartó. Cruz del Sur conserva el
 perfil manual de #23 con sus apoyos y 9.428 triángulos. Se comprobó la carga
 de los once GLB en Godot 4.7.2 sin interfaz. Faltan ensayos de juego y alzados
 ortogonales reales. No se recuperó la cámara original.
+
+## Esquinas visibles y coste de la malla
+
+El mismo comando busca dos bordes superiores inclinados que se encuentran
+en una esquina, con contornos laterales casi verticales. Busca líneas de
+alto contraste que convergen hacia un horizonte por fachada. Ajusta los
+máximos en la esquina al modelo proyectivo y(t) = a·t / (1 + b·t) con
+t entre el techo y el fin de la retícula. Si los intervalos son uniformes en
+el edificio y el ancho en pantalla cambia poco, 1 + b aproxima el cociente
+entre ancho inferior y superior. No equivale a medir la profundidad. También
+se exige periodicidad horizontal en ambos paños. Los ciclos no son un conteo
+exacto de ventanas. Una torre lisa o con una sola fachada visible se evalúa
+por la ruta de silueta habitual.
+
+Si hay evidencia, report.json incluye corner, con dos cuadriláteros en píxeles
+tras orientar la imagen según EXIF (orden superior izquierda, superior derecha,
+inferior derecha e inferior izquierda, compatible con los puntos de #16).
+Se generan walls.png, walls.glb y corner.png. El GLB es un par de paños abiertos
+a 90 grados sobre una planta supuesta cuadrada. Solo representa la retícula
+observable, sin apoyos ni caras ocultas. Las vistas oblicuas detectadas quedan
+fuera de las reglas incluso con --rectified. Revisa posibles árboles o reflejos
+en la textura. No se combinan automáticamente fotos distintas de una esquina.
+
+En cuatro fotos de Cruz del Sur se detectaron 18 intervalos, con cocientes
+0,732, 0,807, 0,764 y 0,791. El 0,80 anterior es una estimación manual, no una
+medición de control. Tres tomas son cercanas entre sí. Los paños suman 72
+triángulos por vista, con una superficie. El detector de esquina no se activó
+en los otros cuatro casos del piloto.
+
+La malla general conserva solo las secciones necesarias para interpolar ambos
+anchos con error máximo de 0,005 por eje en fracciones de la envolvente.
+Las UV conservan las alturas originales. En las cinco fotos del piloto,
+after.glb pasó de 3.860 a 1.596 triángulos en total (532, 428, 260, 132 y 244
+en el orden de la tabla). Frente a los mismos contornos manuales, el cambio
+absoluto de IoU fue inferior a 0,10 puntos porcentuales en cada caso. Esta
+métrica solo evalúa la silueta frontal, no la reconstrucción de dos paredes.
