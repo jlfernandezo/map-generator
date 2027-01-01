@@ -132,7 +132,7 @@ def adv(tree, data, proj, features, objects):
                             active=len(names) == 1 and len(anchors) == 1)
 
 
-def select(folder, name, provider):
+def select(folder, name, provider, *, check=None):
     from mapgen import citymodel  # available on #41
     from defusedxml import ElementTree
     meta = json.loads((folder / f"{name}after.json").read_text())
@@ -163,6 +163,18 @@ def select(folder, name, provider):
         else:
             records = dict(gwr(doc, folder, citymodel._projection("EPSG:2056", proj)))
     rows = decisions(objects, solids, records, features)
+    from mapgen.casas_altura import improvement, protect_neighbours
+    for obj in objects:
+        key = obj["source_id"]
+        if obj["status"] != "matched" or not rows[key]["accepted"]:
+            continue
+        row = rows[key]
+        survey = check(solids[key], obj) if check else None
+        issue = improvement(obj["previous_height_m"], obj["height_m"], survey)
+        row.update(candidate=True, previous=obj["previous_height_m"], check=survey)
+        if issue:
+            row.update(accepted=False, reason=issue)
+    protect_neighbours(rows, solids, features)
     allowed = {key for key, row in rows.items() if row["accepted"]}
     target = folder / (name + "-residential" + model.suffix)
     if provider == "bag":
