@@ -32,6 +32,7 @@ def test_assess_rejects_other_front_portal_blockage_and_time_gap():
     allowed, rejected = identity.assess(front, road, samples, index, empty)
     assert set(allowed) == {"-1", "0"} and rejected == {"different_epoch": 1}
     result = identity.decision(dict(support=["0", "-1"]), allowed, rejected, 2.1, 42)
+    assert result["diagnostic_only"] and not result["verified"]
     assert result["photo_id"] == "0" and result["mapped_portal"]
     barrier = shapely.STRtree([shapely.box(1.8, -4.2, 2.2, -3.8)])
     assert identity.check(front, road, samples[1], cams[1], barrier, 4.)[0] == "blocked"

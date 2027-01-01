@@ -1,0 +1,60 @@
+site,osm,controls,control,old_source,new_source,old_card,new_card,estimate,street,portal,rejected,old_label,new_label
+lv1,301613390,0,,,,,,fallback,608715568,True,"{""oblique"": 3}",-,-
+lv1,301613391,0,,https://api.panoramax.xyz/api/collections/2703771b-a5ef-4cb6-8c10-66518c67228b/items/1b8ca385-09d3-457c-874e-8f2d562d9e45,https://api.panoramax.xyz/api/collections/2703771b-a5ef-4cb6-8c10-66518c67228b/items/1b8ca385-09d3-457c-874e-8f2d562d9e45,,,prior_retained,608715568,True,{},-,-
+lv1,628594147,1,https://api.panoramax.xyz/api/collections/974f3622-0434-460d-9390-f8ac00695d4d/items/23285a96-a9c8-4250-9edf-d340adb326d7,,,,,fallback,723240771,False,{},-,-
+lv1,628594149,1,https://api.panoramax.xyz/api/collections/974f3622-0434-460d-9390-f8ac00695d4d/items/33d6547e-da57-420b-844e-cf91b11b8803,,,,,fallback,723240771,False,{},-,-
+lv1,628594150,3,https://api.panoramax.xyz/api/collections/974f3622-0434-460d-9390-f8ac00695d4d/items/cef06d0a-342f-4315-97aa-89448611d744,,,,,fallback,608715568,False,"{""oblique"": 1, ""other_street"": 1}",-,-
+lv1,628594152,3,https://api.panoramax.xyz/api/collections/974f3622-0434-460d-9390-f8ac00695d4d/items/c915c964-fc2c-4db0-8e65-5c2e837be6be,,,,,fallback,608715568,False,{},-,-
+lv1,628594155,0,,,,,,fallback,723240771,False,"{""oblique"": 1}",-,-
+lv1,628594157,0,,,,,,fallback,723240771,False,{},-,-
+lv1,628594170,1,https://api.panoramax.xyz/api/collections/974f3622-0434-460d-9390-f8ac00695d4d/items/6b3088b1-2357-4e09-8fa6-d4ff64141c91,,,,,fallback,723240771,False,"{""cross_street"": 1}",-,-
+lv1,628594172,4,https://api.panoramax.xyz/api/collections/974f3622-0434-460d-9390-f8ac00695d4d/items/fd8a9ff2-5b16-4f42-97ca-03d34c7082fb,https://api.panoramax.xyz/api/collections/d01ced24-d7eb-4c56-b431-d640a821708f/items/5aa4d4e7-52b3-4d77-a34a-52ecac333ddb,https://api.panoramax.xyz/api/collections/d01ced24-d7eb-4c56-b431-d640a821708f/items/5aa4d4e7-52b3-4d77-a34a-52ecac333ddb,19,19,prior_retained,608715568,False,"{""oblique"": 1}",I,I
+lv1,628594175,0,,,,,,fallback,723240771,False,"{""oblique"": 1}",-,-
+lv1,628594189,1,https://api.panoramax.xyz/api/collections/974f3622-0434-460d-9390-f8ac00695d4d/items/dbc776c4-9df7-4829-9635-c4ff18f3c2f6,,,,,fallback,723240771,False,{},-,-
+lv1,628594201,1,https://api.panoramax.xyz/api/collections/974f3622-0434-460d-9390-f8ac00695d4d/items/cbfe2ea0-6add-411c-b6ad-94d457ba2f9c,,,,,fallback,723240771,False,{},-,-
+lv1,628594205,1,https://api.panoramax.xyz/api/collections/974f3622-0434-460d-9390-f8ac00695d4d/items/dbc776c4-9df7-4829-9635-c4ff18f3c2f6,,,,,fallback,723240771,False,{},-,-
+lv1,628594216,0,,,,,,fallback,723240771,False,{},-,-
+lv1,628594222,1,https://api.panoramax.xyz/api/collections/974f3622-0434-460d-9390-f8ac00695d4d/items/7a8d6eb5-bdec-4596-b9c2-04e2038e09f6,,,,,fallback,723240771,False,{},-,-
+lv1,628594228,2,https://api.panoramax.xyz/api/collections/974f3622-0434-460d-9390-f8ac00695d4d/items/cef06d0a-342f-4315-97aa-89448611d744,https://api.panoramax.xyz/api/collections/18a39772-2880-488e-aa5f-7562ccbc7778/items/d5ac6ec6-9ca9-4fa8-9952-9a0ba414c032,https://api.panoramax.xyz/api/collections/2703771b-a5ef-4cb6-8c10-66518c67228b/items/1b8ca385-09d3-457c-874e-8f2d562d9e45,20,2,prior_retained,608715568,False,"{""other_street"": 1}",I,D
+lv1,628594231,1,https://api.panoramax.xyz/api/collections/974f3622-0434-460d-9390-f8ac00695d4d/items/09f3cec0-440e-4004-86ee-c17861869138,https://api.panoramax.xyz/api/collections/18a39772-2880-488e-aa5f-7562ccbc7778/items/d5ac6ec6-9ca9-4fa8-9952-9a0ba414c032,,15,,prior_retained,608715598,False,"{""cross_street"": 1, ""other_street"": 1}",D,-
+lv1,628594250,1,https://api.panoramax.xyz/api/collections/974f3622-0434-460d-9390-f8ac00695d4d/items/cbfe2ea0-6add-411c-b6ad-94d457ba2f9c,,,,,fallback,723240771,False,{},-,-
+lv1,628594251,0,,,,,,fallback,723240771,False,{},-,-
+lv1,628594253,0,,,,,,fallback,723240771,False,{},-,-
+lv1,628594256,0,,,,,,fallback,723240771,False,{},-,-
+lv1,628594259,0,,,,,,fallback,723240771,False,{},-,-
+lv1,655220734,0,,,,,,fallback,3848770,False,{},-,-
+lv1,655220856,0,,https://api.panoramax.xyz/api/collections/d01ced24-d7eb-4c56-b431-d640a821708f/items/7e713c43-74bf-41cf-bcea-453d930225c6,https://api.panoramax.xyz/api/collections/d01ced24-d7eb-4c56-b431-d640a821708f/items/7e713c43-74bf-41cf-bcea-453d930225c6,,,prior_retained,608715568,False,"{""adjacent_front_possible"": 1}",-,-
+lv1,655220857,0,,https://api.panoramax.xyz/api/collections/c6c0c7c9-5a01-4688-893b-f8b9ccb0d6a9/items/4a6f65f4-f110-4dcf-b86d-1e955510d88d,https://api.panoramax.xyz/api/collections/c6c0c7c9-5a01-4688-893b-f8b9ccb0d6a9/items/4a6f65f4-f110-4dcf-b86d-1e955510d88d,,,prior_retained,723240771,False,"{""oblique"": 1}",-,-
+lv1,655220860,0,,,,,,fallback,608715568,False,{},-,-
+lv1,655220863,0,,,,,,fallback,608715568,False,{},-,-
+lv1,655220865,0,,,,,,fallback,3848770,False,{},-,-
+lv1,655220867,0,,https://api.panoramax.xyz/api/collections/d01ced24-d7eb-4c56-b431-d640a821708f/items/baa0e4f7-ea1e-451a-9611-111d83ffa84c,https://api.panoramax.xyz/api/collections/d01ced24-d7eb-4c56-b431-d640a821708f/items/baa0e4f7-ea1e-451a-9611-111d83ffa84c,,,prior_retained,608715568,False,"{""oblique"": 1}",-,-
+lv1,655220869,0,,,,,,fallback,3848767,False,"{""other_street"": 1}",-,-
+lv1,655220870,2,https://api.panoramax.xyz/api/collections/974f3622-0434-460d-9390-f8ac00695d4d/items/33d6547e-da57-420b-844e-cf91b11b8803,,,,,fallback,723240771,False,{},-,-
+lv1,655220872,2,https://api.panoramax.xyz/api/collections/974f3622-0434-460d-9390-f8ac00695d4d/items/7a8d6eb5-bdec-4596-b9c2-04e2038e09f6,,,,,fallback,723240771,False,{},-,-
+lv1,655220874,0,,,,,,fallback,3848770,False,{},-,-
+lv1,655220875,0,,,,,,fallback,3848770,False,{},-,-
+lv1,655220876,1,https://api.panoramax.xyz/api/collections/974f3622-0434-460d-9390-f8ac00695d4d/items/cbfe2ea0-6add-411c-b6ad-94d457ba2f9c,,,,,fallback,723240771,False,{},-,-
+lv1,655220878,0,,,,,,fallback,3848770,False,{},-,-
+lv1,655220879,0,,,,,,fallback,3848770,False,{},-,-
+lv1,655220882,1,https://api.panoramax.xyz/api/collections/974f3622-0434-460d-9390-f8ac00695d4d/items/dbc776c4-9df7-4829-9635-c4ff18f3c2f6,,,,,fallback,723240771,False,{},-,-
+lv1,655220883,2,https://api.panoramax.xyz/api/collections/974f3622-0434-460d-9390-f8ac00695d4d/items/7a8d6eb5-bdec-4596-b9c2-04e2038e09f6,,,,,fallback,723240771,False,{},-,-
+lv1,655220885,0,,,,,,fallback,3848767,False,{},-,-
+lv1,655220892,0,,,,,,fallback,3848770,False,{},-,-
+lv1,655220894,0,,,,,,fallback,3848770,False,{},-,-
+lv1,655220895,0,,,,,,fallback,608715568,False,{},-,-
+lv1,655220896,0,,https://api.panoramax.xyz/api/collections/d01ced24-d7eb-4c56-b431-d640a821708f/items/baa0e4f7-ea1e-451a-9611-111d83ffa84c,https://api.panoramax.xyz/api/collections/2703771b-a5ef-4cb6-8c10-66518c67228b/items/ece66b2a-3f14-4bd5-8c0b-36bc939af39d,,,prior_retained,608715568,False,{},-,-
+lv1,661733376,0,,https://api.panoramax.xyz/api/collections/18a39772-2880-488e-aa5f-7562ccbc7778/items/4bbadf30-b0cc-4438-9de9-878d5342cbf5,https://api.panoramax.xyz/api/collections/18a39772-2880-488e-aa5f-7562ccbc7778/items/4bbadf30-b0cc-4438-9de9-878d5342cbf5,,,prior_retained,1526809097,False,"{""oblique"": 1}",-,-
+lv1,661733384,0,,,,,,fallback,1526809097,False,"{""adjacent_front_possible"": 1}",-,-
+lv1,661733391,5,https://api.panoramax.xyz/api/collections/974f3622-0434-460d-9390-f8ac00695d4d/items/9917a73b-1854-475c-a8f7-fde446680628,https://api.panoramax.xyz/api/collections/2703771b-a5ef-4cb6-8c10-66518c67228b/items/9995e606-8304-4b1a-a540-fbe2269efc5c,https://api.panoramax.xyz/api/collections/2703771b-a5ef-4cb6-8c10-66518c67228b/items/9995e606-8304-4b1a-a540-fbe2269efc5c,27,27,prior_retained,608715568,True,{},D,D
+lv1,661733394,0,,,,,,fallback,608715568,False,"{""centre_obscured"": 1}",-,-
+lv1,661733405,1,https://api.panoramax.xyz/api/collections/974f3622-0434-460d-9390-f8ac00695d4d/items/87fe008f-328f-41b8-9580-630d634f0969,https://api.panoramax.xyz/api/collections/18a39772-2880-488e-aa5f-7562ccbc7778/items/d5ac6ec6-9ca9-4fa8-9952-9a0ba414c032,https://api.panoramax.xyz/api/collections/18a39772-2880-488e-aa5f-7562ccbc7778/items/d5ac6ec6-9ca9-4fa8-9952-9a0ba414c032,13,13,prior_retained,1526809097,False,"{""oblique"": 1}",D,D
+lv1,661733410,0,,,,,,fallback,608715568,True,"{""centre_obscured"": 1}",-,-
+lv1,661733417,2,https://api.panoramax.xyz/api/collections/974f3622-0434-460d-9390-f8ac00695d4d/items/2fcd8d96-c77c-403a-bf72-d25fd2a34d95,https://api.panoramax.xyz/api/collections/8fb6a39a-7294-45c5-bbbf-1533c1aa0473/items/6445cb6c-7468-400e-9d0a-36909f30f3b2,https://api.panoramax.xyz/api/collections/8fb6a39a-7294-45c5-bbbf-1533c1aa0473/items/6445cb6c-7468-400e-9d0a-36909f30f3b2,26,26,prior_retained,608715568,True,"{""oblique"": 1}",C,C
+lv1,661733473,0,,https://api.panoramax.xyz/api/collections/8fb6a39a-7294-45c5-bbbf-1533c1aa0473/items/b47ab182-964b-4f9f-a13a-f88b07f0e41a,https://api.panoramax.xyz/api/collections/8fb6a39a-7294-45c5-bbbf-1533c1aa0473/items/b47ab182-964b-4f9f-a13a-f88b07f0e41a,,,prior_retained,608715568,True,"{""oblique"": 1}",-,-
+lv1,661733478,1,https://api.panoramax.xyz/api/collections/974f3622-0434-460d-9390-f8ac00695d4d/items/2fcd8d96-c77c-403a-bf72-d25fd2a34d95,,,,,fallback,608715568,True,"{""oblique"": 1}",-,-
+lv1,661733493,0,,,,,,fallback,608715568,True,"{""oblique"": 1}",-,-
+lv1,661733500,0,,https://api.panoramax.xyz/api/collections/18a39772-2880-488e-aa5f-7562ccbc7778/items/d5ac6ec6-9ca9-4fa8-9952-9a0ba414c032,,,,prior_retained,1526809097,False,"{""oblique"": 2}",-,-
+lv1,661733504,0,,https://api.panoramax.xyz/api/collections/8fb6a39a-7294-45c5-bbbf-1533c1aa0473/items/a3c22052-f531-48eb-8d39-64f9a35fdb60,https://api.panoramax.xyz/api/collections/8fb6a39a-7294-45c5-bbbf-1533c1aa0473/items/a3c22052-f531-48eb-8d39-64f9a35fdb60,,,prior_retained,608715568,True,"{""oblique"": 1}",-,-
+lv1,661733515,0,,,,,,fallback,608715568,True,"{""oblique"": 2}",-,-
+lv1,662356926,0,,https://api.panoramax.xyz/api/collections/18a39772-2880-488e-aa5f-7562ccbc7778/items/d5ac6ec6-9ca9-4fa8-9952-9a0ba414c032,https://api.panoramax.xyz/api/collections/18a39772-2880-488e-aa5f-7562ccbc7778/items/d5ac6ec6-9ca9-4fa8-9952-9a0ba414c032,,,prior_retained,1526809097,False,{},-,-
