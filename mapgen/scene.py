@@ -20,7 +20,7 @@ from shapely.ops import nearest_points, unary_union
 
 from . import extras as city_extras, footprints as ml_footprints
 from . import catalog as material_catalog
-from . import architecture, barriers, civic, climate, facade_types, facades, frontyards, ground, iconic, landmarks, layers, lod, photos, props, textures
+from . import architecture, barriers, civic, climate, facade_types, facades, frontyards, ground, iconic, landmarks, layers, lod, photos, props, temples, textures
 from . import typology, volumes, wallcolour
 from . import luminaires
 from . import boats, brands, colliders, curbside, pedestrians, places, portals as tunnel_portals, roadgraph, stations, streetlife, traffic, trees, vehicle_boxes
@@ -1635,6 +1635,8 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             rec["facade_variant"] = variant + 1
             twin = facade_types.twin_night(style, variant) or variant == 0
             walls = builder(home, facade_material(style, lit, variant, int(twin and _hash(feat.osm_id, 37) < 0.5)))
+            temple_tags = (lm.tags if lm is not None and lm.tags else feat.tags)
+            temple = temples.applies(icon, temple_tags, rec.get("family"))
             if icon == "church" and (iconic.nave_windows(poly, rec.get("family"), eave - ref)
                                      or (rec.get("family") == "modern" and feat.tags.get("tower") == "no"
                                          and poly.area >= .98 * poly.minimum_rotated_rectangle.area and eave - ref > 4)):
@@ -1659,6 +1661,8 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             reference = photo or (lm and (lm.colour is not None or lm.photo_glass)) or any(
                 feat.tags.get(key) for key in ("mapgen:facade", "mapgen:bay_width", "mapgen:floor_height")
             )
+            if temple and not observed_walls and not reference and opts.facade_details and eave-ref >= 2.5:
+                walls = builder(home, blind_material(style))
             fallback = public and opts.facade_details and not (observed_walls or reference or (lm and lm.styles))
             if fallback and route.kind in ("school", "hospital") and style in ("institutional", "brick", "concrete") and number not in with_shop:
                 levels = layers.parse_length(feat.tags.get("building:levels"))
@@ -1737,10 +1741,14 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             if (icon and not observed_walls and icon != "arch" and (icon != "skyscraper" or rec.get("crown", True))
                     and not (icon == "church" and reference and not rec.get("family") and not feat.tags.get("tower:height"))):
                 # Lo que distingue al edificio: torres, cúpulas, minaretes, aleros, remate, accesos (ver mapgen.iconic).
-                pieces = iconic.decorate(icon, poly, ref, eave, top, (lm.tags if lm is not None and lm.tags else feat.tags), colour,
-                                         family=rec.get("family"), country=country, seed=feat.osm_id, road_point=road_point(poly),
-                                         total_height=rec.get("total_height"), night=opts.night_lights,
-                                         towers_in_osm=bool(rec.get("towers_in_osm")))  # fmt: skip
+                if temple:
+                    pieces = temples.decorate(icon, poly, ref, eave, top, temple_tags, colour, rec.get("family"),
+                                              road_point(poly), rec.get("towers_in_osm"), opts.facade_details and not reference)
+                else:
+                    pieces = iconic.decorate(icon, poly, ref, eave, top, (lm.tags if lm is not None and lm.tags else feat.tags), colour,
+                                             family=rec.get("family"), country=country, seed=feat.osm_id, road_point=road_point(poly),
+                                             total_height=rec.get("total_height"), night=opts.night_lights,
+                                             towers_in_osm=bool(rec.get("towers_in_osm")))  # fmt: skip
                 for tower_poly, z0, z1 in pieces.towers:
                     # Muro liso de la misma piedra: los vanos del campanario van arriba, aparte.
                     layers.add_walls(walls, tower_poly, z0, z1, ref, colour, feat.osm_id, style, bay_width, level_height,
