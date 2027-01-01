@@ -17,6 +17,9 @@ from mapgen.geo import Projection
 from mapgen.osm import QUERY
 
 SITES = {
+    "bern": (46.9479341680948, 7.447827221670185, "Federal Office of Topography swisstopo",
+             "https://data.geo.admin.ch/ch.swisstopo.swissbuildings3d_3_0/swissbuildings3d_3_0_2021_1166-42/"
+             "swissbuildings3d_3_0_2021_1166-42_2056_5728.citygml.zip", ".gml"),
     "zurich": (47.3735, 8.5415, "Federal Office of Topography swisstopo",
                "https://data.geo.admin.ch/ch.swisstopo.swissbuildings3d_3_0/swissbuildings3d_3_0_2019_1091-41/"
                "swissbuildings3d_3_0_2019_1091-41_2056_5728.citygml.zip", ".gml"),
@@ -78,7 +81,7 @@ def extract_sample(archive, model, lat, lon):
             out.write(b"</core:CityModel>")
 
 
-def run(root, name, *, centre=None, terrain=None):
+def run(root, name, *, centre=None, terrain=None, paired=False):
     lat, lon, source, url, ext = SITES[name]
     if centre is not None:
         lat, lon = centre
@@ -93,7 +96,7 @@ def run(root, name, *, centre=None, terrain=None):
         else:
             model.write_bytes(download(url))
     manifest = root / (name + "-source.json")
-    license_id = "LicenseRef-swisstopo-OGD" if name == "zurich" else "CC-BY-4.0"
+    license_id = "LicenseRef-swisstopo-OGD" if name in ("zurich", "bern") else "CC-BY-4.0"
     spec = dict(file=model.name, source=source, license=license_id, url=url)
     if terrain:
         spec.update(vertical_crs=terrain["vertical_crs"], terrain=terrain)
@@ -112,12 +115,16 @@ def run(root, name, *, centre=None, terrain=None):
     query = QUERY.format(s=f"{s:.6f}", w=f"{w:.6f}", n=f"{n:.6f}", e=f"{e:.6f}", lat=f"{lat:.6f}", lon=f"{lon:.6f}")
     cache = root / "city-cache"
     Fetcher(cache)._write_cache("overpass:" + query, path.read_bytes())
-    for suffix in ("before", "after"):
+    for suffix in (("before", "after", "strict") if paired else ("before", "after")):
         out = root / (name + suffix + ".glb")
         cmd = [sys.executable, "-m", "mapgen", "generate", str(lat), str(lon), "-r", "85", "--cache-dir", str(cache),
                "--offline", "--no-photos", "--flat", "--no-ml-buildings", "--no-download-textures", "--ground",
                "tiled", "--quiet", "-o", str(out)]
-        if suffix == "after":
+        if suffix == "strict":
+            strict = root / (name + "-strict.json")
+            strict.write_text(json.dumps(dict(spec, terrain=dict(terrain, strict_relief=True))))
+            cmd.extend(["--city-model", str(strict)])
+        elif suffix == "after":
             cmd.extend(["--city-model", str(manifest)])
         start = time.monotonic()
         subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL)
@@ -139,5 +146,5 @@ def run(root, name, *, centre=None, terrain=None):
 if __name__ == "__main__":
     work = Path(sys.argv[1])
     work.mkdir(parents=True, exist_ok=True)
-    for site in sys.argv[2:] or SITES:
+    for site in sys.argv[2:] or ("zurich", "delft", "augsburg"):
         run(work, site)

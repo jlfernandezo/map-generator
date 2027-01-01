@@ -1,5 +1,7 @@
 # Volumen del sólido y altura sobre el terreno
 
+[Control de desnivel y migración de manifiestos](relief.md)
+
 El valor original de **37,29 %** se mantiene como discrepancia entre el volumen íntegro y el registro federal suizo en los 16 edificios. Se encontró una causa geométrica concreta. La base artificial de swissBUILDINGS3D se estaba apoyando sobre el terreno como si correspondiera al nivel de calle. El corte opcional mejora las medidas agregadas, con excepciones importantes.
 
 ## Qué se está midiendo
@@ -50,6 +52,9 @@ El generador conserva la interfaz y el resultado anterior si no se solicita el c
   "vertical_crs": "EPSG:5728",
   "terrain": {
     "file": "terrain.tif",
+    "artificial_base": true,
+    "base_reference": "https://www.swisstopo.admin.ch/dam/de/sd-web/soHQCQXhr5Kb/Kolloquium_swissBUILDINGS3D_20250425.pdf#page=9",
+    "strict_relief": false,
     "source": "Federal Office of Topography swisstopo",
     "license": "LicenseRef-swisstopo-OGD",
     "url": "https://data.geo.admin.ch/ch.swisstopo.swissalti3d/swissalti3d_2019_2683-1247/swissalti3d_2019_2683-1247_0.5_2056_5728.tif",

@@ -222,3 +222,13 @@ def test_cut_requires_documented_artificial_base(tmp_path, monkeypatch):
         result, audit = cm.load(manifest, [record()], None, AREA, FLAT)
         assert result[0] is obj
         assert audit["terrain_error"] == "unconfirmed_artificial_base"
+
+
+def test_diagnostic_relief_never_bypasses_incompatible_geometry():
+    from mapgen.cityterrain import supported_level
+
+    audit = {}
+    assert supported_level(block(), (-2, -1), audit, strict=False) == -2
+    assert audit["terrain_warning"] == "terrain_relief_exceeds_cut"
+    with pytest.raises(ValueError, match="terrain_outside_walls"):
+        supported_level(block(), (1, 2), audit, strict=False)

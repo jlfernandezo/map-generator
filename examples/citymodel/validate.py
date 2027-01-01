@@ -20,9 +20,9 @@ LAS = ("https://data.geo.admin.ch/ch.swisstopo.swisssurface3d/swisssurface3d_202
 GWR = "https://api3.geo.admin.ch/rest/services/ech/MapServer/ch.bfs.gebaeude_wohnungs_register/{}_0?sr=2056"
 
 
-def cloud(root, proj):
-    path = root / "ch5.laz"
-    if not path.exists():
+def cloud(root, proj, *, name="zurich"):
+    path = root / ("bern.las" if name == "bern" else "ch5.laz")
+    if name == "zurich" and not path.exists():
         path.write_bytes(download(LAS))
     x, y = Transformer.from_crs(4326, 2056, always_xy=True).transform(proj.lon0, proj.lat0)
     points = []
@@ -76,18 +76,18 @@ def measure(solid, roof, terrain, level=None):
     return result
 
 
-def validate(root, *, compare=False):
-    data = json.loads((root / "zurich.osm.json").read_text())
+def validate(root, *, compare=False, name="zurich"):
+    data = json.loads((root / f"{name}.osm.json").read_text())
     proj = Projection(data["lat"], data["lon"])
     local = citymodel._projection("EPSG:2056", proj)
-    points = cloud(root, proj)
+    points = cloud(root, proj, name=name)
     roof, terrain = [local(points[points[:, 3] == code, :3]) for code in (6, 2)]
-    objects = json.loads((root / "zurichafter.json").read_text())["city_model"]["objects"]
+    objects = json.loads((root / f"{name}after.json").read_text())["city_model"]["objects"]
     shapes = {f.osm_id: f.geom for f in osm.parse_osm(data, proj) if f.kind == "building"}
-    solids = {s.identifier: s for s in citymodel.read(root / "zurich-source.json", proj,
+    solids = {s.identifier: s for s in citymodel.read(root / f"{name}-source.json", proj,
                                                       shapely.box(-85, -85, 85, 85), dict(rejected=Counter()))}
     ids = {b.get("{http://www.opengis.net/gml}id"): b.findtext('./*[@name="EGID"]/{*}value')
-           for b in ElementTree.parse(root / "zurich.gml").findall(".//{*}Building")}
+           for b in ElementTree.parse(root / f"{name}.gml").findall(".//{*}Building")}
     rows = []
     for obj in objects:
         if obj["status"] != "matched":

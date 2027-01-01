@@ -57,10 +57,10 @@ class Terrain:
         values = self.z[np.ix_(rows, cols)][mask]
         if len(values) < 30 or not np.isfinite(values).all():
             raise ValueError("incomplete_terrain")
-        return tuple(map(float, np.percentile(values, [10, 90])))
+        return float(np.percentile(values, 10)), float(np.percentile(values, 90))
 
 
-def supported_level(solid, interval, row):
+def supported_level(solid, interval, row, *, strict=True):
     """Reject a single ground plane if the terrain relief can explain the entire offset."""
     low, high = interval
     removal = low - solid.ground
@@ -69,10 +69,13 @@ def supported_level(solid, interval, row):
                lowest_roof_m=round(eave, 3), proposed_cut_m=round(removal, 3))
     if not np.isfinite([low, high]).all() or high < low or removal <= 0:
         raise ValueError("terrain_outside_walls")
-    if high >= eave:
-        raise ValueError("terrain_reaches_roof")
-    if high - low >= removal:
-        raise ValueError("terrain_relief_exceeds_cut")
+    if low >= eave:
+        raise ValueError("terrain_outside_walls")
+    if high >= eave or high - low >= removal:
+        warning = "terrain_reaches_roof" if high >= eave else "terrain_relief_exceeds_cut"
+        row["terrain_warning"] = warning
+        if strict:
+            raise ValueError(warning)
     return low
 
 
@@ -133,17 +136,23 @@ def apply(spec, folder, proj, records, matches, report):
     if (config["vertical_crs"] != spec["vertical_crs"] or config["license"] != spec["license"]
             or not all(isinstance(config[k], str) and config[k].strip() for k in ("source", "url"))):
         raise ValueError("incompatible_terrain_metadata")
-    if config.get("artificial_base") is not True or not str(config.get("base_reference") or "").strip():
+    if (config.get("artificial_base") is not True or not isinstance(config.get("base_reference"), str)
+            or not config["base_reference"].strip()):
         raise ValueError("unconfirmed_artificial_base")
+    strict = config.get("strict_relief", False)
+    if not isinstance(strict, bool):
+        raise ValueError("invalid_relief_policy")
     terrain = Terrain(folder / config["file"], proj, report["crs"], config["vertical_crs"])
     report["terrain"] = {key: config[key] for key in ("source", "license", "url", "vertical_crs", "base_reference")}
+    report["terrain"]["strict_relief"] = strict
     rows = {row["source_id"]: row for row in report["objects"] if row["status"] == "matched"}
     count = 0
     for i, src in matches.items():
         row = rows[src.identifier]
         row.update(source_height_m=row["height_m"], source_volume_m3=row["volume_m3"])
         try:
-            model = cut(src, supported_level(src, terrain.interval(src.footprint), row))
+            level = supported_level(src, terrain.interval(src.footprint), row, strict=strict)
+            model = cut(src, level)
             tags = records[i]["feat"].tags
             explicit = layers.parse_length(tags.get("height")) or layers.parse_length(tags.get("building:height"))
             if explicit and abs(explicit-model.height) > max(2., .2*explicit):

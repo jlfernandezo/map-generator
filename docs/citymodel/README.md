@@ -1,5 +1,7 @@
 # Sólidos georreferenciados por edificio
 
+[Control de desnivel y migración de manifiestos](relief.md)
+
 [Auditoría de volumen y corte opcional de base con terreno independiente](volume.md)
 Activación opcional con `pip install -e '.[citymodel]'`. El programa lee un manifiesto local de confianza. Verifica los derechos, la versión y las unidades antes de usarlo. El campo de licencia es una declaración del proveedor del manifiesto. La URL sirve de crédito y el generador no descarga nada de ella.
 
