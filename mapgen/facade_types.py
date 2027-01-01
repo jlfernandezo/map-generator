@@ -110,6 +110,8 @@ def landmark_style(lm, tags: dict, style: str) -> str:
 PROFILES = {
     "classic": ("residential", 0), "balconies": ("residential", 1),
     "wide": ("residential", 2), "shutters": ("residential", 4), "loggias": ("residential", 5),
+    "brick": ("brick", 0), "wide_brick": ("brick", 1),
+    "board_concrete": ("concrete", 0), "panel_concrete": ("concrete", 1),
     "glass": ("office", 0), "ribbon": ("office", 1), "grid": ("office", 2), "panels": ("office", 3),
 }
 

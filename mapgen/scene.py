@@ -51,6 +51,7 @@ from .gltf import Material, MeshBuilder, Node, bake_instances, load_glb, spatial
 from .imagery import PROVIDERS, Imagery
 from .osm import Feature, LEFT_HAND_TRAFFIC, country_of, fetch_shelter, fetch_moorings, fetch_stadiums, fetch_osm, fetch_power, fetch_rail_items, fetch_street_items, ground_class, parse_osm, sea_polygons
 from .rules import apply_tags, load_rules
+from .regional_facades import RegionalFacades
 from .streets import classify_way, signal_phases, _add_curb, _add_flat, build_streets
 from .terrain import HeightField, correct_blocks, _gaussian_blur, fetch_heightfield, flat_heightfield, sample_points
 
@@ -184,6 +185,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
     if not 20.0 <= opts.radius <= MAX_RADIUS:
         raise ValueError(f"El radio debe estar entre 20 y {MAX_RADIUS:.0f} metros")
     rules = load_rules(opts.rules_path, opts.rules)
+    regional_facades = RegionalFacades(rules["buildings"])
     enhanced = opts.visual in ("high", "ultra")
     if opts.visual is not None:
         rules["vehicles"]["detail"] = "full" if opts.visual == "medium" else opts.visual
@@ -1457,10 +1459,20 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                 style = landmarks.material_style(feat.tags)
             elif opts.facade_details:  # sin material en OSM: ladrillo o hormigón a la vista según tipo y año (ver mapgen.facade_types)
                 style = facade_types.pick_style(feat.tags, height, feat.osm_id, style, photo.get("colour") if photo else None)
-            profile = facade_types.PROFILES.get(feat.tags.get("mapgen:facade")) if opts.facade_details and not lm else None
-            if profile:
-                style = profile[0]
-                details["reference_facades"] = details.get("reference_facades", 0) + 1
+            # Keep the selected facade independent of the roof profile computed below.
+            facade_profile = None
+            if opts.facade_details and not lm:
+                facade_profile = facade_types.PROFILES.get(feat.tags.get("mapgen:facade"))
+                if facade_profile:
+                    details["reference_facades"] = details.get("reference_facades", 0) + 1
+                elif not rec.get("iconic") and not open_roof and style in ("residential", "office", "brick", "concrete"):
+                    choice = regional_facades.choose(feat.tags, feat.osm_id, rules["country"], veg.code, photo)
+                    if choice:
+                        facade_profile = facade_types.PROFILES[choice]
+                        counts = details.setdefault("regional_facades", {})
+                        counts[choice] = counts.get(choice, 0) + 1
+                if facade_profile:
+                    style = facade_profile[0]
             rec["style"] = style
             colour = layers.building_colour(feat.tags, feat.osm_id, style)
             if style == "brick":
@@ -1480,7 +1492,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                     colour, rec["colour_source"] = photo["colour"].astype(np.float32), "fotos de calle"
                     stats["buildings_with_photo_colour"] += 1
                 # Sin material en OSM, un muro del color del ladrillo visto en fotos se dibuja de ladrillo.
-                if style in photos.BRICK_STYLES and not feat.tags.get("building:material") and rec["colour_source"] not in ("paleta", "material") \
+                if not facade_profile and style in photos.BRICK_STYLES and not feat.tags.get("building:material") and rec["colour_source"] not in ("paleta", "material") \
                         and photos.looks_like_brick(colour):  # fmt: skip
                     style = rec["style"] = "brick"
                     stats["brick_from_photos"] = stats.get("brick_from_photos", 0) + 1
@@ -1556,8 +1568,8 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             variant = 0
             if opts.facade_details and not lm and style in facades.VARIANTS:
                 # Variante según tipo, pisos, año y fotos de calle (ver mapgen.facade_types).
-                variant = facade_types.pick_variant(style, feat.tags, height, floors_here, feat.osm_id, photo)
-                if id(feat) in repeated and style == "residential" and not photo and not profile:
+                variant = facade_profile[1] if facade_profile else facade_types.pick_variant(style, feat.tags, height, floors_here, feat.osm_id, photo)
+                if id(feat) in repeated and style == "residential" and not photo and not facade_profile:
                     variant = facades.SOCIAL_VARIANT
                 if photo and photo.get("window_ratio") is not None and style == "residential":
                     details["windows_from_photos"] = details.get("windows_from_photos", 0) + 1
