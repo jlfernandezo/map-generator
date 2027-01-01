@@ -772,6 +772,9 @@ Todo sale de lo que OpenStreetMap ya sabe del lugar, con reglas que valen en cua
   `truck_4`, `bus_1` o `bus_<color>` (`_izq` con puertas a la izquierda) y se reemplazan con `--models`
   por modelos propios (`car_sedan_1.glb`, `car_hatch_3.glb`, `car_van_2.glb`…). Donde OSM no anota
   estacionamiento no aparece ninguno: no se inventan.
+- **[Flota internacional](docs/fleet/README.md)**. Usa `--visual ultra` para interiores, furgones, camiones, motos
+  y bicicleteros detallados. La [guía del bus local](docs/fleet/bus-local.md) explica el registro regional y los
+  niveles de detalle de modelos propios.
 - **Peatones** (`--pedestrians`, apagado por omisión; ver `mapgen/pedestrians.py`). Figuras humanas de
   pocos triángulos (unos 230): de pie, caminando, con bolso y niño, cada una en seis tenidas con colores
   por vértice, copiadas con su alto propio (1,55 a 1,85 m los adultos). Caminan a lo largo de las veredas

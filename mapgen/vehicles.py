@@ -2,7 +2,7 @@
 
 Modelos (miran hacia +x, con el suelo en z = 0 y el lado derecho del conductor en -y):
 
-* autos: sedán, hatchback, SUV, pickup y taxi (un sedán con los colores del taxi del país y su letrero);
+* autos: sedán, hatchback, SUV, familiar, pickup y taxi (un sedán con los colores del taxi del país y su letrero);
 * furgón, camión liviano de caja (cabina sobre el motor) y bus urbano de 12 m con puertas al lado de la vereda;
 * moto con su conductor.
 
@@ -30,13 +30,13 @@ from shapely.geometry.polygon import orient
 
 from .gltf import MeshBuilder
 
-CAR_KINDS = ("sedan", "hatch", "suv", "pickup", "van", "moto", "taxi")  # los que entran en la mezcla de autos
-KINDS = CAR_KINDS + ("bus", "truck")
+CAR_KINDS = ("sedan", "hatch", "suv", "pickup", "van", "moto", "taxi", "wagon")  # los que entran en la mezcla de autos
+KINDS = CAR_KINDS + ("bus", "truck", "semi")
 
 # Largo y ancho de la carrocería (sin espejos) de cada tipo, en metros; y su alto total.
-SIZES = {"sedan": (4.6, 1.8), "hatch": (4.05, 1.76), "suv": (4.65, 1.86), "pickup": (5.15, 1.88), "taxi": (4.6, 1.8),
+SIZES = {"wagon": (4.65, 1.79), "semi": (16.4, 2.55), "sedan": (4.6, 1.8), "hatch": (4.05, 1.76), "suv": (4.65, 1.86), "pickup": (5.15, 1.88), "taxi": (4.6, 1.8),
          "van": (5.0, 2.0), "truck": (6.8, 2.2), "bus": (12.0, 2.55), "moto": (2.1, 0.8)}  # fmt: skip
-HEIGHTS = {"sedan": 1.48, "hatch": 1.51, "suv": 1.75, "pickup": 1.83, "taxi": 1.68, "van": 2.4, "truck": 3.35, "bus": 3.36, "moto": 1.72}
+HEIGHTS = {"wagon": 1.46, "semi": 4.0, "sedan": 1.48, "hatch": 1.51, "suv": 1.75, "pickup": 1.83, "taxi": 1.68, "van": 2.4, "truck": 3.35, "bus": 3.36, "moto": 1.72}
 
 # Pinturas del parque (color lineal, para COLOR_0) con su peso: cerca de lo que muestran los registros de autos
 # nuevos en casi todo el mundo (blanco un tercio, luego negro, gris y plata; azul y rojo pocos; el resto muy pocos).
@@ -223,6 +223,7 @@ def _arched_body(m: MeshBuilder, profile, y0: float, y1: float, colour, axles, r
 # x y alto del pie del parabrisas, alto de la cola, alto del techo, x del techo adelante y atrás, x del pie del
 # vidrio trasero). Medidas típicas de cada segmento.
 CAR_SPECS = {
+    "wagon": (4.65, 1.79, 0.19, 0.32, 1.39, -1.31, 0.72, 0.94, 0.86, 0.91, 1.41, 0.19, -1.84, -2.20),
     "sedan": (4.6, 1.8, 0.2, 0.32, 1.4, -1.32, 0.74, 0.95, 0.86, 0.9, 1.45, 0.2, -0.95, -1.55),
     "hatch": (4.05, 1.76, 0.2, 0.31, 1.27, -1.2, 0.76, 0.85, 0.88, 0.95, 1.48, 0.12, -1.6, -1.92),
     "suv": (4.65, 1.86, 0.28, 0.37, 1.4, -1.3, 0.98, 1.05, 1.05, 1.08, 1.72, 0.3, -2.02, -2.2),
@@ -449,6 +450,14 @@ def build(kind: str, colour: int, livery: str | None = None, curb_side: int = -1
             a, b = table[colour % len(table)][:2]
             main, accent = _srgb(a), _srgb(b)
         return bus(main, accent, curb_side, detail)
+    if kind == "semi" or (kind in ("van", "truck", "moto") and detail in ("high", "ultra")):
+        from . import fleet_art
+
+        paint = PAINTS[colour % len(PAINTS)][1]
+        if kind == "moto":
+            return fleet_art.motorcycle(paint, colour % 2 == 0, detail)
+        cargo = BOX_COLOURS[(colour // len(PAINTS)) % len(BOX_COLOURS)]
+        return fleet_art.commercial(kind, paint, cargo, detail, curb_side)
     if kind == "truck":
         return truck(PAINTS[colour % len(PAINTS)][1], BOX_COLOURS[(colour // len(PAINTS)) % len(BOX_COLOURS)], detail)
     if kind == "taxi":
@@ -470,7 +479,7 @@ def model_key(kind: str, colour: int, livery: str | None = None, curb_side: int 
         return name + ("_izq" if curb_side > 0 else "")
     if kind == "taxi":
         return f"car_taxi_{TAXI_NAMES[colour % len(TAXI_NAMES)]}"
-    if kind in ("truck", "moto"):
+    if kind in ("truck", "moto", "semi"):
         return f"{kind}_{colour + 1}"
     return f"car_{kind}_{colour + 1}"
 
@@ -502,6 +511,7 @@ class Fleet:
             for kind, value in (rule.get("country", {}).get(self.country) or {}).items():
                 if kind in self.base:
                     self.base[kind] = float(value)
+        self.semi_share = rule.get("semi_share", {})
         self.street = rule.get("street", {})
         self.zones = rule.get("zones", {})
         self.curb_side = 1 if rules.get("driving_side", "right") == "left" else -1
@@ -530,7 +540,7 @@ class Fleet:
             return self.taxi
         if kind == "bus":
             return _weighted(self.livery_weights, roll)
-        bias = PAINT_BIAS.get(kind, {})
+        bias = PAINT_BIAS.get("truck" if kind == "semi" else kind, {})
         index = _weighted([weight * bias.get(name, 1.0) for name, _, weight in PAINTS], roll)
         if kind == "truck":
             index += len(PAINTS) * int(_hash(roll, "caja") * len(BOX_COLOURS))
@@ -546,7 +556,9 @@ class Fleet:
             if route_colours:
                 livery = sorted(route_colours)[int(_hash(*key, 4) * len(route_colours)) % len(route_colours)]
         elif roll < bus_share + truck_share:
-            kind = "truck"
+            share = self.semi_share.get(highway, {})
+            fraction = float(share.get(zone, share.get("default", 0)))
+            kind = "semi" if fraction > 0 and _hash(*key, "semi") < fraction else "truck"
         else:
             mix = self.mix(highway, zone)
             kinds = list(mix)

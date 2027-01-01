@@ -59,6 +59,9 @@ func _import_post(state: GLTFState, root: Node) -> Error:
 	# Los suelos que se funden se dibujan antes que las sombras de contacto y los charcos de luz, que van encima: entre
 	# transparentes Godot ordena por distancia al centro de cada nodo, y al mover la cámara el suelo los taparía a ratos.
 	for material in state.get_materials():
+		# Godot 4.7 puede omitir COLOR_0 en la pintura compartida de la flota.
+		if material is BaseMaterial3D and material.resource_name == "CarPaint":
+			material.vertex_color_use_as_albedo = true
 		if material is BaseMaterial3D and material.resource_name.begins_with("Ground_") and material.resource_name.ends_with("_soft"):
 			material.render_priority = -1
 	var by_name := {}

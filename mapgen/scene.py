@@ -2448,10 +2448,13 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
     distant = {}
 
     def register_vehicle(fleet, key, kind, tone, livery=None):
-        # Los modelos propios y la flota sin carrocería detallada conservan su geometría.
+        # Sin una segunda malla propia se conserva el modelo original en ambos niveles.
         if not enhanced or key in distant:
             return
-        if kind in vehicles.CAR_SPECS and not (opts.models_dir and (Path(opts.models_dir) / f"{key}.glb").is_file()):
+        custom = opts.models_dir and (Path(opts.models_dir) / f"{key}.glb").is_file()
+        if custom and (Path(opts.models_dir) / f"{key}_far.glb").is_file():
+            distant[key] = model_prims(key + "_far", lambda: {})[0]
+        elif kind != "bus" and not custom:
             distant[key] = model_prims(key + "_far", lambda: vehicles.build(
                 kind, tone, livery, fleet.curb_side, "full", fleet.liveries))[0]
         else:
@@ -2460,13 +2463,22 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
 
     def model_prims(key: str, builtin) -> tuple[list, float]:
         """Primitivas de un modelo (propio si existe en ``models_dir``) y su altura."""
-        shared_vehicle = enhanced and key.startswith(("car_", "truck_", "bus_", "moto_"))
+        shared_vehicle = enhanced and key.startswith(("car_", "truck_", "bus_", "moto_", "semi_"))
         if shared_vehicle and key in fleet_models:
             return fleet_models[key]
         path = Path(opts.models_dir) / f"{key}.glb" if opts.models_dir else None
         if path and path.is_file():
             prims = []
+            scale = float(rules["vehicles"]["model_scale"].get(key.removesuffix("_far"), 1.0)) if key.startswith(
+                ("car_", "truck_", "semi_", "bus_", "moto_", "bike_rack_")
+            ) else 1.0
+            if not math.isfinite(scale) or scale <= 0:
+                raise ValueError(f"Escala de vehículo inválida para {key}")
             for mesh, mat in load_glb(str(path)):
+                if scale != 1.0:
+                    pos, normal, uv, colour, indices = mesh.arrays()
+                    mesh = MeshBuilder()
+                    mesh.add(pos * scale, normal, indices, uv, colour)
                 mat.name = f"{key}_{mat.name}"
                 materials.append(mat)
                 prims.append((mesh, len(materials) - 1))
@@ -3322,10 +3334,14 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             for key, rows in sorted(groups.items()):
                 if key.startswith("bicycle_parking_"):
                     bikes = int(key.rsplit("_", 1)[1])
-                    name, model, build = f"BikeParking_{bikes}", f"bike_rack_{bikes}", (lambda n=bikes: streetlife.bike_rack(n, n))
+                    name, model, build = f"BikeParking_{bikes}", f"bike_rack_{bikes}", (lambda n=bikes: streetlife.bike_rack(n, n, enhanced))
                 else:
                     name, model, build = builders[key]
                 prims, _ = model_prims(model, build)
+                if enhanced and key.startswith("bicycle_parking_") and not (
+                    opts.models_dir and (Path(opts.models_dir) / f"{model}.glb").is_file()
+                ):
+                    distant[name] = model_prims(model + "_far", lambda n=bikes: streetlife.bike_rack(n, n))[0]
                 xy = np.array([placed[i][1:3] for i in rows])
                 yaws = np.array([placed[i][3] for i in rows])
                 if key.startswith("bicycle_parking_"):  # el bicicletero sigue la pendiente; lo demás queda a plomo
@@ -3727,7 +3743,9 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
     if distant:
         paired = []
         for node in nodes:
-            if node.name.startswith(("ParkedCars_", "Traffic_")) and node.instances is not None:
+            if node.name.startswith("BikeParking_") and node.name in distant and node.instances is not None:
+                paired.extend(vehicle_levels(node, distant[node.name], opts.instancing))
+            elif node.name.startswith(("ParkedCars_", "Traffic_")) and node.instances is not None:
                 key = node.name.replace("ParkedCars_", "car_", 1).removeprefix("Traffic_")
                 paired.extend(vehicle_levels(node, distant[key], opts.instancing))
             else:

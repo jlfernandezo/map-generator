@@ -779,6 +779,9 @@ Everything comes from what OpenStreetMap already knows about the place, using ru
   `car_taxi_yellow`, `moto_2`, `truck_4`, `bus_1` or `bus_<color>` (`_izq` with doors on the left) and are
   replaced with `--models` by your own models (`car_sedan_1.glb`, `car_hatch_3.glb`, `car_van_2.glb`…).
   Where OSM doesn't tag parking, none appear: they are not invented.
+- **[International fleet](docs/fleet/README.md)**. Use `--visual ultra` for detailed interiors, commercial vehicles,
+  motorcycles and bicycle racks. See the [local bus workflow](docs/fleet/bus-local.md) for regional keys and custom LODs.
+  Both guides are in Spanish.
 - **Pedestrians** (`--pedestrians`, off by default; see `mapgen/pedestrians.py`). Low-poly human figures
   (about 230 triangles): standing, walking, with a bag and child, each in six outfits with vertex colors,
   copied with their own height (1,55 to 1,85 m for adults). They walk along sidewalks and footpaths; they

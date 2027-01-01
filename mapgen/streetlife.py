@@ -675,9 +675,10 @@ def bicycle(m: MeshBuilder, x: float, tone) -> None:
 BIKE_TONES = [(0.08, 0.08, 0.09), (0.55, 0.06, 0.05), (0.1, 0.2, 0.45), (0.7, 0.7, 0.72), (0.12, 0.3, 0.16)]
 
 
-def bike_rack(bikes: int, seed: int) -> dict:
+def bike_rack(bikes: int, seed: int, enhanced: bool = False) -> dict:
     """Bicicletero de arcos con ``bikes`` bicicletas, una por arco; los arcos van a lo largo de +x."""
     from .props import STEEL, tube
+    from . import fleet_art
 
     m = MeshBuilder()
     rng = np.random.default_rng(seed)
@@ -685,9 +686,16 @@ def bike_rack(bikes: int, seed: int) -> dict:
     for k in range(slots):
         x = (k - (slots - 1) / 2) * 0.75
         arc = [[x, -0.3, -0.1], [x, -0.3, 0.6], [x, -0.18, 0.78], [x, 0.18, 0.78], [x, 0.3, 0.6], [x, 0.3, -0.1]]
-        tube(m, arc, 0.025, 5, STEEL)
+        if enhanced:
+            fleet_art.tube(m, arc, 0.025, 5, STEEL)
+        else:
+            tube(m, arc, 0.025, 5, STEEL)
         if k < bikes:
-            bicycle(m, x + 0.12, BIKE_TONES[int(rng.integers(len(BIKE_TONES)))])
+            tone = BIKE_TONES[int(rng.integers(len(BIKE_TONES)))]
+            if enhanced:
+                fleet_art.cycle(m, x + 0.06, tone, k % 2 == 0)
+            else:
+                bicycle(m, x + 0.12, tone)
     return {"props": m}
 
 
