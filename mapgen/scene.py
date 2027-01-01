@@ -21,7 +21,7 @@ from shapely.ops import nearest_points, unary_union
 from . import extras as city_extras, footprints as ml_footprints
 from . import catalog as material_catalog
 from . import architecture, barriers, civic, climate, facade_types, facades, frontyards, ground, iconic, landmarks, layers, lod, photos, props, textures
-from . import residential, residential_context, residential_sites
+from . import residential, residential_context, residential_sites, residential_panels
 from . import typology, volumes, wallcolour
 from . import luminaires
 from . import boats, brands, colliders, curbside, pedestrians, places, portals as tunnel_portals, roadgraph, stations, streetlife, traffic, trees, vehicle_boxes
@@ -1656,6 +1656,16 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             shop_low = None  # dónde parte la planta baja con vitrinas o puerta, si la hay
             blind = party_walls(number, poly) if min_height <= 0 else None
             observed_walls = []
+            surveyed = []
+            if apartment and min_height <= 0 and not rec.get("tier") and feat.tags.get("mapgen:residential_views"):
+                specs = [rules["buildings"]["volumes"].get(k) for k in feat.tags["mapgen:residential_views"].split(",")]
+                for n, verts, png, v, spec, axis in residential_panels.panels(poly, proj, ref, eave, blind, specs):
+                    mat = material(f"ResidentialView_{number}_{len(surveyed)}", image=png, image_mime="image/png")
+                    builder(home, mat).add(verts, [*n, 0], [0, 1, 2, 0, 2, 3], [(0, 1), (1, 1), (1, v), (0, v)])
+                    residential_panels.relief(trim(home, material("BuildingTrim", roughness=0.85)),
+                                              np.array(verts[0][:2]), axis, n, ref, eave, spec)
+                    surveyed.append(spec["credits"])
+                    details["residential_views"] = details.get("residential_views", 0) + 1
             public = route.kind in ("hospital", "school", "church") and min_height <= 0 and not rec.get("tier")
             if (public and opts.facade_details and feat.tags.get("mapgen:elevations") and not rise
                     and layers.parse_length(feat.tags.get("height")) and not feat.tags.get("tower:height")):
@@ -1773,7 +1783,7 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
                                      (footprint_tree, apartment_sites.paths, apartment_sites.obstacles)))
                 details["residential_shades"] = details.get("residential_shades", 0) + count
             gallery = None
-            if (apartment and style == "residential" and floors_here >= 3 and wall_base >= ref
+            if (apartment and not surveyed and style == "residential" and floors_here >= 3 and wall_base >= ref
                     and eave - wall_base >= 2 and residential.has_gallery(feat.tags, variant, floors_here, feat.osm_id)):
                 def clear_strip(strip):
                     return all(records[int(i)]["feat"] is feat for i in footprint_tree.query(strip, predicate="intersects"))
@@ -1785,6 +1795,11 @@ def generate(opts: Options, progress: Progress | None = None) -> dict:
             if apartment and not rec.get("tier"):
                 evidence = residential_context.report(rec, photo, gallery, level_height)
                 if evidence:
+                    if surveyed:
+                        evidence.update(facade_source="partial_survey", facade_confidence="medium", credits=surveyed)
+                    if feat.tags.get("mapgen:height_iou"):
+                        evidence.update(height_source="external", height_confidence="matched",
+                                        height_iou=feat.tags["mapgen:height_iou"])
                     stats.setdefault("residential_evidence", []).append(evidence)
             if wall_base < eave - 0.05:
                 details["party_walls"] += layers.add_walls(walls, poly, wall_base, eave, ref, colour, feat.osm_id, style, bay_width, level_height,
